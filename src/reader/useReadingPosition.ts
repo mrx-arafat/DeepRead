@@ -249,6 +249,21 @@ function placeOf(spot: Spot | null, offset?: number): Place | null {
 const placeAtEyeLine = (): Place | null => placeOf(spotAtEyeLine());
 
 /**
+ * The end of the book's text: the place kept once the closing heading is in view, where the top bar says 100%, so that
+ * the shelf, which counts the place, says 100% too. Null while the last block is not on the page.
+ */
+function endOfText(): Place | null {
+  const chapters = document.querySelectorAll<HTMLElement>("[data-chapter]");
+  const chapter = chapters[chapters.length - 1];
+  const chapterId = chapter?.dataset.chapter;
+  const last = chapter?.dataset.lastBlock ? blockElement(chapter.dataset.lastBlock) : null;
+  return chapterId && last?.dataset.block ? { chapterId, blockId: last.dataset.block, offset: blockText(last).length } : null;
+}
+
+/** The place the reader is at: the line at the eye line, or the end of the text once the book's end is in view. */
+const placeHere = (): Place | null => (atBookEnd() ? endOfText() : null) ?? placeAtEyeLine();
+
+/**
  * The place kept with a page of the browser's history (its `history.state`), so that Back and Forward return to it.
  * The state may have been written by anything, so it is checked, not trusted.
  */
@@ -282,6 +297,18 @@ function restorePlace(place: Place): HTMLElement | null {
   return element;
 }
 
+/**
+ * What the top bar shows while a chapter opens: the chapter (in the URL, or with none there the one the book continues
+ * at) and where it starts in the book, or, when it reopens at the place saved in it (`resuming`: nothing saved from
+ * this page since), that place's percentage, as the shelf showed it.
+ */
+function openingPosition(book: BookDetail, chapterId: string | null, resuming: boolean): Position {
+  const id = chapterId ?? book.progress?.chapterId ?? null;
+  if (!id) return { chapterId: null, percent: 0, minutesLeft: null, completed: false };
+  const percent = resuming && book.progress?.chapterId === id ? book.progress.percent : bookPercent(book.chapters, id, 0);
+  return { chapterId: id, percent, minutesLeft: null, completed: false };
+}
+
 /** Safari refuses more than 100 history changes in 30 s; a refused one only costs what it would have kept. */
 function changingHistory(change: () => void): void {
   try {
@@ -313,6 +340,10 @@ export function useReadingPosition(
   const opened = useRef<Chapter | null>(null);
   const inUrl = useRef(chapterId);
   const restored = useRef<{ place: Place; scrollY: number } | null>(null);
+  // Leaving the book, the effect below can save only what it last measured: its cleanup runs once the text is gone. A
+  // layout effect's cleanup runs while the text is still on the page, so that is where the reader is read one last time.
+  const unmounting = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => () => unmounting.current?.(), []);
 
   const finishReturn = useCallback((target: Place): boolean => {
     const element = restorePlace(target);
@@ -425,19 +456,17 @@ export function useReadingPosition(
       : element.closest("[data-chapter]")?.querySelector("[data-block]") === element);
     if (element && !atStart) {
       element.scrollIntoView({ block: "start" });
-      // Then on to the reader's line, so it lands where the paragraph's first line would. Progress saved before
-      // lines were kept has no offset and opens at the paragraph.
-      window.scrollBy(0, lineTop(element, progress.offset ?? 0) - lineTop(element, 0));
+      // Then on to the reader's line. The place was read at the eye line, so that is where it goes back: in pages the
+      // page's first line, where the paragraph's first line lands; while scrolling the eye line itself, which is not
+      // where scroll-padding-top leaves the paragraph (on a phone a line lower), and reading it there would save the
+      // line above, one more each time the book is opened. Progress saved before lines were kept opens at the paragraph.
+      window.scrollBy(0, lineTop(element, progress.offset ?? 0) - (inPages() ? lineTop(element, 0) : eyeLine()));
     } else window.scrollTo({ top: 0 });
   }, [book, start, detourKey, finishReturn]);
 
   useEffect(() => {
     if (!book || !start) {
-      // While a chapter opens, the top bar already names it and where it starts in the book.
-      const id = book && inUrl.current;
-      const opening: Position = id
-        ? { chapterId: id, percent: bookPercent(book.chapters, id, 0), minutesLeft: null, completed: false }
-        : { chapterId: null, percent: 0, minutesLeft: null, completed: false };
+      const opening = book ? openingPosition(book, inUrl.current, !saved.current) : { chapterId: null, percent: 0, minutesLeft: null, completed: false };
       setPosition((prev) => (same(prev, opening) ? prev : opening));
       return;
     }
@@ -464,8 +493,8 @@ export function useReadingPosition(
       const offset = !spot.block ? 0 : precise ? offsetAtLine(spot.block, eyeLine()) : offsetNearLine(spot.block, eyeLine());
       const fraction = fractionRead(spot, offset);
       if (precise) exactAt = scrolled;
-      if (precise || exactAt !== scrolled) latest = placeOf(spot, offset);
       const completed = atBookEnd();
+      if (precise || exactAt !== scrolled) latest = (completed ? endOfText() : null) ?? placeOf(spot, offset);
       const next: Position = {
         chapterId: id,
         percent: completed ? 100 : bookPercent(book.chapters, id, fraction),
@@ -484,14 +513,14 @@ export function useReadingPosition(
     // Soon after the reader stops, well before they could open the chapter list and jump elsewhere.
     const keep = () => {
       if (detourIn(history.state, bookId)?.returning) return;
-      const place = protectedPlace() ?? placeAtEyeLine();
+      const place = protectedPlace() ?? placeHere();
       if (place) changingHistory(() => history.replaceState({ ...history.state, place }, ""));
     };
 
     const save = (leaving = false) => {
       if (visiting || detourIn(history.state, bookId)) return;
       // A page that is going away is read from the last measurement; one that is only hidden still has its text.
-      const place = protectedPlace() ?? (leaving ? latest : (placeAtEyeLine() ?? latest));
+      const place = protectedPlace() ?? (leaving ? latest : (placeHere() ?? latest));
       if (!place || (saved.current?.blockId === place.blockId && saved.current.offset === place.offset)) return;
       saved.current = place;
       api.saveProgress(bookId, place.chapterId, place.blockId, place.offset).catch(() => {
@@ -533,7 +562,12 @@ export function useReadingPosition(
     window.addEventListener("resize", resized);
     window.addEventListener("pagehide", leave);
     document.addEventListener("visibilitychange", hidden);
+    // Scrolled since the last exact line (within a tick of moving): the reader is read once more, exactly, as they leave.
+    unmounting.current = () => {
+      if (exactAt !== scrolled) latest = placeHere() ?? latest;
+    };
     return () => {
+      unmounting.current = null;
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", resized);
       window.removeEventListener("pagehide", leave);
@@ -546,5 +580,7 @@ export function useReadingPosition(
     };
   }, [book, start, bookId, navigate, detourKey]);
 
-  return { ...position, detour, returning: detour?.returning === true && detourError === null, detourError, visitPlace, returnToPlace, cancelReturn, stayHere };
+  // The first render with the book comes before any effect has measured or named the chapter: it shows the opening too.
+  const shown = position.chapterId === null && book ? openingPosition(book, chapterId, true) : position;
+  return { ...shown, detour, returning: detour?.returning === true && detourError === null, detourError, visitPlace, returnToPlace, cancelReturn, stayHere };
 }

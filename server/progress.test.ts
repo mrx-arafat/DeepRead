@@ -64,6 +64,11 @@ describe("describePosition", () => {
     expect(describePosition(uneven, wordCounts, "c2", "c2-b2")).toEqual({ chapterTitle: "Two", percent: 17 });
   });
 
+  it("should count the end of the last block's text as the whole book, the place the reader keeps once the book's end is in view", () => {
+    expect(describePosition(book, wordCounts, "c3", "c3-b1", "Some words here.".length)).toEqual({ chapterTitle: "Three", percent: 100 });
+    expect(describePosition(book, wordCounts, "c3", "c3-b1", "Some words here.".length - 1)).toEqual({ chapterTitle: "Three", percent: 96 });
+  });
+
   it("should return null when the chapter or block is not in the book", () => {
     expect(describePosition(book, wordCounts, "c9", "c9-b1")).toBeNull();
     expect(describePosition(book, wordCounts, "c2", "c2-b99")).toBeNull();

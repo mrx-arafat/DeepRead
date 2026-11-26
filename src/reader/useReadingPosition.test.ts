@@ -82,6 +82,10 @@ function reader(initialState: unknown = detourState()) {
   let scrollY = 0;
   let characterMeasurements = 0;
   let columns = 20;
+  // Where scrollIntoView leaves a block: the page's scroll-padding-top (on a phone, a line below the eye line).
+  let scrollPadding = 96;
+  // The closing heading of the book, when it is on the page.
+  let bookEnd: { getBoundingClientRect: () => { bottom: number } } | null = null;
   const windowEvents = new EventTarget();
   const documentEvents = new EventTarget();
   class FakeText {
@@ -102,7 +106,7 @@ function reader(initialState: unknown = detourState()) {
     constructor(id: string, top: number, chapterId = "c1") { this.dataset = { block: id }; this.top = top; this.chapterId = chapterId; }
     getBoundingClientRect() { return { top: this.top - scrollY, bottom: this.top + Math.ceil(600 / columns) * 20 - scrollY }; }
     closest(selector: string) { return selector === ".row" ? this.rowTrailing ? { getBoundingClientRect: () => ({ ...this.getBoundingClientRect(), bottom: this.getBoundingClientRect().bottom + this.rowTrailing }) } : this : chapters.find((chapter) => chapter.dataset.chapter === this.chapterId); }
-    scrollIntoView() { scrollY = this.top - (hooks.pages ? 50 : 96); }
+    scrollIntoView() { scrollY = this.top - (hooks.pages ? 50 : scrollPadding); }
   }
   const sourceBlock = new FakeBlock("source", 1000);
   const returnBlock = new FakeBlock("return", 2000);
@@ -126,7 +130,7 @@ function reader(initialState: unknown = detourState()) {
     get visibilityState() { return visibilityState; },
     getElementById: () => null,
     querySelectorAll: (selector: string) => selector === "[data-chapter]" ? chapters : [],
-    querySelector: (selector: string) => selector.startsWith("[data-block=") ? blocks.find((block) => selector.includes(`"${block.dataset.block}"`)) ?? null : selector.startsWith("[data-chapter=") ? chapters[0] : null,
+    querySelector: (selector: string) => selector === "#book-end-title" ? bookEnd : selector.startsWith("[data-block=") ? blocks.find((block) => selector.includes(`"${block.dataset.block}"`)) ?? null : selector.startsWith("[data-chapter=") ? chapters[0] : null,
     addEventListener: documentEvents.addEventListener.bind(documentEvents), removeEventListener: documentEvents.removeEventListener.bind(documentEvents),
     createRange: () => {
       let text: FakeText;
@@ -158,7 +162,10 @@ function reader(initialState: unknown = detourState()) {
     scroll: (to: number) => { scrollY = to; windowEvents.dispatchEvent(new Event("scroll")); },
     hide: () => { visibilityState = "hidden"; documentEvents.dispatchEvent(new Event("visibilitychange")); },
     leave: () => windowEvents.dispatchEvent(new Event("pagehide")),
-    unmount: () => hooks.effects.forEach((effect) => effect.cleanup?.()),
+    // As React does: layout effects' cleanups first, while the page still holds the text, then the others'.
+    unmount: () => [...hooks.effects].sort((a, b) => Number(b.layout) - Number(a.layout)).forEach((effect) => effect.cleanup?.()),
+    setScrollPadding: (top: number) => { scrollPadding = top; },
+    showBookEnd: (bottom: number) => { bookEnd = { getBoundingClientRect: () => ({ bottom }) }; },
     missingReturn: () => { blocks = [sourceBlock]; },
     hideSource: () => { blocks = [returnBlock]; },
     mountReturn: () => { blocks = [sourceBlock, returnBlock]; return true; },
@@ -237,7 +244,7 @@ describe("useReadingPosition detours", () => {
     expect(page.characterMeasurements()).toBeGreaterThan(before);
   });
 
-  it("saves a page left in the middle of a scroll from the latest tick's estimate", () => {
+  it("saves a page left in the middle of a scroll at the exact line, not the latest tick's estimate", () => {
     const page = reader({ place: source });
     page.render();
     page.scroll(2050);
@@ -246,8 +253,52 @@ describe("useReadingPosition detours", () => {
     vi.advanceTimersByTime(100);
     vi.mocked(api.saveProgress).mockClear();
     page.unmount();
-    // The block spans -50..550 on screen with the eye line at 96: 146 of its 600 characters lie above it.
-    expect(api.saveProgress).toHaveBeenCalledWith("book", "c1", "return", 146);
+    // The block spans -50..550 on screen with the eye line at 96: the tick estimated 146 characters above it, but the
+    // line crossing it is the eighth, which starts at character 140.
+    expect(api.saveProgress).toHaveBeenCalledWith("book", "c1", "return", 140);
+  });
+
+  it("saves the place a page was scrolled to when it is left before the next tick", () => {
+    const page = reader({ place: source });
+    page.render();
+    page.scroll(2050);
+    vi.advanceTimersByTime(2000);
+    page.scroll(2250);
+    vi.mocked(api.saveProgress).mockClear();
+    page.unmount();
+    expect(api.saveProgress).toHaveBeenCalledWith("book", "c1", "return", 340);
+  });
+
+  it("reopens with the saved line on the eye line where scroll padding is lower, and saves it unchanged", () => {
+    const page = reader(null);
+    // A phone: scroll-padding-top under the taller bar is a line and a half below the eye line. Landing the saved
+    // line there put the line above it on the eye line, which was saved, one line earlier on every reopening.
+    page.setScrollPadding(128);
+    page.render();
+    expect(page.currentOffset()).toBe(80);
+    page.unmount();
+    expect(api.saveProgress).toHaveBeenCalledWith("book", "c1", "return", 80);
+  });
+
+  it("shows the saved place's percent from the first render while its chapter opens, and another chapter's start", () => {
+    expect(reader(null).render(undefined).percent).toBe(30);
+    hooks.refs = []; hooks.states = []; hooks.effects = [];
+    // No chapter in the URL yet: the book continues at the saved place.
+    expect(reader(null).render(undefined, null as unknown as string).percent).toBe(30);
+    hooks.refs = []; hooks.states = []; hooks.effects = [];
+    expect(reader(null).render(undefined, "c2").percent).toBe(50);
+  });
+
+  it("keeps the end of the text as the place once the book's end is in view, so the shelf says 100% as the top bar does", () => {
+    const page = reader(null);
+    page.article.dataset.lastBlock = "return";
+    page.render();
+    page.showBookEnd(700);
+    page.scroll(2050);
+    vi.advanceTimersByTime(2000);
+    expect(page.render().percent).toBe(100);
+    expect(api.saveProgress).toHaveBeenLastCalledWith("book", "c1", "return", 600);
+    expect(placeIn(history.state)).toEqual({ chapterId: "c1", blockId: "return", offset: 600 });
   });
 
   it("keeps the previous reading place when the eye line enters a placeholder", () => {
