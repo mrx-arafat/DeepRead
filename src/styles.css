@@ -4224,6 +4224,7 @@ h5[data-block] {
 
 .profile-code-field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
   width: 100%;
 }
@@ -6413,6 +6414,23 @@ p[data-block] + .block-translation:is(:lang(ar), :lang(ur)) {
   font-size: 0.875rem;
   font-weight: 600;
   text-decoration: none;
+}
+
+/* Touch screens: the same 44px floor for the ways on from an answer and for the chat menu's chevron. */
+@media (pointer: coarse) {
+  .selection-bar .handoff-more {
+    min-width: 2.75rem;
+  }
+
+  .note-foot .handoff-main,
+  .note-foot .handoff-more,
+  .note-deeper {
+    min-height: 2.75rem;
+  }
+
+  .note-foot .handoff-more {
+    width: 2.75rem;
+  }
 }
 
 .note-paste {

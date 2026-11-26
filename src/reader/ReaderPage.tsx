@@ -4,7 +4,7 @@ import { Link } from "wouter";
 import { LANGUAGES, type BookDetail, type ExplainMode, type Note, type QuestionNote } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { refreshDeviceTier } from "../deviceTier.ts";
-import { readerTitle, useDocumentTitle } from "../pageTitle.ts";
+import { APP_NAME, readerTitle, useDocumentTitle } from "../pageTitle.ts";
 import { setPrefs, usePrefs } from "../prefs.ts";
 import { readableBlocks } from "./book.ts";
 import { BookSearch } from "./BookSearch.tsx";
@@ -65,6 +65,9 @@ function pagesLeftText(pages: number): string {
   if (pages === 0) return "Last page in chapter";
   return pages === 1 ? "1 page left in chapter" : `About ${pages} pages left in chapter`;
 }
+
+/** The page's heading, and its tab title, when the book or a chapter could not be opened (the message says why). */
+const BOOK_ERROR_HEADING = "This book can't be opened";
 
 /** The book read start to finish as one flow: chapters follow each other as the reader scrolls. */
 export function ReaderPage({ bookId, chapterId }: Props) {
@@ -479,13 +482,17 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   const currentTitle = book?.chapters.find((item) => item.id === position.chapterId)?.title;
   // The tab and the history menu name the book and the chapter being read, so several tabs do not look alike.
   // Memoized: it segments both titles into letters, and the reader re-renders as the reading position moves.
-  const documentTitle = useMemo(() => readerTitle(pageError ? undefined : book?.title, currentTitle), [pageError, book?.title, currentTitle]);
+  const documentTitle = useMemo(
+    () => (pageError ? `${BOOK_ERROR_HEADING} - ${APP_NAME}` : readerTitle(book?.title, currentTitle)),
+    [pageError, book?.title, currentTitle],
+  );
   useDocumentTitle(documentTitle);
 
   if (pageError) {
     return (
       <main className="page-message">
-        <p>{pageError}</p>
+        <h1>{BOOK_ERROR_HEADING}</h1>
+        <p role="alert">{pageError}</p>
         {flow.error && position.detour?.returning && (
           <button type="button" className="button" onClick={position.cancelReturn}>Back to passage</button>
         )}

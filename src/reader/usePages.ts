@@ -10,6 +10,7 @@ import {
   snapShift,
   type Box,
 } from "./paging.ts";
+import { scrollBehavior } from "../motion.ts";
 
 export type Pages = {
   /** Where the strip over the bottom of the page starts, in px from the window top; null while scrolling. */
@@ -69,7 +70,7 @@ function scrollSelfWithKey(target: EventTarget | null, key: string, shiftKey: bo
     if (back && element.scrollTop <= 1) return false;
     const page = Math.max(48, element.clientHeight - 48);
     const delta = key === "ArrowDown" || key === "ArrowUp" ? 48 : page;
-    element.scrollBy({ top: forward ? delta : -delta, behavior: "smooth" });
+    element.scrollBy({ top: forward ? delta : -delta, behavior: scrollBehavior() });
     return true;
   }
   return false;

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Block } from "../../shared/types.ts";
+import { scrollBehavior } from "../motion.ts";
 import { inPages, showOnPage } from "./paging.ts";
 import { prepareSpeech, speak, whenVoiceFree } from "./speech.ts";
 import { placeInView, scrollTopFor, type Place } from "./sentenceView.ts";
@@ -155,7 +156,7 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
     const top = scrollTopFor(range.getBoundingClientRect(), window.innerHeight, window.scrollY);
     if (top === null) return;
     scrolledAt.current = performance.now();
-    window.scrollTo({ top, behavior: "smooth" });
+    window.scrollTo({ top, behavior: scrollBehavior() });
   }, [sentence, mountBlock]);
 
   useEffect(() => {

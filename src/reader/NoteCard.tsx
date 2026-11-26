@@ -2,6 +2,8 @@ import { BookmarkCheck, BookmarkPlus, X } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LANGUAGES, MAX_SAVED_ANSWER_CHARS, type ExplainMode, type ExplainRequest, type LangCode, type QuestionNote } from "../../shared/types.ts";
 import { useDeviceTier } from "../deviceTier.ts";
+import { scrollBehavior } from "../motion.ts";
+import { takeFreshNote } from "./freshNote.ts";
 import type { HandoffLink as Link, HandoffTarget } from "./handoff.ts";
 import { HandoffControl } from "./HandoffControl.tsx";
 import { PasteAnswer } from "./PasteAnswer.tsx";
@@ -87,6 +89,13 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
       frame ??= requestAnimationFrame(setPanelHeight);
     };
     setPanelHeight();
+    // A card the reader just asked for may be below the fold or behind the footer: bring it to the middle of the window.
+    // The panel's height follows from where it ends up, so it is measured again (the scroll listener does that while a
+    // smooth scroll runs; the light tier does not listen, and moves at once).
+    if (takeFreshNote(note.id)) {
+      panel.scrollIntoView({ block: "center", behavior: tier === "low" ? "auto" : scrollBehavior() });
+      setPanelHeight();
+    }
     window.addEventListener("resize", schedule);
     if (tier !== "low") window.addEventListener("scroll", schedule, { passive: true });
     return () => {
@@ -94,7 +103,7 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
       window.removeEventListener("resize", schedule);
       window.removeEventListener("scroll", schedule);
     };
-  }, [open, tier]);
+  }, [open, tier, note.id]);
 
   return (
     <aside
@@ -130,7 +139,7 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
         )}
       </div>
       {!note.savedAnswer && answer.status === "error" && (
-        <p className="inline-error">
+        <p className="inline-error" role="alert">
           {answer.error}{" "}
           <button type="button" className="link-button" onClick={answer.retry}>
             Try again

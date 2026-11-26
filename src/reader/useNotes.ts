@@ -4,6 +4,7 @@ import type { NoteChange } from "../../shared/notes.ts";
 import type { HighlightNote, LangCode, Note, QuestionNote, ReflectionNote } from "../../shared/types.ts";
 import { TIER_PARAMS, useDeviceTier } from "../deviceTier.ts";
 import { useSession } from "../profiles/session.tsx";
+import { markFreshNote } from "./freshNote.ts";
 import { createNoteSync, noteOwner } from "./noteSync.ts";
 import type { NoteSync, NoteSyncState } from "./noteSync.ts";
 
@@ -95,7 +96,12 @@ export function useNotes(bookId: string, lang: LangCode): Notes {
   const discardRejectedNotes = useCallback(() => void activeSync()?.discardRejected(), [activeSync]);
 
   const addNote = useCallback(
-    (note: Omit<QuestionNote, "id" | "lang">) => change({ kind: "put", note: { ...note, lang, id: crypto.randomUUID() }, before: null }),
+    (note: Omit<QuestionNote, "id" | "lang">) => {
+      const id = crypto.randomUUID();
+      // Its card scrolls itself into view when it appears: the reader just asked for it.
+      markFreshNote(id);
+      change({ kind: "put", note: { ...note, lang, id }, before: null });
+    },
     [change, lang],
   );
 

@@ -1,4 +1,5 @@
 .original-page-trigger { margin-top: 0.75rem; font-size: 0.85rem; }
+@media (pointer: coarse) { .original-page-trigger { min-height: 2.75rem; } }
 .original-page-dialog {
   width: min(70rem, calc(100vw - 2rem));
   max-height: calc(100dvh - 2rem);

@@ -1,0 +1,12 @@
+// Questions the reader has just asked on this page, so their card can bring itself into view once. A card that appears
+// because notes were loaded or synced from another device is not in this set and never moves the page.
+const fresh = new Set<string>();
+
+export function markFreshNote(id: string): void {
+  fresh.add(id);
+}
+
+/** True once for a note that was just asked; false for every other card and for every later call. */
+export function takeFreshNote(id: string): boolean {
+  return fresh.delete(id);
+}
