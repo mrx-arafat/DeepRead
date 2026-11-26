@@ -46,6 +46,12 @@ type Options = {
   params: TierParams;
   /** The block the chapter opens at (the saved place), so its chunk renders before the observers report. */
   openAt?: string;
+  /**
+   * The chapter arrives after the one the reader opened, below it: its head is not the reader's to see yet. It opens with
+   * no rows but its saved place's, and the chunks inside the mount margin take theirs before the first paint, so a
+   * chapter that is far off costs a layout of placeholders, not of the text it opens with.
+   */
+  ahead?: boolean;
   /** Translations are shown under the rows, which changes every height. */
   translated: boolean;
 };
@@ -161,7 +167,7 @@ function initialLayout(): Layout {
   return { signature: typographySignature(), width: column.getBoundingClientRect().width || DEFAULT_LAYOUT.width, fontSize, lineHeight: parseFloat(style.lineHeight) || fontSize * 1.6 };
 }
 
-export function useChunkWindow({ container, bookId, chapterId, chunks, noteChunks, params, openAt, translated }: Options): ChunkWindow {
+export function useChunkWindow({ container, bookId, chapterId, chunks, noteChunks, params, openAt, ahead = false, translated }: Options): ChunkWindow {
   const { windowing } = params;
   const keyOf = useMemo(() => chunkKeys(chunks), [chunks]);
   const [layout, setLayout] = useState<Layout>(() => (windowing ? initialLayout() : DEFAULT_LAYOUT));
@@ -173,16 +179,16 @@ export function useChunkWindow({ container, bookId, chapterId, chunks, noteChunk
   if (samples.current.epoch !== epoch) samples.current = { epoch, byKey: samplesFor(chapterKey, epoch) };
   // What opens as rows: the first chunks, the saved place's, and every chunk with a note card (never a placeholder).
   // Only as many as the screen and the mount margin below it are estimated to show: the observers bring the rest.
-  const opening = (): Set<string> => {
+  const opening = (deferred = false): Set<string> => {
     if (!windowing) return new Set();
     const viewport = typeof window === "undefined" ? 0 : window.innerHeight;
     const calibration = calibrate([...samples.current.byKey.values()], defaultCalibration(layout.fontSize, layout.lineHeight, layout.width));
     const cover = viewport > 0 ? { heightOf: (blocks: readonly Block[]) => estimateHeight(blocks, calibration, layout.width), reach: viewport + marginPx(params.mountRootMargin, viewport) } : undefined;
-    const set = initialMounted(chunks, params.initialChunks, openAt, cover);
+    const set = initialMounted(chunks, deferred ? 0 : params.initialChunks, openAt, cover);
     for (const key of noteChunks) set.add(key);
     return set;
   };
-  const [mounted, setMounted] = useState<Set<string>>(opening);
+  const [mounted, setMounted] = useState<Set<string>>(() => opening(ahead));
 
   // Read by observer callbacks, which must see the latest without being recreated.
   const mountedRef = useRef(mounted);
@@ -497,6 +503,24 @@ export function useChunkWindow({ container, bookId, chapterId, chunks, noteChunk
       size.observe(chunk);
     }
   }, [epoch, container]);
+
+  // A chapter that arrived below the reader opened without its head's rows (see `ahead`). The ones near enough to show
+  // take them now, in this commit: only placeholders are laid out so far, so reading where they sit costs little.
+  useLayoutEffect(() => {
+    const element = container.current;
+    if (!ahead || !windowing || !element) return;
+    const reach = marginPx(params.mountRootMargin, window.innerHeight);
+    const next = new Set(mountedRef.current);
+    for (const chunk of element.querySelectorAll<HTMLElement>(".text-chunk[data-chunk]")) {
+      const { top, bottom } = chunk.getBoundingClientRect();
+      if (bottom >= -reach && top <= window.innerHeight + reach) next.add(chunk.dataset.chunk!);
+    }
+    if (next.size === mountedRef.current.size) return;
+    adopt(next);
+    setMounted(next);
+    // Once, as the chapter arrives: from then on the observers decide.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Marks and highlights painted on rows repaint once the rows have come or gone.
   useEffect(() => {

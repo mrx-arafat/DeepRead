@@ -33,6 +33,8 @@ type Props = {
   translation?: { lang: LangCode; blocks: Record<string, string> };
   /** The block the chapter opens at (the reader's saved place), so its text is on the page before the rest. */
   openAt?: string;
+  /** The chapter comes after the one the reader opened, below it: its text opens as the reader nears it (useChunkWindow). */
+  ahead?: boolean;
   /** A passage of this chapter handed to an outside chat from the bar, shown as a card beside its block until the answer is pasted. */
   sent?: SentPassage | null;
 };
@@ -217,7 +219,7 @@ const EMPTY_NOTES: QuestionNote[] = [];
  * On a phone only the chunks of rows near the reader are on the page; the rest hold their place as empty boxes of the
  * same height (useChunkWindow), so a chapter of thousands of paragraphs costs what is near the reader.
  */
-export function ChapterText({ blocks, notes, bookId, chapterId, actions, translation, openAt, sent = null }: Props) {
+export function ChapterText({ blocks, notes, bookId, chapterId, actions, translation, openAt, ahead, sent = null }: Props) {
   const { onWord, onSelect, onDismiss } = actions;
   const container = useRef<HTMLDivElement>(null);
   const params = TIER_PARAMS[useDeviceTier()];
@@ -260,7 +262,7 @@ export function ChapterText({ blocks, notes, bookId, chapterId, actions, transla
     if (sentChunk) keys.add(sentChunk);
     return keys;
   }, [notesByChunk, sentChunk]);
-  const chunkWindow = useChunkWindow({ container, bookId, chapterId, chunks, noteChunks, params, openAt, translated: translation !== undefined });
+  const chunkWindow = useChunkWindow({ container, bookId, chapterId, chunks, noteChunks, params, openAt, ahead, translated: translation !== undefined });
   const latestNoteId = notes.at(-1)?.id;
 
   /** Ask about the selected text if there is any, else about `word`; with neither, close what is open. */

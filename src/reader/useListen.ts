@@ -59,7 +59,6 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
     let list: Sentence[] | null = null;
     return () => (list ??= sentencesOf(blocks));
   }, [blocks]);
-  const mounts = useMountVersion();
   const chapters = useMemo(() => {
     const result = new Map<string, string>();
     let chapterId: string | undefined;
@@ -110,6 +109,8 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
   // The effects below key on where the sentence is, not on the object: re-renders and appended chapters
   // must not restart the sentence being spoken.
   const place = sentence && `${sentence.blockId}:${sentence.start}`;
+  // The sentence's highlight is painted again when chunks come or go; with no sentence there is nothing to repaint.
+  const mounts = useMountVersion(place !== null);
 
   // When a sentence ends, the next one is looked up in the newest list: a chapter may have arrived meanwhile.
   const latest = useRef(allSentences);

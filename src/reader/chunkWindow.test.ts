@@ -57,6 +57,8 @@ describe("windowOf", () => {
     expect([...initialMounted(chunks, 3)]).toEqual(["b0", "b24", "b48"]);
     expect([...initialMounted(chunks, 1, "missing")]).toEqual(["b0"]);
     expect([...initialMounted(chunks, 0, "b0")]).toEqual(["b0", "b24"]);
+    // A chapter arriving below the reader opens with nothing but its saved place.
+    expect([...initialMounted(chunks, 0)]).toEqual([]);
   });
 
   it("opens only the chunks the screen and the mount margin are estimated to show", () => {

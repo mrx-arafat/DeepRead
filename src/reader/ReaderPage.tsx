@@ -23,7 +23,7 @@ import { Notebook, type NotebookDraft } from "./Notebook.tsx";
 import { notebookSource, type NotebookSource } from "./notebookSource.ts";
 import { listenBlocks } from "./listenBlocks.ts";
 import { lookupTipDone, markLookupTipDone } from "./lookupTip.ts";
-import { ensureMounted, pin, useMountVersion } from "./mountRegistry.ts";
+import { ensureMounted, pin, subscribeMounts } from "./mountRegistry.ts";
 import { ReadingSettings } from "./ReadingSettings.tsx";
 import { SelectionBar } from "./SelectionBar.tsx";
 import { canSpeak } from "./speech.ts";
@@ -88,6 +88,8 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   const flow = useChapterFlow(bookId, chapterId, book);
   // The chapters are on the page only once the book's details are in as well.
   const shown = useMemo(() => (book ? flow.chapters : []), [book, flow.chapters]);
+  // Chapters after the one the page opened at arrive below the reader (ChapterText opens them as it nears them).
+  const startAt = flow.chapters.findIndex((chapter) => chapter === flow.start);
   useNoteMarks(notes, highlights, shown);
   const position = useReadingPosition(bookId, chapterId, book, flow.start);
   const noteNeedsAttention = Boolean(book && syncState.phase !== "saved" && syncState.phase !== "saving");
@@ -101,8 +103,6 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   const [sent, setSent] = useState<SentPassage | null>(null);
   // A line at the foot of the window about what just happened ("Prompt copied...").
   const [notice, setNotice] = useState<string | null>(null);
-  // Chunks of text come and go on the page (the chunk window): marks painted on their rows are painted again.
-  const mountVersion = useMountVersion();
 
   // Resolved again as the reader page opens: coming here from the library is when long frames are measured.
   useEffect(() => {
@@ -183,13 +183,17 @@ export function ReaderPage({ bookId, chapterId }: Props) {
 
   const visiting = position.detour !== null;
 
+  // Painted again as chunks of text come and go on the page (the chunk window), straight from the signal: no render.
   useEffect(() => {
-    const range = sourceTarget && visiting
-      ? rangeInBlock(sourceTarget.blockId, { start: sourceTarget.offset, end: sourceTarget.offset + sourceTarget.matchLength })
-      : null;
-    setHighlight("dr-search", range);
-    return () => setHighlight("dr-search", null);
-  }, [sourceTarget, flow.chapters, visiting, mountVersion]);
+    if (!sourceTarget || !visiting) return;
+    const paint = () => setHighlight("dr-search", rangeInBlock(sourceTarget.blockId, { start: sourceTarget.offset, end: sourceTarget.offset + sourceTarget.matchLength }));
+    paint();
+    const unsubscribe = subscribeMounts(paint);
+    return () => {
+      unsubscribe();
+      setHighlight("dr-search", null);
+    };
+  }, [sourceTarget, flow.chapters, visiting]);
 
   // The text a word card or the bar is about, and the passage being visited, stay on the page while they are open:
   // their ranges must not point at rows the chunk window has let go, and the flow must not trim their chapters.
@@ -613,9 +617,10 @@ export function ReaderPage({ bookId, chapterId }: Props) {
                 </p>
               )
             )}
-            {flow.chapters.map((chapter) => (
+            {flow.chapters.map((chapter, index) => (
               <ChapterSection
                 key={chapter.id}
+                ahead={startAt >= 0 && index > startAt}
                 chapter={chapter}
                 book={book}
                 notes={notes}

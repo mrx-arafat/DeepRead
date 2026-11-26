@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { bumpMounts, ensureMounted, mountVersion, pin, pinnedBlocks, pinnedChapters, registerWindow, subscribePins } from "./mountRegistry.ts";
+import { bumpMounts, ensureMounted, mountVersion, pin, pinnedBlocks, pinnedChapters, registerWindow, subscribeMounts, subscribePins } from "./mountRegistry.ts";
 
 describe("mountRegistry", () => {
   afterEach(() => {
@@ -39,6 +39,16 @@ describe("mountRegistry", () => {
     unregister();
     expect(ensureMounted("c1", "c1-b1")).toBeNull();
     expect(mount).toHaveBeenCalledTimes(1);
+  });
+
+  it("should tell a subscriber of each mount change until it unsubscribes", () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribeMounts(listener);
+    bumpMounts();
+    expect(listener).toHaveBeenCalledTimes(1);
+    unsubscribe();
+    bumpMounts();
+    expect(listener).toHaveBeenCalledTimes(1);
   });
 
   it("should count each mount change", () => {

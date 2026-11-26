@@ -1,7 +1,9 @@
 // Where the book's text is on the page, and how to bring a piece of it there. Chunks of text far from the reader are
 // placeholders without their rows (useChunkWindow); anything that needs a block's element first asks for it here.
 // Three primitives keep every feature safe: `ensureMounted` mounts a block's chunk at once, `pin` keeps the chunks a
-// feature is using from unmounting, and `useMountVersion` re-runs work that painted on the DOM once a chunk comes or goes.
+// feature is using from unmounting, and `subscribeMounts` re-runs work that painted on the DOM once a chunk comes or goes.
+// Work that only paints (CSS highlight ranges) subscribes from an effect; `useMountVersion` re-renders its component, so
+// it is for the few places whose output is React state, and takes `active` so it costs nothing while nothing is shown.
 import { useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 
@@ -87,12 +89,19 @@ export function mountVersion(): number {
   return version;
 }
 
-function subscribeMounts(listener: () => void): () => void {
+/** Called straight after chunks come or go, with no render: for work that paints on the DOM and needs no React state. */
+export function subscribeMounts(listener: () => void): () => void {
   mountListeners.add(listener);
   return () => void mountListeners.delete(listener);
 }
 
-/** `mountVersion`, re-rendering when it changes: note marks, highlights and the search mark repaint on it. */
-export function useMountVersion(): number {
-  return useSyncExternalStore(subscribeMounts, mountVersion, mountVersion);
+const noMounts = () => () => {};
+const noVersion = () => 0;
+
+/**
+ * `mountVersion`, re-rendering when it changes. While not `active` it is 0 and never re-renders: a component that
+ * needs the version only for something it is showing (the sentence being read) pays for it only then.
+ */
+export function useMountVersion(active = true): number {
+  return useSyncExternalStore(active ? subscribeMounts : noMounts, active ? mountVersion : noVersion, noVersion);
 }
