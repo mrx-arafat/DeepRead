@@ -2,12 +2,14 @@
 // Types only from vitest: a reader's install has no test tools, and `vite build` must still load this file.
 import react from "@vitejs/plugin-react";
 import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import { defineConfig } from "vite";
 import type { Plugin } from "vite";
 
 const API_PORT = Number(process.env.DEEPREAD_API_PORT ?? 8787);
+// Where the server keeps its files (server/index.ts resolves it the same way): by default inside this project, so Vite would serve it.
+const DATA_DIR = resolve(process.env.DEEPREAD_DATA_DIR ?? "./data");
 
 /**
  * Writes a brotli (.br) and a gzip (.gz) copy beside each script, stylesheet and page the build makes. The server sends
@@ -55,6 +57,10 @@ export default defineConfig({
     // `pnpm phone` serves this dev server on a random *.trycloudflare.com name for reading on a phone.
     // The API still refuses those devices until they unlock with DEEPREAD_REMOTE_KEY.
     allowedHosts: [".trycloudflare.com"],
+    // Only /api asks for that key, and Vite serves every other file under the project to whoever reaches it, the tunnel
+    // included. The data folder holds the key itself, the session secret, the profile code hashes and the books, so it
+    // is never served. These are Vite's own defaults (setting `deny` replaces them) plus the data folder.
+    fs: { deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", `${DATA_DIR}/**`] },
     proxy: {
       "/api": {
         target: `http://127.0.0.1:${API_PORT}`,
