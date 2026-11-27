@@ -36,7 +36,7 @@
   --pen-wash: #2b3958;
   --select: #3b4d76;
 }
-.library { max-width: 76rem; padding: 1.75rem 2rem 5rem; }
+.library { max-width: 76rem; padding: calc(1.75rem + var(--safe-top)) 2rem 5rem; }
 .library .library-top { display: grid; grid-template-columns: minmax(0, 1fr) 8rem; grid-template-areas: "brand profile" "upload appearance"; gap: 1rem 0.75rem; }
 .library .library-head { grid-area: brand; min-width: 0; }
 .library .library-top > .profile-menu { grid-area: profile; justify-self: end; z-index: 12; max-width: 100%; }
@@ -112,6 +112,8 @@
 .library .library-search-field input::-webkit-search-cancel-button { display: none; }
 .library-search-field kbd { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border: 1px solid var(--rule); border-radius: 0.375rem; background: var(--paper); color: var(--ink-soft); font: inherit; font-size: 0.8125rem; }
 .library-search-meta { display: flex; justify-content: space-between; gap: 1rem; padding: 0.625rem 0.25rem 0; color: var(--ink-soft); font-size: 0.75rem; }
+/* A touch screen has no key to press: the shortcut badge would only be noise. */
+@media (pointer: coarse) { .library-search-field kbd { display: none; } }
 .library .library-search-count { margin: 0; font-size: inherit; }
 
 .library-welcome { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; padding: 1.5rem 0 1.25rem; }
@@ -217,7 +219,7 @@
   .library .library-status-filters { flex-wrap: wrap; overflow: visible; padding: 0; }
 }
 @media (max-width: 30rem) {
-  .library { padding-top: 1rem; }
+  .library { padding-top: calc(1rem + var(--safe-top)); }
   .library .library-head h1 { font-size: 1.375rem; }
   .library .button, .library .quiet-button { padding-inline: 0.75rem; font-size: 0.8125rem; }
   .library .continue-feature .continue-card { grid-template-columns: minmax(0, 1fr) 4.5rem; grid-template-areas: "body cover" "action action"; }
@@ -225,7 +227,6 @@
   .library .continue-feature .continue-title { font-size: 1.375rem; }
   .library .continue-feature .continue-context { font-size: 0.75rem; }
   .library .library-search-field { padding-inline: 0.875rem; }
-  .library-search-meta { font-size: 0.6875rem; }
   .library-search-meta > p:last-child:empty { display: none; }
   .library .library-toolbar { gap: 0.75rem; }
   .library-sort label { display: none; }

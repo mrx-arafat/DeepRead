@@ -5,6 +5,7 @@ import { formatBytes } from "../../shared/bytes.ts";
 import { AI_PROVIDERS } from "../../shared/types.ts";
 import type { AdminProfile } from "../../shared/types.ts";
 import { Avatar } from "../profiles/Avatar.tsx";
+import { badgeRepeatsName } from "../profiles/badgeText.ts";
 import { addedText, bookCountText, deleteQuestion } from "./profileText.ts";
 
 type Props = {
@@ -78,7 +79,11 @@ export function ProfileRow({
       <div className="admin-who">
         <h2 className="admin-name">
           {profile.name}
-          {profile.badge && <span className="admin-mark">{profile.badge}</span>}
+          {profile.badge && (
+            <span className="admin-mark" aria-hidden={badgeRepeatsName(profile.name, profile.badge) || undefined}>
+              {profile.badge}
+            </span>
+          )}
           {profile.aiRequested.length > 0 && (
             <span className="admin-ask">Asked for {profile.aiRequested.map((id) => AI_PROVIDERS[id]).join(", ")}</span>
           )}

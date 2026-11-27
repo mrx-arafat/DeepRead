@@ -54,7 +54,13 @@
   --column: calc(var(--book-size) * var(--measure));
   --margin-note: 26rem;
   --gutter: 2.5rem;
-  --topbar: 3.25rem;
+  /* The notch and the home indicator, when index.html lets the page draw under them (viewport-fit=cover). 0 elsewhere. */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  /* The reader's top bar, the notch above it included. */
+  --topbar: calc(3.25rem + var(--safe-top));
   --radius: 4px;
 
   color-scheme: light;
@@ -155,6 +161,8 @@ body {
   font-family: var(--font-ui);
   font-size: 1rem;
   line-height: 1.5;
+  /* Beside a landscape notch. The top and bottom are the pages' and the fixed bars' own, which lie on the edge. */
+  padding-inline: var(--safe-left) var(--safe-right);
 }
 
 h1,
@@ -430,7 +438,7 @@ select {
 .library {
   max-width: 60rem;
   margin: 0 auto;
-  padding: 2.5rem 1.5rem 6rem;
+  padding: calc(2.5rem + var(--safe-top)) 1.5rem 6rem;
 }
 
 /* A file being dragged over the page: a frame around the whole window, whichever part of it the file is over. */
@@ -1408,7 +1416,7 @@ select {
 
 .resume-dialog {
   width: min(38rem, calc(100vw - 2rem));
-  max-height: calc(100dvh - 2rem);
+  max-height: calc(100dvh - 2rem - var(--safe-top) - var(--safe-bottom));
   overflow: auto;
 }
 
@@ -1592,7 +1600,7 @@ select {
   align-items: center;
   gap: 0.375rem;
   height: var(--topbar);
-  padding: 0 0.75rem;
+  padding: var(--safe-top) 0.75rem 0;
   border-bottom: 1px solid var(--rule);
   background: var(--paper);
 }
@@ -1680,23 +1688,23 @@ select {
   position: fixed;
   z-index: 25;
   right: 1rem;
-  bottom: 3.5rem;
+  bottom: calc(3.5rem + var(--safe-bottom));
   display: grid;
   gap: 0.5rem;
   width: min(27rem, calc(100vw - 2rem));
-  max-height: calc(100dvh - var(--topbar) - 4rem);
+  max-height: calc(100dvh - var(--topbar) - 4rem - var(--safe-bottom));
   overflow: auto;
 }
 
 .reader:has(.listen-bar) .reader-overlays {
-  bottom: 9rem;
-  max-height: calc(100dvh - var(--topbar) - 9.5rem);
+  bottom: calc(9rem + var(--safe-bottom));
+  max-height: calc(100dvh - var(--topbar) - 9.5rem - var(--safe-bottom));
 }
 
 .note-sync:is(.note-sync--offline, .note-sync--rejected, .note-sync--storage-unavailable) {
   position: fixed;
   z-index: 25;
-  inset: auto 1rem 3.5rem auto;
+  inset: auto 1rem calc(3.5rem + var(--safe-bottom)) auto;
   width: min(27rem, calc(100vw - 2rem));
   padding: 1rem;
   border: 1px solid var(--ink-faint);
@@ -1755,7 +1763,7 @@ select {
 }
 
 .reader:has(.listen-bar) .note-sync:is(.note-sync--offline, .note-sync--rejected, .note-sync--storage-unavailable) {
-  bottom: 9rem;
+  bottom: calc(9rem + var(--safe-bottom));
 }
 
 @media (max-width: 40rem) {
@@ -1863,8 +1871,8 @@ select {
 
 .reader:has(.listen-bar) .voice-settings {
   top: auto;
-  bottom: 6rem;
-  max-height: calc(100dvh - 10rem);
+  bottom: calc(6rem + var(--safe-bottom));
+  max-height: calc(100dvh - 10rem - var(--safe-bottom));
 }
 
 .settings-group + .settings-group,
@@ -2109,7 +2117,7 @@ select {
   height: auto;
   max-height: none;
   margin: 0;
-  padding: 0;
+  padding: 0 0 var(--safe-bottom) var(--safe-left);
   border: 0;
   border-right: 1px solid var(--rule);
   overflow: hidden;
@@ -2131,7 +2139,7 @@ select {
   align-items: center;
   justify-content: space-between;
   height: var(--topbar);
-  padding: 0 0.75rem 0 1.25rem;
+  padding: var(--safe-top) 0.75rem 0 1.25rem;
   border-bottom: 1px solid var(--rule);
 }
 
@@ -2192,9 +2200,9 @@ li:not(.toc-matter) + .toc-matter {
 }
 
 .book-search {
-  width: min(42rem, calc(100vw - 2rem));
+  width: min(42rem, calc(100vw - 2rem - var(--safe-left) - var(--safe-right)));
   max-width: none;
-  height: min(42rem, calc(100dvh - 2rem));
+  height: min(42rem, calc(100dvh - 2rem - var(--safe-top) - var(--safe-bottom)));
   max-height: none;
   padding: 0;
   border: 1px solid var(--rule);
@@ -2218,7 +2226,7 @@ li:not(.toc-matter) + .toc-matter {
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  min-height: var(--topbar);
+  min-height: calc(var(--topbar) - var(--safe-top));
   padding: 0 0.75rem 0 1.25rem;
   border-bottom: 1px solid var(--rule);
 }
@@ -2322,9 +2330,9 @@ li:not(.toc-matter) + .toc-matter {
 }
 
 .notebook {
-  width: min(49rem, calc(100vw - 1.5rem));
+  width: min(49rem, calc(100vw - 1.5rem - var(--safe-left) - var(--safe-right)));
   max-width: none;
-  height: min(48rem, calc(100dvh - 1.5rem));
+  height: min(48rem, calc(100dvh - 1.5rem - var(--safe-top) - var(--safe-bottom)));
   max-height: none;
   padding: 0;
   border: 1px solid var(--rule);
@@ -2337,7 +2345,7 @@ li:not(.toc-matter) + .toc-matter {
 .notebook[open] { display: flex; flex-direction: column; }
 .notebook::backdrop { background: rgb(0 0 0 / 0.35); }
 .notebook__head, .notebook__tools, .notebook__list-head, .notebook__editor-head, .notebook__editor-actions { display: flex; align-items: center; gap: 0.5rem; }
-.notebook__head { justify-content: space-between; min-height: var(--topbar); padding: 0.5rem 0.75rem 0.5rem 1.25rem; border-bottom: 1px solid var(--rule); }
+.notebook__head { justify-content: space-between; min-height: calc(var(--topbar) - var(--safe-top)); padding: 0.5rem 0.75rem 0.5rem 1.25rem; border-bottom: 1px solid var(--rule); }
 .notebook__head h2 { font-size: 1rem; font-weight: 600; }
 .notebook__head p { color: var(--ink-soft); font-size: 0.8125rem; overflow-wrap: anywhere; }
 .notebook__head .icon-button, .notebook__editor .icon-button { width: 2.75rem; height: 2.75rem; }
@@ -2418,7 +2426,7 @@ li:not(.toc-matter) + .toc-matter {
   .notebook-note__back { display: none; }
 }
 @media (max-width: 30rem) {
-  .notebook { width: 100vw; height: 100dvh; border-radius: 0; }
+  .notebook { width: 100vw; height: 100dvh; padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); border-radius: 0; }
   .notebook__tools { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .notebook__search { grid-column: 1 / -1; }
   .notebook__chapter, .notebook__export { min-width: 0; width: 100%; }
@@ -2511,7 +2519,7 @@ li:not(.toc-matter) + .toc-matter {
    with the pointer at the top of the window, and whenever a control in it has focus or the Aa menu is open. */
 :root[data-layout="pages"] .topbar {
   position: fixed;
-  inset: 0 0 auto;
+  inset: 0 var(--safe-right) auto var(--safe-left);
   transition: transform 0.2s ease-out;
 }
 
@@ -2620,7 +2628,7 @@ li:not(.toc-matter) + .toc-matter {
   grid-template-columns: minmax(3rem, 1fr) minmax(0, 20rem) minmax(3rem, 1fr);
   align-items: center;
   gap: 1rem;
-  padding: 0.75rem max(1rem, calc((100vw - 48rem) / 2)) max(0.75rem, env(safe-area-inset-bottom));
+  padding: 0.75rem max(1rem, calc((100vw - 48rem) / 2), var(--safe-right)) max(0.75rem, var(--safe-bottom)) max(1rem, calc((100vw - 48rem) / 2), var(--safe-left));
   border-top: 1px solid var(--rule);
   background: var(--paper);
   pointer-events: auto;
@@ -2704,8 +2712,8 @@ li:not(.toc-matter) + .toc-matter {
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  min-height: 3.25rem;
-  padding: 0.375rem 1rem;
+  min-height: calc(3.25rem + var(--safe-top));
+  padding: calc(0.375rem + var(--safe-top)) 1rem 0.375rem;
   background: var(--paper);
 }
 
@@ -3771,7 +3779,7 @@ h5[data-block] {
 
   position: fixed;
   left: 50%;
-  bottom: 1.25rem;
+  bottom: calc(1.25rem + var(--safe-bottom));
   z-index: 25;
   display: grid;
   gap: 0.25rem;
@@ -3868,7 +3876,7 @@ h5[data-block] {
 .toast {
   position: fixed;
   left: 50%;
-  bottom: 1.25rem;
+  bottom: calc(1.25rem + var(--safe-bottom));
   z-index: 30;
   display: flex;
   align-items: center;
@@ -3887,7 +3895,7 @@ h5[data-block] {
 }
 
 .reader:has(.listen-bar) .toast {
-  bottom: 8.5rem;
+  bottom: calc(8.5rem + var(--safe-bottom));
 }
 
 .toast-undo {
@@ -4063,7 +4071,7 @@ h5[data-block] {
   min-height: 100vh;
   min-height: 100dvh;
   /* The heading sits at the same height on every step (tiles, code, a failure), so it never moves under the reader. */
-  padding: clamp(3rem, 16vh, 8rem) 1.5rem 4rem;
+  padding: calc(clamp(3rem, 16vh, 8rem) + var(--safe-top)) 1.5rem calc(4rem + var(--safe-bottom));
   text-align: center;
 }
 
@@ -4619,7 +4627,7 @@ h5[data-block] {
   /* Wide enough for a profile's five buttons to share a line with room to spare, the longest label and a long name included. */
   max-width: 56rem;
   margin: 0 auto;
-  padding: 3rem 1.5rem 6rem;
+  padding: calc(3rem + var(--safe-top)) 1.5rem 6rem;
 }
 
 .admin h1 {
@@ -5311,6 +5319,14 @@ h5[data-block] {
   column-gap: 0.625rem;
   align-items: start;
   cursor: pointer;
+}
+
+/* Touch screens: a short note still leaves the row the 44px floor. */
+@media (pointer: coarse) {
+  .helper-pick {
+    min-height: 2.75rem;
+    align-content: center;
+  }
 }
 
 .helper-pick input {
@@ -6229,7 +6245,7 @@ p[data-block] + .block-translation:is(:lang(ar), :lang(ur)) {
 
 @media (max-width: 40rem) {
   :root {
-    --topbar: 6.5rem;
+    --topbar: calc(6.5rem + var(--safe-top));
   }
 
   .library {
@@ -6254,7 +6270,7 @@ p[data-block] + .block-translation:is(:lang(ar), :lang(ur)) {
     grid-template-columns: auto auto minmax(0, 1fr);
     grid-template-rows: 2.75rem 2.75rem;
     gap: 0.25rem;
-    padding: 0.375rem 0.75rem;
+    padding: calc(0.375rem + var(--safe-top)) 0.75rem 0.375rem;
   }
 
   .topbar > .icon-button {

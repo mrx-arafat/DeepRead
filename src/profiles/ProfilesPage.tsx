@@ -6,6 +6,7 @@ import type { PublicProfile } from "../../shared/types.ts";
 import { api, ApiFailure } from "../api.ts";
 import { APP_NAME, useDocumentTitle } from "../pageTitle.ts";
 import { Avatar } from "./Avatar.tsx";
+import { badgeRepeatsName } from "./badgeText.ts";
 import { useSession } from "./session.tsx";
 import { Unreachable } from "./Startup.tsx";
 import { wrongCodeLine } from "./wrongCode.ts";
@@ -100,7 +101,11 @@ export function ProfilesPage() {
                   )}
                 </span>
                 <span className="profile-tile-name">{profile.name}</span>
-                {profile.badge && <span className="profile-tile-mark">{profile.badge}</span>}
+                {profile.badge && (
+                  <span className="profile-tile-mark" aria-hidden={badgeRepeatsName(profile.name, profile.badge) || undefined}>
+                    {profile.badge}
+                  </span>
+                )}
               </button>
             </li>
           ))}

@@ -371,6 +371,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+.upload-nowrap {
+  white-space: nowrap;
+}
+
 /* Three steps, each with its own bar, widest where the wait is longest. */
 .upload-steps {
   display: grid;

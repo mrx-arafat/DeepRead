@@ -2,8 +2,15 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!-- viewport-fit=cover would draw the page under a phone's notch and home bar and switch on the --safe-* padding in
+         styles.css. Without it the browser keeps the page inside the safe area by itself, which cannot clip anything; add it
+         only after checking every screen on a notched phone, in landscape too. -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
+    <!-- The browser's bar takes the page's paper. These two answer for the first paint by the device's scheme;
+         src/followThemeColor.ts then keeps one of them on the reader's own theme (light, sepia or dark). -->
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#15171b" media="(prefers-color-scheme: dark)" />
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -18,6 +25,7 @@
   </head>
   <body>
     <div id="root"></div>
+    <script type="module" src="/src/followThemeColor.ts"></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

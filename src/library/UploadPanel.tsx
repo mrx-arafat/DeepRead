@@ -174,14 +174,15 @@ export function UploadPanel({ upload, onCancel, onOpen, onClose }: UploadPanelPr
           <BookTitle title={title} />
         </h2>
         <p className="upload-meta">
+          {/* The dot is glued to the word before it (no-break space) so a line never starts with one. */}
           {book?.author && (
             <>
               by {book.author}
-              <span aria-hidden> · </span>
+              <span aria-hidden>{"\u00a0\u00b7"}</span>{" "}
             </>
           )}
-          {formatBytes(upload.size)} PDF
-          <span aria-hidden> · </span>
+          <span className="upload-nowrap">{formatBytes(upload.size)} PDF</span>
+          <span aria-hidden>{"\u00a0\u00b7"}</span>{" "}
           <span className="upload-clock">{clock(elapsed)}</span>
         </p>
 

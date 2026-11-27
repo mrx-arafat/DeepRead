@@ -39,7 +39,9 @@ export function AppearanceMenu(): ReactElement {
         <legend className="visually-hidden">Color theme</legend>
         {themes.map(({ value, label, Icon: ThemeIcon }) => (
           <label key={value}>
-            <input type="radio" name="dashboard-theme" value={value} checked={theme === value} onChange={() => setPrefs({ theme: value })} />
+            <input type="radio" name="dashboard-theme" value={value} checked={theme === value} onChange={() => setPrefs({ theme: value })}
+              // A tap or click is the choice made: fold the menu in. Arrow keys also select, so they keep it open to try the others.
+              onClick={event => { if (event.detail > 0 && root.current) { root.current.open = false; root.current.querySelector("summary")?.focus(); } }} />
             <ThemeIcon size={17} aria-hidden /><span>{label}</span>
             {theme === value && <Check size={16} aria-hidden />}
           </label>

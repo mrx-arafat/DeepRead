@@ -516,10 +516,12 @@ export function ReaderPage({ bookId, chapterId }: Props) {
         </button>
         {/* The page's one h1: the book. Chapter titles are h2; the chapter named here is for the eye alone.
             On a phone the book and the chapter take a line each, so the dot between them is for wider screens. */}
-        <h1 className="topbar-title" title={[book?.title, currentTitle].filter(Boolean).join(" · ")}>
-          <span className="topbar-book">{book?.title ?? ""}</span>
+        {/* The hover title sits on the spans, not the h1: on the h1 it becomes the accessible description, and a screen
+            reader would say the chapter a second time. */}
+        <h1 className="topbar-title">
+          <span className="topbar-book" title={[book?.title, currentTitle].filter(Boolean).join(" · ")}>{book?.title ?? ""}</span>
           {currentTitle && (
-            <span className="topbar-chapter" aria-hidden>
+            <span className="topbar-chapter" aria-hidden title={[book?.title, currentTitle].filter(Boolean).join(" · ")}>
               <span className="topbar-dot"> {"\u00b7"} </span>
               {currentTitle}
             </span>
