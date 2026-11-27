@@ -736,7 +736,7 @@ What is not covered: anyone who can run DeepRead on this computer, or who can re
 Encryption keeps your books private; it does not stop someone who can write to your bucket from putting in a plain file of their own, or an older copy of a file, which DeepRead would read as it finds it.
 The one file it protects against that is `profiles.json`, the list of profiles and their code hashes: once DeepRead has seen it encrypted (it notes that in `profiles-encrypted` in the data folder on this computer) it refuses an unencrypted one, so a plain copy with a code someone knows cannot be put in its place.
 So give the R2 token that DeepRead uses to nobody else, and make a token for any other tool read-only.
-The Claude Code and Codex helpers that DeepRead starts do not receive the key, your R2 secrets, the API key or the admin code.
+The Claude Code and Codex helpers that DeepRead starts do not receive the key, your R2 secrets, the API key, the voice box's token or the admin code.
 A few small files stay as plain text in the `data` folder: `openrouter.json` (the API key, readable only by you), `openrouter-usage.json`, `locks.json`, `settings.json`, `translate-cache.json`, `session-secret`, `remote-key` and `codex-home/`, and `tmp/` while a PDF is being read.
 
 Two things to know before you turn it on:

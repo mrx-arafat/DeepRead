@@ -20,6 +20,7 @@ const MESSAGES: Partial<Record<PdfParseErrorCode, string>> = {
     "The words in this PDF are scrambled, so DeepRead cannot read it. Use another copy of the book, or run this one through a text-recognition tool first.",
   invalid_pdf: "This PDF looks damaged. Try downloading or exporting it again.",
   timeout: "This book took too long to read, so DeepRead stopped. Try again, or add a smaller copy of the book.",
+  out_of_memory: "This book needs more memory to read than DeepRead allows, so it stopped. Add a smaller copy of the book.",
   not_found: "DeepRead could not open the file it received. Choose the PDF again and try once more.",
 };
 

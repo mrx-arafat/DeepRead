@@ -1,6 +1,6 @@
 import type { ParsedBook } from "../../shared/types.ts";
 
-export type PdfParseErrorCode = "not_found" | "invalid_pdf" | "encrypted" | "scanned" | "garbled" | "empty" | "timeout";
+export type PdfParseErrorCode = "not_found" | "invalid_pdf" | "encrypted" | "scanned" | "garbled" | "empty" | "timeout" | "out_of_memory";
 
 export class PdfParseError extends Error {
   code: PdfParseErrorCode;
@@ -14,6 +14,8 @@ export type ParseOptions = {
   pageTimeoutMs?: number;
   totalTimeoutMs?: number;
   hardTimeoutMs?: number;
+  /** parsePdfIsolated only: the worker's JavaScript heap limit in MB (1024 unless said). */
+  maxHeapMb?: number;
   images?: boolean;
   ocr?: boolean;
   ocrLanguage?: string;

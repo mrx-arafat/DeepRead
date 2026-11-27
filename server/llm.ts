@@ -176,6 +176,10 @@ const SECRET_SETTINGS = [
   "OPENROUTER_API_KEY",
   "ADMIN_PASSKEY",
   "DEEPREAD_REMOTE_KEY",
+  "DEEPREAD_VOICE_TOKEN",
+  // The voice box's own (server/voice-box.ts), set when it runs from the same settings as DeepRead.
+  "VOICE_TOKEN",
+  "VOICE_TLS_KEY",
 ];
 
 /** The environment an AI helper starts with: DeepRead's, less its secrets. */

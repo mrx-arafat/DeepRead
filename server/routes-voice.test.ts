@@ -20,7 +20,22 @@ const book: ParsedBook = {
   author: "Joseph Conrad",
   pageCount: 2,
   warnings: [],
-  chapters: [{ id: "c1", title: "I", startPage: 1, endPage: 2, blocks: [{ id: "c1-b1", type: "paragraph", text: "The Nellie, a cruising yawl, swung to her anchor.", page: 1 }] }],
+  chapters: [
+    {
+      id: "c1",
+      title: "The Thames",
+      startPage: 1,
+      endPage: 2,
+      blocks: [
+        { id: "c1-b1", type: "paragraph", text: "The Nellie, a cruising yawl, swung to her anchor.", page: 1 },
+        { id: "c1-b2", type: "paragraph", text: "The Nellie swung to her anchor. The sea-reach of the Thames.", page: 1 },
+        { id: "c1-b3", type: "paragraph", text: "The flood had made, the wind was nearly calm—and being bound down the river, we waited.", page: 2 },
+        { id: "c1-b4", type: "paragraph", text: 'He said: "... " and was silent.', page: 2 },
+      ],
+    },
+    // Enough sentences of their own to run past what one reader may have made at once.
+    { id: "c2", title: "II", startPage: 2, endPage: 2, blocks: Array.from({ length: 61 }, (_, at) => ({ id: `c2-b${at}`, type: "paragraph" as const, text: `Sentence ${at} of the river.`, page: 2 })) },
+  ],
 };
 
 const fakeParsePdf: ParsePdf = async (path) => JSON.parse((await readFile(path, "utf8")).split("\n")[1] ?? "") as ParsedBook;
@@ -129,6 +144,42 @@ describe("the natural voice from the server", () => {
     expect((await speak(id, { text: "Hello.", speed: 3 })).status).toBe(400);
     expect((await speak(id, { text: "Hello." })).status).toBe(400);
     expect(asked).toEqual([]);
+  });
+
+  it("should read only the book's own text, as the reader sends it, and nothing else", async () => {
+    const id = await addBook();
+    // Anything else is refused before the voice box is asked: it is no reader of other text, and clips fill the owner's space.
+    for (const text of ["Buy cheap watches now.", "The Nellie swung to the moon.", "to her anchor. The Nellie swung", "he Nellie", "x", "!!!"]) {
+      const refused = await speak(id, { text, speed: 1 });
+      expect(refused.status).toBe(422);
+      expect(((await refused.json()) as ApiError).error).toBe("not_in_book");
+    }
+    expect(asked).toEqual([]);
+
+    // What the reader sends (src/reader/useListen.ts): a sentence, its joining dash said as a comma (voicing.ts), the
+    // rest of one from a word after a pause, and a chapter's title, read before its text.
+    const sent = [
+      "The flood had made, the wind was nearly calm, and being bound down the river, we waited.",
+      "being bound down the river, we waited.",
+      "The sea-reach of the Thames.",
+      "The Thames",
+      // A sentence with no words in it, as the segmenter cuts some quotations.
+      '"...',
+    ];
+    for (const text of sent) expect((await speak(id, { text, speed: 1 })).status).toBe(200);
+    expect(asked.map((one) => one.text)).toEqual(sent);
+  });
+
+  it("should make only so many new sentences for one reader at a time, and still send the ones already made", async () => {
+    const id = await addBook();
+    for (let at = 0; at < 60; at++) expect((await speak(id, { text: `Sentence ${at} of the river.`, speed: 1 })).status).toBe(200);
+    const over = await speak(id, { text: "Sentence 60 of the river.", speed: 1 });
+    expect(over.status).toBe(429);
+    expect(((await over.json()) as ApiError).error).toBe("voice_busy");
+    expect(asked).toHaveLength(60);
+    // A sentence already made is sent as it is, without counting.
+    await vi.waitFor(async () => expect((await speak(id, { text: "Sentence 0 of the river.", speed: 1 })).status).toBe(200));
+    expect(asked).toHaveLength(60);
   });
 
   it("should not know the address on a server without a voice box", async () => {

@@ -1,6 +1,6 @@
 // Drives the real process handling in llm.ts against a fake `claude` / `codex` executable written to a temp dir,
 // so spawning, stdin, abort, timeout and the concurrency limit are exercised without the real CLIs or network.
-import { existsSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
 import { chmod, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -183,6 +183,25 @@ afterAll(() => {
   delete process.env.FAKE_FIXTURES;
 });
 
+/**
+ * Every setting the server reads whose name says it is a secret (a key, token, secret or passkey): read from the
+ * environment (env.NAME, env["NAME"]) or named in quotes, in any file of server/ but its tests. A setting added later,
+ * as the voice box's token was, is found here without anyone remembering to list it.
+ */
+function secretSettings(): string[] {
+  const root = import.meta.dirname;
+  const names = new Set<string>();
+  for (const file of readdirSync(root, { recursive: true, encoding: "utf8" })) {
+    if (!/\.(ts|mjs)$/.test(file) || file.endsWith(".test.ts")) continue;
+    const source = readFileSync(join(root, file), "utf8");
+    for (const match of source.matchAll(/\benv(?:\.([A-Z][A-Z0-9_]*)|\[["']([A-Z][A-Z0-9_]*)["']\])|["']([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)["']/g)) {
+      names.add((match[1] ?? match[2] ?? match[3])!);
+    }
+  }
+  const secret = new Set(["KEY", "TOKEN", "SECRET", "PASSKEY", "PASSWORD"]);
+  return [...names].filter((name) => name.split("_").some((part) => secret.has(part))).sort();
+}
+
 describe("createClaudeLlm", () => {
   let workDir: string;
   let fakeBin: string;
@@ -244,14 +263,11 @@ describe("createClaudeLlm", () => {
   });
 
   it("should keep DeepRead's own secrets out of the environment of both AI helpers", async () => {
-    const secrets = [
-      "DEEPREAD_ENCRYPTION_KEY",
-      "DEEPREAD_R2_ACCESS_KEY_ID",
-      "DEEPREAD_R2_SECRET_ACCESS_KEY",
-      "OPENROUTER_API_KEY",
-      "ADMIN_PASSKEY",
-      "DEEPREAD_REMOTE_KEY",
-    ];
+    const secrets = secretSettings();
+    // The scan is what finds a new one; these it must at least find.
+    expect(secrets).toEqual(
+      expect.arrayContaining(["DEEPREAD_ENCRYPTION_KEY", "DEEPREAD_R2_SECRET_ACCESS_KEY", "OPENROUTER_API_KEY", "ADMIN_PASSKEY", "DEEPREAD_REMOTE_KEY", "DEEPREAD_VOICE_TOKEN"]),
+    );
     for (const name of secrets) vi.stubEnv(name, "fake-secret");
     const ask = request(`echo present=${secrets.join(",")},FAKE_FIXTURES\n`);
     const claude = JSON.parse(await completeText(createClaudeLlm({ bin: fakeBin }), ask));

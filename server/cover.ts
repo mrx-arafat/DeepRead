@@ -199,7 +199,8 @@ export function renderCover(pdfPath: string, timeoutMs = TIMEOUT_MS): Promise<Co
     let settled = false;
     let worker: Worker;
     try {
-      worker = new Worker(new URL(import.meta.url), { workerData: { deepreadCover: pdfPath } });
+      // Bounded like a source page's drawer (source-page.ts): it draws one page, and a PDF that makes it need more is not a cover.
+      worker = new Worker(new URL(import.meta.url), { workerData: { deepreadCover: pdfPath }, resourceLimits: { maxOldGenerationSizeMb: 256 } });
     } catch (error) {
       console.warn(`no cover for ${pdfPath}: could not start the worker`, error);
       resolve(null);

@@ -4,10 +4,13 @@
 import { createHash } from "node:crypto";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import type { Chapter, ParsedBook } from "../shared/types.ts";
 import type { AppEnv } from "./app-env.ts";
 import type { Accounts } from "./deps.ts";
 import { apiError, bookNotFound, invalidBody, invalidId, readJsonObject } from "./http.ts";
 import { bookHome } from "./routes-translation.ts";
+import { createRateLimit } from "./rate-limit.ts";
+import type { RateWindow } from "./rate-limit.ts";
 import { isReadableBookId } from "./shares.ts";
 import { VoiceUnavailable } from "./voice.ts";
 import type { Voice } from "./voice.ts";
@@ -18,11 +21,54 @@ const VOICE = "kokoro-82m/af_heart/1";
 const MAX_TEXT = 1200;
 const BODY_HELP = 'send JSON like {"text": "A sentence of the book.", "speed": 1}, with speed from 0.5 to 2.';
 
+/**
+ * How many new clips one reader may have made: a reader listening at twice the speed to short sentences, and pressing
+ * Next, stays well inside both. Past them their device's voice reads for a minute (src/reader/natural.ts). Clips already
+ * kept are not counted. Each clip is kept in the book owner's space, so this is also how fast a reader a book is shared
+ * with could fill it.
+ */
+export const VOICE_LIMITS: RateWindow[] = [
+  { limit: 60, windowMs: 60_000 },
+  { limit: 1200, windowMs: 60 * 60_000 },
+];
+
 /** The name a clip is kept under: the same sentence at the same speed is the same clip for every reader of the book. */
 const clipKey = (text: string, speed: number): string => createHash("sha256").update(`${VOICE}\n${speed}\n${text}`).digest("hex");
 
+/**
+ * Text as it is compared with the book: letters, marks and digits only, one space between their runs. The reader sends a
+ * sentence of a block as the voice should say it, a joining dash turned into a comma (src/reader/voicing.ts) and maybe
+ * from a word in the middle (after a pause), so punctuation and spacing are not compared, only the words.
+ */
+const comparable = (text: string): string => text.normalize("NFKC").replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
+
+// A chapter's title and blocks as compared, each apart from the next: library.ts never changes a parsed chapter it has
+// loaded, so this is made once and goes when the book does.
+const chapterTexts = new WeakMap<Chapter, string>();
+
+/**
+ * Whether `text` is whole words of the book, one after another as they are there: in a chapter's title (read before its
+ * text) or in one of its blocks. A sentence starts and ends at a word, and is read again from a word, never inside one.
+ */
+function inBook(book: ParsedBook, text: string): boolean {
+  const wanted = ` ${comparable(text)} `;
+  // A "sentence" with no words ("... ", a line of dots) is looked for as it is.
+  if (!wanted.trim()) return book.chapters.some((chapter) => chapter.title.includes(text) || chapter.blocks.some((block) => block.text.includes(text)));
+  return book.chapters.some((chapter) => {
+    let texts = chapterTexts.get(chapter);
+    if (texts === undefined) {
+      // "|" is never in compared text, so a match cannot run from one block into the next.
+      texts = ` ${[chapter.title, ...chapter.blocks.map((block) => block.text)].map(comparable).join(" | ")} `;
+      chapterTexts.set(chapter, texts);
+    }
+    return texts.includes(wanted);
+  });
+}
+
 export function voiceRoutes(deps: { voice?: Voice; accounts?: Accounts }): Hono<AppEnv> {
   const { voice, accounts } = deps;
+  // By who is signed in (the admin when viewing as someone), or everyone together on a server without profiles.
+  const madeBy = createRateLimit(VOICE_LIMITS);
   const routes = new Hono<AppEnv>();
   const jsonLimit = bodyLimit({ maxSize: 8 * 1024, onError: (c) => invalidBody(c, "the body is too large.") });
   // By library, then book and clip: two readers reaching the same sentence at once share one making of it.
@@ -41,7 +87,10 @@ export function voiceRoutes(deps: { voice?: Voice; accounts?: Accounts }): Hono<
     const speed = typeof body?.speed === "number" ? Math.round(body.speed * 100) / 100 : Number.NaN;
     if (!text || text.length > MAX_TEXT || !(speed >= 0.5 && speed <= 2)) return invalidBody(c, BODY_HELP);
     // Through the reader's shelf, like the chapter itself: a book that is not on it, or a share that has ended, is not found.
-    if (!(await c.var.library.book(id))) return bookNotFound(c);
+    const book = await c.var.library.book(id);
+    if (!book) return bookNotFound(c);
+    // Only the book's own words are read: the voice box reads nothing else for anyone, and the clips fill the owner's space.
+    if (!inBook(book, text)) return apiError(c, 422, "not_in_book", "Only the book's own text is read aloud.");
 
     // Kept with the book in its owner's library, so a shared book is read aloud once for the owner and everyone it is shared with.
     const home = bookHome(c, accounts, id);
@@ -55,6 +104,10 @@ export function voiceRoutes(deps: { voice?: Voice; accounts?: Accounts }): Hono<
     const name = `${home.bookId}\n${key}`;
     let clip = inLibrary.get(name);
     if (!clip) {
+      if (!madeBy.take(c.var.session?.actor.id ?? "", Date.now())) {
+        c.header("Retry-After", "60");
+        return apiError(c, 429, "voice_busy", "Too many sentences read aloud just now. Your device's voice reads for a minute.");
+      }
       const asked = voice.clip(text, speed);
       clip = asked;
       inLibrary.set(name, asked);

@@ -380,6 +380,7 @@ That uses the helper like any other question does, and with the API Model each q
 A batch of paragraphs (about 4,000 characters, or about 1,500 for the first batch of a chapter) is one, and a second question for paragraphs that failed the checks is another.
 The first chapter translated in a book also makes the book's translator's notes, one or two more requests, once.
 The admin turns it on or off for readers on the admin page, under **Chapter translation**, and chooses whether the helper, the free services, or the helper with the services behind it (Automatic, the default) translate.
+Kept translations count towards the books' storage limit, in the book owner's space also when a reader the book is shared with asks for them; when the books are full, the reader still sees the translation, but it is not kept and is made again next time.
 
 ### A voice box for the natural voice
 
@@ -439,6 +440,9 @@ Since it is only a little faster than speech, the reader asks for the next three
 When the voice box is busy or cannot be reached, readers hear their device's built-in voice for that sentence and DeepRead tries the voice box again a minute later.
 After updating DeepRead, copy `server/voice-box.ts` and `shared/speech-audio.ts` to the voice box again, rebuild the image and start a new container the same way.
 The kept sentences count towards the books' storage limit and go when the book does.
+The voice box reads only the book's own text: a sentence that is not in the book is refused, so a reader cannot use it for anything else.
+Each reader can have at most 60 new sentences made a minute and 1,200 an hour (sentences already kept do not count); past that, their device's voice reads for a minute.
+A shared book's sentences are kept in its owner's space, so these limits also bound how fast a reader it is shared with can fill it.
 
 ## 9. Backups
 
@@ -556,6 +560,9 @@ Each layer has its own size limit, and the smallest one wins:
 | Cloudflare free plan | 100 MB per upload | `413` from Cloudflare |
 | DeepRead | 300 MB per PDF | "This PDF is larger than 300 MB." |
 | `DEEPREAD_STORAGE_LIMIT` | what you set | DeepRead says the library is full |
+
+DeepRead also takes in one upload at a time, for every reader together: each one holds its PDF in memory and starts a parser of its own (whose memory is capped at 1 GB; a 1,400-page book needs under 100 MB), so several at once could run a small server out of memory.
+Up to four more wait their turn, each for up to two minutes; past that, an upload is answered "DeepRead is busy reading other books just now. Try again in a minute."
 
 </details>
 

@@ -30,6 +30,7 @@ import {
 import { LibraryClosedError, StorageFullError } from "./library.ts";
 import type { StoredPdf } from "./library.ts";
 import { ParseError } from "./parser/errors.ts";
+import { createParseGate, releaseWhenDone } from "./parse-gate.ts";
 import { isReadableBookId, parseSharedBookId } from "./shares.ts";
 import { titleFromFileName } from "./upload-name.ts";
 import { createFigureVariants, figureWidth } from "./figure-variants.ts";
@@ -267,6 +268,8 @@ export async function sendJsonBody(c: Context, body: JsonBody): Promise<Response
 /** The books of whoever is reading: every route works on c.var.library. */
 export function booksRoutes(deps: { parsePdf: ParsePdf; renderCover: RenderCover; variant?: FigureVariants }): Hono<AppEnv> {
   const variant = deps.variant ?? createFigureVariants();
+  // Shared by every reader of this server: uploads are taken in one at a time (parse-gate.ts).
+  const parseGate = createParseGate();
   const { parsePdf, renderCover } = deps;
   const routes = new Hono<AppEnv>();
 
@@ -279,64 +282,83 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; renderCover: RenderCover
       onError: (c) => apiError(c, 413, "too_large", "This PDF is larger than 300 MB. Try a smaller file."),
     }),
     async (c) => {
-      const { library } = c.var;
-      // SHORTCUT: Hono parses the multipart body in memory (bounded by the 300 MB cap); move to a streaming parser if uploads that large become routine.
-      let form: Record<string, unknown>;
+      // Before the body is read: an upload waiting its turn is not held in memory, and one turned away never is.
+      const release = await parseGate.enter();
+      if (!release) {
+        c.header("Retry-After", "60");
+        return apiError(c, 503, "busy", "DeepRead is busy reading other books just now. Try again in a minute.");
+      }
+      // The cover drawer may outlive a parse that failed: the turn is given back once both are done.
+      let drawing: Promise<unknown> = Promise.resolve();
       try {
-        form = await c.req.parseBody();
-      } catch {
-        return apiError(c, 400, "invalid_upload", "The upload could not be read. Choose the PDF again and retry.");
-      }
-      const file = form["file"];
-      if (!(file instanceof File)) {
-        return apiError(c, 400, "missing_file", "No file was attached. Choose a PDF and try again.");
-      }
-      if (file.size > MAX_UPLOAD_BYTES) {
-        return apiError(c, 413, "too_large", "This PDF is larger than 300 MB. Try a smaller file.");
-      }
-      // The name and declared type come from the browser; only the bytes say what the file is.
-      const head = Buffer.from(await file.slice(0, PDF_MAGIC.length).arrayBuffer()).toString("latin1");
-      if (head !== PDF_MAGIC) {
-        return apiError(c, 415, "not_pdf", "That file is not a PDF. Choose a file that ends in .pdf.");
-      }
-
-      const uploadPath = await library.newUploadPath(titleFromFileName(file.name));
-      try {
-        const sha256 = await saveUpload(file, uploadPath);
-
-        const existingId = await library.findBySha(sha256);
-        if (existingId) {
-          const existing = await library.detail(existingId);
-          if (existing) return c.json(existing, 200);
-        }
-        // Before parsing, which can take a minute for a long book: a library with no room says so at once.
-        await library.assertRoom(file.size);
-
-        // Drawn while the book is parsed, each in a thread of its own, so looking for the cover adds nothing to the wait.
-        // It never rejects, so a parse that fails can leave it to finish on its own.
-        const cover = renderCover(uploadPath);
-        let parsed: ParsedBook;
-        try {
-          parsed = await parsePdf(uploadPath);
-        } catch (error) {
-          if (error instanceof ParseError) return apiError(c, 422, error.kind, error.message);
-          console.error("PDF parsing failed unexpectedly:", error);
-          return apiError(c, 500, "parse_failed", "This PDF could not be read because of an unexpected problem. Try again, or use a different copy of the book.");
-        }
-
-        const { id, created } = await library.add({ uploadPath, sha256, parsed, cover: await cover });
-        const detail = await library.detail(id);
-        if (!detail) throw new Error(`book ${id} vanished right after it was added`);
-        return c.json(detail, created ? 201 : 200);
-      } catch (error) {
-        if (error instanceof StorageFullError) return storageFull(c, error);
-        throw error;
+        return await addUpload(c, (cover) => (drawing = cover));
       } finally {
-        // The upload is moved into the library on success; this removes what is left of it on every path.
-        await library.discardUpload(uploadPath);
+        // renderCover never rejects; a cover that never finishes still gives the turn back after a while.
+        releaseWhenDone(drawing, release);
       }
     },
   );
+
+  async function addUpload(c: Context<AppEnv>, drawn: (cover: Promise<unknown>) => void): Promise<Response> {
+    const { library } = c.var;
+    // SHORTCUT: Hono parses the multipart body in memory (bounded by the 300 MB cap, and by parse-gate.ts to one upload
+    // at a time); move to a streaming parser if uploads that large become routine.
+    let form: Record<string, unknown>;
+    try {
+      form = await c.req.parseBody();
+    } catch {
+      return apiError(c, 400, "invalid_upload", "The upload could not be read. Choose the PDF again and retry.");
+    }
+    const file = form["file"];
+    if (!(file instanceof File)) {
+      return apiError(c, 400, "missing_file", "No file was attached. Choose a PDF and try again.");
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      return apiError(c, 413, "too_large", "This PDF is larger than 300 MB. Try a smaller file.");
+    }
+    // The name and declared type come from the browser; only the bytes say what the file is.
+    const head = Buffer.from(await file.slice(0, PDF_MAGIC.length).arrayBuffer()).toString("latin1");
+    if (head !== PDF_MAGIC) {
+      return apiError(c, 415, "not_pdf", "That file is not a PDF. Choose a file that ends in .pdf.");
+    }
+
+    const uploadPath = await library.newUploadPath(titleFromFileName(file.name));
+    try {
+      const sha256 = await saveUpload(file, uploadPath);
+
+      const existingId = await library.findBySha(sha256);
+      if (existingId) {
+        const existing = await library.detail(existingId);
+        if (existing) return c.json(existing, 200);
+      }
+      // Before parsing, which can take a minute for a long book: a library with no room says so at once.
+      await library.assertRoom(file.size);
+
+      // Drawn while the book is parsed, each in a thread of its own, so looking for the cover adds nothing to the wait.
+      // It never rejects, so a parse that fails can leave it to finish on its own.
+      const cover = renderCover(uploadPath);
+      drawn(cover);
+      let parsed: ParsedBook;
+      try {
+        parsed = await parsePdf(uploadPath);
+      } catch (error) {
+        if (error instanceof ParseError) return apiError(c, 422, error.kind, error.message);
+        console.error("PDF parsing failed unexpectedly:", error);
+        return apiError(c, 500, "parse_failed", "This PDF could not be read because of an unexpected problem. Try again, or use a different copy of the book.");
+      }
+
+      const { id, created } = await library.add({ uploadPath, sha256, parsed, cover: await cover });
+      const detail = await library.detail(id);
+      if (!detail) throw new Error(`book ${id} vanished right after it was added`);
+      return c.json(detail, created ? 201 : 200);
+    } catch (error) {
+      if (error instanceof StorageFullError) return storageFull(c, error);
+      throw error;
+    } finally {
+      // The upload is moved into the library on success; this removes what is left of it on every path.
+      await library.discardUpload(uploadPath);
+    }
+  }
 
   routes.get("/:id", async (c) => {
     const { library } = c.var;

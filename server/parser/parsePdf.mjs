@@ -19,7 +19,7 @@ import { drawPageVisuals, ocrRunnerForOneParse } from "./pdfVisuals.mjs";
  * @typedef {import("../../shared/types.ts").Block} Block
  * @typedef {{ id: string, title: string, kind: "front" | "body" | "back", startPage: number, endPage: number, blocks: Block[] }} Chapter
  * @typedef {{ title: string, author: string | null, pageCount: number, chapters: Chapter[], warnings: string[] }} Book
- * @typedef {"not_found" | "invalid_pdf" | "encrypted" | "scanned" | "garbled" | "empty" | "timeout"} ParseErrorCode
+ * @typedef {"not_found" | "invalid_pdf" | "encrypted" | "scanned" | "garbled" | "empty" | "timeout" | "out_of_memory"} ParseErrorCode
  * @typedef {{
  *   useOutline?: boolean,        // default true; false forces heading/page-range fallback (testing)
  *   openTimeoutMs?: number,      // getDocument()
@@ -31,6 +31,7 @@ import { drawPageVisuals, ocrRunnerForOneParse } from "./pdfVisuals.mjs";
  *   ocrLanguage?: string,       // default DEEPREAD_OCR_LANG or eng
  *   ocrTimeoutMs?: number,      // each local OCR call, also bounded by page/total budgets
  *   hardTimeoutMs?: number,      // parsePdfIsolated only: worker is terminated after this
+ *   maxHeapMb?: number,          // parsePdfIsolated only: the worker's JavaScript heap limit
  * }} ParseOptions
  */
 
@@ -44,6 +45,10 @@ const DEFAULTS = {
   pageTimeoutMs: 10_000,
   totalTimeoutMs: 240_000,
   hardTimeoutMs: 300_000,
+  // The worker's heap: a few uploads parsing at once must not take the server's memory with them. A 1,400-page book
+  // (and a 400-page one with 160 figures) parsed in under 100 MB; one that needs more than this fails with "out_of_memory"
+  // instead of taking the whole server down.
+  maxHeapMb: 1024,
 };
 
 export class PdfParseError extends Error {
@@ -1869,7 +1874,10 @@ export function parsePdfIsolated(filePath, options = {}) {
   const o = { ...DEFAULTS, ...options };
   return new Promise((resolve, reject) => {
     let settled = false;
-    const worker = new Worker(new URL(import.meta.url), { workerData: { deepreadParse: true, filePath, options: o } });
+    const worker = new Worker(new URL(import.meta.url), {
+      workerData: { deepreadParse: true, filePath, options: o },
+      resourceLimits: { maxOldGenerationSizeMb: o.maxHeapMb },
+    });
     const done = (fn, v) => {
       if (settled) return;
       settled = true;
@@ -1879,7 +1887,14 @@ export function parsePdfIsolated(filePath, options = {}) {
     };
     const timer = setTimeout(() => done(reject, new PdfParseError("timeout", `Parsing did not finish within ${o.hardTimeoutMs} ms.`)), o.hardTimeoutMs);
     worker.once("message", (m) => (m.ok ? done(resolve, m.book) : done(reject, new PdfParseError(m.error.error, m.error.message))));
-    worker.once("error", (e) => done(reject, new PdfParseError("invalid_pdf", `Parser crashed: ${e.message}`)));
+    worker.once("error", (e) =>
+      done(
+        reject,
+        e?.code === "ERR_WORKER_OUT_OF_MEMORY"
+          ? new PdfParseError("out_of_memory", `Parsing needed more than ${o.maxHeapMb} MB of memory.`)
+          : new PdfParseError("invalid_pdf", `Parser crashed: ${e.message}`),
+      ),
+    );
     worker.once("exit", (code) => done(reject, new PdfParseError("invalid_pdf", `Parser exited unexpectedly (code ${code}).`)));
   });
 }

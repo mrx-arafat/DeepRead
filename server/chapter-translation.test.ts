@@ -194,6 +194,20 @@ describe("createChapterTranslator", () => {
     expect(translated.blocks.code).toContain("return value;");
   });
 
+  it("should keep a translation only while the books have room for it, as a reader a book is shared with may be translating", async () => {
+    const { used } = await library.usage();
+    // DeepRead starting again with a little room left: a chapter's file that grows past it is not kept, nor counted.
+    const full = createLibrary(dataDir, { limit: used + 2_000 });
+    await full.writeTranslation(bookId, "bn", "c1", { blocks: { "c1-b1": { text: "x".repeat(500) } } });
+    expect(await full.readTranslation(bookId, "bn", "c1")).not.toBeNull();
+    await full.writeTranslation(bookId, "bn", "c1", { blocks: { "c1-b1": { text: "x".repeat(5_000) } } });
+    expect((await full.usage()).used).toBeLessThanOrEqual(used + 2_000);
+    // What was kept before stays, and a batch that fits in what is left is still kept over it.
+    expect(await full.readTranslation(bookId, "bn", "c1")).toEqual({ blocks: { "c1-b1": { text: "x".repeat(500) } } });
+    await full.writeTranslation(bookId, "bn", "c1", { blocks: { "c1-b1": { text: "x".repeat(1_500) } } });
+    expect(await full.readTranslation(bookId, "bn", "c1")).toEqual({ blocks: { "c1-b1": { text: "x".repeat(1_500) } } });
+  });
+
   it("should make a block again whose kept translation is blank, never count it as translated", async () => {
     const { fetchImpl, calls } = services();
     const source = createHash("sha256").update("Appearance and reality.").digest("hex").slice(0, 16);

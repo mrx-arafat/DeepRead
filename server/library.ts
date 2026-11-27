@@ -989,10 +989,17 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
       try {
         await serialized(id, async () => {
           // If the book was removed while its chapter was translating, the translation must not bring part of it back.
-          if (await exists(id)) await store.write(translationOf(id, lang, chapterId), JSON.stringify(value));
+          if (!(await exists(id))) return;
+          const key = translationOf(id, lang, chapterId);
+          const json = JSON.stringify(value);
+          // Translations count as the book's space, like its clips: a reader a book is shared with must not take its
+          // owner past their limit. Each batch rewrites the chapter's file a little longer, so only what it adds counts.
+          if (limit !== null) await assertRoom(Buffer.byteLength(json) - ((await store.size(key)) ?? 0));
+          await store.write(key, json);
         });
       } catch (error) {
-        console.warn(`could not keep the translation of ${id}:`, error);
+        // When the books are full the reader still gets the translation; it is made again next time.
+        if (!(error instanceof StorageFullError)) console.warn(`could not keep the translation of ${id}:`, error);
       }
     },
 
