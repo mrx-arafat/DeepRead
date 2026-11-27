@@ -6,6 +6,7 @@ import { tierParams } from "../deviceTier.ts";
 import { nextInFlow, openingChapter, previousInFlow } from "./book.ts";
 import { cachedChapter, chapterCache, chapterKey, loadChapter } from "./chapterCache.ts";
 import { pinnedChapters } from "./mountRegistry.ts";
+import { resumeAt } from "./placeStore.ts";
 
 export type ChapterFlow = {
   /** The chapters on the page, in book order. */
@@ -176,7 +177,8 @@ export function useChapterFlow(bookId: string, chapterId: string | null, book: B
   // No chapter in the URL: continue where the reader stopped, or start at the beginning.
   useEffect(() => {
     if (chapterId || !book) return;
-    const target = book.progress?.chapterId ?? openingChapter(book.chapters)?.id;
+    // Where the reader stopped: the place kept on this device if the server never got it, else the server's.
+    const target = resumeAt(bookId, book.progress ?? null)?.place.chapterId ?? openingChapter(book.chapters)?.id;
     if (target) navigate(`/book/${bookId}/${target}`, { replace: true });
     else setError("This book has no chapters to read.");
   }, [book, bookId, chapterId, navigate]);

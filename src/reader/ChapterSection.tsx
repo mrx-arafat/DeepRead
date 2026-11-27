@@ -1,4 +1,4 @@
-import { memo, useMemo } from "react";
+import { memo, useMemo, useState } from "react";
 import { LANGUAGES, type BookDetail, type Chapter, type HighlightNote, type LangCode, type QuestionNote } from "../../shared/types.ts";
 import { chapterPosition, kindOf, minutes, readableBlocks } from "./book.ts";
 import { ChapterAid } from "./ChapterAid.tsx";
@@ -8,6 +8,7 @@ import type { SentPassage } from "./HandoffCard.tsx";
 import { titleId } from "./listenBlocks.ts";
 import { LookupTip } from "./LookupTip.tsx";
 import { OriginalPage } from "./OriginalPage.tsx";
+import { resumeAt } from "./placeStore.ts";
 import { useChapterTranslation } from "./useChapterTranslation.ts";
 import { useChapterTranslationEligibility } from "./useChapterTranslationEligibility.ts";
 
@@ -61,7 +62,11 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
     return { chars: readable.reduce((sum, block) => sum + block.text.length, 0), last: readable.at(-1)?.id };
   }, [blocks]);
   // The reader's saved place in this chapter, so its rows are on the page before the opening scroll looks for them.
-  const openAt = book.progress?.chapterId === chapter.id ? book.progress.blockId : undefined;
+  // Once, as the chapter opens: the place kept on this device when the server never got it, else the server's.
+  const [openAt] = useState(() => {
+    const place = resumeAt(book.id, book.progress ?? null)?.place;
+    return place?.chapterId === chapter.id ? place.blockId : undefined;
+  });
 
   return (
     <article ref={translationEligibility.ref} className="chapter" data-chapter={chapter.id} data-chars={text.chars} data-last-block={text.last} aria-labelledby={headingId}>

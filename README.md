@@ -1108,6 +1108,9 @@ Where the reader is comes from the line at the top of the window.
 `PUT /api/books/:id/progress` takes its chapter, block and character offset, and the server turns that into a percentage with `textFraction` ([`src/reader/book.ts`](src/reader/book.ts)): the characters above the line over the characters of the chapter, then the words of the earlier chapters plus that share of this one, over the words of the book's own text.
 The top bar and the library use the same functions, so they agree.
 The place is saved a second after the reader stops scrolling, and again as they leave the book or hide the tab, and the library waits for a save on its way before it lists the books.
+It is kept on the device first ([`src/reader/placeStore.ts`](src/reader/placeStore.ts)), before any request, and marked as not on the server until the server answers; a save that fails (a phone losing its network as the reader leaves) is sent again when the page comes back, when the network does, and on a timer that waits longer each time, one request per book at a time.
+A book opens at the newer of the two places: the one kept on the device when the server never got it, else the server's, which wins when another device saved a good while later.
+Nothing is saved while the opening is still looking for the text of the place it opens at, so a place is never replaced with the start of the book.
 
 Reading aloud goes through `speak` in [`src/reader/speech.ts`](src/reader/speech.ts), which uses the browser's voices, or the natural voice ([`src/reader/natural.ts`](src/reader/natural.ts)) once it is chosen and ready.
 The natural voice is Kokoro-82M run on the graphics card, in a worker of its own ([`src/reader/naturalWorker.ts`](src/reader/naturalWorker.ts)), so loading it and making a sentence never hold up the page.

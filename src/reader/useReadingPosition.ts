@@ -2,12 +2,12 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { useLocation } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
 import type { BookDetail, Chapter, ReadingProgress } from "../../shared/types.ts";
-import { api } from "../api.ts";
 import { tierParams } from "../deviceTier.ts";
 import { bookPercent, chapterMinutesLeft, indexAtLine } from "./book.ts";
 import { inPages, pageFrame } from "./paging.ts";
 import { blockText, rangeWithin } from "./domText.ts";
 import { blockElement, ensureMounted } from "./mountRegistry.ts";
+import { forgetPlace, resumeAt, retryPlace, savePlace } from "./placeStore.ts";
 
 type Position = {
   /** The chapter at the top of the window. */
@@ -39,6 +39,10 @@ export interface ReadingDetour {
 
 /** The chapter at the eye line, and the block there or next below it; no block once its text is behind the reader. */
 type Spot = { chapter: HTMLElement; block: HTMLElement | null; blocks: NodeListOf<HTMLElement> };
+
+/** How often, and how many times, the opening asks for the text of the place it opens at: about a second and a half. */
+const WAIT_MS = 30;
+const WAIT_TRIES = 50;
 
 /** Where the reader's eyes are: just under the top bar. */
 export const EYE_LINE = 96;
@@ -340,10 +344,20 @@ export function useReadingPosition(
   const opened = useRef<Chapter | null>(null);
   const inUrl = useRef(chapterId);
   const restored = useRef<{ place: Place; scrollY: number } | null>(null);
+  // The book is opening at a place whose text is not on the page yet: nothing is saved until it is (or the reader moves).
+  const awaiting = useRef(false);
+  const retryWait = useRef<number | undefined>(undefined);
   // Leaving the book, the effect below can save only what it last measured: its cleanup runs once the text is gone. A
   // layout effect's cleanup runs while the text is still on the page, so that is where the reader is read one last time.
   const unmounting = useRef<(() => void) | null>(null);
   useLayoutEffect(() => () => unmounting.current?.(), []);
+  useEffect(
+    () => () => {
+      awaiting.current = false;
+      window.clearTimeout(retryWait.current);
+    },
+    [],
+  );
 
   const finishReturn = useCallback((target: Place): boolean => {
     const element = restorePlace(target);
@@ -416,7 +430,7 @@ export function useReadingPosition(
     restored.current = null;
     saved.current = place;
     setDetourError(null);
-    void api.saveProgress(bookId, place.chapterId, place.blockId, place.offset).catch(() => {});
+    savePlace(bookId, place);
   }, [bookId]);
 
   // A layout effect: a measurement already waiting on a timer must see a chapter the reader just jumped to.
@@ -447,21 +461,55 @@ export function useReadingPosition(
     if (!book || !start || (opened.current === start && !detour)) return;
     opened.current = start;
     const kept = placeIn(history.state);
-    const progress = (kept?.chapterId === start.id ? kept : null) ?? saved.current ?? book.progress;
-    if (progress?.chapterId === start.id) ensureMounted(start.id, progress.blockId);
-    const element = progress?.chapterId === start.id && blockElement(progress.blockId);
-    // A reader who stayed at the chapter's heading is saved at the very start of its text: that reopens at the heading.
-    const atStart = element && !progress.offset && (element.dataset.charsBefore !== undefined
-      ? element.dataset.charsBefore === "0"
-      : element.closest("[data-chapter]")?.querySelector("[data-block]") === element);
-    if (element && !atStart) {
+    // The place kept on this device when the server never got it (the network failed as the reader left) is newer than
+    // the server's: the book opens there, and the server is sent it again.
+    const resume = resumeAt(bookId, book.progress ?? null);
+    if (resume?.fromDevice && resume.unsynced) retryPlace(bookId);
+    else if (resume) forgetPlace(bookId);
+    const progress = (kept?.chapterId === start.id ? kept : null) ?? saved.current ?? resume?.place ?? null;
+    const place = progress?.chapterId === start.id ? progress : null;
+    // Puts the reader on `place`: false while its text is not on the page yet.
+    const goTo = (): boolean => {
+      if (!place) {
+        window.scrollTo({ top: 0 });
+        return true;
+      }
+      ensureMounted(start.id, place.blockId);
+      const element = blockElement(place.blockId);
+      if (!element) return false;
+      // A reader who stayed at the chapter's heading is saved at the very start of its text: that reopens at the heading.
+      const atStart = !place.offset && (element.dataset.charsBefore !== undefined
+        ? element.dataset.charsBefore === "0"
+        : element.closest("[data-chapter]")?.querySelector("[data-block]") === element);
+      if (atStart) {
+        window.scrollTo({ top: 0 });
+        return true;
+      }
       element.scrollIntoView({ block: "start" });
       // Then on to the reader's line. The place was read at the eye line, so that is where it goes back: in pages the
       // page's first line, where the paragraph's first line lands; while scrolling the eye line itself, which is not
       // where scroll-padding-top leaves the paragraph (on a phone a line lower), and reading it there would save the
       // line above, one more each time the book is opened. Progress saved before lines were kept opens at the paragraph.
-      window.scrollBy(0, lineTop(element, progress.offset ?? 0) - (inPages() ? lineTop(element, 0) : eyeLine()));
-    } else window.scrollTo({ top: 0 });
+      window.scrollBy(0, lineTop(element, place.offset ?? 0) - (inPages() ? lineTop(element, 0) : eyeLine()));
+      return true;
+    };
+    if (goTo()) return;
+    // The text is not on the page yet: the chapter's rows say how to mount a block a moment after the page opens, and a
+    // block far into a long chapter is only there once its chunk is. Ask again for a second or so. Until it is found
+    // nothing is saved: the reader is at the top, not where they left, and saving that would replace the place with the
+    // start of the book (it did, and the server's place with it).
+    awaiting.current = true;
+    let tries = 0;
+    const again = () => {
+      retryWait.current = undefined;
+      if (!awaiting.current) return;
+      if (goTo() || ++tries >= WAIT_TRIES) {
+        awaiting.current = false;
+        return;
+      }
+      retryWait.current = window.setTimeout(again, WAIT_MS);
+    };
+    retryWait.current = window.setTimeout(again, WAIT_MS);
   }, [book, start, detourKey, finishReturn]);
 
   useEffect(() => {
@@ -512,20 +560,22 @@ export function useReadingPosition(
 
     // Soon after the reader stops, well before they could open the chapter list and jump elsewhere.
     const keep = () => {
-      if (detourIn(history.state, bookId)?.returning) return;
+      if (awaiting.current || detourIn(history.state, bookId)?.returning) return;
       const place = protectedPlace() ?? placeHere();
       if (place) changingHistory(() => history.replaceState({ ...history.state, place }, ""));
     };
 
-    const save = (leaving = false) => {
-      if (visiting || detourIn(history.state, bookId)) return;
+    const save = (leaving = false, urgent = leaving) => {
+      if (awaiting.current || visiting || detourIn(history.state, bookId)) return;
       // A page that is going away is read from the last measurement; one that is only hidden still has its text.
       const place = protectedPlace() ?? (leaving ? latest : (placeHere() ?? latest));
+      // The same place as the last one: sent already, or the server had it (a return from a source visit).
       if (!place || (saved.current?.blockId === place.blockId && saved.current.offset === place.offset)) return;
       saved.current = place;
-      api.saveProgress(bookId, place.chapterId, place.blockId, place.offset).catch(() => {
-        // Progress is a convenience; reading must not be interrupted if saving fails.
-      });
+      // Kept on this device first, then sent, and sent again until the server has it (placeStore.ts): a save that
+      // fails is not dropped (it used to be, and the same place was then never sent again), or the book opens at an
+      // older place. Reading is never interrupted by it.
+      savePlace(bookId, place, urgent);
     };
 
     const keeping = whenStill(300, keep);
@@ -534,6 +584,11 @@ export function useReadingPosition(
     const settling = whenStill(tierParams().measureDebounceMs, () => measure(true));
 
     const onScroll = () => {
+      // The reader moved before the place they left was found: they are not waited for, and where they are now counts.
+      if (awaiting.current) {
+        awaiting.current = false;
+        window.clearTimeout(retryWait.current);
+      }
       if (restored.current && restored.current.scrollY !== window.scrollY) restored.current = null;
       scrolled += 1;
       measuring ??= window.setTimeout(() => {
@@ -551,8 +606,10 @@ export function useReadingPosition(
     saving.poke();
     // A reader who scrolls and leaves within the delay above must still be found where they stopped. Switching
     // away on a phone is how a tab ends, and it gives no other warning.
-    const hidden = () => document.visibilityState === "hidden" && save();
-    const leave = () => save();
+    // Coming back to the page, or the network coming back, is when a place the server never got is sent again.
+    const hidden = () => (document.visibilityState === "hidden" ? save(false, true) : retryPlace(bookId));
+    const online = () => retryPlace(bookId);
+    const leave = () => save(false, true);
     const resized = () => {
       const anchor = restored.current;
       if (anchor && restorePlace(anchor.place)) anchor.scrollY = window.scrollY;
@@ -561,6 +618,7 @@ export function useReadingPosition(
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", resized);
     window.addEventListener("pagehide", leave);
+    window.addEventListener("online", online);
     document.addEventListener("visibilitychange", hidden);
     // Scrolled since the last exact line (within a tick of moving): the reader is read once more, exactly, as they leave.
     unmounting.current = () => {
@@ -571,6 +629,7 @@ export function useReadingPosition(
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", resized);
       window.removeEventListener("pagehide", leave);
+      window.removeEventListener("online", online);
       document.removeEventListener("visibilitychange", hidden);
       save(true);
       window.clearTimeout(measuring);

@@ -1,0 +1,151 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "../api.ts";
+import { forgetPlace, resetPlaces, resumeAt, retryPlace, savePlace } from "./placeStore.ts";
+
+vi.mock("../api.ts", () => ({ api: { saveProgress: vi.fn() } }));
+
+const A = { chapterId: "c1", blockId: "c1-b4", offset: 120 };
+const B = { chapterId: "c2", blockId: "c2-b9", offset: 0 };
+const KEY = "deepread.place::book";
+const save = vi.mocked(api.saveProgress);
+const progress = (place: typeof A, updatedAt: string) => ({ ...place, updatedAt });
+
+describe("placeStore", () => {
+  let store: Map<string, string>;
+  const kept = () => (store.has(KEY) ? JSON.parse(store.get(KEY)!) : null);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-27T12:00:00Z"));
+    store = new Map();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, String(value)),
+      removeItem: (key: string) => void store.delete(key),
+    });
+    save.mockReset();
+    save.mockResolvedValue({} as never);
+  });
+  afterEach(() => {
+    resetPlaces();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps the place on the device before the server has it, and says so until it does", async () => {
+    let answer!: () => void;
+    save.mockReturnValueOnce(new Promise((resolve) => { answer = () => resolve({} as never); }));
+    savePlace("book", A);
+    expect(kept()).toMatchObject({ ...A, synced: false });
+    expect(resumeAt("book", null)).toEqual({ place: A, fromDevice: true, unsynced: true });
+    answer();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(kept()).toMatchObject({ ...A, synced: true });
+    // The server has it: it is not sent again.
+    savePlace("book", A);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends a place again after a failure instead of dropping it: when the page is back, and on its own with a growing wait", async () => {
+    save.mockRejectedValue(new Error("offline"));
+    savePlace("book", A);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(kept()).toMatchObject({ ...A, synced: false });
+    // The same place again (the page came back): sent, not skipped as already tried.
+    retryPlace("book");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(save).toHaveBeenCalledTimes(2);
+    // Left alone, it goes again by itself, waiting longer each time: 4 s, then 8 s, then 16 s.
+    await vi.advanceTimersByTimeAsync(3_999);
+    expect(save).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(save).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(7_999);
+    expect(save).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(save).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(16_000);
+    expect(save).toHaveBeenCalledTimes(5);
+    // The network is back: the next try gets through, and then nothing is left to send.
+    save.mockResolvedValue({} as never);
+    await vi.advanceTimersByTimeAsync(32_000);
+    expect(save).toHaveBeenCalledTimes(6);
+    expect(save).toHaveBeenLastCalledWith("book", "c1", "c1-b4", 120);
+    expect(kept()).toMatchObject({ ...A, synced: true });
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(save).toHaveBeenCalledTimes(6);
+  });
+
+  it("sends one request per book at a time, so an older place cannot land after a newer one", async () => {
+    let answer!: () => void;
+    save.mockReturnValueOnce(new Promise((resolve) => { answer = () => resolve({} as never); }));
+    savePlace("book", A);
+    savePlace("book", B);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(kept()).toMatchObject({ ...B, synced: false });
+    answer();
+    await vi.advanceTimersByTimeAsync(0);
+    // The older place was acknowledged, the newer one went after it, in that order.
+    expect(save.mock.calls.map((call) => call[1])).toEqual(["c1", "c2"]);
+    expect(kept()).toMatchObject({ ...B, synced: true });
+  });
+
+  it("does not let a request that never answers hold the book's saves for good", async () => {
+    save.mockReturnValueOnce(new Promise(() => {}));
+    savePlace("book", A);
+    await vi.advanceTimersByTimeAsync(19_000);
+    savePlace("book", B);
+    expect(save).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2_000);
+    savePlace("book", B);
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenLastCalledWith("book", "c2", "c2-b9", 0);
+  });
+
+  describe("resumeAt", () => {
+    it("opens at the place the server never got when the server's is not later", () => {
+      savePlace("book", A);
+      const server = progress(B, "2026-11-27T11:59:00Z");
+      expect(resumeAt("book", server)).toEqual({ place: A, fromDevice: true, unsynced: true });
+      // Within what two clocks may differ, the device's place still wins.
+      expect(resumeAt("book", progress(B, "2026-11-27T12:01:30Z"))?.fromDevice).toBe(true);
+    });
+
+    it("opens at the server's place when another device saved a good while after, or this one's was sent", async () => {
+      savePlace("book", A);
+      expect(resumeAt("book", progress(B, "2026-11-27T12:10:00Z"))).toEqual({ place: B, fromDevice: false, unsynced: false });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(kept()?.synced).toBe(true);
+      expect(resumeAt("book", progress(B, "2026-11-27T11:00:00Z"))?.fromDevice).toBe(false);
+    });
+
+    it("falls back to what there is: the server's place alone, or the device's alone, or nothing", () => {
+      expect(resumeAt("book", null)).toBeNull();
+      expect(resumeAt("book", progress(A, "2026-11-27T11:00:00Z"))).toEqual({ place: A, fromDevice: false, unsynced: false });
+      expect(resumeAt("book", { chapterId: "c1", blockId: "c1-b4", updatedAt: "" })?.place.offset).toBe(0);
+      savePlace("book", B);
+      forgetPlace("book");
+      expect(resumeAt("book", null)).toBeNull();
+    });
+  });
+
+  it("is not thrown by storage that is full, blocked, or holds something else", () => {
+    store.set(KEY, "{not json");
+    expect(resumeAt("book", null)).toBeNull();
+    store.set(KEY, JSON.stringify({ chapterId: "c1", blockId: "", offset: -1, at: "x", synced: "no" }));
+    expect(resumeAt("book", null)).toBeNull();
+    vi.stubGlobal("localStorage", { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("full"); }, removeItem: () => { throw new Error("blocked"); } });
+    save.mockRejectedValueOnce(new Error("offline"));
+    expect(() => savePlace("book", A)).not.toThrow();
+    // Nothing to keep it in, yet a failed save is still sent again, from memory, for as long as the page lives.
+    return vi.advanceTimersByTimeAsync(0).then(async () => {
+      expect(save).toHaveBeenCalledTimes(1);
+      retryPlace("book");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(() => forgetPlace("book")).not.toThrow();
+      expect(resumeAt("book", progress(B, "2026-11-27T11:00:00Z"))?.place).toEqual(B);
+    });
+  });
+});

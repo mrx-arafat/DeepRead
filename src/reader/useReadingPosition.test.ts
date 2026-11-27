@@ -3,6 +3,7 @@ import type { BookDetail, Chapter } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { refreshDeviceTier } from "../deviceTier.ts";
 import { registerWindow } from "./mountRegistry.ts";
+import { resetPlaces } from "./placeStore.ts";
 import { blockAtTop, detourIn, interpolatedOffset, keepingLine, placeIn, useReadingPosition } from "./useReadingPosition.ts";
 
 const hooks = vi.hoisted(() => ({
@@ -116,6 +117,13 @@ function reader(initialState: unknown = detourState()) {
   let chunks: Array<{ dataset?: { placeholder?: string }; getBoundingClientRect: () => { height: number; bottom: number }; querySelectorAll: ReturnType<typeof vi.fn> }> = [];
   const historyMock = { state: initialState, scrollRestoration: "auto", replaceState: (state: unknown) => { historyMock.state = state; } };
   vi.stubGlobal("history", historyMock);
+  // The device's own storage, where the place is kept before it is sent (placeStore.ts).
+  const storage = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => void storage.set(key, String(value)),
+    removeItem: (key: string) => void storage.delete(key),
+  });
   vi.stubGlobal("Text", FakeText);
   vi.stubGlobal("CSS", { escape: (text: string) => text });
   vi.stubGlobal("window", {
@@ -160,6 +168,9 @@ function reader(initialState: unknown = detourState()) {
     },
     resize: (width: number) => { columns = width; windowEvents.dispatchEvent(new Event("resize")); },
     scroll: (to: number) => { scrollY = to; windowEvents.dispatchEvent(new Event("scroll")); },
+    storage,
+    online: () => windowEvents.dispatchEvent(new Event("online")),
+    show: () => { visibilityState = "visible"; documentEvents.dispatchEvent(new Event("visibilitychange")); },
     hide: () => { visibilityState = "hidden"; documentEvents.dispatchEvent(new Event("visibilitychange")); },
     leave: () => windowEvents.dispatchEvent(new Event("pagehide")),
     // As React does: layout effects' cleanups first, while the page still holds the text, then the others'.
@@ -181,6 +192,7 @@ describe("useReadingPosition detours", () => {
     hooks.refs = []; hooks.states = []; hooks.effects = []; hooks.pages = false;
     hooks.navigate.mockReset();
     vi.mocked(api.saveProgress).mockClear();
+    resetPlaces();
   });
   afterEach(() => { refreshDeviceTier({ override: "auto" }); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
@@ -228,6 +240,52 @@ describe("useReadingPosition detours", () => {
     expect(page.characterMeasurements()).toBe(before);
     vi.advanceTimersByTime(1);
     expect(page.characterMeasurements()).toBeGreaterThan(before);
+  });
+
+  describe("a place the server never got", () => {
+    const KEY = "deepread.place::book";
+    const sent = () => vi.mocked(api.saveProgress).mock.calls.map((call) => call.slice(1));
+
+    it("is kept on the device and sent again when the network returns, not dropped", async () => {
+      vi.mocked(api.saveProgress).mockRejectedValueOnce(new Error("offline"));
+      const page = reader({ place: source });
+      page.render();
+      page.scroll(2050);
+      await vi.advanceTimersByTimeAsync(1300);
+      expect(sent()).toEqual([["c1", "return", 140]]);
+      expect(JSON.parse(page.storage.get(KEY)!)).toMatchObject({ chapterId: "c1", blockId: "return", offset: 140, synced: false });
+      // The reader has not moved, so there is no new place to send: the same one must go again.
+      page.online();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sent()).toEqual([["c1", "return", 140], ["c1", "return", 140]]);
+      expect(JSON.parse(page.storage.get(KEY)!).synced).toBe(true);
+      // And once the server has it, coming back to the page sends nothing.
+      page.hide();
+      page.show();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sent()).toHaveLength(2);
+    });
+
+    it("opens the book there, over the server's older place, and sends it", async () => {
+      const page = reader({});
+      page.storage.set(KEY, JSON.stringify({ chapterId: "c1", blockId: "return", offset: 240, at: Date.now(), synced: false }));
+      page.render();
+      await vi.advanceTimersByTimeAsync(0);
+      // The server's place is `return` at 80 (the line at 1984); the device's, a good deal further on, is the one at 2144.
+      expect(window.scrollY).toBe(2144);
+      expect(sent()).toEqual([["c1", "return", 240]]);
+    });
+
+    it("lets go of it when another device saved a good while later, and opens at the server's place", async () => {
+      const page = reader({});
+      page.book.progress!.updatedAt = new Date(Date.now() + 10 * 60_000).toISOString();
+      page.storage.set(KEY, JSON.stringify({ chapterId: "c1", blockId: "return", offset: 240, at: Date.now(), synced: false }));
+      page.render();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(window.scrollY).toBe(1984);
+      expect(page.storage.has(KEY)).toBe(false);
+      expect(sent()).toEqual([]);
+    });
   });
 
   it("measures no character ranges while the page moves, and the exact line once it stops", () => {
