@@ -288,6 +288,8 @@ Because the speaker of a line is often named many paragraphs before it, **In Ban
 Without an AI helper there are no notes, and everything works as before.
 
 The answer is pinned beside the paragraph like a teacher's note. Choose **Save to notebook** on a completed explanation to keep its exact text for later, even if the AI helper is unavailable.
+Apart from that, every answer that finishes is kept with its card as it arrives (the `answer` of the note, as against the `savedAnswer` of a saved one), so the card shows it at once when the book is opened again, never asks the AI again, and a book with many explanations scrolls as lightly as one without ([`pinnedForNotes`](src/reader/chunkWindow.ts) keeps only a card still waiting for its answer on the page).
+The notebook lists only what you save: a kept answer is not in it until you choose **Save to notebook**.
 Once DeepRead confirms **Notes saved**, these notes are kept with the book, so clearing your browser does not lose them and they show on your phone too.
 A book you already have open picks up notes made on another device when you come back to it, and while it stays on screen it checks again every 30 seconds on a computer and every two minutes on a phone, so you never need to reload.
 On a slower phone with **Light reading** on, it checks when you come back to the book instead of on a timer.

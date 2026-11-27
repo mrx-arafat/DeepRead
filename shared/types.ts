@@ -333,7 +333,13 @@ export type QuestionNote = NotePassage & {
   mode: ExplainMode;
   /** Absent on legacy questions saved before passage offsets were recorded. */
   offset?: number;
+  /** The answer the reader chose to keep in their notebook ("Save to notebook"). Only this one is listed there. */
   savedAnswer?: string;
+  /**
+   * The answer as it finished, kept with the card without the reader doing anything, so the card shows it at once, never
+   * asks the AI again, and is as light as any text. It is not in the notebook: that is `savedAnswer`.
+   */
+  answer?: string;
 };
 
 /** The reader's own words at an exact character offset in a paragraph. */

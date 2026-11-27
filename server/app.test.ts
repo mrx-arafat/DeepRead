@@ -647,6 +647,25 @@ describe("DeepRead API", () => {
       expect(await notesOf(id)).toEqual([anchored, secondOccurrence]);
     });
 
+    it("should keep an answer as it finished with a question, and refuse one on a highlight or a reflection", async () => {
+      const id = await addBook();
+      const question = { id: "q", chapterId: "c1", blockId: "c1-b2", quote: "reader", mode: "simple", lang: "bn", offset: 3 } as const;
+      const put = (note: unknown, noteId: string) => send("PUT", `/api/books/${id}/notes/${noteId}`, { note, before: null });
+
+      expect((await put({ ...question, answer: "It finished like this." }, "q")).status).toBe(204);
+      expect(await notesOf(id)).toEqual([{ ...question, answer: "It finished like this." }]);
+      // Beside a saved answer, which is the reader's own choice and the one the notebook lists.
+      expect((await put({ ...question, answer: "It finished like this.", savedAnswer: "Chosen." }, "q")).status).toBe(204);
+      expect(await notesOf(id)).toEqual([{ ...question, answer: "It finished like this.", savedAnswer: "Chosen." }]);
+      for (const answer of ["  ", "", "x".repeat(20_001), 5, null]) expect((await put({ ...question, answer }, "q")).status).toBe(400);
+      expect(await notesOf(id)).toEqual([{ ...question, answer: "It finished like this.", savedAnswer: "Chosen." }]);
+
+      const mark = { id: "h", chapterId: "c1", blockId: "c1-b2", quote: "reader", mode: "highlight", color: "yellow", lang: "bn", offset: 3 } as const;
+      expect((await put({ ...mark, answer: "no" }, "h")).status).toBe(400);
+      expect((await put({ id: "r", chapterId: "c1", blockId: "c1-b2", quote: "reader", mode: "reflection", lang: "bn", offset: 3, text: "mine", answer: "no" }, "r")).status).toBe(400);
+      expect((await notesOf(id)).length).toBe(1);
+    });
+
     it("should not give a book added again what an earlier copy of it left behind", async () => {
       // A store that, once, cannot clear away a folder.
       const local = createLocalStore(dataDir);

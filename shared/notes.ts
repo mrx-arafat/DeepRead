@@ -51,3 +51,16 @@ export function applyNoteChange(notes: Note[], change: NoteChange): Note[] {
   const at = before === null ? -1 : rest.findIndex((old) => old.id === before);
   return at === -1 ? [...rest, note] : [...rest.slice(0, at), note, ...rest.slice(at)];
 }
+
+/**
+ * The change that keeps `answer`, as it finished, with the question `id`, in the place the question holds in the list (a
+ * card that finishes after a newer one was asked must not move to the end and become the newest). Null when there is
+ * nothing to keep it with or nothing to do: the question is gone (removed while it streamed), is not a question, or
+ * already has an answer kept or saved, which a later arrival from another device or the reader may have given it.
+ */
+export function keepAnswerChange(notes: Note[], id: string, answer: string): NoteChange | null {
+  const at = notes.findIndex((note) => note.id === id);
+  const current = notes[at];
+  if (!current || !isQuestion(current) || current.answer !== undefined || current.savedAnswer !== undefined) return null;
+  return { kind: "put", note: { ...current, answer }, before: notes[at + 1]?.id ?? null };
+}

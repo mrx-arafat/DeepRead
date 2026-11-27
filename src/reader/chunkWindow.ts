@@ -28,13 +28,14 @@ export function chunksOf(blocks: readonly Block[], rowsPerChunk: number, charsPe
 }
 
 /**
- * The chunks that must stay on the page for the cards in them: those with a question that has no saved answer, which is
- * asked again when its card mounts again and may be streaming now. A card with a saved answer is only text, so its chunk
- * comes and goes with the window like any other (a card keeps what the reader did to it elsewhere: see NoteCard).
+ * The chunks that must stay on the page for the cards in them: those with a question that has no answer kept yet (saved
+ * to the notebook, or kept as it finished), which is asked again when its card mounts again and may be streaming now. A
+ * card with an answer is only text, so its chunk comes and goes with the window like any other (a card keeps what the
+ * reader did to it elsewhere: see NoteCard).
  */
-export function pinnedForNotes(notesByChunk: ReadonlyMap<string, ReadonlyArray<{ savedAnswer?: string }>>): Set<string> {
+export function pinnedForNotes(notesByChunk: ReadonlyMap<string, ReadonlyArray<{ savedAnswer?: string; answer?: string }>>): Set<string> {
   const keys = new Set<string>();
-  for (const [key, notes] of notesByChunk) if (notes.some((note) => !note.savedAnswer)) keys.add(key);
+  for (const [key, notes] of notesByChunk) if (notes.some((note) => !note.savedAnswer && !note.answer)) keys.add(key);
   return keys;
 }
 

@@ -6,6 +6,7 @@ import { ChapterText, type TextActions } from "./ChapterText.tsx";
 
 const actions: TextActions = {
   onWord: () => {}, onSelect: () => {}, onDismiss: () => {}, onCloseNote: () => {}, onSaveAnswer: () => {},
+  onKeepAnswer: () => {},
   onDeeper: () => {}, handoffFor: () => null, onSent: () => {}, onChooseHandoff: () => {}, onSaveReflection: () => {}, onCloseSent: () => {}, onSaveSent: () => {},
 };
 const asset = `figures/${"a".repeat(64)}.png`;

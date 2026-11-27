@@ -17,6 +17,8 @@ export type CardActions = {
   /** `byKeyboard`: pressed with Enter or Space, so focus was on the button that is about to go. */
   onCloseNote: (id: string, byKeyboard: boolean) => void;
   onSaveAnswer: (note: QuestionNote, answer: string) => void;
+  /** An answer that has finished, kept with the card with no word from the reader (it is not in the notebook). */
+  onKeepAnswer: (note: QuestionNote, answer: string) => void;
   /** A Deep dive on the same passage, from a finished Explain card. */
   onDeeper: (note: QuestionNote) => void;
   /** The link that hands this passage to an outside chat, or null when the admin turned that off. */
@@ -66,12 +68,24 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
     mode: note.mode,
     lang,
   };
-  const answer = useAiStream("/api/ai/explain", request, !note.savedAnswer);
-  const text = note.savedAnswer ?? answer.text;
+  // An answer kept with the card (saved to the notebook, or kept as it finished) is shown as it is: the AI is not asked again.
+  const kept = note.savedAnswer ?? note.answer;
+  const answer = useAiStream("/api/ai/explain", request, !kept);
+  const text = kept ?? answer.text;
   // Folding only hides something when the answer has more than one part.
   const more = parseSections(text).length > 1;
   const saved = Boolean(note.savedAnswer);
-  const canSave = !saved && answer.status === "done" && Boolean(answer.text.trim()) && answer.text.length <= MAX_SAVED_ANSWER_CHARS;
+  const canSave = !saved && Boolean(text.trim()) && text.length <= MAX_SAVED_ANSWER_CHARS && (note.answer !== undefined || answer.status === "done");
+  // A finished answer is kept with its card as it arrives, so the card never asks again, and a book full of explanations
+  // is as light as one without: only a card still waiting for its answer has to stay on the page (chunkWindow.ts).
+  const keeping = useRef(false);
+  const { onKeepAnswer } = actions;
+  useEffect(() => {
+    if (kept !== undefined || answer.status !== "done" || keeping.current) return;
+    if (!answer.text.trim() || answer.text.length > MAX_SAVED_ANSWER_CHARS) return;
+    keeping.current = true;
+    onKeepAnswer(note, answer.text);
+  }, [kept, answer.status, answer.text, note, onKeepAnswer]);
   const panelRef = useRef<HTMLElement>(null);
   // Once the answer is in (or failed): the ways on from here, to DeepRead's Deep dive or to an outside chat.
   const finished = saved || answer.status !== "loading";
@@ -155,7 +169,7 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
               <BookmarkCheck size={16} aria-hidden /> Saved to notebook
             </p>
           ) : canSave ? (
-            <button type="button" className="quiet-button note-save" onClick={() => actions.onSaveAnswer(note, answer.text)}>
+            <button type="button" className="quiet-button note-save" onClick={() => actions.onSaveAnswer(note, text)}>
               <BookmarkPlus size={16} aria-hidden /> Save to notebook
             </button>
           ) : null}

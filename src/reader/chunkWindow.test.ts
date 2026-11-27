@@ -25,13 +25,14 @@ describe("chunksOf", () => {
 });
 
 describe("pinnedForNotes", () => {
-  it("keeps only the chunks with a question that is not saved: a saved card is text, and comes and goes with its chunk", () => {
-    const byChunk = new Map<string, Array<{ savedAnswer?: string }>>([
-      ["a", [{ savedAnswer: "kept" }]],
-      ["b", [{ savedAnswer: "kept" }, {}]],
-      ["c", [{}]],
+  it("keeps only the chunks with a question that has no answer kept: a card with one is text, and comes and goes with its chunk", () => {
+    const byChunk = new Map<string, Array<{ savedAnswer?: string; answer?: string }>>([
+      ["a", [{ savedAnswer: "kept by the reader" }]],
+      ["b", [{ answer: "kept as it finished" }]],
+      ["c", [{ savedAnswer: "kept" }, {}]],
+      ["d", [{}]],
     ]);
-    expect([...pinnedForNotes(byChunk)]).toEqual(["b", "c"]);
+    expect([...pinnedForNotes(byChunk)]).toEqual(["c", "d"]);
     expect(pinnedForNotes(new Map()).size).toBe(0);
   });
 });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { isHighlight, isQuestion, isReflection, sameQuestion } from "../../shared/notes.ts";
+import { isHighlight, isQuestion, isReflection, keepAnswerChange, sameQuestion } from "../../shared/notes.ts";
 import type { NoteChange } from "../../shared/notes.ts";
 import type { HighlightNote, LangCode, Note, QuestionNote, ReflectionNote } from "../../shared/types.ts";
 import { TIER_PARAMS, useDeviceTier } from "../deviceTier.ts";
@@ -22,6 +22,8 @@ export type Notes = {
   addHighlight: (highlight: Omit<HighlightNote, "id" | "lang" | "mode">) => void;
   saveReflection: (draft: Pick<ReflectionNote, "chapterId" | "blockId" | "quote" | "offset">, text: string, id?: string) => void;
   saveAnswer: (note: QuestionNote, answer: string) => void;
+  /** Keeps a finished answer with its card, with no word from the reader: the card then never asks again. */
+  keepAnswer: (note: QuestionNote, answer: string) => void;
   /** Removes a note or a highlight. It can be put back with `restoreNote` until another is removed or `forgetRemoved` is called. */
   removeNote: (id: string) => void;
   /** The note or highlight removed last, while it can still be put back. */
@@ -124,6 +126,14 @@ export function useNotes(bookId: string, lang: LangCode): Notes {
     [change],
   );
 
+  const keepAnswer = useCallback(
+    (note: QuestionNote, answer: string) => {
+      const next = keepAnswerChange(activeSync()?.current() ?? [], note.id, answer);
+      if (next) change(next);
+    },
+    [activeSync, change],
+  );
+
   const [lastRemoved, setRemoved] = useState<{ key: string; note: Note; index: number } | null>(null);
   const removed = lastRemoved?.key === key ? lastRemoved : null;
 
@@ -148,5 +158,5 @@ export function useNotes(bookId: string, lang: LangCode): Notes {
 
   const forgetRemoved = useCallback(() => setRemoved(null), []);
 
-  return { allNotes: all, notes, highlights, reflections, addNote, addHighlight, saveReflection, saveAnswer, removeNote, removed: removed?.note ?? null, restoreNote, forgetRemoved, syncState, retryNotes, discardRejectedNotes };
+  return { allNotes: all, notes, highlights, reflections, addNote, addHighlight, saveReflection, saveAnswer, keepAnswer, removeNote, removed: removed?.note ?? null, restoreNote, forgetRemoved, syncState, retryNotes, discardRejectedNotes };
 }
