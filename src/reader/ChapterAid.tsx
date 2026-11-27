@@ -2,6 +2,7 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ChapterAidRequest, LangCode } from "../../shared/types.ts";
 import { useDeviceTier } from "../deviceTier.ts";
+import { trackPanel } from "./panelMax.ts";
 import { RichText } from "./RichText.tsx";
 import { useAiStream } from "./useAiStream.ts";
 
@@ -44,26 +45,8 @@ export function ChapterAid({ kind, bookId, chapterId, lang }: Props) {
     if (!open) return;
     const panel = panelRef.current;
     if (!panel) return;
-    let frame: number | undefined;
-    const setPanelHeight = () => {
-      frame = undefined;
-      const top = panel.getBoundingClientRect().top;
-      const footerTop = document.querySelector(".reading-footer")?.getBoundingClientRect().top ?? window.innerHeight;
-      const bottom = Math.min(window.innerHeight, footerTop) - 12;
-      panel.style.setProperty("--panel-max", `${Math.max(48, bottom - top)}px`);
-    };
-    // One write per frame however many scroll events arrive. The light tier follows the window size alone.
-    const schedule = () => {
-      frame ??= requestAnimationFrame(setPanelHeight);
-    };
-    setPanelHeight();
-    window.addEventListener("resize", schedule);
-    if (tier !== "low") window.addEventListener("scroll", schedule, { passive: true });
-    return () => {
-      if (frame !== undefined) cancelAnimationFrame(frame);
-      window.removeEventListener("resize", schedule);
-      window.removeEventListener("scroll", schedule);
-    };
+    // Every open card shares one scroll listener and one pass per frame (panelMax.ts). The light tier follows the window size alone.
+    return trackPanel(panel, tier !== "low");
   }, [open, tier]);
 
   return (

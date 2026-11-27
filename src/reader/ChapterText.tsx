@@ -2,7 +2,7 @@ import { memo, useEffect, useEffectEvent, useMemo, useRef, type CSSProperties, t
 import type { Block, LangCode, QuestionNote } from "../../shared/types.ts";
 import { TIER_PARAMS, useDeviceTier } from "../deviceTier.ts";
 import { headingTags } from "./book.ts";
-import { type Chunk, chunksOf } from "./chunkWindow.ts";
+import { type Chunk, chunksOf, pinnedForNotes } from "./chunkWindow.ts";
 import { HandoffCard, type SentPassage } from "./HandoffCard.tsx";
 import { NoteCard, type CardActions } from "./NoteCard.tsx";
 import { blockOf, termSpan, wordRangeAtPoint } from "./textRanges.ts";
@@ -255,10 +255,12 @@ export function ChapterText({ blocks, notes, bookId, chapterId, actions, transla
     }
     return byChunk;
   }, [chunkOfBlock, notes]);
-  // The chunks with a card on them stay on the page, the handed-off passage's card like a note's.
+  // The chunks with a card that is not saved yet stay on the page (it streams, and would ask again), the handed-off
+  // passage's card like a note's. A saved card is only text: its chunk comes and goes with the window, which keeps a book
+  // with many notes as light as one without.
   const sentChunk = sent ? chunkOfBlock.get(sent.blockId) : undefined;
   const noteChunks = useMemo(() => {
-    const keys = new Set(notesByChunk.keys());
+    const keys = pinnedForNotes(notesByChunk);
     if (sentChunk) keys.add(sentChunk);
     return keys;
   }, [notesByChunk, sentChunk]);

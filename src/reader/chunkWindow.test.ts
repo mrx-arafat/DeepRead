@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Block } from "../../shared/types.ts";
-import { calibrate, carriedMounted, ChunkHeights, chunkKeys, chunksOf, defaultCalibration, estimateHeight, initialMounted, sameSet, windowOf } from "./chunkWindow.ts";
+import { calibrate, carriedMounted, ChunkHeights, chunkKeys, chunksOf, defaultCalibration, estimateHeight, initialMounted, pinnedForNotes, sameSet, windowOf } from "./chunkWindow.ts";
 
 const paragraphs = (count: number, prefix = "b"): Block[] =>
   Array.from({ length: count }, (_, at) => ({ id: `${prefix}${at}`, type: "paragraph", page: 1, text: `Paragraph ${at} `.repeat(8) }));
@@ -21,6 +21,18 @@ describe("chunksOf", () => {
     expect(chunks.map((chunk) => [chunk.key, chunk.blocks.length, chunk.start])).toEqual([["b0", 3, 0], ["b3", 2, 3], ["long", 1, 5], ["c0", 2, 6]]);
     // No budget given: only the rows bound a chunk.
     expect(chunksOf([...paragraphs(5), long], 48)).toHaveLength(1);
+  });
+});
+
+describe("pinnedForNotes", () => {
+  it("keeps only the chunks with a question that is not saved: a saved card is text, and comes and goes with its chunk", () => {
+    const byChunk = new Map<string, Array<{ savedAnswer?: string }>>([
+      ["a", [{ savedAnswer: "kept" }]],
+      ["b", [{ savedAnswer: "kept" }, {}]],
+      ["c", [{}]],
+    ]);
+    expect([...pinnedForNotes(byChunk)]).toEqual(["b", "c"]);
+    expect(pinnedForNotes(new Map()).size).toBe(0);
   });
 });
 

@@ -1,11 +1,13 @@
 import { BookmarkCheck, BookmarkPlus, X } from "lucide-react";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LANGUAGES, MAX_SAVED_ANSWER_CHARS, type ExplainMode, type ExplainRequest, type LangCode, type QuestionNote } from "../../shared/types.ts";
 import { useDeviceTier } from "../deviceTier.ts";
 import { scrollBehavior } from "../motion.ts";
 import { takeFreshNote } from "./freshNote.ts";
 import type { HandoffLink as Link, HandoffTarget } from "./handoff.ts";
 import { HandoffControl } from "./HandoffControl.tsx";
+import { pin } from "./mountRegistry.ts";
+import { trackPanel, updatePanels } from "./panelMax.ts";
 import { PasteAnswer } from "./PasteAnswer.tsx";
 import { parseSections, RichText } from "./RichText.tsx";
 import { useAiStream } from "./useAiStream.ts";
@@ -35,6 +37,9 @@ type Props = {
   actions: CardActions;
 };
 
+/** What the reader chose for each card (opened or folded), kept while the page is open, though the card itself may go off it. */
+const folds = new Map<string, boolean>();
+
 function label(mode: ExplainMode, lang: LangCode): string {
   if (mode === "example") return "Example";
   if (mode === "native") return `In ${LANGUAGES[lang]}`;
@@ -45,8 +50,13 @@ function label(mode: ExplainMode, lang: LangCode): string {
 /** One explanation, shown in the margin beside the paragraph it belongs to. */
 export function NoteCard({ note, bookId, latest, actions }: Props) {
   const { lang } = note;
-  // Folded unless it is the newest card, until the reader opens or folds it themselves.
-  const [unfolded, setUnfolded] = useState<boolean | null>(null);
+  // Folded unless it is the newest card, until the reader opens or folds it themselves. A saved card goes off the page
+  // with its chunk when the reader is far away (the chunk window), so the choice is remembered by note, not by card.
+  const [unfolded, setUnfoldedNow] = useState<boolean | null>(() => folds.get(note.id) ?? null);
+  const setUnfolded = (value: boolean) => {
+    folds.set(note.id, value);
+    setUnfoldedNow(value);
+  };
   const open = unfolded ?? latest;
   const request: ExplainRequest = {
     bookId,
@@ -70,39 +80,30 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
   const handoff = useMemo(() => (finished ? handoffFor(note) : null), [finished, handoffFor, note]);
   // The chat the passage was last handed to from this card: its answer comes back into the box below.
   const [sentTo, setSentTo] = useState<Link | null>(null);
+  // While a passage waits for its answer to be pasted back, the card must stay on the page, with what is typed in it.
+  const waiting = sentTo !== null;
+  useEffect(() => {
+    if (!waiting) return;
+    const owner = `card:${note.id}`;
+    pin(owner, [{ chapterId: note.chapterId, blockId: note.blockId }]);
+    return () => pin(owner, []);
+  }, [waiting, note.id, note.chapterId, note.blockId]);
 
   const tier = useDeviceTier();
   useLayoutEffect(() => {
     if (!open) return;
     const panel = panelRef.current;
     if (!panel) return;
-    let frame: number | undefined;
-    const setPanelHeight = () => {
-      frame = undefined;
-      const top = panel.getBoundingClientRect().top;
-      const footerTop = document.querySelector(".reading-footer")?.getBoundingClientRect().top ?? window.innerHeight;
-      const bottom = Math.min(window.innerHeight, footerTop) - 12;
-      panel.style.setProperty("--panel-max", `${Math.max(48, bottom - top)}px`);
-    };
-    // One write per frame however many scroll events arrive. The light tier follows the window size alone.
-    const schedule = () => {
-      frame ??= requestAnimationFrame(setPanelHeight);
-    };
-    setPanelHeight();
+    // Every open card shares one scroll listener and one pass per frame (panelMax.ts). The light tier follows the window size alone.
+    const stop = trackPanel(panel, tier !== "low");
     // A card the reader just asked for may be below the fold or behind the footer: bring it to the middle of the window.
-    // The panel's height follows from where it ends up, so it is measured again (the scroll listener does that while a
-    // smooth scroll runs; the light tier does not listen, and moves at once).
+    // The panel's height follows from where it ends up, so it is measured again at once (the scroll listener does that
+    // while a smooth scroll runs; the light tier does not listen, and moves at once).
     if (takeFreshNote(note.id)) {
       panel.scrollIntoView({ block: "center", behavior: tier === "low" ? "auto" : scrollBehavior() });
-      setPanelHeight();
+      updatePanels();
     }
-    window.addEventListener("resize", schedule);
-    if (tier !== "low") window.addEventListener("scroll", schedule, { passive: true });
-    return () => {
-      if (frame !== undefined) cancelAnimationFrame(frame);
-      window.removeEventListener("resize", schedule);
-      window.removeEventListener("scroll", schedule);
-    };
+    return stop;
   }, [open, tier, note.id]);
 
   return (
