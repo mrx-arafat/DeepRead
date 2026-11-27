@@ -356,6 +356,15 @@ a {
   cursor: default;
 }
 
+/* A button that cannot be pressed now looks it (Export all with nothing to export, Save with nothing written). The
+   places that style their own, such as the shelf's edit actions, say more and win. */
+.button:disabled,
+.quiet-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+  filter: none;
+}
+
 .link-button {
   padding: 0;
   border: 0;
