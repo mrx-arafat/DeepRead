@@ -124,7 +124,8 @@ DEEPREAD_STORAGE_LIMIT=8GB
 | `DEEPREAD_STORAGE` | `local` keeps the books in `data/` next to DeepRead. `r2` keeps them in a Cloudflare R2 bucket; see [.env.example](../.env.example) for the R2 lines. |
 | `DEEPREAD_STORAGE_LIMIT` | The most space all the books together may take. Uploads past it are refused. Leave it empty for no limit. |
 | `DEEPREAD_DATA_DIR` | Optional. Where the `data` folder is. `./data` inside DeepRead's folder if not set. |
-| `DEEPREAD_ENCRYPTION_KEY` | Optional. Encrypts the books and notes at rest. Read its warning in [.env.example](../.env.example) first: losing the key loses the books. |
+| `DEEPREAD_ENCRYPTION_KEY` | Optional. Encrypts the books and notes at rest. Read its warning in [.env.example](../.env.example) first: losing the key loses the books. At the first start with the key, DeepRead encrypts `profiles.json` and writes `profiles-encrypted` to the data folder; from then on it refuses to start on an unencrypted `profiles.json`. If you put back an unencrypted copy yourself, delete that file and start again. |
+| `DEEPREAD_REMOTE_KEY` | Optional. The key that lets a device in through a tunnel such as `pnpm phone` (which makes one for you). It must be at least 24 characters or DeepRead will not start; 5 wrong keys in a row lock a device out for 5 minutes, doubling each time. |
 | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `OPENROUTER_DAILY_LIMIT`, `OPENROUTER_BASE_URL` | Optional. The AI helper for readers, on OpenRouter or any OpenAI-compatible API; see [AI helpers on a server](#8-ai-helpers-on-a-server). |
 
 [.env.example](../.env.example) explains every setting in more detail.
@@ -294,13 +295,24 @@ You should see **Who's reading?** with the admin's profile.
 
 ## 6. Cloudflare in front (recommended)
 
-After 5 wrong codes in a row, DeepRead locks that profile for 5 minutes for that visitor, doubling with each further lock up to a day.
-It tells visitors apart by the address Cloudflare reports for each of them.
+DeepRead slows down guessing a profile's code with two counts:
 
-- **With Cloudflare in front**, each visitor has their own count, so a stranger guessing codes locks out only themselves.
-- **Without Cloudflare**, DeepRead cannot tell visitors apart, so all of them share one count per profile.
-  A stranger typing wrong codes for your profile then locks you out too, for a while.
-  They still get no more guesses than that, so the books stay safe; it is only an annoyance.
+- **Per visitor:** after 5 wrong codes in a row, that profile is locked for that visitor for 5 minutes, doubling with each further lock up to a day.
+  DeepRead tells visitors apart by the address in the `cf-connecting-ip` header, which Cloudflare's edge sets.
+- **Per profile, all visitors together:** after 10 wrong codes from any visitors, the profile is closed to every visitor for 1 minute, doubling with each further lock up to an hour.
+  The right code clears this count.
+  Requests that arrive with no `cf-connecting-ip` (the server computer itself, or everyone behind a proxy that does not set it) are left out of this count; their own per-visitor count still applies to them.
+
+What that means for you:
+
+- **With Cloudflare in front**, each visitor has their own count, so a stranger guessing codes locks out only themselves, until they have sent 10 wrong codes.
+  After that, a stranger who keeps guessing can keep your profile closed to everyone, you included, for up to an hour at a time.
+  Readers who are already signed in stay signed in, and you can always sign in on the server computer itself.
+- **Without Cloudflare**, any visitor can put any address they like in `cf-connecting-ip`, so per-visitor counts cannot be trusted.
+  The per-profile count still holds: whatever addresses they claim, a guesser gets at most 10 tries per lock, so after a few locks no more than about 10 an hour.
+  Visitors who send no such header share one per-visitor count, so a stranger typing wrong codes for your profile can lock you out too, for a while.
+- At 10 guesses an hour, a 6-digit code holds for months, not forever: a guesser who keeps going for 6 weeks has about a 1 in 100 chance.
+  If DeepRead is open to the internet, give profiles longer codes, or a mix of letters and digits.
 
 To put Cloudflare in front:
 
@@ -586,8 +598,9 @@ echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
 <summary><b>A profile is locked after wrong codes</b></summary>
 
 After 5 wrong codes in a row DeepRead locks that profile for that visitor, for 5 minutes at first.
-Wait, then type the right code.
-If everyone is locked out at once, DeepRead cannot tell visitors apart: see [Cloudflare in front](#6-cloudflare-in-front-recommended).
+After 10 wrong codes from all visitors together, it closes the profile to every visitor, for 1 minute at first and never longer than an hour.
+Wait, then type the right code, or sign in on the server computer itself, which the per-profile count leaves out.
+If everyone is locked out at once, someone has been guessing, or DeepRead cannot tell visitors apart: see [Cloudflare in front](#6-cloudflare-in-front-recommended).
 The admin can give a profile a new code on the admin page.
 
 </details>

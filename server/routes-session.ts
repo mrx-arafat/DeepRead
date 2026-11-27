@@ -6,6 +6,7 @@ import type { PublicProfile, Session, SessionInfo } from "../shared/types.ts";
 import type { AppEnv } from "./app-env.ts";
 import type { Accounts } from "./deps.ts";
 import { apiError, invalidBody, readJsonObject, readString } from "./http.ts";
+import { clientOf } from "./local-only.ts";
 import { isProfileId, MAX_PASSKEY_CHARS, publicProfile } from "./profiles.ts";
 import { currentSession, endSession, SESSION_MS, startSession, toSession } from "./sessions.ts";
 
@@ -13,12 +14,6 @@ const MAX_ID_FIELD = 200;
 
 export const profileNotFound = (c: Context): Response =>
   apiError(c, 404, "profile_not_found", "That profile is not here. It may have been removed.");
-
-/**
- * Who sent a code, so wrong codes lock out only them: the address Cloudflare saw for tunnel traffic (its edge sets
- * cf-connecting-ip, which a remote client cannot change; see local-only.ts), and this computer for everything else.
- */
-const clientOf = (c: Context): string => c.req.header("cf-connecting-ip")?.trim() || "local";
 
 /** `accounts` is absent without profiles: then there is nobody to sign in as, and nothing to sign in to. */
 export function sessionRoutes(accounts: Accounts | undefined): Hono<AppEnv> {

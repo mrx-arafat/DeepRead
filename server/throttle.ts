@@ -1,12 +1,17 @@
 // Slows down guessing a profile's code: a few wrong tries in a row lock the one who sent them out for a while, and
 // each further lock lasts twice as long. profiles.ts keeps one throttle per profile, keyed by who is trying, so wrong
-// codes sent from one place never lock out the right reader somewhere else.
+// codes sent from one place never lock out the right reader somewhere else; and one more per profile under a single key
+// for every client together, which caps a guesser who makes up a new address for each try.
 // Kept in memory, and handed out by snapshot() and taken back by restore() so profiles.ts can keep it in locks.json:
 // otherwise a guesser who can restart DeepRead would get a fresh count each time.
 // A key is forgotten by a right code, by its profile's removal, or after a day (the longest lock) without a wrong try.
-// At most `maxKeys` are kept, so addresses made up by a guesser cannot fill the memory or the file.
+// At most `maxKeys` are kept, so addresses made up by a guesser cannot fill the memory or the file. When every key kept
+// is locked, a new key must wait for the first lock to end: a full table never lets a new key try uncounted.
 
 import { isIPv6 } from "node:net";
+
+/** Who sent a try that came with no address from Cloudflare: this computer, or everyone behind a proxy that names nobody. */
+export const LOCAL_CLIENT = "local";
 
 /** What a key has done: the wrong tries since its last lock, how many locks it has had, when the current one ends and when it last tried wrong (epoch ms). */
 export type ThrottleEntry = { wrong: number; locks: number; lockedUntil: number; last: number };
@@ -15,7 +20,7 @@ export type ThrottleEntry = { wrong: number; locks: number; lockedUntil: number;
 export type ThrottleState = Record<string, ThrottleEntry>;
 
 export type Throttle = {
-  /** Milliseconds until `key` may try again; 0 when it may try now. */
+  /** Milliseconds until `key` may try again; 0 when it may try now. A new key waits while every key kept is locked. */
   wait(key: string, now: number): number;
   /** Whether `key` has wrong tries or a lock counted. */
   tracks(key: string): boolean;
@@ -88,10 +93,22 @@ export function createThrottle({ tries, lockMs, maxLockMs, maxKeys = MAX_KEYS }:
     return false;
   }
 
+  /** Milliseconds until a new key can be kept: 0 while there is room or a key that is not locked, else until the first lock ends. */
+  function untilRoom(now: number): number {
+    if (state.size < maxKeys) return 0;
+    let first = Infinity;
+    for (const entry of state.values()) {
+      if (!locked(entry, now)) return 0;
+      first = Math.min(first, entry.lockedUntil);
+    }
+    return first - now;
+  }
+
   return {
     wait(key, now) {
-      const lockedUntil = state.get(key)?.lockedUntil ?? 0;
-      return Math.max(0, lockedUntil - now);
+      const entry = state.get(key);
+      // A key not kept is refused while there is no room for it: else a guesser who filled the table with locks would get uncounted tries.
+      return entry ? Math.max(0, entry.lockedUntil - now) : untilRoom(now);
     },
     tracks(key) {
       return state.has(key);
@@ -102,7 +119,7 @@ export function createThrottle({ tries, lockMs, maxLockMs, maxKeys = MAX_KEYS }:
       state.delete(key);
       let entry: ThrottleEntry;
       if (found && !idle(found, now)) entry = found;
-      // SHORTCUT: with every key locked a new key goes uncounted, as dropping a lock for it would help the guesser more; raise maxKeys if that ever happens to real readers.
+      // With every key locked no lock is dropped for a new key, which would help the guesser; wait() refuses that key instead, so it never gets here unasked.
       else if (makeRoom(now)) entry = { wrong: 0, locks: 0, lockedUntil: 0, last: now };
       else return;
       entry.wrong += 1;

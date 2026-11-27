@@ -27,7 +27,9 @@ import type {
 import type { Ai } from "./ai.ts";
 import type { AppEnv } from "./app-env.ts";
 import { createApp } from "./app.ts";
+import { hashCode } from "./codes.ts";
 import type { ParsePdf } from "./deps.ts";
+import { createEncryptedStore, encryptInPlace, startsSealed } from "./encrypted-store.ts";
 import { createAi } from "./ai.ts";
 import { createLibrary } from "./library.ts";
 import { createOpenRouter } from "./openrouter.ts";
@@ -304,6 +306,75 @@ describe("DeepRead with profiles", () => {
     // Another /64 is another client; the first one written another way is still the guesser.
     expect((await from("2001:db8:0:2::1", PASSKEY)).status).toBe(200);
     expect((await from("2001:0DB8:0000:0001::9", PASSKEY)).status).toBe(429);
+  });
+
+  it("should cap wrong codes from all addresses together, so making up a new cf-connecting-ip for each guess gets nowhere", async () => {
+    const adminCookie = await signIn(admin, PASSKEY);
+    const mina = await addProfile(adminCookie, "Mina", "246810");
+    // Behind a proxy that is not Cloudflare's, the client sets cf-connecting-ip itself.
+    const from = (address: string, code: string, profileId = mina.id) =>
+      call("POST", "/api/session", `deepread_key=${REMOTE_KEY}`, { profileId, code }, { "cf-connecting-ip": address });
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.parse("2026-10-06T10:00:00Z"));
+    for (let attempt = 1; attempt <= 10; attempt++) expect((await from(`203.0.113.${attempt}`, "111111")).status).toBe(401);
+    // Ten made-up addresses have closed Mina's profile to every address, even with the right code, for a minute; never the admin's.
+    const closed = await from("198.51.100.4", "246810");
+    expect(closed.status).toBe(429);
+    expect(await json<ApiError>(closed)).toEqual({ error: "too_many_tries", message: "Too many wrong codes. Try again in 1 minute." });
+    expect((await from("203.0.113.50", PASSKEY, admin)).status).toBe(200);
+    // A restart keeps it.
+    await flushed();
+    await start();
+    expect((await from("198.51.100.4", "246810")).status).toBe(429);
+
+    // Bounded: once the minute is up the reader signs in, and that forgets the count.
+    vi.setSystemTime(Date.parse("2026-10-06T10:01:00Z"));
+    expect((await from("198.51.100.4", "246810")).status).toBe(200);
+    for (let attempt = 1; attempt <= 9; attempt++) expect((await from(`203.0.113.${attempt}`, "111111")).status).toBe(401);
+    expect((await from("198.51.100.4", "246810")).status).toBe(200);
+
+    // This computer (no cf-connecting-ip) is no made-up address: the admin there gets in while the profile is closed to the rest.
+    for (let attempt = 1; attempt <= 10; attempt++) expect((await from(`203.0.113.${attempt}`, "a guess", admin)).status).toBe(401);
+    expect((await from("198.51.100.4", PASSKEY, admin)).status).toBe(429);
+    expect((await call("POST", "/api/session", "", { profileId: admin, code: PASSKEY })).status).toBe(200);
+  });
+
+  it("should encrypt profiles.json at the first start with a key, and from then on refuse a plaintext one put in its place", async () => {
+    const KEY = Buffer.alloc(32, 9);
+    const raw = createLocalStore(dataDir);
+    const marker = join(dataDir, "profiles-encrypted");
+    const adminCookie = await signIn(admin, PASSKEY);
+    const mina = await addProfile(adminCookie, "Mina", "246810");
+    // An install from before encryption: profiles.json and a book are plaintext.
+    await upload(adminCookie, "Old Book");
+    expect(startsSealed((await raw.read("profiles.json"))!)).toBe(false);
+
+    // The key is set and DeepRead starts again: profiles.json is encrypted and marked so on this computer; the old book still reads.
+    await start({ store: createEncryptedStore(raw, KEY) });
+    expect((await call("GET", "/api/profiles")).status).toBe(200);
+    expect(startsSealed((await raw.read("profiles.json"))!)).toBe(true);
+    expect(await readFile(marker, "utf8")).toMatch(/^profiles\.json is encrypted since /);
+    expect((await stat(marker)).mode & 0o777).toBe(0o600);
+    expect(await titles(await signIn(admin, PASSKEY))).toEqual(["Old Book"]);
+    // pnpm storage:encrypt still finishes the rest, profiles.json being encrypted already.
+    expect((await encryptInPlace(raw, KEY, { tempDir: await mkdtemp(join(dataDir, "encrypting-")) })).skipped).toBeGreaterThan(0);
+    await start({ store: createEncryptedStore(raw, KEY) });
+    expect(await titles(await signIn(mina.id, "246810"))).toEqual([]);
+
+    // Someone who can write to the store puts in a plaintext profiles.json with a code they know: DeepRead will not open it.
+    const forged = { id: mina.id, name: "Mina", admin: false, preset: "cat-rose", photo: null, codeHash: await hashCode("000000"), sessionVersion: 1, createdAt: "2026-01-01T00:00:00.000Z" };
+    await raw.write("profiles.json", JSON.stringify({ profiles: [forged] }));
+    const restarted = createProfiles({ store: createEncryptedStore(raw, KEY), dataDir, limit: null, adminPasskey: PASSKEY, adminName: "Arafat" });
+    await expect(restarted.open()).rejects.toThrow(/profiles\.json is not encrypted.*delete .*profiles-encrypted/);
+    await expect(restarted.signIn(mina.id, "000000", "203.0.113.7")).rejects.toThrow(/profiles\.json is not encrypted/);
+
+    // The owner who put back a plaintext copy on purpose removes the marker: it is read once, and encrypted again.
+    await rm(marker);
+    await start({ store: createEncryptedStore(raw, KEY) });
+    expect((await json<PublicProfile[]>(call("GET", "/api/profiles"))).map((profile) => profile.id)).toContain(mina.id);
+    expect(startsSealed((await raw.read("profiles.json"))!)).toBe(true);
+    expect(await readFile(marker, "utf8")).toMatch(/encrypted since/);
   });
 
   it("should open with no locks when locks.json is damaged, say so when it cannot be read, and sign in", async () => {

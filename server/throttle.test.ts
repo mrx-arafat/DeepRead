@@ -104,13 +104,20 @@ describe("createThrottle", () => {
     throttle.count("d", start + 5);
     expect(keys()).toEqual(["b", "d", "locked"]);
 
-    // With every key locked there is nothing to drop: the new key is not counted, and no lock is lifted.
+    // With every key locked there is nothing to drop: no lock is lifted, and a new key must wait for the first lock to
+    // end rather than try uncounted.
     const full = createThrottle({ ...options, maxKeys: 2 });
-    for (const key of ["x", "y"]) for (let attempt = 1; attempt <= 5; attempt++) full.count(key, start);
-    for (let attempt = 1; attempt <= 9; attempt++) full.count("z", start);
-    expect(full.wait("z", start)).toBe(0);
+    for (let attempt = 1; attempt <= 5; attempt++) full.count("x", start);
+    for (let attempt = 1; attempt <= 5; attempt++) full.count("y", start + MINUTE);
+    expect(full.wait("z", start)).toBe(5 * MINUTE);
+    expect(full.wait("z", start + 2 * MINUTE)).toBe(3 * MINUTE);
     expect(full.wait("x", start)).toBe(5 * MINUTE);
-    expect(full.wait("y", start)).toBe(5 * MINUTE);
+    expect(full.wait("y", start)).toBe(6 * MINUTE);
+    // Once x's lock has ended there is room again: z may try, and is counted in x's place.
+    expect(full.wait("z", start + 5 * MINUTE)).toBe(0);
+    for (let attempt = 1; attempt <= 5; attempt++) full.count("z", start + 5 * MINUTE);
+    expect(full.wait("z", start + 5 * MINUTE)).toBe(5 * MINUTE);
+    expect(Object.keys(full.snapshot()).sort()).toEqual(["y", "z"]);
 
     // The same limit holds for a saved state that holds more.
     const restored = createThrottle(options);

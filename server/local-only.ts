@@ -3,11 +3,44 @@ import type { Context, MiddlewareHandler } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { apiError } from "./http.ts";
 import { STRONG_PASSKEY_CHARS } from "./profiles.ts";
+import { clientKey, createThrottle, LOCAL_CLIENT } from "./throttle.ts";
+import type { Throttle } from "./throttle.ts";
 
 const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const KEY_COOKIE = "deepread_key";
 const UNLOCK_PATH = "/api/unlock";
 const UNLOCK_DAYS = 30;
+/** The shortest DEEPREAD_REMOTE_KEY taken: as long as the key `pnpm phone` makes (18 random bytes, base64url). */
+export const MIN_REMOTE_KEY_CHARS = 24;
+// Wrong unlock keys: 5 in a row lock the device that sent them for 5 minutes, doubling up to a day; and since outside a
+// Cloudflare tunnel a device can name any address it likes, 20 from all devices together lock everyone out of
+// unlocking for a minute, doubling up to an hour. Devices already unlocked keep their cookie and are not affected.
+const UNLOCK_TRIES = 5;
+const UNLOCK_LOCK_MS = 5 * 60_000;
+const UNLOCK_MAX_LOCK_MS = 24 * 60 * 60_000;
+const UNLOCK_ALL_TRIES = 20;
+const UNLOCK_ALL_LOCK_MS = 60_000;
+const UNLOCK_ALL_MAX_LOCK_MS = 60 * 60_000;
+const ALL_DEVICES = "all";
+
+/**
+ * Who sent a request, so wrong codes lock out only them: the address Cloudflare saw for tunnel traffic (its edge sets
+ * cf-connecting-ip, which a remote client cannot change), and LOCAL_CLIENT for everything else. Behind any other proxy a
+ * client can set that header itself, which is why every throttle keyed on it also caps all clients together.
+ */
+export const clientOf = (c: Context): string => c.req.header("cf-connecting-ip")?.trim() || LOCAL_CLIENT;
+
+/** DEEPREAD_REMOTE_KEY, or undefined when it is not set. Throws with the setting to fix when it is too short to be safe. */
+export function remoteKeyFrom(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  if (value.length < MIN_REMOTE_KEY_CHARS) {
+    throw new Error(
+      `DEEPREAD_REMOTE_KEY is ${value.length} characters long; it must be at least ${MIN_REMOTE_KEY_CHARS}, as it is all that lets a device in through the tunnel. ` +
+        "Leave it unset to let pnpm phone make one, or make one with: node -e \"console.log(require('crypto').randomBytes(18).toString('base64url'))\"",
+    );
+  }
+  return value;
+}
 
 /** `host` is "name" or "name:port", as in a Host header or a URL's host. */
 function isLoopback(host: string): boolean {
@@ -35,10 +68,22 @@ function sameSecret(given: string | undefined, key: string): boolean {
 }
 
 /** Opening `/api/unlock?key=...` on a phone stores the key in a cookie, then shows the library. */
-function unlock(c: Context, key: string): Response {
+function unlock(c: Context, key: string, throttles: { devices: Throttle; all: Throttle }): Response {
+  const { devices, all } = throttles;
+  const who = clientKey(clientOf(c));
+  const now = Date.now();
+  const waitOf = (): number => Math.max(devices.wait(who, now), all.wait(ALL_DEVICES, now));
+  const wait = waitOf();
+  if (wait > 0) {
+    const minutes = Math.ceil(wait / 60_000);
+    return apiError(c, 429, "too_many_tries", `Too many wrong keys. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`);
+  }
   if (!sameSecret(c.req.query("key"), key)) {
+    devices.count(who, now);
+    all.count(ALL_DEVICES, now);
     return apiError(c, 403, "locked", "That link has the wrong key. Use the link shown where DeepRead was started.");
   }
+  devices.clear(who);
   setCookie(c, KEY_COOKIE, key, {
     httpOnly: true,
     secure: true,
@@ -113,6 +158,11 @@ export function publicOriginFrom(value: string | undefined, adminPasskey: string
  */
 export function accessGuard(remoteKey?: string, publicOrigin?: string): MiddlewareHandler {
   const publicHost = publicOrigin === undefined ? undefined : new URL(publicOrigin).host;
+  // In memory only: the key is long and random, so this only slows a guesser down further; a restart starts it afresh.
+  const unlockThrottles = {
+    devices: createThrottle({ tries: UNLOCK_TRIES, lockMs: UNLOCK_LOCK_MS, maxLockMs: UNLOCK_MAX_LOCK_MS }),
+    all: createThrottle({ tries: UNLOCK_ALL_TRIES, lockMs: UNLOCK_ALL_LOCK_MS, maxLockMs: UNLOCK_ALL_MAX_LOCK_MS, maxKeys: 1 }),
+  };
   return async (c, next) => {
     if (publicHost !== undefined && new URL(c.req.url).host === publicHost) {
       const origin = c.req.header("origin");
@@ -133,7 +183,7 @@ export function accessGuard(remoteKey?: string, publicOrigin?: string): Middlewa
     if (!remoteKey) {
       return apiError(c, 403, "forbidden_origin", "DeepRead only answers requests from this computer.");
     }
-    if (c.req.path === UNLOCK_PATH) return unlock(c, remoteKey);
+    if (c.req.path === UNLOCK_PATH) return unlock(c, remoteKey, unlockThrottles);
     if (fromOtherSite(c)) {
       return apiError(c, 403, "forbidden_origin", "DeepRead only answers requests from its own pages.");
     }

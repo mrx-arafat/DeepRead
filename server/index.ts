@@ -13,7 +13,7 @@ import type { Accounts } from "./deps.ts";
 import { loadEnvFiles } from "./env.ts";
 import { createLibrary } from "./library.ts";
 import type { Library } from "./library.ts";
-import { publicOriginFrom } from "./local-only.ts";
+import { publicOriginFrom, remoteKeyFrom } from "./local-only.ts";
 import { parsePdf } from "./parser/index.ts";
 import { createProfiles, MAX_NAME_CHARS, MAX_PASSKEY_CHARS, STRONG_PASSKEY_CHARS } from "./profiles.ts";
 import { sessionKey } from "./session-token.ts";
@@ -46,6 +46,18 @@ function readPublicOrigin(): string | undefined {
 }
 
 const publicOrigin = readPublicOrigin();
+
+/** DEEPREAD_REMOTE_KEY, which lets devices in through a tunnel, or stops with the setting to fix when it is too short. */
+function readRemoteKey(): string | undefined {
+  try {
+    return remoteKeyFrom(process.env.DEEPREAD_REMOTE_KEY);
+  } catch (error) {
+    console.error(`DeepRead could not start. ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
+  }
+}
+
+const remoteKey = readRemoteKey();
 
 /** Stops with the reason when the storage settings cannot work, rather than failing at the first upload. */
 async function openStore(): Promise<{ config: StorageConfig; store: ObjectStore }> {
@@ -129,7 +141,7 @@ const app = createApp({
   handoff: createHandoffSettings(dataDir),
   voice,
   webRoot: production ? resolve(import.meta.dirname, "../dist") : undefined,
-  remoteKey: process.env.DEEPREAD_REMOTE_KEY || undefined,
+  remoteKey,
   publicOrigin,
 });
 

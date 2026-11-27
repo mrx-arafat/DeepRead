@@ -8,7 +8,9 @@
 //            nonce i, additional data: the header, whether this is the last chunk, and the object's key
 // A new salt at every write gives each object its own key, so a nonce never repeats under one key. The object's key in
 // every chunk stops one object being passed off as another, and the last-chunk flag shows an object cut short.
-// An object without the header is plaintext from before encryption was turned on, and is read as it is.
+// An object without the header is plaintext from before encryption was turned on, and is read as it is, except a key
+// the store's owner has said must be encrypted (requireSealed): profiles.ts does so for profiles.json once it has seen
+// it encrypted, so nobody who can write to the store can pass off a plaintext one with a code they know.
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { open, rm, stat } from "node:fs/promises";
@@ -269,7 +271,28 @@ async function fileHead(path: string, bytes: number): Promise<Buffer> {
 
 const emptyStream = (): ReadableStream<Uint8Array> => new ReadableStream({ start: (controller) => controller.close() });
 
+const notSealed = (key: string, help: string): Error =>
+  new EncryptionError(
+    `${key} is not encrypted, but DeepRead keeps it encrypted, so it was refused: someone who can write to where the books are kept may have put in a file of their own.${help ? ` ${help}` : ""}`,
+  );
+
 // ---- The stores ----
+
+// For each store createEncryptedStore made: the keys it refuses in plaintext, each with what to tell the user.
+const sealedOnly = new WeakMap<ObjectStore, Map<string, string>>();
+
+/** Whether createEncryptedStore made `store`: then it encrypts what it writes, and requireSealed applies to it. */
+export const isEncryptedStore = (store: ObjectStore): boolean => sealedOnly.has(store);
+
+/**
+ * Makes `store` (from createEncryptedStore) refuse to read any of `keys` that is not encrypted, saying `help` after the
+ * reason. Only for keys that are known to be encrypted already: the rest stay readable from before encryption.
+ */
+export function requireSealed(store: ObjectStore, keys: string[], help = ""): void {
+  const required = sealedOnly.get(store);
+  if (!required) throw new Error("only a store made by createEncryptedStore can insist on encrypted objects");
+  for (const key of keys) required.set(key, help);
+}
 
 type Look = { sealed: false } | { sealed: true; header: Buffer };
 const PLAIN: Look = { sealed: false };
@@ -283,6 +306,12 @@ export function createEncryptedStore(inner: ObjectStore, master: Buffer): Object
   // known from the start. Another program rewriting an object to the very same size while DeepRead runs is not caught
   // here, but GCM is: reading it fails with an error and never returns the wrong bytes.
   const seen = new Map<string, { stored: number; look: Look }>();
+  const required = new Map<string, string>();
+
+  function refusePlain(key: string): void {
+    const help = required.get(key);
+    if (help !== undefined) throw notSealed(key, help);
+  }
 
   /** Null when the object is gone. */
   async function lookAt(key: string, stored: number): Promise<Look | null> {
@@ -305,7 +334,10 @@ export function createEncryptedStore(inner: ObjectStore, master: Buffer): Object
     const stored = await inner.size(key);
     const look = stored === null ? null : await lookAt(key, stored);
     if (stored === null || look === null) return null;
-    if (!look.sealed) return inner.stream(key, range);
+    if (!look.sealed) {
+      refusePlain(key);
+      return inner.stream(key, range);
+    }
     const cipher = openCipher(master, key, look.header);
     const content = contentSize(stored);
     if (content === null) throw damaged(key);
@@ -326,12 +358,14 @@ export function createEncryptedStore(inner: ObjectStore, master: Buffer): Object
     return toWebStream(all);
   }
 
-  return {
+  const sealedStore: ObjectStore = {
     kind: inner.kind,
 
     async read(key) {
       const stored = await inner.read(key);
-      return stored && startsSealed(stored) ? openAll(master, key, stored) : stored;
+      if (stored && startsSealed(stored)) return openAll(master, key, stored);
+      if (stored) refusePlain(key);
+      return stored;
     },
 
     async size(key) {
@@ -410,6 +444,8 @@ export function createEncryptedStore(inner: ObjectStore, master: Buffer): Object
       forget([...seen.keys()].filter((key) => key.startsWith(prefix)));
     },
   };
+  sealedOnly.set(sealedStore, required);
+  return sealedStore;
 }
 
 /**

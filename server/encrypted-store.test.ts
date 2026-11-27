@@ -4,7 +4,15 @@ import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, truncate, writeF
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { checkEncryptionKey, CHUNK_BYTES, createEncryptedStore, encryptInPlace, refuseEncryptedObjects } from "./encrypted-store.ts";
+import {
+  checkEncryptionKey,
+  CHUNK_BYTES,
+  createEncryptedStore,
+  encryptInPlace,
+  isEncryptedStore,
+  refuseEncryptedObjects,
+  requireSealed,
+} from "./encrypted-store.ts";
 import { createLocalStore, scopedStore } from "./storage.ts";
 import type { ObjectStore, StoredObject } from "./storage.ts";
 
@@ -220,6 +228,32 @@ describe("createEncryptedStore", () => {
     expect(await store.download("books/none/source.pdf", join(scratch, "none.pdf"))).toBe(false);
     expect(await store.size("books/d/source.pdf")).toBeNull();
     expect(await own()).toEqual(before);
+  });
+});
+
+describe("requireSealed", () => {
+  it("should refuse a plaintext object at a key that must be encrypted, and still read every other plaintext object", async () => {
+    await raw.write("profiles.json", '{"profiles":[]}');
+    await raw.write("books/old/meta.json", '{"id":"old"}');
+    expect(isEncryptedStore(store)).toBe(true);
+    expect(isEncryptedStore(raw)).toBe(false);
+    expect(() => requireSealed(raw, ["profiles.json"])).toThrow(/createEncryptedStore/);
+
+    // Read as it is until the owner says it must be encrypted: an install from before encryption still starts.
+    expect((await store.read("profiles.json"))?.toString()).toBe('{"profiles":[]}');
+    requireSealed(store, ["profiles.json"], "Delete the marker if you put it back yourself.");
+    await expect(store.read("profiles.json")).rejects.toThrow(/profiles\.json is not encrypted.*Delete the marker if you put it back yourself\./);
+    await expect(store.stream("profiles.json")).rejects.toThrow(/profiles\.json is not encrypted/);
+    expect((await store.read("books/old/meta.json"))?.toString()).toBe('{"id":"old"}');
+
+    // Encrypted, it reads; gone, it is simply not there.
+    await store.write("profiles.json", '{"profiles":[1]}');
+    expect((await store.read("profiles.json"))?.toString()).toBe('{"profiles":[1]}');
+    await store.remove(["profiles.json"]);
+    expect(await store.read("profiles.json")).toBeNull();
+    // Another store over the same folder insists on nothing until told to.
+    await raw.write("profiles.json", "{}");
+    expect((await createEncryptedStore(raw, KEY).read("profiles.json"))?.toString()).toBe("{}");
   });
 });
 

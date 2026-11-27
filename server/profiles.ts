@@ -3,7 +3,7 @@
 // The list is small and this DeepRead is the one that writes it, so it is kept in memory; every change still re-reads
 // profiles.json, changes it and writes it back whole, one change at a time.
 import { randomBytes } from "node:crypto";
-import { mkdir, readFile, rm } from "node:fs/promises";
+import { mkdir, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { AI_PROVIDERS, AVATAR_PRESETS, isAiProviderId } from "../shared/types.ts";
 import type { AdminProfile, AiProviderId, AvatarPreset, NewProfile, ProfileUpdate, PublicProfile } from "../shared/types.ts";
@@ -11,6 +11,7 @@ import { writeFileAtomic } from "./atomic-write.ts";
 import type { Photo } from "./avatar.ts";
 import { hashCode, samePasskey, verifyCode } from "./codes.ts";
 import { copyBooks } from "./copy-books.ts";
+import { isEncryptedStore, requireSealed } from "./encrypted-store.ts";
 import { isRecord } from "./http.ts";
 import { createLibrary, isBookId, slugify } from "./library.ts";
 import type { Library, SharedLimit } from "./library.ts";
@@ -18,7 +19,7 @@ import { createShares, readerShelf } from "./shares.ts";
 import type { Shares } from "./shares.ts";
 import { countedStore, scopedStore } from "./storage.ts";
 import type { ObjectStore } from "./storage.ts";
-import { clientKey, createThrottle } from "./throttle.ts";
+import { clientKey, createThrottle, LOCAL_CLIENT } from "./throttle.ts";
 import type { Throttle, ThrottleState } from "./throttle.ts";
 
 /** A profile as profiles.json keeps it. */
@@ -84,6 +85,19 @@ const BOOK_OBJECT = /^profiles\/([^/]+)\/books\/([^/]+)\/(.+)$/;
 const WRONG_TRIES = 5;
 const LOCK_MS = 5 * 60_000;
 const MAX_LOCK_MS = 24 * 60 * 60_000;
+// Every client together, under one key: unless Cloudflare's edge sets cf-connecting-ip, a guesser can set it to a new
+// address for each try and so get fresh tries per address. 10 wrong codes from anywhere but this computer close the
+// profile to all of them for a minute, then twice as long each further time, up to an hour: a guesser then gets at most
+// 10 tries an hour, and the reader whose profile it is waits an hour at worst, never for good. This computer (the
+// admin's way in) is left out, as it is no made-up address; its own count above still holds it.
+const ALL_CLIENTS = "all";
+const ALL_WRONG_TRIES = 10;
+const ALL_LOCK_MS = 60_000;
+const ALL_MAX_LOCK_MS = 60 * 60_000;
+// In the data folder on this computer, never in the store: written once profiles.json is known to be encrypted, and from
+// then on an unencrypted profiles.json is refused, since someone who can write to the store could put in one with a code
+// they know. Kept here because anyone who can remove it can also change this computer's session-secret.
+const SEALED_FILE = "profiles-encrypted";
 
 /** Profile ids are a slug of the name plus random hex, and are checked like book ids before they reach the store. */
 export const isProfileId = (id: string): boolean => isBookId(id);
@@ -167,7 +181,8 @@ export type Profiles = {
   find(id: string): Promise<StoredProfile | null>;
   /**
    * Checks a code. `client` is who sent it (routes-session.ts): after too many wrong codes from one client, that client is
-   * locked out of the profile for a while, whatever code it sends next, while everyone else may still sign in.
+   * locked out of the profile for a while, whatever code it sends next, while everyone else may still sign in. Too many
+   * wrong codes from all clients together (bar LOCAL_CLIENT) close the profile to all of them for a while: see ALL_CLIENTS.
    */
   signIn(id: string, code: string, client: string): Promise<SignIn>;
   /** The caller has validated the fields. Throws ProfileError when the name is taken. */
@@ -213,8 +228,8 @@ export function createProfiles(options: ProfilesOptions): Profiles {
   const libraries = new Map<string, Library>();
   const shelves = new Map<string, Library>();
   const shares = createShares(store);
-  // One per profile, keyed by client, so removing a profile forgets its tries in one step.
-  const throttles = new Map<string, Throttle>();
+  // One pair per profile, by client and for every client together, so removing a profile forgets its tries in one step.
+  const throttles = new Map<string, { clients: Throttle; all: Throttle }>();
   const locksFile = join(dataDir, LOCKS_FILE);
   // What locks.json holds as far as this server knows. A write that would leave it as it is is skipped.
   let writtenLocks = "";
@@ -224,10 +239,13 @@ export function createProfiles(options: ProfilesOptions): Profiles {
   const changes = createQueue();
   let profiles: StoredProfile[] = [];
 
-  const throttleOf = (id: string): Throttle => {
+  const throttleOf = (id: string): { clients: Throttle; all: Throttle } => {
     let throttle = throttles.get(id);
     if (!throttle) {
-      throttle = createThrottle({ tries: WRONG_TRIES, lockMs: LOCK_MS, maxLockMs: MAX_LOCK_MS });
+      throttle = {
+        clients: createThrottle({ tries: WRONG_TRIES, lockMs: LOCK_MS, maxLockMs: MAX_LOCK_MS }),
+        all: createThrottle({ tries: ALL_WRONG_TRIES, lockMs: ALL_LOCK_MS, maxLockMs: ALL_MAX_LOCK_MS, maxKeys: 1 }),
+      };
       throttles.set(id, throttle);
     }
     return throttle;
@@ -236,11 +254,14 @@ export function createProfiles(options: ProfilesOptions): Profiles {
   // Only profile ids, client keys, counts and times: nothing that opens a profile.
   function lockState(): string {
     const locks: Record<string, ThrottleState> = {};
-    for (const [id, throttle] of throttles) {
-      const state = throttle.snapshot();
+    const everyone: Record<string, ThrottleState> = {};
+    for (const [id, { clients, all }] of throttles) {
+      const state = clients.snapshot();
       if (Object.keys(state).length > 0) locks[id] = state;
+      const together = all.snapshot();
+      if (Object.keys(together).length > 0) everyone[id] = together;
     }
-    return JSON.stringify({ profiles: locks });
+    return JSON.stringify({ profiles: locks, everyone });
   }
 
   /**
@@ -277,9 +298,14 @@ export function createProfiles(options: ProfilesOptions): Profiles {
       if (!missing) console.warn(`could not read ${LOCKS_FILE}, so every sign-in starts with no wrong tries counted:`, error);
     }
     const stored = isRecord(saved) && isRecord(saved.profiles) ? saved.profiles : {};
+    const everyone = isRecord(saved) && isRecord(saved.everyone) ? saved.everyone : {};
     const now = Date.now();
     // Only profiles that are still here: a removal that stopped before the file was saved leaves nothing behind.
-    for (const profile of profiles) throttleOf(profile.id).restore(stored[profile.id], now);
+    for (const profile of profiles) {
+      const { clients, all } = throttleOf(profile.id);
+      clients.restore(stored[profile.id], now);
+      all.restore(everyone[profile.id], now);
+    }
     writtenLocks = lockState();
   }
 
@@ -364,11 +390,45 @@ export function createProfiles(options: ProfilesOptions): Profiles {
     }
   }
 
+  /**
+   * With DEEPREAD_ENCRYPTION_KEY set, refuses an unencrypted profiles.json once this computer has seen it encrypted
+   * (SEALED_FILE). Returns whether it had: if not, sealProfiles() encrypts it once the profiles are open.
+   */
+  async function insistOnSealed(): Promise<boolean> {
+    if (!isEncryptedStore(options.store)) return true;
+    const sealedFile = join(dataDir, SEALED_FILE);
+    // A marker that cannot be checked counts as there: refusing is safer than reading a profiles.json put in by someone else.
+    const marked = await stat(sealedFile).then(
+      () => true,
+      (error: unknown) => !(error instanceof Error && "code" in error && error.code === "ENOENT"),
+    );
+    if (marked) {
+      requireSealed(options.store, [PROFILES_KEY], `If you put back an unencrypted copy yourself, delete ${sealedFile} and start DeepRead again.`);
+    }
+    return marked;
+  }
+
+  /** Writes profiles.json back encrypted (it may be from before the key was set), then marks it as kept encrypted from now on. */
+  async function sealProfiles(): Promise<void> {
+    await changes(async () => {
+      await store.write(PROFILES_KEY, JSON.stringify({ profiles: await readProfiles() }, null, 2));
+    });
+    const sealedFile = join(dataDir, SEALED_FILE);
+    try {
+      await writeFileAtomic(sealedFile, `profiles.json is encrypted since ${new Date().toISOString()}\n`, 0o600);
+    } catch (error) {
+      console.warn(`could not write ${sealedFile}, so an unencrypted profiles.json would still be read at the next start:`, error);
+      return;
+    }
+    requireSealed(options.store, [PROFILES_KEY], `If you put back an unencrypted copy yourself, delete ${sealedFile} and start DeepRead again.`);
+  }
+
   let opened: Promise<void> | null = null;
   const open = (): Promise<void> =>
     (opened ??= (async () => {
       // Nothing has passed through tmp/ yet, so whatever is there was left by an earlier run.
       await rm(tempRoot, { recursive: true, force: true });
+      const sealed = await insistOnSealed();
       const admin = await changes(() =>
         rewrite((current): [StoredProfile[], StoredProfile] => {
           const existing = current.find((profile) => profile.admin);
@@ -386,6 +446,7 @@ export function createProfiles(options: ProfilesOptions): Profiles {
           return [[...current, made], made];
         }),
       );
+      if (!sealed) await sealProfiles();
       await moveSingleLibrary(admin);
       await restoreLocks();
     })().catch((error: unknown) => {
@@ -439,17 +500,21 @@ export function createProfiles(options: ProfilesOptions): Profiles {
     async signIn(id, code, client) {
       const profile = await find(id);
       if (!profile) return { outcome: "not_found" };
-      const throttle = throttleOf(id);
+      const { clients, all } = throttleOf(id);
       // An IPv6 address counts as its /64, so a guesser cannot get fresh tries by changing address within it.
       const who = clientKey(client);
+      // Every client but this computer also counts against the profile as a whole: see ALL_CLIENTS.
+      const together = client !== LOCAL_CLIENT;
       const now = Date.now();
-      const wait = throttle.wait(who, now);
+      const waitOf = (): number => Math.max(clients.wait(who, now), together ? all.wait(ALL_CLIENTS, now) : 0);
+      const wait = waitOf();
       if (wait > 0) return { outcome: "locked", minutes: Math.ceil(wait / 60_000) };
-      const hadTries = throttle.tracks(who);
+      const hadTries = clients.tracks(who) || all.tracks(ALL_CLIENTS);
       // Counted before the code is checked: tries sent all at once would otherwise all pass the lock while scrypt runs.
-      throttle.count(who, now);
+      clients.count(who, now);
+      if (together) all.count(ALL_CLIENTS, now);
       // Saved before the check too when this try locked the client, so a stop while scrypt runs does not lift the lock.
-      const locked = throttle.wait(who, now) > 0;
+      const locked = waitOf() > 0;
       if (locked) saveLocks();
       const right = profile.admin
         ? samePasskey(code, adminPasskey)
@@ -458,7 +523,10 @@ export function createProfiles(options: ProfilesOptions): Profiles {
         saveLocks();
         return { outcome: "wrong_code" };
       }
-      throttle.clear(who);
+      clients.clear(who);
+      // The right code forgets the profile's count too: the reader is here, and a guesser waiting for that gains at
+      // most ALL_WRONG_TRIES more tries per sign-in of theirs.
+      all.clear(ALL_CLIENTS);
       // A client with no wrong tries before leaves the file as it was: nothing is written then.
       if (hadTries || locked) saveLocks();
       return { outcome: "signed_in", profile };
