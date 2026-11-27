@@ -150,6 +150,20 @@ export function retryPlace(bookId: string): void {
   if (kept && !kept.synced) send(bookId, kept);
 }
 
+/**
+ * For the books the server has just listed: sends each place kept here that the server never got, or lets go of it when
+ * the server's is later, as opening the book would. The shelf says where the reader stopped, and it should be right even
+ * if the reader never opens that book again (the page that kept the place may have been closed before the network came back).
+ */
+export function flushPlaces(books: ReadonlyArray<{ id: string; progress: Pick<ReadingProgress, "chapterId" | "blockId" | "offset" | "updatedAt"> | null }>): void {
+  for (const book of books) {
+    if (!read(book.id)) continue;
+    const resume = resumeAt(book.id, book.progress);
+    if (resume?.fromDevice && resume.unsynced) retryPlace(book.id);
+    else if (resume) forgetPlace(book.id);
+  }
+}
+
 /** Forgets what is in flight and waiting (for tests). */
 export function resetPlaces(): void {
   memory.clear();

@@ -27,6 +27,7 @@ import { ProfileMenu } from "./profiles/ProfileMenu.tsx";
 import { ReadingAs } from "./profiles/ReadingAs.tsx";
 import { useSession } from "./profiles/session.tsx";
 import { forgetHeldNotes, noteOwner } from "./reader/noteSync.ts";
+import { flushPlaces } from "./reader/placeStore.ts";
 
 const ADD_BUTTON = "add";
 const READER_AFTER_MS = 500;
@@ -109,7 +110,12 @@ export function LibraryPage() {
     setLoadError(null);
     api
       .listBooks()
-      .then((list) => current && rememberBooks(reader, list))
+      .then((list) => {
+        if (!current) return;
+        rememberBooks(reader, list);
+        // A place the server never got (the page was closed before the network came back) goes now, whether or not that book is opened again.
+        flushPlaces(list);
+      })
       .catch((err: Error) => current && setLoadError(err.message));
     // Only a line under the shelf: the shelf does not wait for it, and without it the shelf works the same.
     api

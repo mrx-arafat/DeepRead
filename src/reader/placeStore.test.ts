@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api.ts";
-import { forgetPlace, resetPlaces, resumeAt, retryPlace, savePlace } from "./placeStore.ts";
+import { flushPlaces, forgetPlace, resetPlaces, resumeAt, retryPlace, savePlace } from "./placeStore.ts";
 
 vi.mock("../api.ts", () => ({ api: { saveProgress: vi.fn() } }));
 
@@ -127,6 +127,41 @@ describe("placeStore", () => {
       savePlace("book", B);
       forgetPlace("book");
       expect(resumeAt("book", null)).toBeNull();
+    });
+  });
+
+  describe("flushPlaces", () => {
+    const listed = (id: string, place: typeof A | null, updatedAt = "2026-11-27T11:00:00Z") => ({ id, progress: place && progress(place, updatedAt) });
+
+    it("sends the places the server never got, for the books it lists, without the reader opening them", async () => {
+      save.mockRejectedValueOnce(new Error("offline"));
+      savePlace("book", A);
+      savePlace("other", B);
+      await vi.advanceTimersByTimeAsync(0);
+      save.mockClear();
+      // Another page, a day later: the list says the server has older places for both, and one book has none.
+      flushPlaces([listed("book", B), listed("other", null), listed("unrelated", A)]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(save.mock.calls.map((call) => call.slice(0, 2))).toEqual([["book", "c1"]]);
+    });
+
+    it("lets go of a place the server has a later one for, and of one it already has, instead of sending it", async () => {
+      savePlace("book", A);
+      await vi.advanceTimersByTimeAsync(0);
+      // `A` was acknowledged: nothing to send, and the kept copy is let go.
+      save.mockClear();
+      flushPlaces([listed("book", A)]);
+      expect(save).not.toHaveBeenCalled();
+      expect(kept()).toBeNull();
+      // A place the server never got, with another device's save a good while later: the server's wins.
+      save.mockRejectedValueOnce(new Error("offline"));
+      savePlace("book", A);
+      await vi.advanceTimersByTimeAsync(0);
+      save.mockClear();
+      flushPlaces([listed("book", B, "2026-11-27T12:30:00Z")]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(save).not.toHaveBeenCalled();
+      expect(kept()).toBeNull();
     });
   });
 
