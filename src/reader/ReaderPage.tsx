@@ -23,6 +23,7 @@ import { Notebook, type NotebookDraft } from "./Notebook.tsx";
 import { notebookSource, type NotebookSource } from "./notebookSource.ts";
 import { listenBlocks } from "./listenBlocks.ts";
 import { lookupTipDone, markLookupTipDone } from "./lookupTip.ts";
+import { FinishBook } from "./FinishBook.tsx";
 import { ensureMounted, pin, subscribeMounts } from "./mountRegistry.ts";
 import { ReadingSettings } from "./ReadingSettings.tsx";
 import { SelectionBar } from "./SelectionBar.tsx";
@@ -659,9 +660,12 @@ export function ReaderPage({ bookId, chapterId }: Props) {
                 <div className="book-end">
                   <h2 id="book-end-title">End of the book</h2>
                   <p>You have reached the end of {book.title}.</p>
-                  <Link href="/" className="button">
-                    <ArrowLeft size={18} aria-hidden /> Back to your books
-                  </Link>
+                  <div className="book-end-actions">
+                    <FinishBook bookId={book.id} status={book.readingStatus} />
+                    <Link href="/" className="button">
+                      <ArrowLeft size={18} aria-hidden /> Back to your books
+                    </Link>
+                  </div>
                 </div>
               </section>
             )}

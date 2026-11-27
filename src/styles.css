@@ -2828,6 +2828,27 @@ li:not(.toc-matter) + .toc-matter {
   margin-top: 1.5rem;
 }
 
+/* The ways on from the end of a book: mark it finished (and take that back), or go back to the shelf. */
+.book-end-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+
+.book-end-actions .button {
+  margin-top: 0;
+}
+
+.book-end-finished {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--ink);
+  font-weight: 600;
+}
+
 /* A chapter opens as in a printed book: centred, set in small capitals, with a short rule where the ornament goes. */
 .chapter-head {
   text-align: center;
