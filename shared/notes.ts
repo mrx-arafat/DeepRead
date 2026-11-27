@@ -45,6 +45,10 @@ export function isReflection(note: Note): note is ReflectionNote {
 export function applyNoteChange(notes: Note[], change: NoteChange): Note[] {
   if (change.kind === "remove") return notes.filter((note) => note.id !== change.id);
   const { note, before } = change;
+  // An answer kept as it finished (keepAnswerChange) is the least the reader chose: when it arrives after the same
+  // question's saved answer (from another device, which had not seen it yet), the saved answer stays and nothing changes.
+  if (isQuestion(note) && note.answer !== undefined && note.savedAnswer === undefined &&
+    notes.some((old) => old.id === note.id && isQuestion(old) && old.savedAnswer !== undefined)) return notes;
   if (isQuestion(note) && notes.some((old) => old.id !== note.id && isQuestion(old) && sameQuestion(old, note) &&
     ((old.savedAnswer !== undefined && note.savedAnswer === undefined) || (old.offset !== undefined && note.offset === undefined)))) return notes;
   const rest = notes.filter((old) => old.id !== note.id && !sameQuestion(old, note));
@@ -63,4 +67,14 @@ export function keepAnswerChange(notes: Note[], id: string, answer: string): Not
   const current = notes[at];
   if (!current || !isQuestion(current) || current.answer !== undefined || current.savedAnswer !== undefined) return null;
   return { kind: "put", note: { ...current, answer }, before: notes[at + 1]?.id ?? null };
+}
+
+/**
+ * The change that saves `savedAnswer` to the notebook with `note`'s question, in the place the question holds in the
+ * list: saving an older card's answer must not move it to the end and make it the newest.
+ */
+export function saveAnswerChange(notes: Note[], note: QuestionNote, savedAnswer: string): NoteChange {
+  const at = notes.findIndex((each) => each.id === note.id);
+  const current = notes[at];
+  return { kind: "put", note: { ...(current && isQuestion(current) ? current : note), savedAnswer }, before: at === -1 ? null : (notes[at + 1]?.id ?? null) };
 }

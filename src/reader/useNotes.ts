@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { isHighlight, isQuestion, isReflection, keepAnswerChange, sameQuestion } from "../../shared/notes.ts";
+import { isHighlight, isQuestion, isReflection, keepAnswerChange, sameQuestion, saveAnswerChange } from "../../shared/notes.ts";
 import type { NoteChange } from "../../shared/notes.ts";
 import type { HighlightNote, LangCode, Note, QuestionNote, ReflectionNote } from "../../shared/types.ts";
 import { TIER_PARAMS, useDeviceTier } from "../deviceTier.ts";
@@ -122,8 +122,8 @@ export function useNotes(bookId: string, lang: LangCode): Notes {
   );
 
   const saveAnswer = useCallback(
-    (note: QuestionNote, savedAnswer: string) => change({ kind: "put", note: { ...note, savedAnswer }, before: null }),
-    [change],
+    (note: QuestionNote, savedAnswer: string) => change(saveAnswerChange(activeSync()?.current() ?? [], note, savedAnswer)),
+    [activeSync, change],
   );
 
   const keepAnswer = useCallback(

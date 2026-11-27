@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { applyNoteChange } from "../../shared/notes.ts";
+import { applyNoteChange, keepAnswerChange } from "../../shared/notes.ts";
 import type { NoteChange } from "../../shared/notes.ts";
 import type { Note } from "../../shared/types.ts";
 import { ApiFailure } from "../api.ts";
@@ -686,5 +686,52 @@ describe("createNoteSync", () => {
     await sync.refresh();
     expect(server.calls).toEqual([]);
     expect(seen).toHaveLength(reported);
+  });
+});
+
+describe("note order across the sync", () => {
+  it("should keep an answer with its card in the same place on the screen and in DeepRead", async () => {
+    const server = fakeServer([note("a"), note("b"), note("c")]);
+    const sync = createNoteSync({ ...single, bookId: "book", lang: "bn", api: server.api, storage: memoryStorage(), onChange: () => {} });
+    await sync.load();
+
+    // The oldest card finishes streaming after two newer ones were asked.
+    const kept = keepAnswerChange(sync.current(), "a", "Its answer.");
+    await sync.change(kept!);
+    for (const notes of [sync.current(), server.notes]) {
+      expect(notes.map((one) => one.id)).toEqual(["a", "b", "c"]);
+      expect(notes[0]).toMatchObject({ answer: "Its answer." });
+    }
+    // A second finish for the same card has nothing to do: the answer is already kept.
+    expect(keepAnswerChange(sync.current(), "a", "Another.")).toBeNull();
+  });
+
+  it("should put a removed note back in its old place after a reload, even while DeepRead was out of reach", async () => {
+    const server = fakeServer([note("a"), note("b"), note("c")]);
+    const storage = memoryStorage();
+    const first = createNoteSync({ ...single, bookId: "book", lang: "bn", api: server.api, storage, onChange: () => {} });
+    await first.load();
+
+    server.reachable = false;
+    await first.change({ kind: "remove", id: "b" });
+    await first.change({ kind: "put", note: note("b"), before: "c" });
+    expect(first.current().map((one) => one.id)).toEqual(["a", "b", "c"]);
+    first.close();
+
+    server.reachable = true;
+    const second = createNoteSync({ ...single, bookId: "book", lang: "bn", api: server.api, storage, onChange: () => {} });
+    await second.load();
+    expect(second.current().map((one) => one.id)).toEqual(["a", "b", "c"]);
+    expect(server.notes.map((one) => one.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("should let the same question asked again replace the old card, here and on another device", async () => {
+    const server = fakeServer([{ ...note("a"), mode: "simple", offset: 0 }, note("b")]);
+    const sync = createNoteSync({ ...single, bookId: "book", lang: "bn", api: server.api, storage: memoryStorage(), onChange: () => {} });
+    await sync.load();
+
+    await sync.change({ kind: "put", note: { ...note("a2", "b-a"), quote: "a", mode: "simple", offset: 0 }, before: null });
+    expect(sync.current().map((one) => one.id)).toEqual(["b", "a2"]);
+    expect(server.notes.map((one) => one.id)).toEqual(["b", "a2"]);
   });
 });
