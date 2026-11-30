@@ -230,6 +230,13 @@ export type Library = {
   /** Null when the book has no cover of its own, or has not been looked at yet. */
   cover(id: string): Promise<CoverImage | null>;
   /**
+   * Replaces the cover with a picture the reader chose, and notes when (`coverAt`). False when the book is not here;
+   * throws StorageFullError when there is no room for it.
+   */
+  setCover(id: string, image: CoverImage): Promise<boolean>;
+  /** Goes back to the PDF's own page 1 as the cover, or to none when that is not a cover. False when the book is not here. */
+  resetCover(id: string, renderCover: (pdfPath: string) => Promise<CoverImage | null>): Promise<boolean>;
+  /**
    * A figure of this readable book, whose bytes are read only when they are wanted. Null when the reader has no such book
    * or `name` is not a figure's: filenames are content hashes, never paths.
    */
@@ -499,6 +506,7 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
       progress: meta.progress,
       readingStatus: meta.readingStatus ?? "reading",
       hasCover: meta.cover === true,
+      ...(meta.coverAt === undefined ? {} : { coverAt: meta.coverAt }),
       ...(meta.openingChapterId === undefined ? {} : { openingChapterId: meta.openingChapterId }),
       ...(pinnedAt === undefined ? {} : { pinnedAt }),
     };
@@ -601,6 +609,17 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
     if (limit === null) return;
     const now = await usage();
     if (now.total + bytes > limit) throw new StorageFullError(now, bytes);
+  }
+
+  /** Removes the cover files of every type but `keep`, so the one that is read next is the one just written (or none). */
+  async function removeCoverFilesExcept(id: string, keep: CoverImage["type"] | null): Promise<void> {
+    const others = (Object.entries(COVER_FILES) as Array<[CoverImage["type"], string]>).filter(([type]) => type !== keep).map(([, name]) => keyOf(id, name));
+    if (others.length === 0) return;
+    try {
+      await store.remove(others);
+    } catch (error) {
+      console.warn(`could not clear away an old cover of ${id}:`, error);
+    }
   }
 
   /** The book's PDF as a file on this computer (tmp/<random>/<id>/source.pdf) while `work` runs. Null when it has none. */
@@ -795,6 +814,38 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
         if (data) return { data: new Uint8Array(data), type };
       }
       return null;
+    },
+
+    setCover(id, image) {
+      return serialized(id, async () => {
+        const meta = await readMeta(id);
+        if (!meta) return false;
+        // Counted in full though it replaces the old one: a little too careful is better than a book that goes over.
+        await assertRoom(image.data.byteLength);
+        // The image first, so meta.json never promises a cover that is not there.
+        await store.write(keyOf(id, COVER_FILES[image.type]), image.data);
+        await removeCoverFilesExcept(id, image.type);
+        await writeMeta({ ...meta, cover: true, coverAt: new Date().toISOString() });
+        return true;
+      });
+    },
+
+    async resetCover(id, renderCover) {
+      await ready();
+      // Drawn outside the queue, as addMissingCovers does: saving a place in this book does not wait for the drawing.
+      const cover = await withLocalPdf(id, renderCover);
+      return serialized(id, async () => {
+        const meta = await readMeta(id);
+        if (!meta) return false;
+        if (cover) {
+          await assertRoom(cover.data.byteLength);
+          await store.write(keyOf(id, COVER_FILES[cover.type]), cover.data);
+        }
+        await removeCoverFilesExcept(id, cover?.type ?? null);
+        const { coverAt: _custom, ...own } = meta;
+        await writeMeta({ ...own, cover: cover !== null });
+        return true;
+      });
     },
 
     async addMissingCovers(renderCover) {

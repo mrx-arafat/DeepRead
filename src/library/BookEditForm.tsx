@@ -1,19 +1,29 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
 import type { BookSummary, BookUpdate } from "../../shared/types.ts";
+import { Cover } from "./Cover.tsx";
+import { maybePicture, NOT_A_PICTURE, prepareCover } from "./coverImage.ts";
 
 // The same limits the server enforces, so the form never lets the reader type what would be refused.
 const MAX_TITLE_CHARS = 200;
 const MAX_AUTHOR_CHARS = 120;
 
+/** The reader's own picture for the cover, saved as soon as it is chosen (apart from the title and author). */
+export type CoverActions = {
+  change: (picture: Blob) => Promise<void>;
+  /** Back to the PDF's own first page. */
+  reset: () => Promise<void>;
+};
+
 type Props = {
   book: BookSummary;
   saving: boolean;
   onSave: (update: BookUpdate) => Promise<void>;
+  onCover: CoverActions;
   onClose: () => void;
 };
 
-export function BookEditForm({ book, saving, onSave, onClose }: Props) {
+export function BookEditForm({ book, saving, onSave, onCover, onClose }: Props) {
   const titleId = useId();
   const titleErrorId = useId();
   const authorId = useId();
@@ -21,6 +31,13 @@ export function BookEditForm({ book, saving, onSave, onClose }: Props) {
   const [title, setTitle] = useState(book.title);
   const [author, setAuthor] = useState(book.author ?? "");
   const [error, setError] = useState<string | null>(null);
+  const pictureInput = useRef<HTMLInputElement>(null);
+  const pictureHintId = useId();
+  // The cover is saved on its own, as soon as a picture is chosen: what it is doing, and what went wrong.
+  const [coverWork, setCoverWork] = useState<"choosing" | "resetting" | null>(null);
+  const [coverError, setCoverError] = useState<string | null>(null);
+  const [coverNotice, setCoverNotice] = useState("");
+  const working = saving || coverWork !== null;
   const emptyTitle = title.trim() === "";
 
   useEffect(() => {
@@ -29,9 +46,43 @@ export function BookEditForm({ book, saving, onSave, onClose }: Props) {
     if (titleInput.current) titleInput.current.scrollLeft = 0;
   }, []);
 
+  async function choosePicture(file: File | undefined) {
+    if (!file || working) return;
+    setCoverError(null);
+    setCoverNotice("");
+    if (!maybePicture(file)) {
+      setCoverError(NOT_A_PICTURE);
+      return;
+    }
+    setCoverWork("choosing");
+    try {
+      await onCover.change(await prepareCover(file));
+      setCoverNotice("The cover was changed.");
+    } catch (err) {
+      setCoverError(err instanceof Error ? err.message : "The cover could not be changed. Please try again.");
+    } finally {
+      setCoverWork(null);
+    }
+  }
+
+  async function useOwnCover() {
+    if (working) return;
+    setCoverError(null);
+    setCoverNotice("");
+    setCoverWork("resetting");
+    try {
+      await onCover.reset();
+      setCoverNotice("The book's own cover is back.");
+    } catch (err) {
+      setCoverError(err instanceof Error ? err.message : "The cover could not be changed. Please try again.");
+    } finally {
+      setCoverWork(null);
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving) return;
+    if (working) return;
     if (emptyTitle) {
       // The reason is already on screen under the field; bring the reader back to it.
       titleInput.current?.focus();
@@ -53,7 +104,7 @@ export function BookEditForm({ book, saving, onSave, onClose }: Props) {
 
   function handleKeyDown(event: KeyboardEvent<HTMLFormElement>) {
     // Escape also ends an input-method composition (Bangla typing); that must not close the form.
-    if (event.key === "Escape" && !saving && !event.nativeEvent.isComposing) onClose();
+    if (event.key === "Escape" && !working && !event.nativeEvent.isComposing) onClose();
   }
 
   return (
@@ -65,6 +116,48 @@ export function BookEditForm({ book, saving, onSave, onClose }: Props) {
       onSubmit={(event) => void submit(event)}
       onKeyDown={handleKeyDown}
     >
+      <div className="shelf-field shelf-cover-field">
+        <span className="shelf-field-label">Cover</span>
+        <div className="shelf-cover-row">
+          <div className="shelf-cover-preview" aria-hidden>
+            <Cover book={book} />
+          </div>
+          <div className="shelf-cover-actions">
+            <input
+              ref={pictureInput}
+              type="file"
+              className="visually-hidden"
+              accept="image/png,image/jpeg,image/webp"
+              tabIndex={-1}
+              aria-hidden
+              onChange={(event) => {
+                void choosePicture(event.target.files?.[0]);
+                // The same file chosen again after a failure must still be noticed.
+                event.target.value = "";
+              }}
+            />
+            <button type="button" className="quiet-button" disabled={working} aria-describedby={pictureHintId} onClick={() => pictureInput.current?.click()}>
+              {coverWork === "choosing" ? "Changing the cover..." : "Choose a picture"}
+            </button>
+            {book.coverAt && (
+              <button type="button" className="link-button shelf-cover-reset" disabled={working} onClick={() => void useOwnCover()}>
+                {coverWork === "resetting" ? "Going back..." : "Use the book's own cover"}
+              </button>
+            )}
+            <p id={pictureHintId} className="shelf-hint">
+              A PNG, JPEG or WebP. The shelf shows it two to three, from the middle.
+            </p>
+          </div>
+        </div>
+        {coverError && (
+          <p className="inline-error" role="alert">
+            {coverError}
+          </p>
+        )}
+        <p className="visually-hidden" role="status">
+          {coverNotice}
+        </p>
+      </div>
       <div className="shelf-field">
         <label htmlFor={titleId}>Title</label>
         <input
@@ -104,10 +197,10 @@ export function BookEditForm({ book, saving, onSave, onClose }: Props) {
         </p>
       )}
       <div className="shelf-edit-actions">
-        <button type="submit" className="button" disabled={saving}>
-          {saving ? "Saving..." : "Save"}
+        <button type="submit" className="button" disabled={working}>
+          {saving && coverWork === null ? "Saving..." : "Save"}
         </button>
-        <button type="button" className="quiet-button" disabled={saving} onClick={onClose}>
+        <button type="button" className="quiet-button" disabled={working} onClick={onClose}>
           Cancel
         </button>
       </div>

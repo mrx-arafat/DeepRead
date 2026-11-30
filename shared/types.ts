@@ -103,6 +103,11 @@ export type BookSummary = {
   /** Page 1 of the PDF is the book's cover, served at /api/books/<id>/cover. Without one the library draws a cover. */
   hasCover: boolean;
   /**
+   * When the reader chose a picture of their own for the cover: it goes in the cover's address, so a replaced cover is
+   * fetched again though covers are kept for a day. Absent while the cover is the PDF's own page 1 (or none).
+   */
+  coverAt?: string;
+  /**
    * The chapter the book opens at while it has no place saved: its first section of real reading (openingChapter in
    * src/reader/book.ts), so the shelf can start loading it on the tap. Absent for books added before it was kept.
    */

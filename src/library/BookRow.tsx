@@ -30,11 +30,13 @@ type Props = {
   onPin: (book: BookSummary) => void;
   onStatus: (book: BookSummary, status: ReadingStatus) => void;
   onSave: (id: string, update: BookUpdate) => Promise<void>;
+  onCoverChange: (id: string, picture: Blob) => Promise<void>;
+  onCoverReset: (id: string) => Promise<void>;
   onRemove: (id: string) => Promise<void>;
 };
 
 /** One book on the shelf: its cover (a link to the book), how far the reader is, and what else can be done to it. */
-export const BookRow = memo(function BookRow({ book, mode, pending, deleteError, focusLink, focusMenu, readerId, onMode, onPin, onStatus, onSave, onRemove }: Props) {
+export const BookRow = memo(function BookRow({ book, mode, pending, deleteError, focusLink, focusMenu, readerId, onMode, onPin, onStatus, onSave, onCoverChange, onCoverReset, onRemove }: Props) {
   const questionId = useId();
   const link = useRef<HTMLAnchorElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -153,7 +155,13 @@ export const BookRow = memo(function BookRow({ book, mode, pending, deleteError,
         </p>
       )}
       {mode === "edit" && (
-        <BookEditDialog book={book} saving={busy} onSave={(update) => onSave(book.id, update)} onClose={close} />
+        <BookEditDialog
+          book={book}
+          saving={busy}
+          onSave={(update) => onSave(book.id, update)}
+          onCover={{ change: (picture) => onCoverChange(book.id, picture), reset: () => onCoverReset(book.id) }}
+          onClose={close}
+        />
       )}
       {mode === "share" && readerId !== null && <ShareDialog book={book} readerId={readerId} onClose={close} />}
     </li>

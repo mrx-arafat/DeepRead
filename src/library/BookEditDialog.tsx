@@ -1,11 +1,13 @@
 import { useId, useLayoutEffect, useRef } from "react";
 import type { BookSummary, BookUpdate } from "../../shared/types.ts";
 import { BookEditForm } from "./BookEditForm.tsx";
+import type { CoverActions } from "./BookEditForm.tsx";
 
 type Props = {
   book: BookSummary;
   saving: boolean;
   onSave: (update: BookUpdate) => Promise<void>;
+  onCover: CoverActions;
   onClose: () => void;
 };
 
@@ -15,7 +17,7 @@ type Props = {
  * closes the dialog as Cancel does. The browser can still close a dialog by itself (after repeated Escapes), so its
  * close always goes back through `onClose`: otherwise the shelf would think the dialog open and never show it again.
  */
-export function BookEditDialog({ book, saving, onSave, onClose }: Props) {
+export function BookEditDialog({ book, saving, onSave, onCover, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const headingId = useId();
 
@@ -39,7 +41,7 @@ export function BookEditDialog({ book, saving, onSave, onClose }: Props) {
       onClose={onClose}
     >
       <h2 id={headingId}>Edit book</h2>
-      <BookEditForm book={book} saving={saving} onSave={onSave} onClose={onClose} />
+      <BookEditForm book={book} saving={saving} onSave={onSave} onCover={onCover} onClose={onClose} />
     </dialog>
   );
 }

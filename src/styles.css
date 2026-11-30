@@ -1517,6 +1517,43 @@ select {
   font-weight: 400;
 }
 
+/* The cover, first in the edit form: the book as the shelf draws it, and what can be done with it. */
+.shelf-field-label {
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.shelf-cover-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.shelf-cover-preview {
+  flex: none;
+  width: 4.5rem;
+}
+
+.shelf-cover-actions {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.shelf-cover-reset {
+  min-height: 2.75rem;
+  color: var(--pen);
+  text-decoration: underline;
+}
+
+.shelf-hint {
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
 .shelf-field input {
   width: 100%;
   min-height: 2.75rem;

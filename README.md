@@ -206,6 +206,7 @@ Scanned books, where each page is a photo, are recognized locally when the serve
 
 Your books stand on a shelf with their own covers when the PDF has a cover on its first page.
 Otherwise DeepRead makes a cloth cover from the title, and shows it too when a cover image is slow or broken.
+To use a picture of your own, open **...** then **Edit**, and choose **Choose a picture** (a PNG, JPEG or WebP up to 5 MB, saved at once; large photos are made smaller first). **Use the book's own cover** puts back the PDF's first page, or the made cover. A book shared with you keeps its owner's cover.
 The book you read last waits at the top under **Continue reading**, with the chapter you stopped in.
 With several books, its card also shows how much of the book is left; with one book, the resume controls sit above its cover without a second card.
 Click **Continue** to open it right there.
@@ -228,7 +229,7 @@ Contents, notes and index pages do not count.
 Jumping ahead from the chapter list moves your place, and the percentage with it: it says where you are in the book, not how much you have read.
 
 **More actions.**
-The **...** button under a cover lets you pin the book to the top, edit its title and author, share it with other profiles (see [Share a book](#11-share-a-book)), or remove it.
+The **...** button under a cover lets you pin the book to the top, edit its title and author or choose a different cover picture, share it with other profiles (see [Share a book](#11-share-a-book)), or remove it.
 **Pin to top** moves a book into a **Pinned** row above **Your books**, the one you pinned last first, and **Unpin** puts it back.
 Pins are yours alone, even on a book someone shared with you, and they follow you to any device that opens this DeepRead.
 A book someone shared with you shows their picture in a small circle at the top corner of its cover (point at it to see their name), and only lets you take it off your shelf.

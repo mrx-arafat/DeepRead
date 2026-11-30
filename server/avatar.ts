@@ -9,7 +9,7 @@ export const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 const SIDE = 256;
 // About 256 MB once decoded. A small file can claim far more pixels than that, and the size is known before any pixel
 // is decoded, so such a file is refused without decoding it.
-const MAX_PIXELS = 64_000_000;
+export const MAX_PIXELS = 64_000_000;
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -25,7 +25,7 @@ export function isPhotoFile(head: Uint8Array): boolean {
   );
 }
 
-type Size = { width: number; height: number };
+export type Size = { width: number; height: number };
 
 /** The first JPEG frame header (SOF0 to SOF15, but not C4, C8 and CC, which are tables) holds the size. */
 function jpegSize(view: DataView): Size | null {
@@ -78,7 +78,7 @@ function webpSize(view: DataView, chunk: string): Size | null {
 }
 
 /** The size a PNG, JPEG or WebP says it has, read from its header without decoding a pixel; null when it cannot be read. */
-function headerSize(data: Uint8Array): Size | null {
+export function headerSize(data: Uint8Array): Size | null {
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
   const text = (at: number, length: number): string => String.fromCharCode(...data.subarray(at, at + length));
   try {

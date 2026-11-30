@@ -9,10 +9,12 @@ type Picture = "loading" | "shown" | "failed";
  * cloth-bound, the title stamped in cream, a hinge down the left. The made one is always underneath the picture, so a
  * screen reader still reads the title, and it is what the reader sees if the picture cannot be loaded.
  */
-export function Cover({ book }: { book: Pick<BookSummary, "id" | "title" | "author" | "hasCover"> }) {
-  // Kept with the book it is about: the Continue card shows another book in the same place once the first is removed.
-  const [picture, setPicture] = useState<{ of: string; is: Picture }>({ of: book.id, is: "loading" });
-  const state = picture.of === book.id ? picture.is : "loading";
+export function Cover({ book }: { book: Pick<BookSummary, "id" | "title" | "author" | "hasCover" | "coverAt"> }) {
+  // Kept with the book it is about, and the picture it is of: the Continue card shows another book in the same place once
+  // the first is removed, and a cover the reader replaces is a new picture that must load (and fade in) again.
+  const of = `${book.id}|${book.coverAt ?? ""}`;
+  const [picture, setPicture] = useState<{ of: string; is: Picture }>({ of, is: "loading" });
+  const state = picture.of === of ? picture.is : "loading";
   const showPicture = book.hasCover && state !== "failed";
   return (
     <span
@@ -28,17 +30,18 @@ export function Cover({ book }: { book: Pick<BookSummary, "id" | "title" | "auth
       {showPicture && (
         <img
           className="cover-picture"
-          src={`/api/books/${book.id}/cover`}
+          // The address carries when the reader chose it: covers are kept for a day, and a replaced one must not wait that long.
+          src={`/api/books/${book.id}/cover${book.coverAt ? `?v=${encodeURIComponent(book.coverAt)}` : ""}`}
           alt=""
           loading="lazy"
           decoding="async"
           draggable={false}
           // A picture the browser already holds is shown at once, without fading in again on every visit.
           ref={(img) => {
-            if (state === "loading" && img?.complete && img.naturalWidth > 0) setPicture({ of: book.id, is: "shown" });
+            if (state === "loading" && img?.complete && img.naturalWidth > 0) setPicture({ of, is: "shown" });
           }}
-          onLoad={() => setPicture({ of: book.id, is: "shown" })}
-          onError={() => setPicture({ of: book.id, is: "failed" })}
+          onLoad={() => setPicture({ of, is: "shown" })}
+          onError={() => setPicture({ of, is: "failed" })}
         />
       )}
     </span>

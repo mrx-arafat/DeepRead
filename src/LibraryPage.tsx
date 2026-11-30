@@ -81,9 +81,9 @@ export function LibraryPage() {
   const [focusMenuOf, setFocusMenuOf] = useState<string | null>(null);
   // The rows' actions are the same functions on every render, each calling this render's handler, so a row whose own
   // props are unchanged is not drawn again when something else on the page changes (an upload's progress, the storage line).
-  const latest = useRef({ show, togglePin, setReadingStatus, save, remove });
+  const latest = useRef({ show, togglePin, setReadingStatus, save, changeCover, resetCover, remove });
   useLayoutEffect(() => {
-    latest.current = { show, togglePin, setReadingStatus, save, remove };
+    latest.current = { show, togglePin, setReadingStatus, save, changeCover, resetCover, remove };
   });
   const rowActions = useMemo(
     () => ({
@@ -91,6 +91,8 @@ export function LibraryPage() {
       onPin: (book: BookSummary) => void latest.current.togglePin(book),
       onStatus: (book: BookSummary, status: ReadingStatus) => void latest.current.setReadingStatus(book, status),
       onSave: (id: string, update: BookUpdate) => latest.current.save(id, update),
+      onCoverChange: (id: string, picture: Blob) => latest.current.changeCover(id, picture),
+      onCoverReset: (id: string) => latest.current.resetCover(id),
       onRemove: (id: string) => latest.current.remove(id),
     }),
     [],
@@ -223,6 +225,28 @@ export function LibraryPage() {
     try {
       const saved = await api.updateBook(id, update);
       patchBook(reader, id, { title: saved.title, author: saved.author });
+    } finally {
+      setPending(null);
+    }
+  }
+
+  /** The reader's own picture for the cover: the shelf shows it at once. Rejects with the server's message. */
+  async function changeCover(id: string, picture: Blob): Promise<void> {
+    setPending(id);
+    try {
+      const saved = await api.setCover(id, picture);
+      patchBook(reader, id, { hasCover: saved.hasCover, coverAt: saved.coverAt });
+    } finally {
+      setPending(null);
+    }
+  }
+
+  /** Back to the book's own cover; `coverAt` goes with the reader's picture. */
+  async function resetCover(id: string): Promise<void> {
+    setPending(id);
+    try {
+      const saved = await api.resetCover(id);
+      patchBook(reader, id, { hasCover: saved.hasCover, coverAt: saved.coverAt });
     } finally {
       setPending(null);
     }

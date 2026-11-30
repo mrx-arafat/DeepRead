@@ -1,6 +1,7 @@
 // Functional test of the HTTP API: real routes and real disk storage in a temp dir,
 // with the PDF parser, the cover renderer, the model and the translator replaced by fakes (no network, no model process).
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { gunzipSync } from "node:zlib";
@@ -1034,6 +1035,54 @@ describe("DeepRead API", () => {
 
       expect((await send("DELETE", `/api/books/${covered.id}`)).status).toBe(204);
       expect((await app.request(`/api/books/${covered.id}/cover`)).status).toBe(404);
+    });
+
+    it("should let the reader replace the cover with a picture of their own, and go back to the PDF's", async () => {
+      const book = (await (await upload(sampleBook("Covered Book"))).json()) as BookDetail;
+      expect(book.coverAt).toBeUndefined();
+      const own = createCanvas(1200, 1800);
+      own.getContext("2d").fillRect(0, 0, 1200, 1800);
+      const put = async (bytes: BlobPart, id = book.id, name = "cover.png") => {
+        const form = new FormData();
+        form.set("file", new File([bytes], name, { type: "image/png" }));
+        return app.request(`/api/books/${id}/cover`, { method: "PUT", body: form });
+      };
+
+      const replaced = await put(new Uint8Array(await own.encode("png")));
+      expect(replaced.status).toBe(200);
+      const detail = (await replaced.json()) as BookDetail;
+      expect([detail.hasCover, typeof detail.coverAt]).toEqual([true, "string"]);
+      // It is the picture now (scaled to 600 wide), not the PDF's page, and the list says when it was changed.
+      const served = await app.request(`/api/books/${book.id}/cover`);
+      expect(served.status).toBe(200);
+      const image = await loadImage(Buffer.from(await served.arrayBuffer()));
+      expect([image.width, image.height]).toEqual([600, 900]);
+      expect(((await (await app.request("/api/books")).json()) as BookSummary[]).find((each) => each.id === book.id)?.coverAt).toBe(detail.coverAt);
+      expect(await readdir(join(dataDir, "books", book.id))).toEqual(expect.arrayContaining(["cover.webp"]));
+
+      // Refused, and the cover left as it was.
+      expect(((await (await put("just some words")).json()) as ApiError).error).toBe("not_picture");
+      expect((await put("just some words")).status).toBe(415);
+      const form = new FormData();
+      expect((await app.request(`/api/books/${book.id}/cover`, { method: "PUT", body: form })).status).toBe(400);
+      expect((await put(new Uint8Array(6 * 1024 * 1024))).status).toBe(413);
+      expect((await put(new Uint8Array(await own.encode("png")), "nope-12345678")).status).toBe(404);
+      expect((await (await app.request(`/api/books/${book.id}`)).json() as BookDetail).coverAt).toBe(detail.coverAt);
+
+      // Back to the PDF's page 1: the same bytes the import kept, and no mark of a chosen picture.
+      const reset = await send("DELETE", `/api/books/${book.id}/cover`);
+      expect(reset.status).toBe(200);
+      expect(((await reset.json()) as BookDetail).coverAt).toBeUndefined();
+      expect(new Uint8Array(await (await app.request(`/api/books/${book.id}/cover`)).arrayBuffer())).toEqual(coverBytes("Covered Book"));
+
+      // A book whose page 1 is no cover has none again, and the library draws one.
+      const plain = (await (await upload(sampleBook("Plain Book"))).json()) as BookDetail;
+      expect((await put(new Uint8Array(await own.encode("png")), plain.id)).status).toBe(200);
+      expect(await hasCover(plain.id)).toBe(true);
+      const back = (await (await send("DELETE", `/api/books/${plain.id}/cover`)).json()) as BookDetail;
+      expect([back.hasCover, back.coverAt]).toEqual([false, undefined]);
+      expect((await app.request(`/api/books/${plain.id}/cover`)).status).toBe(404);
+      expect((await send("DELETE", "/api/books/nope-12345678/cover")).status).toBe(404);
     });
 
     it("should look for the cover while the PDF is being parsed, not after it", async () => {

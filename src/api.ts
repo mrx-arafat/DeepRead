@@ -208,6 +208,18 @@ export const api = {
     changing(id);
     return request<void>(`/api/books/${id}`, { method: "DELETE" });
   },
+  /** Replaces the book's cover with a picture the reader chose (see src/library/coverImage.ts); resolves with the book. */
+  setCover: (id: string, picture: Blob) => {
+    changing(id);
+    const form = new FormData();
+    form.append("file", picture, "cover.jpg");
+    return request<BookDetail>(`/api/books/${id}/cover`, { method: "PUT", body: form });
+  },
+  /** Back to the PDF's own first page as the cover (or the made one, when that page is not a cover). */
+  resetCover: (id: string) => {
+    changing(id);
+    return request<BookDetail>(`/api/books/${id}/cover`, { method: "DELETE" });
+  },
   /** Pins the book to the top of the reader's shelf. Resolves with the time the server pinned it. */
   pinBook: async (id: string) => {
     changing(id);

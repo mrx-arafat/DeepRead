@@ -32,6 +32,8 @@ function render(pending: string | null, status: BookSummary["readingStatus"]): s
     focusMenu: false,
     readerId: null,
     onMode: () => {},
+    onCoverChange: async () => {},
+    onCoverReset: async () => {},
     onPin: () => {},
     onStatus: () => {},
     onSave: async () => {},

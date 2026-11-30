@@ -29,6 +29,8 @@ import {
 } from "./http.ts";
 import { LibraryClosedError, StorageFullError } from "./library.ts";
 import type { StoredPdf } from "./library.ts";
+import { isPhotoFile, MAX_PHOTO_BYTES } from "./avatar.ts";
+import { chosenCover } from "./cover-image.ts";
 import { ParseError } from "./parser/errors.ts";
 import { createParseGate, releaseWhenDone } from "./parse-gate.ts";
 import { isReadableBookId, parseSharedBookId } from "./shares.ts";
@@ -537,6 +539,69 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; renderCover: RenderCover
     };
     if (c.req.header("if-none-match") === headers.ETag) return c.body(null, 304, headers);
     return c.body(cover.data, 200, headers);
+  });
+
+  // The reader's own picture for the cover. Only the book's owner changes it: a shared book is read only.
+  routes.put(
+    "/:id/cover",
+    bodyLimit({
+      maxSize: MAX_PHOTO_BYTES + MULTIPART_SLACK_BYTES,
+      onError: (c) => apiError(c, 413, "too_large", "That picture is larger than 5 MB. Choose a smaller one."),
+    }),
+    async (c) => {
+      const { library } = c.var;
+      const id = c.req.param("id");
+      if (!isReadableBookId(id)) return invalidId(c);
+      if (parseSharedBookId(id)) {
+        const shared = await library.detail(id);
+        return shared ? sharedReadOnly(c, shared.sharedBy?.name) : bookNotFound(c);
+      }
+      let form: Record<string, unknown>;
+      try {
+        form = await c.req.parseBody();
+      } catch {
+        return apiError(c, 400, "invalid_upload", "The upload could not be read. Choose the picture again and retry.");
+      }
+      const file = form["file"];
+      if (!(file instanceof File)) {
+        return apiError(c, 400, "missing_file", "No picture was attached. Choose a PNG, JPEG or WebP and try again.");
+      }
+      if (file.size > MAX_PHOTO_BYTES) return apiError(c, 413, "too_large", "That picture is larger than 5 MB. Choose a smaller one.");
+      // The name and declared type come from the browser; only the bytes say what the file is.
+      const data = new Uint8Array(await file.arrayBuffer());
+      const notPicture = () => apiError(c, 415, "not_picture", "That file is not a picture DeepRead can use. Choose a PNG, JPEG or WebP.");
+      if (!isPhotoFile(data)) return notPicture();
+      const image = await chosenCover(data);
+      if (image === "unreadable") return notPicture();
+      if (image === "too_large") return apiError(c, 413, "too_large", "That picture has too many pixels to use. Choose a smaller one.");
+      try {
+        if (!(await library.setCover(id, image))) return bookNotFound(c);
+      } catch (error) {
+        if (error instanceof StorageFullError) return storageFull(c, error);
+        throw error;
+      }
+      const detail = await library.detail(id);
+      return detail ? c.json(detail) : bookNotFound(c);
+    },
+  );
+
+  // Back to the PDF's own first page as the cover (or the made one, when that page is not a cover).
+  routes.delete("/:id/cover", async (c) => {
+    const { library } = c.var;
+    const id = c.req.param("id");
+    if (!isReadableBookId(id)) return invalidId(c);
+    if (parseSharedBookId(id)) {
+      const shared = await library.detail(id);
+      return shared ? sharedReadOnly(c, shared.sharedBy?.name) : bookNotFound(c);
+    }
+    try {
+      if (!(await library.resetCover(id, renderCover))) return bookNotFound(c);
+    } catch (error) {
+      if (error instanceof StorageFullError) return storageFull(c, error);
+      throw error;
+    }
+    const detail = await library.detail(id);
+    return detail ? c.json(detail) : bookNotFound(c);
   });
 
   routes.get("/:id/notes", async (c) => {
