@@ -511,7 +511,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
         <Link href="/" className="icon-button" aria-label="Back to your books" title="Back to your books">
           {ICON.back}
         </Link>
-        <button type="button" className="icon-button" aria-label="Chapters" title="Chapters" aria-expanded={tocOpen} onClick={() => setTocOpen(true)}>
+        <button type="button" className="icon-button topbar-chapters" aria-label="Chapters" title="Chapters" aria-expanded={tocOpen} onClick={() => setTocOpen(true)}>
           {ICON.chapters}
         </button>
         {/* The page's one h1: the book. Chapter titles are h2; the chapter named here is for the eye alone.

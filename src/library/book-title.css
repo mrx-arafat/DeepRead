@@ -77,6 +77,14 @@
   text-decoration: underline;
 }
 
+@media (max-width: 30rem) {
+  .shelf-description h3 a {
+    --title-main-lines: 3;
+    --title-sub-lines: 2;
+    --title-sub-size: 0.875rem;
+  }
+}
+
 /* Up next: a 15px title beside a small cover in the side card, so two lines of main title and one of subtitle,
    the subtitle at the 13px the author line under it uses. */
 .up-next-book h4 {
