@@ -148,3 +148,7 @@ function subscribe(listener: () => void) {
 export function usePrefs(): Prefs {
   return useSyncExternalStore(subscribe, () => current);
 }
+
+export function useReadingLayout(): Prefs["layout"] {
+  return useSyncExternalStore(subscribe, () => current.layout);
+}

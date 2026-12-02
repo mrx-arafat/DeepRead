@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronLeft, ChevronRight, Headphones, List, NotebookPen, Search, SlidersHorizontal } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Ellipsis, Headphones, List, NotebookPen, Search, SlidersHorizontal } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
 import { LANGUAGES, type BookDetail, type ExplainMode, type Note, type QuestionNote } from "../../shared/types.ts";
@@ -26,6 +26,7 @@ import { lookupTipDone, markLookupTipDone } from "./lookupTip.ts";
 import { FinishBook } from "./FinishBook.tsx";
 import { ensureMounted, pin, subscribeMounts } from "./mountRegistry.ts";
 import { ReadingSettings } from "./ReadingSettings.tsx";
+import { useCompactReader } from "./readerViewport.ts";
 import { SelectionBar } from "./SelectionBar.tsx";
 import { canSpeak } from "./speech.ts";
 import { blockOf, rangeInBlock, setHighlight } from "./textRanges.ts";
@@ -50,6 +51,7 @@ const ICON = {
   notebook: <NotebookPen size={20} aria-hidden />,
   search: <Search size={20} aria-hidden />,
   listen: <Headphones size={18} aria-hidden />,
+  more: <Ellipsis size={22} aria-hidden />,
   tools: <SlidersHorizontal size={17} aria-hidden />,
   previous: <ChevronLeft size={22} aria-hidden />,
   next: <ChevronRight size={22} aria-hidden />,
@@ -69,11 +71,13 @@ function pagesLeftText(pages: number): string {
 
 /** The page's heading, and its tab title, when the book or a chapter could not be opened (the message says why). */
 const BOOK_ERROR_HEADING = "This book can't be opened";
+const READER_TOOLS = "reader-tools";
 
 /** The book read start to finish as one flow: chapters follow each other as the reader scrolls. */
 export function ReaderPage({ bookId, chapterId }: Props) {
   useEffect(() => { if (new URLSearchParams(location.search).get("perf") !== "1") return; let dispose: (() => void) | undefined; let closed = false; void import("./perf-report.ts").then(({ startPerfReport }) => { if (!closed) dispose = startPerfReport(); }); return () => { closed = true; dispose?.(); }; }, []);
   const prefs = usePrefs();
+  const compact = useCompactReader();
   const [book, setBook] = useState<BookDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tocOpen, setTocOpen] = useState(false);
@@ -168,6 +172,8 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   const { active: listenActive, stop: stopListen } = listen;
   const listenButton = useRef<HTMLButtonElement>(null);
   const notebookButton = useRef<HTMLButtonElement>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const toolsPanel = useRef<HTMLElement>(null);
   const playButton = useRef<HTMLButtonElement>(null);
   const focusPlayer = useRef(false);
 
@@ -224,8 +230,8 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   const stopListening = useCallback(() => {
     const inPlayer = playButton.current?.closest(".listen-bar")?.contains(document.activeElement);
     stopListen();
-    if (inPlayer) listenButton.current?.focus();
-  }, [stopListen]);
+    if (inPlayer) (compact ? moreButton.current : listenButton.current)?.focus({ preventScroll: true });
+  }, [compact, stopListen]);
 
   // Escape closes the topmost thing: a popover first, then the player.
   // The chapter list is a modal dialog that closes itself and puts focus back, so it is left to do that.
@@ -511,13 +517,10 @@ export function ReaderPage({ bookId, chapterId }: Props) {
         <Link href="/" className="icon-button" aria-label="Back to your books" title="Back to your books">
           {ICON.back}
         </Link>
-        <button type="button" className="icon-button topbar-chapters" aria-label="Chapters" title="Chapters" aria-expanded={tocOpen} onClick={() => setTocOpen(true)}>
+        <button type="button" className="icon-button" aria-label="Chapters" title="Chapters" aria-expanded={tocOpen} onClick={() => setTocOpen(true)}>
           {ICON.chapters}
         </button>
-        {/* The page's one h1: the book. Chapter titles are h2; the chapter named here is for the eye alone.
-            On a phone the book and the chapter take a line each, so the dot between them is for wider screens. */}
-        {/* The hover title sits on the spans, not the h1: on the h1 it becomes the accessible description, and a screen
-            reader would say the chapter a second time. */}
+        {/* Put the hover title on the spans so a screen reader hears the book name once. */}
         <h1 className="topbar-title">
           <span className="topbar-book" title={[book?.title, currentTitle].filter(Boolean).join(" · ")}>{book?.title ?? ""}</span>
           {currentTitle && (
@@ -527,37 +530,70 @@ export function ReaderPage({ bookId, chapterId }: Props) {
             </span>
           )}
         </h1>
-        {book && (
+        {book && !compact && (
           <span className="topbar-percent" aria-hidden>
             {position.percent}%
           </span>
         )}
         <div className="topbar-tools">
-          {book && (syncState.phase === "saved" || syncState.phase === "saving") && <NoteSyncStatus state={syncState} onRetry={retryNotes} onDiscard={discardRejectedNotes} />}
-          {book && (
-            <button ref={notebookButton} type="button" className="icon-button" aria-label="Notebook" title="Notebook" onClick={() => { setNotebookDraft(null); setNotebookOpen(true); }}>
-              {ICON.notebook}
+          {compact && book && (
+            <button ref={moreButton} type="button" className="icon-button topbar-more" popoverTarget={READER_TOOLS} aria-label="More reading tools" title="More reading tools">
+              {ICON.more}
             </button>
           )}
-          {book && (
-            <button type="button" className="icon-button" aria-label="Find in this book" title="Find in this book" onClick={() => setSearchOpen(true)}>
-              {ICON.search}
-            </button>
-          )}
-          {canSpeak && (
-            <button
-              ref={listenButton}
-              type="button"
-              className="quiet-button topbar-listen"
-              title={listen.active ? "Stop listening" : "Listen to this book"}
-              aria-label={listen.active ? "Stop listening" : "Listen"}
-              onClick={listen.active ? stopListening : listenFromView}
-              aria-pressed={listen.active}
-            >
-              {ICON.listen}
-              <span className="topbar-listen-label">Listen</span>
-            </button>
-          )}
+          <section
+            ref={toolsPanel}
+            id={READER_TOOLS}
+            className={compact ? "popover topbar-actions" : "topbar-actions"}
+            popover={compact ? "auto" : undefined}
+            aria-label={compact ? "Book details and reading tools" : undefined}
+          >
+            {compact && book && (
+              <div className="topbar-context">
+                <strong dir="auto">{book.title}</strong>
+                {currentTitle && <p dir="auto">{currentTitle}</p>}
+                <p>{position.percent}% read</p>
+              </div>
+            )}
+            {book && (syncState.phase === "saved" || syncState.phase === "saving") && <NoteSyncStatus state={syncState} onRetry={retryNotes} onDiscard={discardRejectedNotes} />}
+            {book && (
+              <button ref={notebookButton} type="button" className="icon-button" aria-label="Notebook" title="Notebook" onClick={() => {
+                if (compact) toolsPanel.current?.hidePopover();
+                setNotebookDraft(null);
+                setNotebookOpen(true);
+              }}>
+                {ICON.notebook}
+                {compact && "Notebook"}
+              </button>
+            )}
+            {book && (
+              <button type="button" className="icon-button" aria-label="Find in this book" title="Find in this book" onClick={() => {
+                if (compact) toolsPanel.current?.hidePopover();
+                setSearchOpen(true);
+              }}>
+                {ICON.search}
+                {compact && "Find in this book"}
+              </button>
+            )}
+            {canSpeak && (
+              <button
+                ref={listenButton}
+                type="button"
+                className="quiet-button topbar-listen"
+                title={listen.active ? "Stop listening" : "Listen to this book"}
+                aria-label={listen.active ? "Stop listening" : "Listen"}
+                onClick={() => {
+                  if (listen.active) stopListening();
+                  else listenFromView();
+                  if (compact) toolsPanel.current?.hidePopover();
+                }}
+                aria-pressed={listen.active}
+              >
+                {ICON.listen}
+                {compact && listen.active ? "Stop listening" : "Listen"}
+              </button>
+            )}
+          </section>
           <ReadingSettings prefs={prefs} readersTranslate={readersTranslate} readersHandoff={readersHandoff} />
         </div>
         {book && (
@@ -604,7 +640,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
         removed={removed}
         syncState={syncState}
         actions={{ saveReflection, remove: removeNote, restore: restoreNote, openSource: openNotebookSource, retry: retryNotes, discard: discardRejectedNotes }}
-        onClose={() => { setNotebookOpen(false); setNotebookDraft(null); notebookButton.current?.focus(); }}
+        onClose={() => { setNotebookOpen(false); setNotebookDraft(null); (compact ? moreButton.current : notebookButton.current)?.focus({ preventScroll: true }); }}
       />}
 
       <main className="page" style={{ paddingBottom: listen.active ? "9rem" : undefined }}>

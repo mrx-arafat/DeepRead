@@ -1,15 +1,19 @@
-import { BookmarkCheck, BookmarkPlus, X } from "lucide-react";
+import { ArrowUp, BookmarkCheck, BookmarkPlus, ChevronDown, Trash2, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LANGUAGES, MAX_SAVED_ANSWER_CHARS, type ExplainMode, type ExplainRequest, type LangCode, type QuestionNote } from "../../shared/types.ts";
 import { useDeviceTier } from "../deviceTier.ts";
 import { scrollBehavior } from "../motion.ts";
+import { useReadingLayout } from "../prefs.ts";
+import { blockText } from "./domText.ts";
 import { takeFreshNote } from "./freshNote.ts";
 import type { HandoffLink as Link, HandoffTarget } from "./handoff.ts";
 import { HandoffControl } from "./HandoffControl.tsx";
 import { pin } from "./mountRegistry.ts";
 import { trackPanel, updatePanels } from "./panelMax.ts";
 import { PasteAnswer } from "./PasteAnswer.tsx";
+import { useCompactReader } from "./readerViewport.ts";
 import { parseSections, RichText } from "./RichText.tsx";
+import { rangeInBlock } from "./textRanges.ts";
 import { useAiStream } from "./useAiStream.ts";
 
 /** What a card can do with its passage. Shared by every card on the page, so keep the functions stable. */
@@ -52,6 +56,9 @@ function label(mode: ExplainMode, lang: LangCode): string {
 /** One explanation, shown in the margin beside the paragraph it belongs to. */
 export function NoteCard({ note, bookId, latest, actions }: Props) {
   const { lang } = note;
+  const layout = useReadingLayout();
+  const compact = useCompactReader();
+  const inline = compact && layout === "scroll";
   // Folded unless it is the newest card, until the reader opens or folds it themselves. A saved card goes off the page
   // with its chunk when the reader is far away (the chunk window), so the choice is remembered by note, not by card.
   const [unfolded, setUnfoldedNow] = useState<boolean | null>(() => folds.get(note.id) ?? null);
@@ -59,7 +66,7 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
     folds.set(note.id, value);
     setUnfoldedNow(value);
   };
-  const open = unfolded ?? latest;
+  const open = unfolded ?? (inline || latest);
   const request: ExplainRequest = {
     bookId,
     chapterId: note.chapterId,
@@ -105,9 +112,21 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
 
   const tier = useDeviceTier();
   useLayoutEffect(() => {
-    if (!open) return;
     const panel = panelRef.current;
     if (!panel) return;
+    if (inline) {
+      if (!takeFreshNote(note.id)) return;
+      const top = document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0;
+      const dock = document.querySelector(".listen-bar, .reading-footer");
+      const bottom = dock?.getBoundingClientRect().top ?? window.innerHeight;
+      const panelTop = panel.getBoundingClientRect().top;
+      // Leave the passage in view when there is already room to start reading the answer.
+      if (panelTop < top || panelTop > bottom - 144) {
+        panel.scrollIntoView({ block: "start", behavior: tier === "low" ? "auto" : scrollBehavior() });
+      }
+      return;
+    }
+    if (!open) return;
     // Every open card shares one scroll listener and one pass per frame (panelMax.ts). The light tier follows the window size alone.
     const stop = trackPanel(panel, tier !== "low");
     // A card the reader just asked for may be below the fold or behind the footer: bring it to the middle of the window.
@@ -118,21 +137,40 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
       updatePanels();
     }
     return stop;
-  }, [open, tier, note.id]);
+  }, [inline, open, tier, note.id]);
+
+  function returnToPassage() {
+    const source = panelRef.current?.closest(".row")?.querySelector<HTMLElement>("[data-block]");
+    if (!source) return;
+    const firstLine = note.quote.split(/\s*\n\s*/)[0] ?? "";
+    const offset = note.offset ?? Math.max(0, blockText(source).indexOf(firstLine));
+    const range = rangeInBlock(note.blockId, { start: offset, end: offset + 1 });
+    const top = document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0;
+    source.focus({ preventScroll: true });
+    window.scrollBy({ top: (range?.getBoundingClientRect().top ?? source.getBoundingClientRect().top) - top - 16, behavior: scrollBehavior() });
+  }
 
   return (
     <aside
       ref={panelRef}
       className="note"
       data-note={note.id}
+      data-inline={inline || undefined}
       data-folded={open ? undefined : ""}
       aria-label={`${label(note.mode, lang)}: ${note.quote.slice(0, 60)}`}
     >
       <header className="note-head">
         <span className="note-label">{label(note.mode, lang)}</span>
-        <button type="button" className="icon-button" aria-label="Remove note" onClick={(event) => actions.onCloseNote(note.id, event.detail === 0)}>
-          <X size={16} aria-hidden />
-        </button>
+        <div className="note-head-actions">
+          {inline && (
+            <button type="button" className="icon-button note-collapse" aria-expanded={open} aria-label={open ? "Collapse answer" : "Expand answer"} onClick={() => setUnfolded(!open)}>
+              <ChevronDown size={18} aria-hidden />
+            </button>
+          )}
+          <button type="button" className="icon-button" aria-label="Remove note" title="Remove note" onClick={(event) => actions.onCloseNote(note.id, event.detail === 0)}>
+            {inline ? <Trash2 size={16} aria-hidden /> : <X size={16} aria-hidden />}
+          </button>
+        </div>
       </header>
       <blockquote className="note-quote">{note.quote}</blockquote>
       <div
@@ -161,7 +199,7 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
           </button>
         </p>
       )}
-      {(saved || canSave || more || deeper || handoff) && (
+      {(inline || saved || canSave || more || deeper || handoff) && (
         // Below the answer, never over it: the answer scrolls on its own and fades out above this line.
         <footer className="note-foot">
           {saved ? (
@@ -192,6 +230,11 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
           {more && (
             <button type="button" className="link-button note-more" aria-expanded={open} onClick={() => setUnfolded(!open)}>
               {open ? "Show less" : "Show more"}
+            </button>
+          )}
+          {inline && (
+            <button type="button" className="link-button note-source" onClick={returnToPassage}>
+              <ArrowUp size={16} aria-hidden /> Back to passage
             </button>
           )}
         </footer>
