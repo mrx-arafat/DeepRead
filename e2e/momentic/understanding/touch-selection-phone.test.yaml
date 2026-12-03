@@ -46,5 +46,5 @@ steps:
       css: .selection-bar
       timeout: 5000
   - assertVisually:
-      that: The sentence starting "Is there any knowledge in the world" is highlighted as selected, and a small toolbar with the buttons Explain, Example, "In Bangla" and Listen sits just below its last line, fully on screen and not covering any selected words
+      that: The sentence starting "Is there any knowledge in the world" is highlighted as selected, and a small toolbar with the buttons Explain, Highlight and More sits just below its last line, fully on screen and not covering any selected words
       timeout: 10000

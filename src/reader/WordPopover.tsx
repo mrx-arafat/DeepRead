@@ -119,7 +119,7 @@ export function WordPopover({ lookup, bookId, lang, onListenFromHere, onClose, h
     placement: margin ? "right-start" : "bottom",
     middleware: margin
       ? [offset(gutter()), shift({ crossAxis: true, padding: { ...EDGES, right: 12 } })]
-      : [offset(GAP), flip({ padding: EDGES }), shift({ padding: 12 })],
+      : [offset(GAP), flip({ padding: EDGES }), shift({ crossAxis: true, padding: { ...EDGES, left: 12, right: 12 } })],
     whileElementsMounted: autoUpdate,
   });
   useLayoutEffect(() => {
@@ -179,7 +179,7 @@ export function WordPopover({ lookup, bookId, lang, onListenFromHere, onClose, h
   return (
     <div
       ref={refs.setFloating}
-      style={floatingStyles}
+      style={{ ...floatingStyles, maxHeight: `calc(100dvh - ${EDGES.top + EDGES.bottom}px)` }}
       className="popover word-popover"
       tabIndex={-1}
       role="dialog"

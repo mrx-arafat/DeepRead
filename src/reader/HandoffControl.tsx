@@ -38,9 +38,11 @@ export function HandoffControl({ link, where, onChoose, onSent }: Props) {
     if (!panel || !anchor) return;
     const place = () => {
       const at = anchor.getBoundingClientRect();
-      const above = menuOpensAbove(at.top, at.bottom, panel.offsetHeight, window.innerHeight);
+      const above = menuOpensAbove(at.top, at.bottom, panel.scrollHeight + 2, window.innerHeight);
       // Its right edge on the control's, and never past either side of the window.
       const left = Math.max(12, Math.min(at.right - panel.offsetWidth, window.innerWidth - panel.offsetWidth - 12));
+      const room = above ? at.top : window.innerHeight - at.bottom;
+      panel.style.maxHeight = `${Math.max(0, room - 12)}px`;
       panel.style.left = `${left}px`;
       panel.style.top = `${above ? at.top - panel.offsetHeight - 4 : at.bottom + 4}px`;
     };

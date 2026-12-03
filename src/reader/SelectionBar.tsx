@@ -1,6 +1,6 @@
 import { autoUpdate, flip, inline, offset, shift, useFloating } from "@floating-ui/react";
-import { Gift, Headphones, PencilLine } from "lucide-react";
-import { useLayoutEffect, type KeyboardEvent } from "react";
+import { ChevronDown, Gift, Headphones, Highlighter, PencilLine } from "lucide-react";
+import { useId, useLayoutEffect, useState, type KeyboardEvent } from "react";
 import { LANGUAGES, type ExplainMode, type LangCode } from "../../shared/types.ts";
 import { useHelperCredit } from "./aiStatusStore.ts";
 import type { HandoffLink, HandoffTarget } from "./handoff.ts";
@@ -11,6 +11,7 @@ import { blockOf } from "./textRanges.ts";
 
 type Props = {
   range: Range;
+  compact: boolean;
   lang: LangCode;
   /** Opened from the keyboard: move focus to the first button. */
   autoFocus?: boolean;
@@ -33,7 +34,7 @@ const TOUCH_HANDLE_CLEARANCE = 32;
 /** Left and Right move between the buttons, as in any toolbar. The chat link is one of them. */
 function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
   if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-  const buttons = [...event.currentTarget.querySelectorAll<HTMLElement>("button, a[href]")].filter((button) => button.closest('[role="menu"]') === null);
+  const buttons = [...event.currentTarget.querySelectorAll<HTMLElement>("button, a[href]")].filter((button) => !button.closest('[hidden], [role="menu"]'));
   const at = buttons.indexOf(document.activeElement as HTMLElement);
   const next = buttons[(at + (event.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length];
   next?.focus();
@@ -41,12 +42,19 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
 }
 
 /** The small bar that appears over selected text: how do you want this explained, or highlighted? */
-export function SelectionBar({ range, lang, autoFocus, touch, onExplain, onListen, onReflect, highlight, handoff, onSent, onChooseHandoff }: Props) {
+export function SelectionBar({ range, compact, lang, autoFocus, touch, onExplain, onListen, onReflect, highlight, handoff, onSent, onChooseHandoff }: Props) {
   // For a reader the admin shared an AI with: whose it is, where they choose to use it. Sharing is caring.
   const credit = useHelperCredit();
+  const [expanded, setExpanded] = useState(false);
+  const actionsId = useId();
   const { refs, floatingStyles } = useFloating({
     placement: touch ? "bottom" : "top",
-    middleware: [inline(), offset(touch ? TOUCH_HANDLE_CLEARANCE : 8), flip({ padding: 64, crossAxis: false }), shift({ padding: 12 })],
+    middleware: [
+      inline(),
+      offset(touch ? TOUCH_HANDLE_CLEARANCE : 8),
+      flip({ padding: 64, crossAxis: false }),
+      shift({ crossAxis: compact, padding: compact ? { top: 60, bottom: 12, left: 12, right: 12 } : 12 }),
+    ],
     whileElementsMounted: autoUpdate,
   });
   useLayoutEffect(() => {
@@ -82,28 +90,40 @@ export function SelectionBar({ range, lang, autoFocus, touch, onExplain, onListe
       <button type="button" onClick={() => onExplain("simple")}>
         Explain
       </button>
-      <button type="button" onClick={() => onExplain("deep")}>
-        Deep dive
-      </button>
-      <button type="button" onClick={() => onExplain("example")}>
-        Example
-      </button>
-      <button type="button" onClick={() => onExplain("native")}>
-        In {LANGUAGES[lang]}
-      </button>
-      {handoff && onSent && onChooseHandoff && <HandoffControl link={handoff} where="bar" onChoose={onChooseHandoff} onSent={onSent} />}
-      {canSpeak && (
-        <button type="button" aria-label="Listen from here" title="Listen from here" onClick={onListen}>
-          <Headphones size={16} aria-hidden /> Listen
+      {compact && highlight && !highlight.editing && (
+        <button type="button" aria-label={`Highlight in ${highlight.color}`} onClick={() => highlight.onPick(highlight.color)}>
+          <Highlighter size={16} aria-hidden /> Highlight
         </button>
       )}
-      {onReflect && <button type="button" onClick={onReflect}><PencilLine size={16} aria-hidden /> Reflect</button>}
-      {highlight && <HighlightGroup {...highlight} />}
-      {credit && (
-        <p className="selection-credit">
-          <Gift size={13} aria-hidden /> {credit}
-        </p>
+      {compact && (
+        <button type="button" aria-expanded={expanded} aria-controls={actionsId} onClick={() => setExpanded(!expanded)}>
+          More <ChevronDown className="selection-chevron" size={16} aria-hidden />
+        </button>
       )}
+      <div id={actionsId} className="selection-extra" hidden={compact && !expanded}>
+        <button type="button" onClick={() => onExplain("deep")}>
+          Deep dive
+        </button>
+        <button type="button" onClick={() => onExplain("example")}>
+          Example
+        </button>
+        <button type="button" onClick={() => onExplain("native")}>
+          In {LANGUAGES[lang]}
+        </button>
+        {handoff && onSent && onChooseHandoff && <HandoffControl link={handoff} where="bar" onChoose={onChooseHandoff} onSent={onSent} />}
+        {canSpeak && (
+          <button type="button" aria-label="Listen from here" title="Listen from here" onClick={onListen}>
+            <Headphones size={16} aria-hidden /> Listen
+          </button>
+        )}
+        {onReflect && <button type="button" onClick={onReflect}><PencilLine size={16} aria-hidden /> Reflect</button>}
+        {highlight && <HighlightGroup {...highlight} quickAction={!compact} />}
+        {credit && (
+          <p className="selection-credit">
+            <Gift size={13} aria-hidden /> {credit}
+          </p>
+        )}
+      </div>
     </div>
   );
 }

@@ -15,10 +15,10 @@ export type HighlightChoice = {
  * already highlighted, the swatches to change its colour and a button to remove it. Each colour is named, and the
  * chosen one is ticked, so none of it rests on telling colours apart.
  */
-export function HighlightGroup({ color, editing, onPick, onRemove }: HighlightChoice) {
+export function HighlightGroup({ color, editing, onPick, onRemove, quickAction = true }: HighlightChoice & { quickAction?: boolean }) {
   return (
     <div className="selection-highlight" role="group" aria-label={editing ? "Change highlight" : "Highlight"}>
-      {!editing && (
+      {!editing && quickAction && (
         <button type="button" aria-label={`Highlight in ${color}`} title={`Highlight in ${color}`} onClick={() => onPick(color)}>
           <Highlighter size={16} aria-hidden /> Highlight
         </button>

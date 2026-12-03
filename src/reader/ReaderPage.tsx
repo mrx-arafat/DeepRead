@@ -237,7 +237,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   // The chapter list is a modal dialog that closes itself and puts focus back, so it is left to do that.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || tocOpen || document.querySelector(":popover-open")) return;
+      if (event.key !== "Escape" || tocOpen || document.querySelector(":popover-open, dialog[open]")) return;
       if (word || selection) {
         dismiss();
       } else if (listenActive) {
@@ -785,6 +785,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
       )}
       {selection && (
         <SelectionBar
+          compact={compact}
           range={selection.range}
           lang={prefs.lang}
           autoFocus={selection.via === "keyboard"}
