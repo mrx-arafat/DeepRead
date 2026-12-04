@@ -14,5 +14,6 @@ function isCompact(): boolean {
 }
 
 export function useCompactReader(): boolean {
-  return useSyncExternalStore(subscribe, isCompact);
+  // Rendered to a string (the tests do), there is no screen: not compact.
+  return useSyncExternalStore(subscribe, isCompact, () => false);
 }

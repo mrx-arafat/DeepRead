@@ -1,7 +1,10 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { QuestionNote } from "../../shared/types.ts";
 import { NoteCard } from "./NoteCard.tsx";
+
+// prefs.ts applies the saved look to the page as it loads; these tests have no page.
+vi.mock("../prefs.ts", () => ({ useReadingLayout: () => "scroll" }));
 
 describe("NoteCard", () => {
   it("should render a saved answer from the note without relying on the AI cache", () => {

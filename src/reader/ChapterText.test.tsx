@@ -1,8 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Block } from "../../shared/types.ts";
 import { refreshDeviceTier } from "../deviceTier.ts";
 import { ChapterText, type TextActions } from "./ChapterText.tsx";
+
+// prefs.ts applies the saved look to the page as it loads; these tests have no page.
+vi.mock("../prefs.ts", () => ({ useReadingLayout: () => "scroll" }));
 
 const actions: TextActions = {
   onWord: () => {}, onSelect: () => {}, onDismiss: () => {}, onCloseNote: () => {}, onSaveAnswer: () => {},
