@@ -376,6 +376,12 @@ a {
   cursor: pointer;
 }
 
+.original-page-trigger {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+
 .link-button.danger {
   color: var(--danger);
 }
@@ -2286,6 +2292,8 @@ li:not(.toc-matter) + .toc-matter {
 
 .book-search__form {
   display: grid;
+  /* minmax(0, ...): the input's own width must not stretch the column, or Search is pushed past the dialog's edge. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
   padding: 1rem 1.25rem;
   border-bottom: 1px solid var(--rule);
@@ -3490,6 +3498,7 @@ h5[data-block] {
 }
 
 .aid-title {
+  min-width: 0;
   font-size: 1rem;
   font-weight: 700;
 }
@@ -3589,7 +3598,9 @@ h5[data-block] {
 
 .aid-ask {
   display: inline-flex;
+  flex: none;
   align-items: center;
+  white-space: nowrap;
   gap: 0.375rem;
   border-color: transparent;
   color: var(--pen);
@@ -6704,4 +6715,125 @@ p[data-block] + .block-translation:is(:lang(ar), :lang(ur)) {
 /* A notice has no button, so the text keeps the same room on its right as on its left. */
 .toast-notice {
   padding-right: 1rem;
+}
+
+/* A narrow phone: the aid's title and its button share one line ("What you just read" and "Get a summary"). */
+@media (max-width: 30rem) {
+  .aid-head {
+    gap: 0.5rem;
+  }
+
+  .aid-ask {
+    gap: 0.25rem;
+    padding-inline: 0.5rem;
+  }
+}
+
+/* Smoothness on a phone: a tap answers at once, and what opens eases in instead of appearing. */
+
+/* No double-tap-to-zoom wait on anything that is pressed, and no grey flash: the pressed state below shows the tap. */
+button,
+a,
+summary,
+label,
+select,
+[role="button"],
+[role="menuitem"] {
+  touch-action: manipulation;
+}
+
+@media (pointer: coarse) {
+  button,
+  a,
+  summary,
+  [role="button"] {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Hover stays on after a tap on a phone, so the pressed look is what tells the thumb it landed. */
+  .button:active:not(:disabled) {
+    filter: brightness(0.9);
+  }
+
+  .quiet-button:active:not(:disabled),
+  .icon-button:active:not(:disabled),
+  .shelf-menu-panel button:active,
+  .profile-menu-panel button:active,
+  .profile-menu-panel a:active,
+  .toc button:active,
+  .toc a:active {
+    background: var(--wash);
+  }
+
+  .link-button:active:not(:disabled) {
+    opacity: 0.6;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .button,
+  .quiet-button,
+  .icon-button {
+    transition-property: background-color, filter, transform;
+    transition-duration: 0.12s;
+  }
+
+  .button:active:not(:disabled),
+  .quiet-button:active:not(:disabled),
+  .icon-button:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  .shelf-dialog[open],
+  .book-search[open],
+  .notebook[open],
+  .original-page-dialog[open] {
+    animation: sheet-in 0.2s ease-out;
+  }
+
+  .toc[open] {
+    animation: drawer-in 0.22s ease-out;
+  }
+
+  dialog[open]::backdrop {
+    animation: backdrop-in 0.2s ease-out;
+  }
+
+  .shelf-menu-panel,
+  .profile-menu-panel {
+    animation: pop-in 0.12s ease-out;
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem);
+  }
+}
+
+@keyframes drawer-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-0.25rem);
+  }
+}
+
+/* Light reading (slower phones): panels appear at once, as the rest of the page does. */
+:root[data-tier="low"] :is(.shelf-dialog, .book-search, .notebook, .original-page-dialog, .toc)[open],
+:root[data-tier="low"] dialog[open]::backdrop,
+:root[data-tier="low"] :is(.shelf-menu-panel, .profile-menu-panel) {
+  animation: none;
 }

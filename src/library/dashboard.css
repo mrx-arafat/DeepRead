@@ -283,6 +283,8 @@
   }
 
   .library .shelf-description h3 { font-size: 1.0625rem; }
+  /* The title is the book's link for a thumb as well: a 44px-tall hit area, with the extra height taken back by the margin. */
+  .library .shelf-description h3 a { display: block; padding-block: 0.75rem; margin-block: -0.75rem; }
   .library .shelf-description p { font-size: 0.875rem; white-space: normal; overflow-wrap: anywhere; }
   .library .shelf-item > .read-bar { transform: none; }
   .library .shelf-item > .read-bar[data-empty] { display: none; }
