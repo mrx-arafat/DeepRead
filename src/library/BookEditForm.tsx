@@ -32,6 +32,7 @@ export function BookEditForm({ book, saving, onSave, onCover, onClose }: Props) 
   const [author, setAuthor] = useState(book.author ?? "");
   const [error, setError] = useState<string | null>(null);
   const pictureInput = useRef<HTMLInputElement>(null);
+  const pictureButton = useRef<HTMLButtonElement>(null);
   const pictureHintId = useId();
   // The cover is saved on its own, as soon as a picture is chosen: what it is doing, and what went wrong.
   const [coverWork, setCoverWork] = useState<"choosing" | "resetting" | null>(null);
@@ -41,6 +42,12 @@ export function BookEditForm({ book, saving, onSave, onCover, onClose }: Props) 
   const emptyTitle = title.trim() === "";
 
   useEffect(() => {
+    // On a touch screen, focusing the title raises the keyboard over the cover and the buttons before the reader has
+    // done anything: focus the first button instead, and the keyboard comes when they tap a field.
+    if (window.matchMedia("(pointer: coarse)").matches) {
+      pictureButton.current?.focus();
+      return;
+    }
     titleInput.current?.focus();
     titleInput.current?.setSelectionRange(0, 0);
     if (titleInput.current) titleInput.current.scrollLeft = 0;
@@ -136,7 +143,7 @@ export function BookEditForm({ book, saving, onSave, onCover, onClose }: Props) 
                 event.target.value = "";
               }}
             />
-            <button type="button" className="quiet-button" disabled={working} aria-describedby={pictureHintId} onClick={() => pictureInput.current?.click()}>
+            <button ref={pictureButton} type="button" className="quiet-button" disabled={working} aria-describedby={pictureHintId} onClick={() => pictureInput.current?.click()}>
               {coverWork === "choosing" ? "Changing the cover..." : "Choose a picture"}
             </button>
             {book.coverAt && (

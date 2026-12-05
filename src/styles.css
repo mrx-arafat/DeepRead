@@ -2986,6 +2986,26 @@ li:not(.toc-matter) + .toc-matter {
   }
 }
 
+/* A phone on its side is wide but only about 360px tall: the width rules above do not apply, and the spacing of a tall page
+   would leave a chapter's first screen with a title and no text. Tighter above the text, so reading starts on screen one. */
+@media (max-height: 30rem) and (orientation: landscape) {
+  .chapter {
+    padding-top: 1.5rem;
+  }
+
+  .chapter-head h2 {
+    margin-top: 0.25rem;
+  }
+
+  .chapter-head::after {
+    margin-top: 0.75rem;
+  }
+
+  .chapter-text {
+    margin-top: 1rem;
+  }
+}
+
 /* Justified like a printed page, with words broken at line ends so the gaps between them stay even. */
 :root[data-align="justify"] .chapter-text p[data-block] {
   text-align: justify;
