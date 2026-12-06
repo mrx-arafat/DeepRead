@@ -756,7 +756,11 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
         endPage: chapter.endPage,
         wordCount: meta.chapterWordCounts[chapter.id] ?? chapterWords(chapter),
       }));
-      return { ...toSummary(withDetails(meta, book), (await shownPins()).get(id)), chapters, warnings: book.warnings };
+      return {
+        ...toSummary(withDetails(meta, book), (await shownPins()).get(id)),
+        chapters, warnings: book.warnings,
+        ...(book.pageLabels && { pageLabels: book.pageLabels }),
+      };
     },
 
     async book(id) {

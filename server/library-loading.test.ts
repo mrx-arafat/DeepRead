@@ -24,14 +24,14 @@ afterEach(async () => {
   await Promise.all(folders.splice(0).map((folder) => rm(folder, { recursive: true, force: true })));
 });
 
-async function setup() {
+async function setup(parsed = fixture()) {
   const dir = await mkdtemp(join(tmpdir(), "deepread-loading-"));
   folders.push(dir);
   const raw = createLocalStore(dir);
   const initial = createLibrary(dir, { store: raw });
   const uploadPath = await initial.newUploadPath("Loading");
   await writeFile(uploadPath, "%PDF-fixture");
-  const { id } = await initial.add({ uploadPath, sha256: "a".repeat(64), parsed: fixture(), cover: null });
+  const { id } = await initial.add({ uploadPath, sha256: "a".repeat(64), parsed, cover: null });
   await initial.close();
   const started = deferred<Buffer | null>();
   const release = deferred<Buffer | null>();
@@ -55,10 +55,21 @@ describe("concurrent parsed book loading", () => {
     state.release.resolve(data);
     const [detail, book] = await opening;
     expect(detail?.chapters[0]?.id).toBe("c1");
+    expect(detail).not.toHaveProperty("pageLabels");
     expect(book).toEqual(fixture());
     expect(state.reads()).toBe(1);
     expect(await state.library.book(state.id)).toEqual(book);
     expect(state.reads()).toBe(1);
+  });
+
+  it("serves stored printed page labels when a book opens again", async () => {
+    const pageLabels = { "1": "xii" };
+    const state = await setup({ ...fixture(), pageLabels });
+    const opening = state.library.detail(state.id);
+    state.release.resolve(await state.started.promise);
+    expect(await opening).toHaveProperty("pageLabels", pageLabels);
+    expect(await state.library.book(state.id)).toHaveProperty("pageLabels", pageLabels);
+    expect((await state.library.list())[0]).not.toHaveProperty("pageLabels");
   });
 
   it("retries a failed shared read rather than retaining its rejection", async () => {

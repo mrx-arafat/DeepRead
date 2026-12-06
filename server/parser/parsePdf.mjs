@@ -17,8 +17,7 @@ import { drawPageVisuals, ocrRunnerForOneParse } from "./pdfVisuals.mjs";
 
 /**
  * @typedef {import("../../shared/types.ts").Block} Block
- * @typedef {{ id: string, title: string, kind: "front" | "body" | "back", startPage: number, endPage: number, blocks: Block[] }} Chapter
- * @typedef {{ title: string, author: string | null, pageCount: number, chapters: Chapter[], warnings: string[] }} Book
+ * @typedef {import("../../shared/types.ts").ParsedBook} Book
  * @typedef {"not_found" | "invalid_pdf" | "encrypted" | "scanned" | "garbled" | "empty" | "timeout" | "out_of_memory"} ParseErrorCode
  * @typedef {{
  *   useOutline?: boolean,        // default true; false forces heading/page-range fallback (testing)
@@ -685,15 +684,16 @@ function orderColumns(lines) {
 // ---------------------------------------------------------------------------------------------
 // Stage 3: running headers / footers / page numbers
 
-function removeHeadersFooters(pages, warnings) {
-  const PAGE_NO_RE = /^(?:page\s*)?[\divxlcdm]{1,6}(?:\s*(?:of|\/)\s*\d+)?$/i;
+function removeHeadersFooters(pages) {
+  const PAGE_NO_RE = /^(?:page\s*)?(\d{1,6}|[ivxlcdm]{1,15})(?:\s*(?:of|\/)\s*\d+)?$/i;
+  const edgeMarks = /^[\s\-\u2013\u2014|\u2022\u00B7]+|[\s\-\u2013\u2014|\u2022\u00B7]+$/g;
   const keyOf = (text) =>
     text
       .toLowerCase()
       .replace(/\d+/g, "#")
       .replace(/\b[ivxlcdm]+\b/g, "#") // roman page numbers in front matter
       .replace(/\s+/g, " ")
-      .replace(/^[\s\-\u2013\u2014|\u2022\u00B7]+|[\s\-\u2013\u2014|\u2022\u00B7]+$/g, "");
+      .replace(edgeMarks, "");
   const zoneOf = (pg, ln) => {
     const h = pg.view[3] - pg.view[1];
     if (ln.top <= 0.12 * h + ln.size) return "T";
@@ -719,6 +719,7 @@ function removeHeadersFooters(pages, warnings) {
   }
   let removed = 0;
   const patterns = [];
+  const fixedTitles = new Set();
   for (const [k, lns] of stats) {
     const pagesSeen = new Set(lns.map((l) => l.page));
     if (pagesSeen.size < 3) continue;
@@ -727,7 +728,17 @@ function removeHeadersFooters(pages, warnings) {
     const ym = mode(ys);
     const consistent = lns.filter((l) => Math.abs(l.y - ym) <= 6 || k.endsWith("#pageno"));
     if (new Set(consistent.map((l) => l.page)).size < 3) continue;
-    for (const l of consistent) l._remove = true;
+    const previousWithText = new Map();
+    for (const l of consistent) {
+      l._remove = true;
+      // A title such as "Chapter 2" can repeat on consecutive or facing pages without a folio.
+      const previous = previousWithText.get(l.text);
+      if (previous && l.page > previous.page && l.page - previous.page <= 2) {
+        fixedTitles.add(previous);
+        fixedTitles.add(l);
+      }
+      previousWithText.set(l.text, l);
+    }
     removed += consistent.length;
     patterns.push(k);
   }
@@ -735,41 +746,102 @@ function removeHeadersFooters(pages, warnings) {
   // Running heads of short chapters repeat too rarely for the rule above ("xxii Introduction").
   // They still carry the printed page number, whose offset from the physical page is constant
   // over long runs of the book; a margin line led or trailed by a number with such an offset goes.
-  const numberOf = (tok) => {
-    if (/^\d{1,4}$/.test(tok)) return { kind: "arabic", v: Number(tok) };
-    if (/^[ivxlc]{1,7}$/i.test(tok)) return { kind: "roman", v: romanToInt(tok) };
-    return null;
-  };
-  const offsetCount = new Map();
-  const tagged = [];
+  const remainingCounts = new Map();
+  const candidatesByPage = [];
   for (const pg of pages) {
+    const candidates = [];
     for (const ln of pg.lines) {
-      if (ln._remove || !ln._hf || ln.text.length > 90) continue;
-      const toks = ln.text.split(" ");
-      for (const tok of new Set([toks[0], toks.at(-1)])) {
-        const n = numberOf(tok);
-        if (!n || !n.v) continue;
-        const key = `${n.kind}:${n.v - pg.num}`;
-        offsetCount.set(key, (offsetCount.get(key) ?? new Set()).add(pg.num));
-        tagged.push({ ln, key });
+      // Bare folios often repeat in the same spot and have already been marked for removal.
+      if (!ln._hf || ln.text.length > 90) continue;
+      const text = ln.text.replace(edgeMarks, "");
+      const folio = PAGE_NO_RE.exec(text);
+      if (!folio && fixedTitles.has(ln)) continue;
+      const words = text.split(/\s+/);
+      // In "Page 5 of 30", only 5 identifies this page.
+      for (const label of folio ? [folio[1]] : new Set([words[0], words.at(-1)])) {
+        const arabic = /^\d{1,6}$/.test(label);
+        if (!arabic && !/^[ivxlcdm]{1,15}$/i.test(label)) continue;
+        const value = arabic ? Number(label) : romanToInt(label);
+        if (!arabic && (value > 3999 || romanLabel(value) !== label.toUpperCase())) continue;
+        const key = `${arabic ? "arabic" : "roman"}:${value - pg.num}`;
+        candidates.push({ ln, key, label, value, arabic, standalone: Boolean(folio) });
       }
     }
+    candidatesByPage.push(candidates);
+    // As before, removing any extra lines needs three pages of evidence among the remaining lines.
+    const remainingKeys = new Set(candidates.filter((c) => !c.ln._remove).map((c) => c.key));
+    for (const key of remainingKeys) remainingCounts.set(key, (remainingCounts.get(key) ?? 0) + 1);
   }
-  for (const { ln, key } of tagged) {
-    if (!ln._remove && offsetCount.get(key).size >= 3) {
-      ln._remove = true;
-      removed++;
-    }
+  const pageLabels = printedPageLabels(candidatesByPage);
+  for (const candidates of candidatesByPage) for (const { ln, key } of candidates) {
+    if (ln._remove || (remainingCounts.get(key) ?? 0) < 3) continue;
+    ln._remove = true;
+    removed++;
   }
   for (const pg of pages) {
     for (const l of pg.lines) if (l._remove) pg.hfAlnum += alnum(l.text);
     pg.lines = pg.lines.filter((l) => !l._remove);
   }
-  return { removed, patterns };
+  return { removed, patterns, pageLabels };
+}
+
+function fillPageLabelRun(labels, run) {
+  if (run.length < 3) return;
+  for (const [i, seen] of run.entries()) {
+    labels[seen.ln.page] = seen.label;
+    const next = run[i + 1];
+    if (!next) break;
+    for (let page = seen.ln.page + 1; page < next.ln.page; page++) {
+      const value = seen.value + page - seen.ln.page;
+      if (seen.arabic) labels[page] = String(value).padStart(seen.label.length, "0");
+      else {
+        const roman = romanLabel(value);
+        labels[page] = seen.label === seen.label.toUpperCase() ? roman : roman.toLowerCase();
+      }
+    }
+  }
+}
+
+function printedPageLabels(candidatesByPage) {
+  const labels = {};
+  let run = [];
+  for (const candidates of candidatesByPage) {
+    if (!candidates.length) continue;
+    // Prefer an explicit folio to a number in a running title.
+    const standalone = candidates.filter((c) => c.standalone);
+    const choices = standalone.length ? standalone : candidates;
+    const first = choices[0];
+    const seen = choices.every((c) => c.key === first.key) ? first : null;
+    const last = run.at(-1);
+    // Ambiguity, a restart, or more than three missing folios breaks the evidence for a run.
+    if (!seen || (last && (last.key !== seen.key || seen.ln.page - last.ln.page > 4))) {
+      fillPageLabelRun(labels, run);
+      run = [];
+    }
+    if (seen) run.push(seen);
+  }
+  fillPageLabelRun(labels, run);
+  return Object.keys(labels).length ? labels : undefined;
+}
+
+const ROMAN_DIGITS = [
+  ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"],
+  ["", "X", "XX", "XXX", "XL", "L", "LX", "LXX", "LXXX", "XC"],
+  ["", "C", "CC", "CCC", "CD", "D", "DC", "DCC", "DCCC", "CM"],
+  ["", "M", "MM", "MMM"],
+];
+
+function romanLabel(value) {
+  let label = "";
+  for (const digits of ROMAN_DIGITS) {
+    label = digits[value % 10] + label;
+    value = Math.floor(value / 10);
+  }
+  return label;
 }
 
 function romanToInt(s) {
-  const v = { i: 1, v: 5, x: 10, l: 50, c: 100 };
+  const v = { i: 1, v: 5, x: 10, l: 50, c: 100, d: 500, m: 1000 };
   let total = 0;
   const t = s.toLowerCase();
   for (let i = 0; i < t.length; i++) {
@@ -1682,6 +1754,7 @@ function toBook(chapters, meta, stats) {
     title: meta.title,
     author: meta.author,
     pageCount: meta.pageCount,
+    ...(meta.pageLabels && { pageLabels: meta.pageLabels }),
     chapters: chapters.map((c, ci) => {
       const id = `c${ci + 1}`;
       let bi = 0;
@@ -1753,7 +1826,7 @@ export async function parsePdf(filePath, options = {}) {
   if (missingPages > 0.25 * numPages) warnings.push(`${missingPages} of ${numPages} pages have little or no text and no retained figures.`);
 
   for (const pg of pages) pg.lines = buildLines(pg);
-  const hf = removeHeadersFooters(pages, warnings);
+  const hf = removeHeadersFooters(pages);
   if (hf.removed) warnings.push(`Removed ${hf.removed} running header/footer/page-number lines (${hf.patterns.length} patterns).`);
   repairFakeSpaces(pages, warnings);
   const stats = bookStats(pages);
@@ -1789,7 +1862,7 @@ export async function parsePdf(filePath, options = {}) {
       .replace(/\s*[-\u2013|(]\s*[\w.-]+\.(?:com|org|net|io|ru)\s*\)?$/i, "") || // "... - PDFDrive.com"
     basename(filePath).replace(/\.pdf$/i, "").replace(/[_]+/g, " ");
   const author = finalText(String(ex.info?.Author ?? "")) || null;
-  return toBook(chapters, { title, author, pageCount: numPages, warnings }, stats);
+  return toBook(chapters, { title, author, pageCount: numPages, pageLabels: hf.pageLabels, warnings }, stats);
 }
 
 /**

@@ -70,6 +70,12 @@ describe("preserved book content", () => {
     expect(html).toContain('data-block="table" tabindex="0"');
   });
 
+  it("names a table by its printed page when one is known", () => {
+    const table: Block = { id: "table", type: "table", page: 3, text: "A\tB", rows: [["A", "B"]] };
+    const html = renderToStaticMarkup(<ChapterText blocks={[table]} notes={[]} bookId="book" chapterId="c1" actions={actions} pageLabels={{ "3": "xii" }} />);
+    expect(html).toContain('aria-label="Table on page xii"');
+  });
+
   it("ignores invalid style ranges without dropping or rewriting book text", () => {
     expect(render([{ id: "bad", type: "paragraph", page: 1, text: "Exact words", runs: [{ start: -1, end: 4, bold: true }, { start: 0, end: 200, italic: true }] }]))
       .toContain('data-block="bad" tabindex="0" id="bad" data-chars-before="0">Exact words</p>');

@@ -43,6 +43,8 @@ export type ParsedBook = {
   title: string;
   author: string | null;
   pageCount: number;
+  /** Printed labels keyed by the 1-based PDF page. Pages without a reliable label are absent. */
+  pageLabels?: Record<string, string>;
   chapters: Chapter[];
   /** Human-readable notes about parsing compromises, shown to the reader. */
   warnings: string[];
@@ -122,6 +124,7 @@ export type BookSummary = {
 };
 
 export type BookDetail = BookSummary & {
+  pageLabels?: Record<string, string>;
   chapters: ChapterSummary[];
   warnings: string[];
 };

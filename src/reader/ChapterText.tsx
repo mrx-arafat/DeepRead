@@ -24,6 +24,7 @@ export type TextActions = CardActions & {
 
 type Props = {
   blocks: Block[];
+  pageLabels?: Record<string, string>;
   /** Questions for the whole book; each shows beside its own block. */
   notes: QuestionNote[];
   bookId: string;
@@ -82,7 +83,7 @@ function formattedText(block: Block, start = 0, end = block.text.length) {
  * A block's nested text nodes together equal block.text, so typography never changes source offsets. Its id is the
  * block's, and `charsBefore` is how much chapter text precedes it, so progress needs no walk over the whole chapter.
  */
-const BlockText = memo(function BlockText({ block, bookId, tag, tabbable, charsBefore }: { block: Block; bookId: string; tag: ReturnType<typeof headingTags>[number]; tabbable: boolean; charsBefore: number }) {
+const BlockText = memo(function BlockText({ block, bookId, pageLabel, tag, tabbable, charsBefore }: { block: Block; bookId: string; pageLabel?: string; tag: ReturnType<typeof headingTags>[number]; tabbable: boolean; charsBefore: number }) {
   const tabIndex = tabbable ? 0 : -1;
   const style = typography(block.style);
   if (block.type === "image") {
@@ -105,7 +106,7 @@ const BlockText = memo(function BlockText({ block, bookId, tag, tabbable, charsB
     let offset = 0;
     return (
       <div className="book-table" data-block={block.id} tabIndex={tabIndex} style={style} id={block.id} data-chars-before={charsBefore}>
-        <table aria-label={`Table on page ${block.page}`}><tbody>{block.rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, cellIndex) => {
+        <table aria-label={`Table on page ${pageLabel ?? block.page}`}><tbody>{block.rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, cellIndex) => {
           const start = offset;
           offset += cell.length;
           const separator = cellIndex < row.length - 1 ? "\t" : rowIndex < block.rows!.length - 1 ? "\n" : "";
@@ -137,6 +138,7 @@ type Translation = NonNullable<Props["translation"]>;
 
 type ChunkProps = {
   chunk: Chunk;
+  pageLabels?: Record<string, string>;
   /** The chapter's heading tags, by block index (chunk.start + row). */
   tags: ReturnType<typeof headingTags>;
   /** Chapter text before each block, by block id. */
@@ -159,6 +161,7 @@ type ChunkProps = {
 /** Props equal for the rows they draw: a note or a translation arriving in another chunk leaves this one alone. */
 function sameRows(previous: ChunkProps, next: ChunkProps): boolean {
   if (previous.chunk !== next.chunk || previous.tags !== next.tags || previous.charsBefore !== next.charsBefore) return false;
+  if (previous.pageLabels !== next.pageLabels) return false;
   if (previous.bookId !== next.bookId || previous.actions !== next.actions || previous.tabbable !== next.tabbable || previous.windowed !== next.windowed || previous.attach !== next.attach) return false;
   if (previous.notes.length !== next.notes.length || previous.notes.some((note, at) => note !== next.notes[at])) return false;
   if (previous.sent !== next.sent) return false;
@@ -169,7 +172,7 @@ function sameRows(previous: ChunkProps, next: ChunkProps): boolean {
 }
 
 /** The rows of one chunk: each block, the notes on it, and its translation under it. */
-const TextChunk = memo(function TextChunk({ chunk, tags, charsBefore, notes, latestNoteId, sent, bookId, actions, translation, tabbable, windowed, attach }: ChunkProps) {
+const TextChunk = memo(function TextChunk({ chunk, pageLabels, tags, charsBefore, notes, latestNoteId, sent, bookId, actions, translation, tabbable, windowed, attach }: ChunkProps) {
   return (
     <div ref={attach} className="text-chunk" data-chunk={chunk.key} data-window={windowed ? "" : undefined}>
       {chunk.blocks.map((block, at) => {
@@ -182,7 +185,7 @@ const TextChunk = memo(function TextChunk({ chunk, tags, charsBefore, notes, lat
                 <NoteCard key={note.id} note={note} bookId={bookId} latest={note.id === latestNoteId} actions={actions} />
               ))}
             {sent?.blockId === block.id && <HandoffCard sent={sent} onClose={actions.onCloseSent} onSave={actions.onSaveSent} />}
-            <BlockText block={block} bookId={bookId} tag={tags[chunk.start + at] ?? null} tabbable={block.id === tabbable} charsBefore={charsBefore.get(block.id) ?? 0} />
+            <BlockText block={block} bookId={bookId} pageLabel={pageLabels?.[block.page]} tag={tags[chunk.start + at] ?? null} tabbable={block.id === tabbable} charsBefore={charsBefore.get(block.id) ?? 0} />
             {/* Translations stay beside the block, so every source offset remains in the original book text. */}
             {translation && translated ? (
               <p className="block-translation" lang={translation.lang} dir="auto" data-translation-of={block.id}>
@@ -219,7 +222,7 @@ const EMPTY_NOTES: QuestionNote[] = [];
  * On a phone only the chunks of rows near the reader are on the page; the rest hold their place as empty boxes of the
  * same height (useChunkWindow), so a chapter of thousands of paragraphs costs what is near the reader.
  */
-export function ChapterText({ blocks, notes, bookId, chapterId, actions, translation, openAt, ahead, sent = null }: Props) {
+export function ChapterText({ blocks, pageLabels, notes, bookId, chapterId, actions, translation, openAt, ahead, sent = null }: Props) {
   const { onWord, onSelect, onDismiss } = actions;
   const container = useRef<HTMLDivElement>(null);
   const params = TIER_PARAMS[useDeviceTier()];
@@ -364,6 +367,7 @@ export function ChapterText({ blocks, notes, bookId, chapterId, actions, transla
           <TextChunk
             key={chunk.key}
             chunk={chunk}
+            pageLabels={pageLabels}
             tags={tags}
             charsBefore={charsBefore}
             notes={notesByChunk.get(chunk.key) ?? EMPTY_NOTES}

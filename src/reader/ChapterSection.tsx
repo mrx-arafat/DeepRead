@@ -81,7 +81,7 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
                 : `About ${minutes(summary?.wordCount ?? 0)} min`}
         </p>
         <h2 id={headingId}>{chapter.title}</h2>
-        <OriginalPage bookId={book.id} startPage={chapter.startPage} pageCount={book.pageCount} />
+        <OriginalPage bookId={book.id} startPage={chapter.startPage} pageCount={book.pageCount} pageLabels={book.pageLabels} />
         {/* Outside the title: the voice highlights the title's own text node as it reads it. */}
         {titleTranslation && (
           <p className="chapter-title-translation" lang={lang} dir="auto">
@@ -116,6 +116,7 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
       {onDismissTip && <LookupTip onDismiss={onDismissTip} />}
       <ChapterText
         blocks={blocks}
+        pageLabels={book.pageLabels}
         notes={notes}
         bookId={book.id}
         chapterId={chapter.id}
