@@ -12,7 +12,7 @@ import { isHighlightColor, MAX_REFLECTION_CHARS, MAX_SAVED_ANSWER_CHARS } from "
 import type { BookUpdate, Chapter, Note, ReadingProgress, ResumeContextResponse } from "../shared/types.ts";
 import { resumeText } from "../shared/resumeText.ts";
 import type { AppEnv } from "./app-env.ts";
-import type { ParsePdf, RenderCover } from "./deps.ts";
+import type { ParseEpub, ParsePdf, RenderCover } from "./deps.ts";
 import {
   apiError,
   blockNotFound,
@@ -33,6 +33,7 @@ import { epubStream } from "./epub-export.ts";
 import { isPhotoFile, MAX_PHOTO_BYTES } from "./avatar.ts";
 import { chosenCover } from "./cover-image.ts";
 import { ParseError } from "./parser/errors.ts";
+import { parseEpub as readEpub } from "./parser/index.ts";
 import { createParseGate, releaseWhenDone } from "./parse-gate.ts";
 import { isReadableBookId, parseSharedBookId } from "./shares.ts";
 import { titleFromFileName } from "./upload-name.ts";
@@ -43,6 +44,7 @@ export const MAX_UPLOAD_BYTES = 300 * 1024 * 1024;
 // Multipart framing adds a little to the file itself; the exact file size is checked after parsing.
 const MULTIPART_SLACK_BYTES = 1024 * 1024;
 const PDF_MAGIC = "%PDF-";
+const EPUB_MAGIC = "PK\u0003\u0004";
 const MAX_ID_FIELD = 200;
 // Counted in UTF-16 units, the same way the edit form's maxLength counts, so the form never allows what the server refuses.
 const MAX_TITLE_CHARS = 200;
@@ -269,12 +271,12 @@ export async function sendJsonBody(c: Context, body: JsonBody): Promise<Response
 }
 
 /** The books of whoever is reading: every route works on c.var.library. */
-export function booksRoutes(deps: { parsePdf: ParsePdf; renderCover: RenderCover; variant?: FigureVariants }): Hono<AppEnv> {
+export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; renderCover: RenderCover; variant?: FigureVariants }): Hono<AppEnv> {
   const variant = deps.variant ?? createFigureVariants();
   // Shared by every reader of this server: uploads are taken in one at a time (parse-gate.ts).
   const parseGate = createParseGate();
   const exportGate = createParseGate({ slots: 2, maxWaiting: 0, waitMs: 0 });
-  const { parsePdf, renderCover } = deps;
+  const { parsePdf, parseEpub = readEpub, renderCover } = deps;
   const routes = new Hono<AppEnv>();
 
   routes.get("/", async (c) => c.json(await c.var.library.list()));
@@ -283,7 +285,7 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; renderCover: RenderCover
     "/",
     bodyLimit({
       maxSize: MAX_UPLOAD_BYTES + MULTIPART_SLACK_BYTES,
-      onError: (c) => apiError(c, 413, "too_large", "This PDF is larger than 300 MB. Try a smaller file."),
+      onError: (c) => apiError(c, 413, "too_large", "This book is larger than 300 MB. Try a smaller PDF or EPUB file."),
     }),
     async (c) => {
       // Before the body is read: an upload waiting its turn is not held in memory, and one turned away never is.
@@ -311,22 +313,23 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; renderCover: RenderCover
     try {
       form = await c.req.parseBody();
     } catch {
-      return apiError(c, 400, "invalid_upload", "The upload could not be read. Choose the PDF again and retry.");
+      return apiError(c, 400, "invalid_upload", "The upload could not be read. Choose the PDF or EPUB again and retry.");
     }
     const file = form["file"];
     if (!(file instanceof File)) {
-      return apiError(c, 400, "missing_file", "No file was attached. Choose a PDF and try again.");
+      return apiError(c, 400, "missing_file", "No file was attached. Choose a PDF or EPUB and try again.");
     }
     if (file.size > MAX_UPLOAD_BYTES) {
-      return apiError(c, 413, "too_large", "This PDF is larger than 300 MB. Try a smaller file.");
+      return apiError(c, 413, "too_large", "This book is larger than 300 MB. Try a smaller PDF or EPUB file.");
     }
-    // The name and declared type come from the browser; only the bytes say what the file is.
+    // EPUB is a ZIP container, so its filename is required as well as the signature. PDF keeps its legacy magic-only gate.
     const head = Buffer.from(await file.slice(0, PDF_MAGIC.length).arrayBuffer()).toString("latin1");
-    if (head !== PDF_MAGIC) {
-      return apiError(c, 415, "not_pdf", "That file is not a PDF. Choose a file that ends in .pdf.");
+    const sourceFormat = head === PDF_MAGIC ? "pdf" : head.startsWith(EPUB_MAGIC) && /\.epub$/i.test(file.name) ? "epub" : null;
+    if (!sourceFormat) {
+      return apiError(c, 415, "not_pdf", "That file is not a PDF or EPUB DeepRead can read. Choose a .pdf or .epub file.");
     }
 
-    const uploadPath = await library.newUploadPath(titleFromFileName(file.name));
+    const uploadPath = await library.newUploadPath(titleFromFileName(file.name), sourceFormat);
     try {
       const sha256 = await saveUpload(file, uploadPath);
 
@@ -338,20 +341,28 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; renderCover: RenderCover
       // Before parsing, which can take a minute for a long book: a library with no room says so at once.
       await library.assertRoom(file.size);
 
-      // Drawn while the book is parsed, each in a thread of its own, so looking for the cover adds nothing to the wait.
-      // It never rejects, so a parse that fails can leave it to finish on its own.
-      const cover = renderCover(uploadPath);
-      drawn(cover);
-      let parsed: Awaited<ReturnType<ParsePdf>>;
+      // Only PDFs need the page-one cover renderer. An EPUB parser returns its own cover with the book.
+      const drawingCover = sourceFormat === "pdf" ? renderCover(uploadPath) : Promise.resolve(null);
+      drawn(drawingCover);
+      let parsed: Awaited<ReturnType<ParsePdf>> | ParsedBook;
+      let cover: Awaited<ReturnType<RenderCover>> = null;
       try {
-        parsed = await parsePdf(uploadPath);
+        if (sourceFormat === "pdf") {
+          parsed = await parsePdf(uploadPath);
+          cover = await drawingCover;
+        } else {
+          const result = await parseEpub(uploadPath);
+          const { epubCover, ...book } = result;
+          parsed = book;
+          cover = epubCover;
+        }
       } catch (error) {
         if (error instanceof ParseError) return apiError(c, 422, error.kind, error.message);
-        console.error("PDF parsing failed unexpectedly:", error);
-        return apiError(c, 500, "parse_failed", "This PDF could not be read because of an unexpected problem. Try again, or use a different copy of the book.");
+        console.error(`${sourceFormat.toUpperCase()} parsing failed unexpectedly:`, error);
+        return apiError(c, 500, "parse_failed", `This ${sourceFormat.toUpperCase()} could not be read because of an unexpected problem. Try again, or use a different copy of the book.`);
       }
 
-      const { id, created } = await library.add({ uploadPath, sha256, parsed, cover: await cover });
+      const { id, created } = await library.add({ uploadPath, sha256, parsed, sourceFormat, cover });
       const detail = await library.detail(id);
       if (!detail) throw new Error(`book ${id} vanished right after it was added`);
       return c.json(detail, created ? 201 : 200);
@@ -481,7 +492,8 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; renderCover: RenderCover
     // 403, like sharedReadOnly: the book is on this shelf to read, and only its file is kept back. An ended share is a 404.
     if (parseSharedBookId(id)) {
       const shared = await library.detail(id);
-      return shared ? sharedPdfOwnerOnly(c, shared.sharedBy?.name) : bookNotFound(c);
+      if (!shared || shared.sourceFormat === "epub") return bookNotFound(c);
+      return sharedPdfOwnerOnly(c, shared.sharedBy?.name);
     }
     const pdf = await library.pdf(id);
     return pdf ? sendPdf(c, pdf) : bookNotFound(c);
@@ -524,11 +536,17 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; renderCover: RenderCover
     }
   });
 
+  async function invalidPage(c: Context<AppEnv>, id: string) {
+    return (await c.var.library.detail(id))?.sourceFormat === "epub"
+      ? apiError(c, 404, "page_not_found", "This EPUB has no original pages.")
+      : apiError(c, 400, "invalid_page", "Choose a valid page number.");
+  }
+
   routes.get("/:id/pages/:page/text", async (c) => {
     const id = c.req.param("id");
     if (!isReadableBookId(id)) return invalidId(c);
     const pageText = c.req.param("page");
-    if (!/^[1-9]\d{0,5}$/.test(pageText)) return apiError(c, 400, "invalid_page", "Choose a valid page number.");
+    if (!/^[1-9]\d{0,5}$/.test(pageText)) return invalidPage(c, id);
     const page = await c.var.library.sourcePage(id, Number(pageText));
     if (!page) return apiError(c, 404, "page_not_found", "This original page could not be displayed. Try again shortly.");
     c.header("Cache-Control", "private, no-cache");
@@ -540,7 +558,7 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; renderCover: RenderCover
     const id = c.req.param("id");
     if (!isReadableBookId(id)) return invalidId(c);
     const pageText = c.req.param("page");
-    if (!/^[1-9]\d{0,5}$/.test(pageText)) return apiError(c, 400, "invalid_page", "Choose a valid page number.");
+    if (!/^[1-9]\d{0,5}$/.test(pageText)) return invalidPage(c, id);
     const page = await c.var.library.sourcePage(id, Number(pageText));
     if (!page) return apiError(c, 404, "page_not_found", "This original page could not be displayed. Try again shortly.");
     return c.body(page.data, 200, { "Content-Type": page.type, "Cache-Control": "private, no-cache", "X-Content-Type-Options": "nosniff" });

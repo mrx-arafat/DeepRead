@@ -75,8 +75,21 @@ const fakeParsePdf: ParsePdf = async (path) => {
   return { ...book, title: book.title || basename(path).replace(/\.pdf$/i, "") };
 };
 
+const epubBytes = (content: ParsedBook | "DRM") => `PK\u0003\u0004\n${content === "DRM" ? content : JSON.stringify(content)}`;
+
 // Like the real renderer, it finds a cover in some books and not in others: here, in those whose title says so.
 const coverBytes = (title: string) => new TextEncoder().encode(`RIFF webp cover of ${title}`);
+const fakeParseEpub = async (path: string) => {
+  const text = await readFile(path, "utf8");
+  const body = text.slice(text.indexOf("\n") + 1);
+  if (body === "DRM") throw new ParseError("encrypted", "This EPUB is protected by DRM. Choose a DRM-free copy.");
+  const book = JSON.parse(body) as ParsedBook;
+  return {
+    ...book,
+    title: book.title || basename(path).replace(/\.epub$/i, ""),
+    epubCover: book.title.includes("Covered") ? { data: coverBytes(book.title), type: "image/webp" as const } : null,
+  };
+};
 const fakeRenderCover: RenderCover = async (path) => {
   const text = await readFile(path, "utf8").catch(() => "");
   const title = /"title":"([^"]*Covered[^"]*)"/.exec(text)?.[1];
@@ -152,6 +165,7 @@ describe("DeepRead API", () => {
     createApp({
       library: books,
       parsePdf: fakeParsePdf,
+      parseEpub: fakeParseEpub,
       renderCover: fakeRenderCover,
       llm: llm.llm,
       quickTranslate: async (text, lang) => {
@@ -185,6 +199,11 @@ describe("DeepRead API", () => {
     const form = new FormData();
     const bytes = typeof content === "string" && content !== "SCANNED" ? content : pdfBytes(content as ParsedBook | "SCANNED");
     form.set("file", new File([bytes], name, { type: "application/pdf" }));
+    return app.request("/api/books", { method: "POST", body: form });
+  };
+  const uploadEpub = (content: ParsedBook | "DRM", name = "book.epub") => {
+    const form = new FormData();
+    form.set("file", new File([epubBytes(content)], name, { type: "application/epub+zip" }));
     return app.request("/api/books", { method: "POST", body: form });
   };
   const send = (method: string, path: string, body?: unknown) =>
@@ -234,6 +253,7 @@ describe("DeepRead API", () => {
       expect(id).toMatch(/^sample-book-[0-9a-f]{8}$/);
       expect(detail).toMatchObject({
         title: "Sample Book",
+        sourceFormat: "pdf",
         chapterCount: 2,
         wordCount: 24,
         progress: null,
@@ -276,12 +296,62 @@ describe("DeepRead API", () => {
       expect(await entries(join(dataDir, "books"))).toEqual([]);
     });
 
+    it("should upload an EPUB, keep its source, refuse PDF routes and restore its own cover", async () => {
+      const created = await uploadEpub(sampleBook("EPUB Covered"), "Covered.EPUB");
+      expect(created.status).toBe(201);
+      const detail = (await created.json()) as BookDetail;
+      expect(detail).toMatchObject({ sourceFormat: "epub", hasCover: true, title: "EPUB Covered" });
+      const folder = join(dataDir, "books", detail.id);
+      expect(await readFile(join(folder, "source.epub"), "utf8")).toBe(epubBytes(sampleBook("EPUB Covered")));
+      await expect(stat(join(folder, "source.pdf"))).rejects.toThrow();
+      expect(JSON.parse(await readFile(join(folder, "meta.json"), "utf8"))).toMatchObject({ sourceFormat: "epub" });
+
+      expect((await app.request(`/api/books/${detail.id}/chapters/c1`)).status).toBe(200);
+      for (const path of [`/api/books/${detail.id}/pdf`, `/api/books/${detail.id}/pages/1`, `/api/books/${detail.id}/pages/1/text`]) {
+        const response = await app.request(path);
+        expect(response.status, path).toBe(404);
+      }
+      expect((await app.request(`/api/books/${detail.id}/pages/0`)).status).toBe(404);
+      expect((await app.request(`/api/books/${detail.id}/pages/0/text`)).status).toBe(404);
+      expect(await (await app.request("/api/books")).json()).toEqual([expect.objectContaining({ sourceFormat: "epub" })]);
+      const ownCover = await app.request(`/api/books/${detail.id}/cover`);
+      expect(ownCover.status).toBe(200);
+      expect(new Uint8Array(await ownCover.arrayBuffer())).toEqual(coverBytes("EPUB Covered"));
+
+      const custom = createCanvas(120, 180);
+      custom.getContext("2d").fillRect(0, 0, 120, 180);
+      const form = new FormData();
+      form.set("file", new File([new Uint8Array(await custom.encode("png"))], "cover.png", { type: "image/png" }));
+      expect((await app.request(`/api/books/${detail.id}/cover`, { method: "PUT", body: form })).status).toBe(200);
+      const reset = await send("DELETE", `/api/books/${detail.id}/cover`);
+      expect(reset.status).toBe(200);
+      expect((await reset.json() as BookDetail).coverAt).toBeUndefined();
+      expect(new Uint8Array(await (await app.request(`/api/books/${detail.id}/cover`)).arrayBuffer())).toEqual(coverBytes("EPUB Covered"));
+
+      restart();
+      expect(await (await app.request(`/api/books/${detail.id}`)).json()).toMatchObject({ sourceFormat: "epub", hasCover: true });
+      expect((await app.request(`/api/books/${detail.id}/pdf`)).status).toBe(404);
+      expect((await app.request(`/api/books/${detail.id}/pages/1`)).status).toBe(404);
+    });
+
+    it("should require both ZIP bytes and an EPUB extension, and explain DRM failures", async () => {
+      expect((await uploadEpub(sampleBook(), "wrong.pdf")).status).toBe(415);
+      const wrongBytes = await upload("not a zip", "wrong.epub");
+      expect(wrongBytes.status).toBe(415);
+      expect(await wrongBytes.json()).toMatchObject({ error: "not_pdf" });
+      const drm = await uploadEpub("DRM");
+      expect(drm.status).toBe(422);
+      expect(await drm.json()).toEqual({ error: "encrypted", message: "This EPUB is protected by DRM. Choose a DRM-free copy." });
+      expect(await entries(join(dataDir, "books"))).toEqual([]);
+      expect(await entries(join(dataDir, "tmp"))).toEqual([]);
+    });
+
     it("should say where the reader stopped for a book whose progress was saved without it", async () => {
       const id = await addBook();
       const metaPath = join(dataDir, "books", id, "meta.json");
       const meta = JSON.parse(await readFile(metaPath, "utf8")) as Record<string, unknown>;
       const legacy = { chapterId: "c2", blockId: "c2-b1", updatedAt: "2026-01-01T00:00:00.000Z" };
-      const { readingStatus: _newStatus, ...oldMeta } = meta;
+      const { readingStatus: _newStatus, sourceFormat: _newFormat, ...oldMeta } = meta;
       await writeFile(metaPath, JSON.stringify({ ...oldMeta, progress: legacy }));
       restart();
 
@@ -289,6 +359,8 @@ describe("DeepRead API", () => {
       // Chapter two starts after the 19 words of chapter one, out of 24.
       expect(list[0]?.progress).toEqual({ ...legacy, chapterTitle: "Second Chapter", percent: 79 });
       expect(list[0]?.readingStatus).toBe("reading");
+      expect(await (await app.request(`/api/books/${id}`)).json()).toMatchObject({ sourceFormat: "pdf" });
+      expect((await app.request(`/api/books/${id}/pdf`)).status).toBe(200);
     });
 
     it("should name a book without a title after the file the reader chose", async () => {

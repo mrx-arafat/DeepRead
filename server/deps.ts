@@ -4,12 +4,16 @@ import type { CoverImage } from "./cover.ts";
 import type { HandoffSettingsStore } from "./handoff-settings.ts";
 import type { Library, NewBook } from "./library.ts";
 import type { OpenRouter } from "./openrouter.ts";
+import type { EpubParsedBook } from "./parser/parseEpub.mjs";
 import type { Profiles } from "./profiles.ts";
 import type { QuickTranslate } from "./translate.ts";
 import type { Voice } from "./voice.ts";
 
 /** Implemented in parser/. Throws ParseError for PDFs that cannot become a book. */
 export type ParsePdf = (filePath: string) => Promise<NewBook["parsed"]>;
+
+/** Implemented in parser/. The EPUB cover is separated before the parsed book is stored. */
+export type ParseEpub = (filePath: string) => Promise<EpubParsedBook>;
 
 /** Implemented in cover.ts. Page 1 of the PDF as the book's cover, or null when it has none. Never rejects. */
 export type RenderCover = (pdfPath: string) => Promise<CoverImage | null>;
@@ -23,6 +27,8 @@ export type Accounts = {
 
 type SharedDeps = {
   parsePdf: ParsePdf;
+  /** Optional in test wiring; the production server always supplies it. */
+  parseEpub?: ParseEpub;
   renderCover: RenderCover;
   /** The AI helper that answers, and which ones can. */
   llm: Ai;

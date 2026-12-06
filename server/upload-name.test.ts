@@ -6,6 +6,12 @@ describe("titleFromFileName", () => {
     expect(titleFromFileName("The_Problems_of__Philosophy.PDF")).toBe("The Problems of Philosophy");
   });
 
+  it("should remove a final EPUB extension as well as PDF", () => {
+    expect(titleFromFileName("A_Real_Book.EPUB")).toBe("A Real Book");
+    expect(titleFromFileName("edition.epub.epub")).toBe("edition.epub");
+    expect(titleFromFileName(".epub")).toBe("Untitled book");
+  });
+
   it("should keep the hyphens of a name that already has spaces and open the ones of a name that has none", () => {
     expect(titleFromFileName("Russell - Problems of Philosophy (1912).pdf")).toBe("Russell - Problems of Philosophy (1912)");
     expect(titleFromFileName("problems-of-philosophy.pdf")).toBe("problems of philosophy");

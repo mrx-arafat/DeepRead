@@ -87,7 +87,7 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
             <span id={titleBlock.id}>{formattedText(titleBlock)}</span>
           </ChapterFootnotes>
         ) : chapter.title}</h2>
-        <OriginalPage bookId={book.id} startPage={chapter.startPage} pageCount={book.pageCount} pageLabels={book.pageLabels} />
+        {book.sourceFormat !== "epub" && <OriginalPage bookId={book.id} startPage={chapter.startPage} pageCount={book.pageCount} pageLabels={book.pageLabels} />}
         {/* Outside the title: the voice highlights the title's own text node as it reads it. */}
         {titleTranslation && (
           <p className="chapter-title-translation" lang={lang} dir="auto">
@@ -121,6 +121,7 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
       {aids && <ChapterAid kind="preview" bookId={book.id} chapterId={chapter.id} lang={lang} />}
       {onDismissTip && <LookupTip onDismiss={onDismissTip} />}
       <ChapterText
+        hasSourcePages={book.sourceFormat !== "epub"}
         blocks={blocks}
         pageLabels={book.pageLabels}
         footnoteBlocks={chapter.blocks}

@@ -14,7 +14,7 @@ import { loadEnvFiles } from "./env.ts";
 import { createLibrary } from "./library.ts";
 import type { Library } from "./library.ts";
 import { publicOriginFrom, remoteKeyFrom } from "./local-only.ts";
-import { parsePdf } from "./parser/index.ts";
+import { parseEpub, parsePdf } from "./parser/index.ts";
 import { createProfiles, MAX_NAME_CHARS, MAX_PASSKEY_CHARS, STRONG_PASSKEY_CHARS } from "./profiles.ts";
 import { sessionKey } from "./session-token.ts";
 import { loadSessionSecret } from "./sessions.ts";
@@ -132,6 +132,7 @@ async function allLibraries(): Promise<Library[]> {
 const app = createApp({
   ...readers,
   parsePdf,
+  parseEpub,
   renderCover,
   llm,
   openrouter,

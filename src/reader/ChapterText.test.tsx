@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Block, BookDetail, Chapter } from "../../shared/types.ts";
 import { refreshDeviceTier } from "../deviceTier.ts";
+import { ChapterSection } from "./ChapterSection.tsx";
 import { ChapterText, type TextActions } from "./ChapterText.tsx";
 import { ChapterSection } from "./ChapterSection.tsx";
 
@@ -121,6 +122,21 @@ describe("preserved book content", () => {
     const table: Block = { id: "table", type: "table", page: 3, text: "A\tB", rows: [["A", "B"]] };
     const html = renderToStaticMarkup(<ChapterText blocks={[table]} notes={[]} bookId="book" chapterId="c1" actions={actions} pageLabels={{ "3": "xii" }} />);
     expect(html).toContain('aria-label="Table on page xii"');
+  });
+
+  it("keeps original page controls and table page labels specific to PDF chapters", () => {
+    const chapter: Chapter = { id: "c1", title: "One", startPage: 1, endPage: 1,
+      blocks: [{ id: "t", type: "table", text: "Words", rows: [["Words"]], page: 1 }] };
+    const book: BookDetail = { id: "book", title: "Book", author: null, chapters: [{ ...chapter, wordCount: 1 }],
+      chapterCount: 1, wordCount: 1, pageCount: 1, warnings: [], progress: null, readingStatus: "reading", hasCover: false, addedAt: "" };
+    const draw = (sourceFormat?: BookDetail["sourceFormat"]) => renderToStaticMarkup(<ChapterSection book={{ ...book, sourceFormat }}
+      chapter={chapter} notes={[]} highlights={[]} lang="bn" actions={actions} translate={false} onTranslationRefused={() => {}} />);
+    expect(draw()).toContain("Original pages");
+    expect(draw("pdf")).toContain("Table on page 1");
+    const html = draw("epub");
+    expect(html).toContain("Words");
+    expect(html).not.toContain("Original pages");
+    expect(html).not.toContain("Table on page");
   });
 
   it("ignores invalid style ranges without dropping or rewriting book text", () => {

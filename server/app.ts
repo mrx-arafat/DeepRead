@@ -68,7 +68,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.route("/api", voiceRoutes({ voice: deps.voice, accounts: deps.accounts }));
   // Sharing is between profiles, so without them these addresses are unknown like any other.
   if (deps.accounts) app.route("/api", sharesRoutes(deps.accounts));
-  app.route("/api/books", booksRoutes({ parsePdf: deps.parsePdf, renderCover: deps.renderCover }));
+  app.route("/api/books", booksRoutes({ parsePdf: deps.parsePdf, parseEpub: deps.parseEpub, renderCover: deps.renderCover }));
   app.route("/api/ai", aiRoutes({ llm: deps.llm, accounts: deps.accounts }));
 
   // Unknown API paths answer in JSON, never with the web app's HTML.

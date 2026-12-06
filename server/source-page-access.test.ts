@@ -33,3 +33,23 @@ it("bounds PDF materialization before rendering and shares duplicate page reques
     await library.remove(id); expect(await library.sourcePage(id, 1)).toBeNull();
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+it("never materializes an EPUB as a PDF for original pages or downloads", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "deepread-epub-source-"));
+  try {
+    const raw = createLocalStore(dir);
+    let downloads = 0;
+    const library = createLibrary(dir, { store: { ...raw, download: async (key, path) => {
+      downloads++;
+      return raw.download(key, path);
+    } } });
+    const parsed: ParsedBook = { title: "EPUB Source", author: null, warnings: [], pageCount: 1,
+      chapters: [{ id: "c1", title: "One", startPage: 1, endPage: 1, blocks: [{ id: "c1-b1", type: "paragraph", text: "Book text.", page: 1 }] }] };
+    const uploadPath = await library.newUploadPath("Source", "epub");
+    await writeFile(uploadPath, "PK\u0003\u0004-test");
+    const { id } = await library.add({ uploadPath, sha256: "e".repeat(64), parsed, sourceFormat: "epub", cover: null });
+    expect(await library.pdf(id)).toBeNull();
+    expect(await library.sourcePage(id, 1)).toBeNull();
+    expect(downloads).toBe(0);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});

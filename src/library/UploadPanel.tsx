@@ -41,7 +41,7 @@ const STEPS: { label: string; state: Record<UploadPhase, StepState> }[] = [
 
 /** "Mastering_Mind_Games.pdf" reads as "Mastering Mind Games": the title the book goes by until DeepRead finds its own. */
 export function titleFromFileName(fileName: string): string {
-  const title = fileName.replace(/\.pdf$/i, "").replace(/_+/g, " ").replace(/\s+/g, " ").trim();
+  const title = fileName.replace(/\.(?:pdf|epub)$/i, "").replace(/_+/g, " ").replace(/\s+/g, " ").trim();
   return title || fileName;
 }
 
@@ -53,9 +53,9 @@ function clock(ms: number): string {
 
 /** A sentence for each phase only, so a screen reader hears the book move along, not every percent or second. */
 function phaseSentence(phase: UploadPhase, slow: boolean, stayed: boolean): string {
-  if (phase === "sending") return "Uploading your PDF.";
+  if (phase === "sending") return "Uploading your book.";
   if (phase === "ready") return stayed ? "On your shelf. Open it whenever you like." : `Added. Opening it in ${AUTO_OPEN_MS / 1000} seconds.`;
-  return slow ? "Still reading. A long book can take a minute." : "Finding the chapters, pages, and cover.";
+  return slow ? "Still reading. A long book can take a minute." : "Finding the chapters and cover.";
 }
 
 interface UploadPanelProps {
@@ -181,7 +181,7 @@ export function UploadPanel({ upload, onCancel, onOpen, onClose }: UploadPanelPr
               <span aria-hidden>{"\u00a0\u00b7"}</span>{" "}
             </>
           )}
-          <span className="upload-nowrap">{formatBytes(upload.size)} PDF</span>
+          <span className="upload-nowrap">{formatBytes(upload.size)} {/\.epub$/i.test(upload.fileName) ? "EPUB" : "PDF"}</span>
           <span aria-hidden>{"\u00a0\u00b7"}</span>{" "}
           <span className="upload-clock">{clock(elapsed)}</span>
         </p>

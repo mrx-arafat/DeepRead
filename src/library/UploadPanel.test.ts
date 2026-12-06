@@ -4,6 +4,7 @@ import { titleFromFileName } from "./UploadPanel.tsx";
 describe("titleFromFileName", () => {
   it("should read a file name as the title the book goes by", () => {
     expect(titleFromFileName("Mastering_Mind_Games.pdf")).toBe("Mastering Mind Games");
+    expect(titleFromFileName("My_Book.EPUB")).toBe("My Book");
     expect(titleFromFileName("Meditations.PDF")).toBe("Meditations");
     expect(titleFromFileName("The Art of War.pdf")).toBe("The Art of War");
   });

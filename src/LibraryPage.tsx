@@ -163,7 +163,7 @@ export function LibraryPage() {
       return;
     }
     if (files.length !== 1) {
-      setError("Add one PDF at a time. No files were added; drop one PDF to try again.");
+      setError("Drop one PDF or EPUB at a time.");
       return;
     }
     void add(files[0]);
@@ -379,14 +379,14 @@ export function LibraryPage() {
           {empty && (
             <div className="library-intro">
               <p>Read a book in English. Tap any word, select any passage, and get it explained right there.</p>
-              <p>Meanings in {LANGUAGES[lang]} and simple English. Works with PDFs whose text you can select, not scans.</p>
+              <p>Meanings in {LANGUAGES[lang]} and simple English. Read a PDF or a DRM-free, reflowable EPUB.</p>
             </div>
           )}
           <div className="drop" data-dragging={dragging || undefined}>
             <input
               ref={input}
               type="file"
-              accept="application/pdf,.pdf"
+              accept="application/pdf,.pdf,application/epub+zip,.epub"
               className="visually-hidden"
               tabIndex={-1}
               aria-hidden
@@ -423,7 +423,7 @@ export function LibraryPage() {
                     ref={addButton}
                     type="button"
                     className="button"
-                    title="Add a PDF book"
+                    title="Add a PDF or EPUB book"
                     aria-disabled={adding || undefined}
                     onClick={() => {
                       if (!adding) input.current?.click();
@@ -432,7 +432,7 @@ export function LibraryPage() {
                     <FileUp size={18} aria-hidden /> Add a book
                   </button>
                   <span className="drop-hint">
-                    {dragging ? "Drop one PDF to add it" : empty ? "or drop one PDF here" : "or drop one PDF anywhere"}
+                    {dragging ? "Drop one PDF or EPUB to add it" : empty ? "or drop one PDF or EPUB here" : "or drop one PDF or EPUB anywhere"}
                   </span>
                 </div>
               )}
