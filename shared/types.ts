@@ -14,7 +14,7 @@ export type Block = {
   /** Conservative table detection; text uses tabs between cells and newlines between rows. */
   rows?: string[][];
   /** Figures use book-relative asset paths; the parser initially supplies a PNG data URL. */
-  image?: { src: string; width: number; height: number; alt: string; ocrText?: string };
+  image?: { src: string; width: number; height: number; alt: string; ocrText?: string; layout?: "full" | "float-left" | "float-right" };
   /** Headings only. */
   level?: 1 | 2 | 3;
   /** Clean text: de-hyphenated, no running headers, footers or page numbers. */

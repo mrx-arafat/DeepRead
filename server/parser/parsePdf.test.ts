@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { deflateSync } from "node:zlib";
 import { createCanvas } from "@napi-rs/canvas";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -18,6 +19,14 @@ describe("parsePdf on The Problems of Philosophy", () => {
   beforeAll(async () => {
     book = await parsePdf(fixture);
   }, 60_000);
+
+  it("preserves every Gutenberg block and its chapter placement", () => {
+    // The block arrays from the parser before the layout repairs (0f70564).
+    const blocks = book.chapters.map((chapter) => chapter.blocks);
+    expect(blocks.flat()).toHaveLength(376);
+    expect(createHash("sha256").update(JSON.stringify(blocks)).digest("hex"))
+      .toBe("9a16d4ec18aab6f5a962aaf78c26cc75f7763a79c6665c77cf10affd39fba3c6");
+  });
 
   it("should give every line of the contents page its own entry, without the stray dot of an empty number column", () => {
     const front = book.chapters[0]!;
@@ -48,12 +57,15 @@ describe("parsePdf on The Problems of Philosophy", () => {
 });
 
 // Small real PDFs exercise pdf.js item geometry as well as the layout heuristics.
-function layoutPdf(content: string, garbled = false): Buffer {
+function layoutPdf(content: string | string[], garbled = false, rotation = 0): Buffer {
+  const pages = Array.isArray(content) ? content : [content];
+  const pageObject = (stream: number) => `<< /Type /Page /Parent 2 0 R /Rotate ${rotation} /MediaBox [0 0 612 792] /Contents ${stream} 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R /F3 7 0 R /F4 8 0 R /F5 9 0 R >> >> >>`;
+  const streamObject = (text: string) => `<< /Length ${text.length} >>\nstream\n${text}\nendstream`;
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R /F3 7 0 R /F4 8 0 R /F5 9 0 R >> >> >>",
-    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    "",
+    pageObject(4),
+    streamObject(pages[0]!),
     `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica ${garbled ? "/ToUnicode 10 0 R" : ""} >>`,
     "<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>",
@@ -64,6 +76,12 @@ function layoutPdf(content: string, garbled = false): Buffer {
     const cmap = `/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def /CMapName /Broken def /CMapType 2 def 1 begincodespacerange <00> <FF> endcodespacerange 95 beginbfchar\n${Array.from({ length: 95 }, (_, i) => `<${(32 + i).toString(16).padStart(2, "0")}> <${(0xe000 + i).toString(16)}>`).join("\n")}\nendbfchar endcmap CMapName currentdict /CMap defineresource pop end end`;
     objects.push(`<< /Length ${cmap.length} >>\nstream\n${cmap}\nendstream`);
   }
+  const kids = ["3 0 R"];
+  for (const stream of pages.slice(1)) {
+    kids.push(`${objects.length + 1} 0 R`);
+    objects.push(pageObject(objects.length + 2), streamObject(stream));
+  }
+  objects[1] = `<< /Type /Pages /Kids [${kids.join(" ")}] /Count ${kids.length} >>`;
   let pdf = "%PDF-1.4\n";
   const offsets: number[] = [];
   objects.forEach((body, at) => {
@@ -86,12 +104,117 @@ describe("parsePdf layout fidelity", () => {
   let dir: string;
   beforeAll(async () => { dir = await mkdtemp(join(tmpdir(), "deepread-layout-")); });
   afterAll(async () => { await rm(dir, { recursive: true, force: true }); });
-  const parse = async (name: string, content: string, options: ParseOptions = {}) => {
+  const parse = async (name: string, content: string | string[], options: ParseOptions = {}) => {
     const path = join(dir, `${name}.pdf`);
     await writeFile(path, layoutPdf(content));
     const book = await parsePdf(path, options);
     return { book, blocks: book.chapters.flatMap((c) => c.blocks) };
   };
+
+  it.each([
+    ["T", "he journey begins beside a large printed initial.", "The journey"],
+    ["A", "few travelers paused beside the road to read the map.", "A few"],
+    ["I", "have a long way to travel before the end of the day.", "I have"],
+  ])("joins the drop cap %s to a word while preserving a whole-word initial", async (initial, rest, start) => {
+    const { blocks } = await parse("initial", [
+      draw(initial, 60, 682, "F2", 36),
+      draw(rest, 86, 700), draw("and the following line has the same inset.", 86, 684),
+    ].join("\n"));
+    expect(blocks[0]?.text.startsWith(start)).toBe(true);
+    expect(blocks[0]?.runs?.[0]).toMatchObject({ start: 0, end: 1, fontFamily: "monospace" });
+  });
+
+  it("uses words elsewhere in the book to join an ambiguous spaced initial", async () => {
+    const { blocks } = await parse("ambiguous-initial", [
+      draw("A", 60, 682, "F2", 36), draw("fter dawn the journey could begin.", 86, 700),
+      draw("After a few hours we stopped to rest beside the road.", 60, 604),
+    ].join("\n"));
+    expect(blocks[0]?.text).toBe("After dawn the journey could begin.");
+  });
+
+  it("excludes rotated margin labels on both sides from prose and the coverage warning", async () => {
+    const prose = "The only horizontal passage on this page stays in the book.";
+    const { blocks, book } = await parse("side-labels", [
+      draw(prose, 60, 600),
+      "BT /F1 12 Tf 0 1 -1 0 25 400 Tm (The left edge has a printed label) Tj ET",
+      "BT /F1 12 Tf 0 -1 1 0 586 690 Tm (Another label runs down the right side) Tj ET",
+    ].join("\n"));
+    expect(blocks.map((b) => b.text)).toEqual([prose]);
+    expect(book.warnings.join(" ")).not.toContain("Text coverage check");
+  });
+
+  it("uses the displayed page orientation for side labels, body order, and figure layout", async () => {
+    const path = join(dir, "sideways-page.pdf");
+    const prose = "The horizontal passage begins beside the printed figure";
+    await writeFile(path, layoutPdf([
+      "0.2 0.4 0.7 rg 80 40 120 100 re f 0 0 0 rg",
+      `BT /F1 12 Tf 0 1 -1 0 100 168 Tm (${prose}) Tj ET`,
+      "BT /F1 12 Tf 0 1 -1 0 116 168 Tm (and continues on the next line.) Tj ET",
+      draw("This vertical label is long enough to fool the text layer check.", 60, 24),
+    ].join("\n"), false, 90));
+    const book = await parsePdf(path, { ocr: false });
+    const blocks = book.chapters.flatMap((c) => c.blocks);
+    expect(blocks.map((b) => b.text)).toEqual(["", prose + " and continues on the next line."]);
+    expect(blocks[0]?.image?.layout).toBe("float-left");
+  });
+
+  it("rescues unclaimed lines once on their printed page, in order, and counts them", async () => {
+    const prose = "This paragraph has enough words to be read as native text.";
+    const { blocks, book } = await parse("orphan-lines", [
+      [draw(prose, 60, 650), draw("Q", 60, 80, "F1", 36)].join("\n"),
+      "",
+      [draw(prose, 60, 650), draw("Z", 60, 80, "F1", 36)].join("\n"),
+      draw("Zebras begin the next complete paragraph in their own right.", 60, 700),
+    ], { images: false, ocr: false });
+    expect(blocks.map((b) => [b.page, b.type, b.text])).toEqual([
+      [1, "paragraph", prose], [1, "paragraph", "Q"],
+      [3, "paragraph", prose], [3, "paragraph", "Z"],
+      [4, "paragraph", "Zebras begin the next complete paragraph in their own right."],
+    ]);
+    expect(book.warnings.join(" ")).toMatch(/2 unclaimed (?:text )?lines/i);
+  });
+
+  it("claims an initial once when its opening word continues on the next page", async () => {
+    const { blocks, book } = await parse("carried-initial", [
+      [draw("The previous paragraph ends before the detached initial.", 60, 700), draw("T", 60, 80, "F3", 36)].join("\n"),
+      draw("he next paragraph begins here with a printed capital.", 60, 700),
+    ]);
+    const next = blocks.find((b) => b.page === 2);
+    expect(next?.text).toBe("The next paragraph begins here with a printed capital.");
+    expect(next?.runs?.[0]).toMatchObject({ start: 0, end: 1, bold: true });
+    expect(blocks).toHaveLength(2);
+    expect(book.warnings.join(" ")).not.toContain("unclaimed");
+  });
+
+  it.each([
+    { name: "left", x: 50, width: 120, textX: 200, y: 600, layout: "float-left" },
+    { name: "right", x: 420, width: 120, textX: 50, y: 600, layout: "float-right" },
+    { name: "above", x: 50, width: 120, textX: 200, y: 710, layout: "full" },
+    { name: "wide", x: 30, width: 370, textX: 405, y: 600, layout: "full" },
+  ])("sets the figure layout from adjacent body text ($name)", async ({ name, x, width, textX, y, layout }) => {
+    const { blocks } = await parse(name, [
+      `0.2 0.4 0.7 rg ${x} 540 ${width} 100 re f 0 0 0 rg`,
+      draw("The body text begins here", textX, y), draw("and continues beside it.", textX, y - 16),
+    ].join("\n"), { ocr: false });
+    expect(blocks.find((b) => b.type === "image")?.image?.layout).toBe(layout);
+    if (layout !== "full") {
+      expect(blocks.map((b) => b.type)).toEqual(["image", "paragraph"]);
+      expect(blocks[1]?.text).toBe("The body text begins here and continues beside it.");
+    }
+  });
+
+  it("uses the side with more body lines and keeps balanced or caption-only figures full", async () => {
+    const left = draw("Some prose on the left.", 60, 600);
+    const right = draw("Some prose on the right.", 340, 624);
+    const pages = [
+      [left, right, draw("More prose on the right.", 340, 608)],
+      [left, right],
+      [draw("Figure 1. The caption beside the illustration.", 340, 624)],
+    ].map((lines) => [draw("A complete paragraph above the illustration on this page.", 60, 740),
+      "0.2 0.4 0.7 rg 210 520 100 120 re f 0 0 0 rg", ...lines].join("\n"));
+    const { blocks } = await parse("side-evidence", pages, { ocr: false });
+    expect(blocks.filter((b) => b.image).map((b) => b.image?.layout)).toEqual(["float-left", "full", "full"]);
+  });
 
   it("keeps every unpunctuated list item separate and attaches hanging continuation lines", async () => {
     const { blocks } = await parse("lists", [
@@ -284,6 +407,13 @@ function scannedPdf(illustrated = false, mixedNativeLabel = false): Buffer {
     "The original page remains available to check the text.",
     "Every paragraph should remain searchable and selectable.",
   ].forEach((text, i) => context.fillText(text, 45, 90 + i * 75));
+  if (!illustrated) {
+    context.save();
+    context.translate(28, 420);
+    context.rotate(-Math.PI / 2);
+    context.fillText("MARGIN EDITION", 0, 0);
+    context.restore();
+  }
   const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
   const rgb = Buffer.alloc(canvas.width * canvas.height * 3);
   for (let p = 0, i = 0; p < pixels.length; p += 4) {
@@ -366,6 +496,7 @@ it.skipIf(!hasTesseract)("recovers actual scanned image text with local OCR and 
     const text = blocks.filter((b) => b.type !== "image").map((b) => b.text).join(" ");
     expect(text).toContain("The scanned page has readable words inside an image.");
     expect(text).toContain("Every paragraph should remain searchable and selectable.");
+    expect(text).not.toMatch(/MARGIN|EDITION/i);
     expect(blocks.at(-1)).toMatchObject({ type: "image", text: "", image: { alt: "Original scanned page 1" } });
     expect(book.warnings.some((w) => w.includes("Recovered text with local OCR"))).toBe(true);
     expect(book.warnings.some((w) => w.includes("content is missing"))).toBe(false);

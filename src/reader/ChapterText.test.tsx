@@ -17,6 +17,14 @@ const figure: Block = { id: "c1-figure", type: "image", page: 1, text: "", image
 const render = (blocks: Block[]) => renderToStaticMarkup(<ChapterText blocks={blocks} notes={[]} bookId="shared-book" chapterId="c1" actions={actions} />);
 
 describe("preserved book content", () => {
+  it("exposes the imported figure layout and keeps legacy figure markup intact", () => {
+    for (const layout of ["float-left", "float-right", "full"] as const) {
+      const html = render([{ ...figure, image: { ...figure.image!, layout } }]);
+      expect(html).toMatch(new RegExp(`<figure[^>]+data-figure-layout="${layout}"`));
+    }
+    expect(render([figure])).not.toContain("data-figure-layout");
+  });
+
   it("isolates figures so illustrated prose remains skippable without changing order or heading levels", () => {
     const html = render([
       { id: "before", type: "paragraph", page: 1, text: "Before" }, figure,

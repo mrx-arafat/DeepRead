@@ -193,9 +193,18 @@ export function detectFigureRegions(
 /** Tesseract word boxes (top-left pixels) -> ordinary parser items (PDF coordinates). */
 export function ocrTsvItems(tsv, viewport) {
   const items = [];
+  let verticalMarginLine = false;
   for (const row of tsv.split(/\r?\n/).slice(1)) {
     const cells = row.split("\t");
-    if (cells.length < 12 || cells[0] !== "5") continue;
+    if (cells.length < 12) continue;
+    if (cells[0] === "4" && viewport.width > 0) {
+      // Tesseract reads rotated side labels as tall lines, even when a word on the line is short.
+      const left = Number(cells[6]), width = Number(cells[8]), height = Number(cells[9]);
+      const atSide = left + width < 0.15 * viewport.width || left > 0.85 * viewport.width;
+      verticalMarginLine = atSide && height > Math.max(2 * width, 0.04 * viewport.width);
+      continue;
+    }
+    if (cells[0] !== "5" || verticalMarginLine) continue;
     const [left, top, width, height, confidence] = cells
       .slice(6, 11)
       .map(Number);
@@ -214,9 +223,11 @@ export function ocrTsvItems(tsv, viewport) {
       continue;
     const [x, y] = viewport.convertToPdfPoint(left, top + height);
     const [x2, y2] = viewport.convertToPdfPoint(left + width, top);
-    // Existing layout heuristics support horizontal text; rotated scans keep the page picture.
-    if (x2 <= x || y2 <= y) continue;
-    items.push({ s, x, y, w: x2 - x, size: y2 - y });
+    // Keep the baseline in PDF space and the word dimensions along its displayed axes.
+    const sideways = viewport.rotation === 90 || viewport.rotation === 270;
+    const w = sideways ? Math.abs(y2 - y) : Math.abs(x2 - x);
+    const size = sideways ? Math.abs(x2 - x) : Math.abs(y2 - y);
+    if (w > 0 && size > 0) items.push({ s, x, y, w, size });
   }
   return items;
 }
