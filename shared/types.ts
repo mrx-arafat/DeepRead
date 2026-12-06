@@ -9,14 +9,18 @@ export type Block = {
   format?: "list-item" | "figure-text" | "caption" | "footnote";
   /** UTF-16 offsets of printed markers in text, with the id of each marker's note block. */
   noteRefs?: { start: number; end: number; target: string }[];
+  /** Running matter hidden by review stays in storage but out of reading, speech and search. */
+  hidden?: true;
   /** Font size is relative to the book's body size; content offsets always refer to text. */
   style?: { align?: "left" | "center" | "right" | "justify"; fontFamily?: "serif" | "sans-serif" | "monospace"; fontSize?: number; bold?: boolean; italic?: boolean };
   /** Inline styles retain exact offsets into text, including reconstructed spaces. */
   runs?: { start: number; end: number; bold?: boolean; italic?: boolean; underline?: boolean; fontFamily?: "serif" | "sans-serif" | "monospace" }[];
+  /** UTF-16 marker ranges and the footnote block each one opens. The marker remains in text. */
+  noteRefs?: { start: number; end: number; target: string }[];
   /** Conservative table detection; text uses tabs between cells and newlines between rows. */
   rows?: string[][];
   /** Figures use book-relative asset paths; the parser initially supplies a PNG data URL. */
-  image?: { src: string; width: number; height: number; alt: string; ocrText?: string };
+  image?: { src: string; width: number; height: number; alt: string; ocrText?: string; layout?: "full" | "float-left" | "float-right" };
   /** Headings only. */
   level?: 1 | 2 | 3;
   /** Clean text: de-hyphenated, no running headers, footers or page numbers. */
@@ -50,6 +54,8 @@ export type ParsedBook = {
   chapters: Chapter[];
   /** Human-readable notes about parsing compromises, shown to the reader. */
   warnings: string[];
+  /** Printed labels by 1-based physical PDF page, for example "47" or "xii". */
+  pageLabels?: Record<string, string>;
 };
 
 /** Why a PDF could not be turned into a book. */
@@ -129,6 +135,10 @@ export type BookDetail = BookSummary & {
   pageLabels?: Record<string, string>;
   chapters: ChapterSummary[];
   warnings: string[];
+  /** Printed labels by 1-based physical PDF page, for example "47" or "xii". */
+  pageLabels?: Record<string, string>;
+  /** Absent on existing books, which are all PDFs. */
+  sourceFormat?: "pdf" | "epub";
 };
 
 /** What the reader can correct about a book. A missing field stays as it is; an empty or null author clears it. */

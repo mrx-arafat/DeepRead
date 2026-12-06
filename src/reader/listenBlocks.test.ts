@@ -34,6 +34,14 @@ describe("what is read aloud", () => {
     ]);
   });
 
+  it("skips hidden running matter", () => {
+    const chapter: Chapter = {
+      id: "c1", title: "Hidden matter", startPage: 1, endPage: 1,
+      blocks: [{ ...block("header", "paragraph", "A running head"), hidden: true }, block("body", "paragraph", "The book itself.")],
+    };
+    expect(listenBlocks([chapter]).map(({ id }) => id)).toEqual(["chapter-title-c1", "body"]);
+  });
+
   it("skips figures and empty blocks while reading recovered text and code", () => {
     const chapter: Chapter = {
       id: "c1", title: "Illustrations", startPage: 1, endPage: 1,

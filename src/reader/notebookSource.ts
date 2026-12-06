@@ -6,7 +6,7 @@ export type NotebookSource = { chapterId: string; blockId: string; offset: numbe
 /** Find the stored passage without falling back to a different occurrence. */
 export function notebookSource(note: Note, chapter: Chapter): NotebookSource | null {
   if (chapter.id !== note.chapterId) return null;
-  const blocks = chapter.blocks.filter((item) => item.type !== "image" && item.text.trim() !== "");
+  const blocks = chapter.blocks.filter((item) => !item.hidden && item.type !== "image" && item.text.trim() !== "");
   const blockIndex = blocks.findIndex((item) => item.id === note.blockId);
   const block = blocks[blockIndex];
   const parts = note.quote.split(/\s*\n\s*/);
