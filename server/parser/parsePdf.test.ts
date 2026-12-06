@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { deflateSync } from "node:zlib";
 import { createCanvas } from "@napi-rs/canvas";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -9,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ParsedBook } from "../../shared/types.ts";
 import { parsePdf } from "./parsePdf.mjs";
 import type { ParseOptions } from "./parsePdf.mjs";
+import * as visuals from "./pdfVisuals.mjs";
 
 // The public-domain test book the reader-journey tests read: a Project Gutenberg PDF made from HTML.
 const fixture = fileURLToPath(new URL("../../e2e/fixtures/problems-of-philosophy.pdf", import.meta.url));
@@ -18,6 +20,13 @@ describe("parsePdf on The Problems of Philosophy", () => {
   beforeAll(async () => {
     book = await parsePdf(fixture);
   }, 60_000);
+
+  it("preserves the exact chapter and block text from the born-digital fixture", () => {
+    // Captured from the parser before word repairs. JSON also records empty blocks and boundaries.
+    const text = JSON.stringify(book.chapters.map((c) => c.blocks.map((b) => b.text)));
+    expect(createHash("sha256").update(text).digest("hex"))
+      .toBe("6644ba3794092e0662e0e698e1b9fec983879e3e640dbb17f12ba16651a16665");
+  });
 
   it("should give every line of the contents page its own entry, without the stray dot of an empty number column", () => {
     const front = book.chapters[0]!;
@@ -92,6 +101,86 @@ describe("parsePdf layout fidelity", () => {
     const book = await parsePdf(path, options);
     return { book, blocks: book.chapters.flatMap((c) => c.blocks) };
   };
+
+  it("repairs a damaged native line while preserving healthy prose, code and style offsets", async () => {
+    const { blocks } = await parse("broken-spacing", [
+      draw("Clean native prose mentions andthe once and keeps its spelling.", 60, 740),
+      draw("????????????? ofthe", 60, 700, "F3"),
+      draw("The words thebook and hisLife have lost their spaces.", 60, 660),
+      draw("const hisBook = andthe;", 60, 610, "F2"),
+    ].join("\n"), { images: false, ocr: false, ocrLanguage: "eng" });
+    const text = blocks.map((b) => b.text).join(" ");
+    expect(text).toContain("Clean native prose mentions andthe once and keeps its spelling.");
+    expect(text).toContain("The words the book and his Life have lost their spaces.");
+    expect(blocks.find((b) => b.type === "code")?.text).toBe("const hisBook = andthe;");
+    const bold = blocks.find((b) => b.text.includes("????"));
+    const run = bold?.runs?.find((r) => r.bold);
+    expect(bold?.text.slice(run?.start, run?.end)).toBe("????????????? of the");
+  });
+
+  it("respects the configured OCR language on damaged native text", async () => {
+    vi.stubEnv("DEEPREAD_OCR_LANG", "deu");
+    try {
+      const { blocks } = await parse("german", [
+        draw("The surrounding native text has enough letters to be accepted.", 60, 740),
+        draw("????????????? ofthe", 60, 700),
+      ].join("\n"), { images: false, ocr: false });
+      expect(blocks.map((b) => b.text).join(" ")).toContain("????????????? ofthe");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("leaves untagged Latin-script books alone without evidence of English prose", async () => {
+    const { blocks } = await parse("untagged-german", [
+      draw("Das Buch beschreibt einen langen Spaziergang durch den Wald.", 60, 740),
+      draw("????????????? ofthe", 60, 700),
+    ].join("\n"), { images: false, ocr: false, ocrLanguage: "eng" });
+    expect(blocks.map((b) => b.text).join(" ")).toContain("????????????? ofthe");
+  });
+
+  it("uses aligned hidden words and repairs glued words on an accepted OCR page", async () => {
+    // At scale 2 these TSV word boxes share the baseline of the invisible PDF text.
+    const words: [number, number, string][] = [
+      [60, 26, "bo0k,"], [90, 24, "read"], [125, 27, "w0rd"],
+      [164, 45, "thebook"], [218, 40, "stays"], [270, 55, "available"],
+      [337, 34, "here"], [390, 36, "today."],
+      [440, 34, "lunivar"], [490, 34, "lunivar"], [540, 34, "lun1var"],
+    ];
+    const tsv = ["header", ...words.map(([x, w, word]) =>
+      [5, 1, 1, 1, 1, 1, 2 * x, 164, 2 * w, 20, 90, word].join("\t"))].join("\n");
+    const runner = vi.spyOn(visuals, "ocrRunnerForOneParse").mockReturnValue(async () => tsv);
+    try {
+      const { blocks, book } = await parse("hidden-words", [
+        "0.5 g 60 510 180 60 re f",
+        "BT /F1 12 Tf 3 Tr 1 0 0 1 60 700 Tm (book road) Tj ET",
+        "BT /F1 12 Tf 3 Tr 1 0 0 1 450 700 Tm (word) Tj ET",
+        "BT /F1 12 Tf 3 Tr 1 0 0 1 540 700 Tm (lunivar) Tj ET",
+        "BT /F1 12 Tf 3 Tr 1 0 0 1 60 300 Tm (????????????????????) Tj ET",
+      ].join("\n"), { ocrLanguage: "eng", images: false });
+      expect(book.warnings.some((w) => w.includes("Recovered text with local OCR"))).toBe(true);
+      expect(blocks.map((b) => b.text).join(" ")).toBe("book, read w0rd the book stays available here today. lunivar lunivar lunivar");
+    } finally {
+      runner.mockRestore();
+    }
+  });
+
+  it("keeps the repaired figure label consistent in reflow and image metadata", async () => {
+    const tsv = "header\n5\t1\t1\t1\t1\t1\t10\t10\t60\t15\t95\thisLife";
+    const runner = vi.spyOn(visuals, "ocrRunnerForOneParse").mockReturnValue(async () => tsv);
+    try {
+      const { blocks } = await parse("figure-spacing", [
+        draw("An ordinary paragraph introduces the illustration below.", 60, 700),
+        "0.2 0.4 0.7 rg 60 610 190 70 re f",
+      ].join("\n"), { ocrLanguage: "eng" });
+      expect(blocks.find((b) => b.format === "figure-text")?.text).toBe("his Life");
+      expect(blocks.find((b) => b.image)?.image).toMatchObject({
+        ocrText: "his Life", alt: "Figure on page 1: his Life",
+      });
+    } finally {
+      runner.mockRestore();
+    }
+  });
 
   it("keeps every unpunctuated list item separate and attaches hanging continuation lines", async () => {
     const { blocks } = await parse("lists", [
