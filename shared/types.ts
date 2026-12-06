@@ -5,21 +5,23 @@ export type Block = {
   /** Stable within the book, e.g. "c3-b12". */
   id: string;
   type: "heading" | "paragraph" | "code" | "image" | "table";
-  /** A list item keeps its printed marker and its exact selectable text. */
-  format?: "list-item" | "figure-text" | "caption";
+  /** A list item keeps its printed marker and its exact selectable text. A footnote block holds the note's own text. */
+  format?: "list-item" | "figure-text" | "caption" | "footnote";
   /** Font size is relative to the book's body size; content offsets always refer to text. */
   style?: { align?: "left" | "center" | "right" | "justify"; fontFamily?: "serif" | "sans-serif" | "monospace"; fontSize?: number; bold?: boolean; italic?: boolean };
   /** Inline styles retain exact offsets into text, including reconstructed spaces. */
   runs?: { start: number; end: number; bold?: boolean; italic?: boolean; underline?: boolean; fontFamily?: "serif" | "sans-serif" | "monospace" }[];
+  /** UTF-16 ranges of footnote markers in text. The target is another block id in this book. */
+  noteRefs?: { start: number; end: number; target: string }[];
   /** Conservative table detection; text uses tabs between cells and newlines between rows. */
   rows?: string[][];
   /** Figures use book-relative asset paths; the parser initially supplies a PNG data URL. */
-  image?: { src: string; width: number; height: number; alt: string; ocrText?: string };
+  image?: { src: string; width: number; height: number; alt: string; ocrText?: string; layout?: "full" | "float-left" | "float-right" };
   /** Headings only. */
   level?: 1 | 2 | 3;
   /** Clean text: de-hyphenated, no running headers, footers or page numbers. */
   text: string;
-  /** 1-based PDF page where the block starts. */
+  /** 1-based PDF page where the block starts. For EPUB this is the chapter ordinal, not a printed page. */
   page: number;
 };
 
@@ -34,6 +36,7 @@ export type Chapter = {
   title: string;
   /** Absent in books parsed before sections had kinds; read it as "body". */
   kind?: SectionKind;
+  /** 1-based PDF bounds. For EPUB both are the chapter ordinal. */
   startPage: number;
   endPage: number;
   blocks: Block[];
@@ -42,7 +45,12 @@ export type Chapter = {
 export type ParsedBook = {
   title: string;
   author: string | null;
+  /** The publication's BCP 47 language when the source supplies one. */
+  language?: string;
+  /** PDF page count. For EPUB this is the chapter count; page fields are chapter ordinals. */
   pageCount: number;
+  /** Printed labels keyed by 1-based physical PDF page numbers. */
+  pageLabels?: Record<string, string>;
   chapters: Chapter[];
   /** Human-readable notes about parsing compromises, shown to the reader. */
   warnings: string[];
@@ -91,6 +99,8 @@ export type ResumeContextResponse = {
 };
 
 export type BookSummary = {
+  /** Absent on older books and means PDF. */
+  sourceFormat?: "pdf" | "epub";
   id: string;
   title: string;
   author: string | null;
@@ -100,7 +110,7 @@ export type BookSummary = {
   addedAt: string;
   progress: ReadingProgress | null;
   readingStatus: ReadingStatus;
-  /** Page 1 of the PDF is the book's cover, served at /api/books/<id>/cover. Without one the library draws a cover. */
+  /** The stored cover is served at /api/books/<id>/cover. Without one the library draws a cover. */
   hasCover: boolean;
   /**
    * When the reader chose a picture of their own for the cover: it goes in the cover's address, so a replaced cover is
@@ -124,6 +134,8 @@ export type BookSummary = {
 export type BookDetail = BookSummary & {
   chapters: ChapterSummary[];
   warnings: string[];
+  language?: string;
+  pageLabels?: Record<string, string>;
 };
 
 /** What the reader can correct about a book. A missing field stays as it is; an empty or null author clears it. */

@@ -38,6 +38,7 @@ const book = (title: string): ParsedBook => ({
 // The fake parser reads the uploaded file from disk, so these bytes stand in for a real PDF.
 const pdfBytes = (title: string): string => `%PDF-1.4\n${JSON.stringify(book(title))}\n`;
 const fakeParsePdf: ParsePdf = async (path) => JSON.parse((await readFile(path, "utf8")).split("\n")[1] ?? "") as ParsedBook;
+const fakeParseEpub = async (path: string) => ({ ...JSON.parse((await readFile(path, "utf8")).split("\n")[1] ?? "") as ParsedBook, epubCover: null });
 const fakeLlm: Ai = {
   streamText: () =>
     (async function* () {
@@ -78,21 +79,22 @@ describe("the PDF of a shared book", () => {
     expect(response.status).toBe(201);
     return json<AdminProfile>(response);
   }
-  async function upload(cookie: string, title: string): Promise<string> {
+  async function upload(cookie: string, title: string, format: "pdf" | "epub" = "pdf"): Promise<string> {
     const form = new FormData();
-    form.set("file", new File([pdfBytes(title)], `${title}.pdf`, { type: "application/pdf" }));
+    const bytes = format === "pdf" ? pdfBytes(title) : `PK\u0003\u0004\n${JSON.stringify(book(title))}\n`;
+    form.set("file", new File([bytes], `${title}.${format}`, { type: format === "pdf" ? "application/pdf" : "application/epub+zip" }));
     const response = await call("POST", "/api/books", cookie, form);
     expect(response.status).toBe(201);
     return (await json<BookSummary>(response)).id;
   }
   /** Rafi's book, shared with Mina: the id it goes by on her shelf, and everyone's cookies. */
-  async function sharedFromRafiToMina(title: string) {
+  async function sharedFromRafiToMina(title: string, format: "pdf" | "epub" = "pdf") {
     const adminCookie = await signIn(admin, PASSKEY);
     const rafi = await addProfile(adminCookie, "Rafi", "135790");
     const mina = await addProfile(adminCookie, "Mina", "246810");
     const rafiCookie = await signIn(rafi.id, "135790");
     const minaCookie = await signIn(mina.id, "246810");
-    const bookId = await upload(rafiCookie, title);
+    const bookId = await upload(rafiCookie, title, format);
     expect((await call("PUT", `/api/books/${bookId}/shares/${mina.id}`, rafiCookie)).status).toBe(204);
     const sharedId = (await json<BookSummary[]>(call("GET", "/api/books", minaCookie)))[0]!.id;
     return { adminCookie, rafi, mina, rafiCookie, minaCookie, bookId, sharedId };
@@ -104,6 +106,7 @@ describe("the PDF of a shared book", () => {
     app = createApp({
       accounts: { profiles, sessionKey: sessionKey(await loadSessionSecret(dataDir), PASSKEY) },
       parsePdf: fakeParsePdf,
+      parseEpub: fakeParseEpub,
       renderCover: async () => null,
       llm: fakeLlm,
       quickTranslate: async (text) => text,
@@ -141,6 +144,17 @@ describe("the PDF of a shared book", () => {
     const gone = await call("GET", `/api/books/${sharedId}/pdf`, minaCookie);
     expect(gone.status).toBe(404);
     expect(await json<ApiError>(gone)).toMatchObject({ error: "book_not_found" });
+  });
+
+  it("should let a shared EPUB be read while every PDF and original-page route stays absent", async () => {
+    const { rafiCookie, minaCookie, bookId, sharedId } = await sharedFromRafiToMina("EPUB Shared", "epub");
+    expect(await json(call("GET", `/api/books/${sharedId}`, minaCookie))).toMatchObject({ sourceFormat: "epub" });
+    expect((await call("GET", `/api/books/${sharedId}/chapters/c1`, minaCookie)).status).toBe(200);
+    for (const [id, cookie] of [[bookId, rafiCookie], [sharedId, minaCookie]]) {
+      expect((await call("GET", `/api/books/${id}/pdf`, cookie)).status).toBe(404);
+      expect((await call("GET", `/api/books/${id}/pages/1`, cookie)).status).toBe(404);
+      expect((await call("GET", `/api/books/${id}/pages/1/text`, cookie)).status).toBe(404);
+    }
   });
 
   it("should show the admin reading as someone just what that someone gets, and the owner's PDF when reading as the owner", async () => {
