@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { BookDiagnostics } from "../shared/diagnostics.ts";
 import type { AdminProfile, ApiError, BookSummary, Chapter, ParsedBook, PublicProfile } from "../shared/types.ts";
 import type { Ai } from "./ai.ts";
 import type { AppEnv } from "./app-env.ts";
@@ -37,7 +38,11 @@ const book = (title: string): ParsedBook => ({
 });
 // The fake parser reads the uploaded file from disk, so these bytes stand in for a real PDF.
 const pdfBytes = (title: string): string => `%PDF-1.4\n${JSON.stringify(book(title))}\n`;
-const fakeParsePdf: ParsePdf = async (path) => JSON.parse((await readFile(path, "utf8")).split("\n")[1] ?? "") as ParsedBook;
+const diagnostics: BookDiagnostics = { version: 1, pages: [{ page: 1, source: "native", coverage: 1, flags: [] }], blocks: {} };
+const fakeParsePdf: ParsePdf = async (path) => {
+  const parsed = JSON.parse((await readFile(path, "utf8")).split("\n")[1] ?? "") as ParsedBook;
+  return { ...parsed, diagnostics };
+};
 const fakeLlm: Ai = {
   streamText: () =>
     (async function* () {
@@ -113,6 +118,19 @@ describe("the PDF of a shared book", () => {
 
   afterEach(async () => {
     await rm(dataDir, { recursive: true, force: true });
+  });
+
+  it("serves diagnostics only to the owner, including after a share is revoked", async () => {
+    const { mina, rafiCookie, minaCookie, bookId, sharedId } = await sharedFromRafiToMina("Evidence");
+    const own = await call("GET", `/api/books/${bookId}/diagnostics`, rafiCookie);
+    expect(own.status).toBe(200);
+    expect(own.headers.get("Cache-Control")).toContain("private");
+    expect(await own.json()).toEqual(diagnostics);
+    expect((await call("GET", `/api/books/${sharedId}/diagnostics`, minaCookie)).status).toBe(403);
+    expect(await profiles.shelf(mina.id).diagnostics(sharedId)).toBeNull();
+    expect((await call("GET", `/api/books/${bookId}/diagnostics`, minaCookie)).status).toBe(404);
+    expect((await call("DELETE", `/api/books/${bookId}/shares/${mina.id}`, rafiCookie)).status).toBe(204);
+    expect((await call("GET", `/api/books/${sharedId}/diagnostics`, minaCookie)).status).toBe(404);
   });
 
   it("should give the owner their PDF, and the reader it is shared with every word of it but not the file", async () => {

@@ -1,4 +1,7 @@
+import type { BookDiagnostics } from "../../shared/diagnostics.ts";
 import type { ParsedBook } from "../../shared/types.ts";
+
+export type PdfImport = ParsedBook & { diagnostics: BookDiagnostics };
 
 export type PdfParseErrorCode = "not_found" | "invalid_pdf" | "encrypted" | "scanned" | "garbled" | "empty" | "timeout" | "out_of_memory";
 
@@ -23,7 +26,7 @@ export type ParseOptions = {
 };
 
 /** Parse in this thread. Every pdf.js call is time-guarded, but a runaway parse still blocks the thread. */
-export function parsePdf(filePath: string, options?: ParseOptions): Promise<ParsedBook>;
+export function parsePdf(filePath: string, options?: ParseOptions): Promise<PdfImport>;
 
 /** Parse in a worker thread that is killed if it overruns, so a bad PDF cannot hang the caller. */
-export function parsePdfIsolated(filePath: string, options?: ParseOptions): Promise<ParsedBook>;
+export function parsePdfIsolated(filePath: string, options?: ParseOptions): Promise<PdfImport>;

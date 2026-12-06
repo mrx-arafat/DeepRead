@@ -1,16 +1,15 @@
-import type { ParsedBook } from "../shared/types.ts";
 import type { Ai } from "./ai.ts";
 import type { Translation } from "./chapter-translation.ts";
 import type { CoverImage } from "./cover.ts";
 import type { HandoffSettingsStore } from "./handoff-settings.ts";
-import type { Library } from "./library.ts";
+import type { Library, NewBook } from "./library.ts";
 import type { OpenRouter } from "./openrouter.ts";
 import type { Profiles } from "./profiles.ts";
 import type { QuickTranslate } from "./translate.ts";
 import type { Voice } from "./voice.ts";
 
 /** Implemented in parser/. Throws ParseError for PDFs that cannot become a book. */
-export type ParsePdf = (filePath: string) => Promise<ParsedBook>;
+export type ParsePdf = (filePath: string) => Promise<NewBook["parsed"]>;
 
 /** Implemented in cover.ts. Page 1 of the PDF as the book's cover, or null when it has none. Never rejects. */
 export type RenderCover = (pdfPath: string) => Promise<CoverImage | null>;

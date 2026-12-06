@@ -9,7 +9,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { isHighlightColor, MAX_REFLECTION_CHARS, MAX_SAVED_ANSWER_CHARS } from "../shared/types.ts";
-import type { BookUpdate, Chapter, Note, ParsedBook, ReadingProgress, ResumeContextResponse } from "../shared/types.ts";
+import type { BookUpdate, Chapter, Note, ReadingProgress, ResumeContextResponse } from "../shared/types.ts";
 import { resumeText } from "../shared/resumeText.ts";
 import type { AppEnv } from "./app-env.ts";
 import type { ParsePdf, RenderCover } from "./deps.ts";
@@ -340,7 +340,7 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; renderCover: RenderCover
       // It never rejects, so a parse that fails can leave it to finish on its own.
       const cover = renderCover(uploadPath);
       drawn(cover);
-      let parsed: ParsedBook;
+      let parsed: Awaited<ReturnType<ParsePdf>>;
       try {
         parsed = await parsePdf(uploadPath);
       } catch (error) {
@@ -456,6 +456,20 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; renderCover: RenderCover
     };
     c.header("Cache-Control", "private, no-store");
     return c.json(response);
+  });
+
+  routes.get("/:id/diagnostics", async (c) => {
+    const { library } = c.var;
+    const id = c.req.param("id");
+    if (!isReadableBookId(id)) return invalidId(c);
+    c.header("Cache-Control", "private, no-store");
+    if (parseSharedBookId(id)) {
+      return await library.detail(id)
+        ? apiError(c, 403, "diagnostics_owner_only", "Only the book's owner can read its import diagnostics.")
+        : bookNotFound(c);
+    }
+    const diagnostics = await library.diagnostics(id);
+    return diagnostics ? c.json(diagnostics) : apiError(c, 404, "diagnostics_not_found", "No import diagnostics are available for this book.");
   });
 
   routes.get("/:id/pdf", async (c) => {

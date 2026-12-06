@@ -12,13 +12,13 @@ import { fileURLToPath } from "node:url";
 import { basename, dirname } from "node:path";
 import { createRequire } from "node:module";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
+import { alnum, collectDiagnostics, includeWord, pageFragment } from "./diagnostics.ts";
 import { separateMatter } from "./matter.mjs";
 import { drawPageVisuals, ocrRunnerForOneParse } from "./pdfVisuals.mjs";
 
 /**
  * @typedef {import("../../shared/types.ts").Block} Block
- * @typedef {{ id: string, title: string, kind: "front" | "body" | "back", startPage: number, endPage: number, blocks: Block[] }} Chapter
- * @typedef {{ title: string, author: string | null, pageCount: number, chapters: Chapter[], warnings: string[] }} Book
+ * @typedef {import("./parsePdf.d.mts").PdfImport} Book
  * @typedef {"not_found" | "invalid_pdf" | "encrypted" | "scanned" | "garbled" | "empty" | "timeout" | "out_of_memory"} ParseErrorCode
  * @typedef {{
  *   useOutline?: boolean,        // default true; false forces heading/page-range fallback (testing)
@@ -127,9 +127,6 @@ const PART_RE = /^(?:part|book|volume)\s+(?:\d+|[ivxlcdm]+|one|two|three|four|fi
 // section titles that open front/back matter, recognised when they share the chapter headings' style
 const MATTER_RE =
   /^(?:preface|foreword|introduction|prologue|epilogue|afterword|postscript|conclusion|appendix\b.*|notes|endnotes|bibliograph.*|references|further reading|glossary|index|acknowledge?ments|about the authors?)$/i;
-
-/** Letters and digits in a string: the unit of the text-coverage self-check. */
-const alnum = (str) => (str.match(/[\p{L}\p{N}]/gu) ?? []).length;
 
 const mode = (values) => {
   const m = new Map();
@@ -257,7 +254,9 @@ async function extract(filePath, o, warnings) {
         let items = compactItems(tc, page.view);
         const originalText = items.map((it) => it.s).join("");
         const garbled = textQuality(originalText).garbled;
-        const scanned = originalText.replace(/\s/g, "").length < 40 || garbled;
+        const sparse = originalText.replace(/\s/g, "").length < 40;
+        const scanned = sparse || garbled;
+        const quality = { sparse, garbled, recovered: false, ocrFailed: false };
         // Once OCR cannot change any page's text, the remaining pages' text alone decides parsePdf's scanned check.
         // Read it before drawing this page, so a book that check rejects is not rendered and encoded page by page first.
         if (scanned && !lookedAhead && (o.images || o.ocr) && (!o.ocr || ocrRunner.unavailable)) {
@@ -286,9 +285,11 @@ async function extract(filePath, o, warnings) {
             try {
               if (drawn.error) throw drawn.error;
               const visuals = await beforeTime(drawn.done, end, budget + 100, label);
+              quality.ocrStats = visuals.ocrStats;
               keepVisuals(visuals, figures);
               return visuals;
             } catch (e) {
+              if (o.ocr && (scanned || drawn.labelOcr)) quality.ocrFailed = true;
               warnVisual(`Some page figures or OCR could not be read (${e.message}).`);
             }
           };
@@ -305,6 +306,7 @@ async function extract(filePath, o, warnings) {
               if (!textQuality(recovered).garbled && alnum(recovered) >= 40) {
                 items = visuals.ocrItems;
                 rawAlnum = alnum(recovered);
+                quality.recovered = true;
                 ocrPages++;
               }
             }
@@ -324,7 +326,7 @@ async function extract(filePath, o, warnings) {
             };
           }
         } catch { /* typography is optional; preserve readable text on a font-resolution failure */ }
-        pages.push({ num: p, view: page.view, items, figures, rawAlnum, droppedAlnum: 0, hfAlnum: 0 });
+        pages.push({ num: p, view: page.view, viewport: page.getViewport({ scale: 1 }), quality, items, figures, rawAlnum, droppedAlnum: 0, hfAlnum: 0 });
         page.cleanup();
       } catch (e) {
         failures++;
@@ -440,7 +442,11 @@ function compactItems(tc, view) {
     const s = cleanStr(it.str);
     // whitespace-only items are explicit word breaks (pdf.js emits them even when the geometric gap is tiny)
     if (!s.trim()) out.push({ s: " ", ws: true, x: e, y: f, w: Math.max(0, it.width), size });
-    else out.push({ s, x: e, y: f, w: Math.max(0, it.width), size, mono: tc.styles?.[it.fontName]?.fontFamily === "monospace", fontName: it.fontName, fontFamily: tc.styles?.[it.fontName]?.fontFamily });
+    else {
+      const font = tc.styles?.[it.fontName];
+      out.push({ s, x: e, y: f, w: Math.max(0, it.width), size, ascent: font?.ascent, descent: font?.descent,
+        mono: font?.fontFamily === "monospace", fontName: it.fontName, fontFamily: font?.fontFamily });
+    }
   }
   return out;
 }
@@ -495,6 +501,7 @@ function buildLines(page) {
     let pendingSpace = false;
     let monoChars = 0;
     const parts = [];
+    const evidence = pageFragment(page.num);
     let x2 = -Infinity;
     for (const it of all) {
       if (it.ws) {
@@ -522,6 +529,7 @@ function buildLines(page) {
       }
       pendingSpace = false;
       text += it.s;
+      includeWord(evidence, it);
       parts.push({ text: it.s, x: it.x, x2: it.x + it.w, style: it.style });
       if (it.mono) monoChars += it.s.length;
       x2 = Math.max(x2, it.x + it.w);
@@ -540,6 +548,7 @@ function buildLines(page) {
       size,
       text,
       parts,
+      evidence,
       view,
       mono: monoChars > totalChars * 0.9,
       column: g.column,
@@ -569,9 +578,12 @@ function buildLines(page) {
       const gap = target.x - (dc.x + dc.w);
       target.text = dc.s.trim() + (gap > 0.15 * target.size ? " " : "") + target.text;
       target.x = dc.x;
+      includeWord(target.evidence, dc);
       target.parts.unshift({ text: dc.s.trim(), x: dc.x, x2: dc.x + dc.w, style: dc.style });
     } else {
-      lines.push({ page: page.num, x: dc.x, x2: dc.x + dc.w, y: dc.y, size: dc.size, text: dc.s.trim(), mono: false, top: view[3] - dc.y, bottom: dc.y - view[1] });
+      const evidence = pageFragment(page.num);
+      includeWord(evidence, dc);
+      lines.push({ evidence, orphan: true, page: page.num, x: dc.x, x2: dc.x + dc.w, y: dc.y, size: dc.size, text: dc.s.trim(), mono: false, top: view[3] - dc.y, bottom: dc.y - view[1] });
     }
   }
   lines.sort((p, q) => q.y - p.y || p.x - q.x);
@@ -1361,7 +1373,7 @@ function insertFigures(blocks, pages) {
       // Visual extraction already checks OCR labels against the native text. A native chart
       // title does not mean its raster axis labels or legend were recovered from the text layer.
       if (!figure.scanned && figure.image.ocrText) additions.push({
-        kind: "body", text: figure.image.ocrText.slice(0, 1000), format: "figure-text",
+        kind: "body", labelEvidence: figure.labelEvidence, text: figure.image.ocrText.slice(0, 1000), format: "figure-text",
         page: pg.num, y: figure.y - figure.height, nLines: 1,
       });
       out.splice(insertion, 0, ...additions);
@@ -1400,13 +1412,15 @@ function buildBlocks(pages, stats, starts, lex) {
     // a drop cap orphaned at the bottom of the previous page (its line starts the next page)
     if (carryDropCap && lines.length) {
       const first = lines.find((x) => stats.isBody(x));
-      if (first && !first.text.startsWith(carryDropCap)) first.text = carryDropCap + first.text;
-      else pages[pi - 1].droppedAlnum += alnum(carryDropCap);
+      if (first && !first.text.startsWith(carryDropCap.text)) {
+        first.text = carryDropCap.text + first.text;
+        first.carriedFrom = carryDropCap.evidence;
+      } else pages[pi - 1].droppedAlnum += alnum(carryDropCap.text);
     }
     carryDropCap = null;
     const last = lines.at(-1);
     if (last && /^\p{Lu}$/u.test(last.text) && last.size >= 1.8 * stats.bodySize && pages[pi + 1]) {
-      carryDropCap = last.text;
+      carryDropCap = last;
       lines.pop();
     }
     // trailing small-print lines below the last body line are footnotes: defer them
@@ -1481,8 +1495,10 @@ function buildBlocks(pages, stats, starts, lex) {
       if (isFootnote) {
         // hold footnotes so a body paragraph that continues on the next page is not cut in two
         const last = deferred.at(-1);
-        if (last && last.page === pg.num && !paragraphBreak(lines[i - 1], l, pg, stats)) last.text = joinLines(last.text, l.text, lex);
-        else deferred.push({ kind: "small", text: l.text, page: pg.num, y: l.y, size: l.size, mono: l.mono, lastLine: l });
+        if (last && last.page === pg.num && !paragraphBreak(lines[i - 1], l, pg, stats)) {
+          last.text = joinLines(last.text, l.text, lex);
+          last.noteLines.push(l);
+        } else deferred.push({ kind: "small", text: l.text, page: pg.num, y: l.y, size: l.size, mono: l.mono, lastLine: l, noteLines: [l] });
         continue;
       }
       if (startNew) {
@@ -1677,7 +1693,7 @@ function codeText(block) {
   }).join("\n");
 }
 
-function toBook(chapters, meta, stats) {
+function toBook(chapters, meta, stats, emitted) {
   return {
     title: meta.title,
     author: meta.author,
@@ -1685,6 +1701,11 @@ function toBook(chapters, meta, stats) {
     chapters: chapters.map((c, ci) => {
       const id = `c${ci + 1}`;
       let bi = 0;
+      const recordId = (source) => {
+        const blockId = `${id}-b${++bi}`;
+        emitted.set(blockId, source);
+        return blockId;
+      };
       return {
         id,
         title: finalText(c.title).slice(0, 200) || `Section ${ci + 1}`,
@@ -1693,11 +1714,11 @@ function toBook(chapters, meta, stats) {
         endPage: c.endPage,
         blocks: c.blocks
           .map((b) => {
-            if (b.kind === "image") return { id: `${id}-b${++bi}`, type: "image", text: "", page: b.page, image: b.image };
+            if (b.kind === "image") return { id: recordId(b), type: "image", text: "", page: b.page, image: b.image };
             if (b.kind === "table") {
               const rows = b.lines.map((l) => l.cells.map((c) => c.text));
               const text = rows.map((row) => row.join("\t")).join("\n");
-              return { id: `${id}-b${++bi}`, type: "table", text, page: b.page, rows, ...typography(b, text, stats) };
+              return { id: recordId(b), type: "table", text, page: b.page, rows, ...typography(b, text, stats) };
             }
             const isCode = b.mono && (b.nLines > 1 || /[{};=]|^\s*(?:[$>] |# |\/\/)/.test(b.text));
             const text = isCode ? codeText(b) : finalText(b.text);
@@ -1705,7 +1726,7 @@ function toBook(chapters, meta, stats) {
             const sentenceLike = BULLET_RE.test(text) || (text.length > 80 && /[.!?]["\u201D\u2019]?$/.test(text));
             const isHeading = (b.kind === "heading" || (b.kind === "large" && !sentenceLike)) && text.length <= 200 && b.nLines <= 4;
             /** @type {Block} */
-            const block = { id: `${id}-b${++bi}`, type: isCode ? "code" : isHeading ? "heading" : "paragraph", text, page: b.page, ...typography(b, text, stats) };
+            const block = { id: recordId(b), type: isCode ? "code" : isHeading ? "heading" : "paragraph", text, page: b.page, ...typography(b, text, stats) };
             if (b.format) block.format = b.format;
             else if (!isHeading && !isCode && BULLET_RE.test(text)) block.format = "list-item";
             if (isHeading) block.level = /** @type {1|2|3} */ (Math.min(3, Math.max(1, b.level ?? 2)));
@@ -1779,8 +1800,6 @@ export async function parsePdf(filePath, options = {}) {
   prepareFigureBreaks(pages, stats);
   const blocks = insertFigures(buildBlocks(pages, stats, starts, lex), pages);
   const chapters = assemble(blocks, starts, numPages);
-  const keptAlnum = chapters.reduce((n, c) => n + c.blocks.reduce((m, b) => m + alnum(finalText(b.text)), 0), 0);
-  checkCoverage(pages, keptAlnum, warnings);
 
   const title =
     finalText(String(ex.info?.Title ?? ""))
@@ -1789,39 +1808,9 @@ export async function parsePdf(filePath, options = {}) {
       .replace(/\s*[-\u2013|(]\s*[\w.-]+\.(?:com|org|net|io|ru)\s*\)?$/i, "") || // "... - PDFDrive.com"
     basename(filePath).replace(/\.pdf$/i, "").replace(/[_]+/g, " ");
   const author = finalText(String(ex.info?.Author ?? "")) || null;
-  return toBook(chapters, { title, author, pageCount: numPages, warnings }, stats);
-}
-
-/**
- * Text-coverage self-check: letters and digits that reached the blocks vs. those in the PDF's text
- * layer, minus what was dropped on purpose (running heads, page numbers, footnote markers, duplicate
- * overprints). Counting characters rather than words keeps the check immune to de-hyphenation and
- * fake-space repair, which change word boundaries but not letters. Below 97%, warn and name the pages.
- */
-function checkCoverage(pages, keptAlnum, warnings) {
-  const expected = pages.reduce((n, pg) => n + pg.rawAlnum - pg.hfAlnum - pg.droppedAlnum, 0);
-  if (expected <= 0) return;
-  const ratio = keptAlnum / expected;
-  if (ratio >= 0.97) return;
-  // localise: per page, what the emitted lines carried vs. what the page's text layer had
-  const lossy = [];
-  for (const pg of pages) {
-    const want = pg.rawAlnum - pg.hfAlnum - pg.droppedAlnum;
-    const got = pg.lines.reduce((n, l) => n + alnum(l.text), 0);
-    if (want - got >= 40 && got < 0.85 * want) lossy.push(pg.num);
-  }
-  const ranges = [];
-  for (const p of lossy) {
-    const last = ranges.at(-1);
-    if (last && last[1] === p - 1) last[1] = p;
-    else ranges.push([p, p]);
-  }
-  const where = ranges.length
-    ? `text was lost on page${lossy.length > 1 ? "s" : ""} ${ranges.slice(0, 12).map(([a, b]) => (a === b ? `${a}` : `${a}\u2013${b}`)).join(", ")}${ranges.length > 12 ? ", ..." : ""}`
-    : "the loss is spread across the book";
-  warnings.push(
-    `Text coverage check: only ${(ratio * 100).toFixed(1)}% of the text layer (${keptAlnum.toLocaleString("en-US")} of ${expected.toLocaleString("en-US")} letters/digits) made it into the book; ${where}.`,
-  );
+  const emitted = new Map();
+  const book = toBook(chapters, { title, author, pageCount: numPages, warnings }, stats, emitted);
+  return { ...book, diagnostics: collectDiagnostics(pages, emitted, warnings) };
 }
 
 /** A chapter whose title sits at the top of page P often has a decorative opener on P-1
