@@ -15,6 +15,7 @@ import { Worker, isMainThread, parentPort, workerData } from "node:worker_thread
 import { alnum, collectDiagnostics, includeWord, pageFragment } from "./diagnostics.ts";
 import { separateMatter } from "./matter.mjs";
 import { drawPageVisuals, ocrRunnerForOneParse } from "./pdfVisuals.mjs";
+import { applyHiddenWordHints, englishWordRepairsEnabled, splitGluedWords } from "./wordRepair.ts";
 
 /**
  * @typedef {import("../../shared/types.ts").Block} Block
@@ -251,7 +252,8 @@ async function extract(filePath, o, warnings) {
         const page = early?.page ?? await withTimeout(doc.getPage(p), o.pageTimeoutMs, `Loading page ${p}`);
         const tc = early?.tc ?? await withTimeout(page.getTextContent(), o.pageTimeoutMs, `Reading text of page ${p}`);
         let rawAlnum = tc.items.reduce((n, it) => n + (typeof it.str === "string" ? alnum(cleanStr(it.str)) : 0), 0);
-        let items = compactItems(tc, page.view);
+        const nativeItems = compactItems(tc, page.view);
+        let items = nativeItems;
         const originalText = items.map((it) => it.s).join("");
         const garbled = textQuality(originalText).garbled;
         const sparse = originalText.replace(/\s/g, "").length < 40;
@@ -275,7 +277,7 @@ async function extract(filePath, o, warnings) {
           const drawn = await beforeTime(drawPageVisuals(page, {
             pageNumber: p, textItems: items, scanned, forceOcr: garbled,
             images: o.images, ocr: o.ocr,
-            ocrLanguage: o.ocrLanguage ?? process.env.DEEPREAD_OCR_LANG ?? "eng",
+            ocrLanguage: o.ocrLanguage,
             timeoutMs: budget, totalBudgetMs: budget,
             ocrTimeoutMs: Math.min(o.ocrTimeoutMs, budget),
             maxFigures: Math.max(0, Math.min(12, 256 - figureCount)),
@@ -326,7 +328,10 @@ async function extract(filePath, o, warnings) {
             };
           }
         } catch { /* typography is optional; preserve readable text on a font-resolution failure */ }
-        pages.push({ num: p, view: page.view, viewport: page.getViewport({ scale: 1 }), quality, items, figures, rawAlnum, droppedAlnum: 0, hfAlnum: 0 });
+        const fromOcr = items !== nativeItems;
+        const repairEnglish = englishWordRepairsEnabled(o.ocrLanguage, info?.Language, items);
+        const nativeBeforeOcr = fromOcr && repairEnglish && nativeItems.length ? nativeItems : undefined;
+        pages.push({ num: p, view: page.view, viewport: page.getViewport({ scale: 1 }), quality, items, figures, fromOcr, nativeBeforeOcr, repairEnglish, rawAlnum, droppedAlnum: 0, hfAlnum: 0 });
         page.cleanup();
       } catch (e) {
         failures++;
@@ -1058,8 +1063,10 @@ function buildLexicon(pages) {
   };
   let prevHyph = false;
   for (const pg of pages)
-    for (const l of pg.lines) {
-      const toks = l.text.split(" ");
+    for (const line of pg.lines ?? pg.items) {
+      // A pending OCR page still has word items while its hidden hints are being checked.
+      const text = line.text ?? line.s;
+      const toks = text.split(" ");
       toks.forEach((t, i) => {
         if (i === 0 && prevHyph) return;
         if (i === toks.length - 1 && /\p{L}-$/u.test(t)) return;
@@ -1067,9 +1074,47 @@ function buildLexicon(pages) {
         add(w);
         if (w.includes("-")) w.split("-").forEach(add);
       });
-      prevHyph = /\p{L}-$/u.test(l.text);
+      prevHyph = /\p{L}-$/u.test(text);
     }
   return counts;
+}
+
+/** Count independent readings before using a discarded text layer to amend OCR. */
+function buildPageLines(pages) {
+  const pending = [];
+  for (const pg of pages) {
+    if (pg.nativeBeforeOcr) pending.push(pg);
+    else pg.lines = buildLines(pg);
+  }
+  if (!pending.length) return;
+  const counts = buildLexicon(pages.filter((pg) => pg.repairEnglish));
+  for (const pg of pending) {
+    pg.items = applyHiddenWordHints(pg.items, pg.nativeBeforeOcr, counts);
+    delete pg.nativeBeforeOcr;
+    pg.rawAlnum = pg.items.reduce((n, it) => n + alnum(it.s), 0);
+    pg.lines = buildLines(pg);
+  }
+}
+
+function repairWordSpacing(pages, counts) {
+  let linesChanged = false;
+  for (const pg of pages) {
+    for (const line of pg.lines) {
+      if (line.mono || line.parts?.some((part) => part.style?.fontFamily === "monospace")) continue;
+      const requireMultiple = !pg.fromOcr && !textQuality(line.text).garbled;
+      const text = splitGluedWords(line.text, counts, requireMultiple);
+      if (text === line.text) continue;
+      line.text = text;
+      if (line.tableId) for (const cell of line.cells) cell.text = splitGluedWords(cell.text, counts);
+      linesChanged = true;
+    }
+    for (const { image, scanned } of pg.figures ?? []) {
+      if (scanned) continue;
+      if (image.ocrText) image.ocrText = splitGluedWords(image.ocrText, counts).slice(0, 1000);
+      image.alt = splitGluedWords(image.alt, counts);
+    }
+  }
+  return linesChanged;
 }
 
 /** Join two consecutive lines of the same paragraph. */
@@ -1948,7 +1993,7 @@ function toBook(chapters, meta, stats, emitted) {
  * @throws {PdfParseError}
  */
 export async function parsePdf(filePath, options = {}) {
-  const o = { ...DEFAULTS, ...options };
+  const o = { ...DEFAULTS, ...options, ocrLanguage: options.ocrLanguage ?? process.env.DEEPREAD_OCR_LANG ?? "eng" };
   const warnings = [];
   const ex = await extract(filePath, o, warnings);
   const { pages, numPages } = ex;
@@ -1971,13 +2016,14 @@ export async function parsePdf(filePath, options = {}) {
   const missingPages = pages.filter((pg, index) => perPage[index] < 40 && !pg.figures?.length && !pg.failed).length;
   if (missingPages > 0.25 * numPages) warnings.push(`${missingPages} of ${numPages} pages have little or no text and no retained figures.`);
 
-  for (const pg of pages) pg.lines = buildLines(pg);
+  buildPageLines(pages);
   const hf = removeHeadersFooters(pages);
   if (hf.removed) warnings.push(`Removed ${hf.removed} running header/footer/page-number lines (${hf.patterns.length} patterns).`);
   repairFakeSpaces(pages, warnings);
+  let lex = buildLexicon(pages);
+  if (repairWordSpacing(pages.filter((pg) => pg.repairEnglish), lex)) lex = buildLexicon(pages);
   const stats = bookStats(pages);
   for (const pg of pages) for (const l of pg.lines) Object.assign(l, { pageLeft: l.layoutLeft ?? pg.leftEdge, pageRight: l.layoutRight ?? pg.rightEdge });
-  const lex = buildLexicon(pages);
 
   let structure = o.useOutline && ex.outline.length ? structureFromOutline(ex.outline, pages, stats, numPages, warnings) : null;
   if (o.useOutline && !ex.outline.length) warnings.push("The PDF has no outline (bookmarks).");
