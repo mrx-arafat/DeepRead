@@ -27,8 +27,9 @@ import {
   readString,
   sharedReadOnly,
 } from "./http.ts";
-import { LibraryClosedError, StorageFullError } from "./library.ts";
+import { LibraryClosedError, slugify, StorageFullError } from "./library.ts";
 import type { StoredPdf } from "./library.ts";
+import { epubStream } from "./epub-export.ts";
 import { isPhotoFile, MAX_PHOTO_BYTES } from "./avatar.ts";
 import { chosenCover } from "./cover-image.ts";
 import { ParseError } from "./parser/errors.ts";
@@ -272,6 +273,7 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; renderCover: RenderCover
   const variant = deps.variant ?? createFigureVariants();
   // Shared by every reader of this server: uploads are taken in one at a time (parse-gate.ts).
   const parseGate = createParseGate();
+  const exportGate = createParseGate({ slots: 2, maxWaiting: 0, waitMs: 0 });
   const { parsePdf, renderCover } = deps;
   const routes = new Hono<AppEnv>();
 
@@ -469,6 +471,43 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; renderCover: RenderCover
     }
     const pdf = await library.pdf(id);
     return pdf ? sendPdf(c, pdf) : bookNotFound(c);
+  });
+
+  routes.get("/:id/export.epub", async (c) => {
+    const { library } = c.var;
+    const id = c.req.param("id");
+    if (!isReadableBookId(id)) return invalidId(c);
+    if (parseSharedBookId(id)) {
+      const shared = await library.detail(id);
+      return shared ? apiError(c, 403, "shared_epub_owner_only",
+        `${shared.sharedBy?.name ?? "Its owner"} shared this book with you to read here. The EPUB download stays with them.`) : bookNotFound(c);
+    }
+    const release = await exportGate.enter();
+    if (!release) {
+      c.header("Retry-After", "5");
+      return apiError(c, 503, "busy", "Two EPUB downloads are in progress. Try again shortly.");
+    }
+    let streaming = false;
+    try {
+      const book = await library.book(id);
+      if (!book) return bookNotFound(c);
+      const safeTitle = Array.from(book.title.replace(/[\p{Cc}\p{Cf}\p{Cs}<>:"/\\|?*]/gu, " ")).slice(0, 100)
+        .join("").trim().replace(/^[. ]+|[. ]+$/g, "").replace(/\s+/g, " ") || "Book";
+      const filename = /^(?:con|prn|aux|nul|(?:com|lpt)[0-9])(?:\.|$)/i.test(safeTitle) ? "_" + safeTitle : safeTitle;
+      const encoded = encodeURIComponent(filename).replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+      const headers = {
+        "Content-Type": "application/epub+zip",
+        "Content-Disposition": `attachment; filename="deepread-${slugify(book.title)}.epub"; filename*=UTF-8''${encoded}.epub`,
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+      };
+      if (c.req.method === "HEAD") return c.body(null, 200, headers);
+      const response = c.body(epubStream(library, id, book, c.req.raw.signal, release), 200, headers);
+      streaming = true;
+      return response;
+    } finally {
+      if (!streaming) release();
+    }
   });
 
   routes.get("/:id/pages/:page/text", async (c) => {

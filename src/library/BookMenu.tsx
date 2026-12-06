@@ -1,8 +1,9 @@
-import { BookMinus, Ellipsis, Pencil, Pin, PinOff, Share2, Trash2 } from "lucide-react";
+import { BookMinus, Download, Ellipsis, Pencil, Pin, PinOff, Share2, Trash2 } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { FocusEvent, KeyboardEvent, RefObject } from "react";
 
 type Props = {
+  bookId: string;
   title: string;
   disabled: boolean;
   /** The "more" button, so the row can hand focus back to it when an edit or a removal question closes. */
@@ -31,7 +32,7 @@ export function menuOpensAbove(triggerTop: number, triggerBottom: number, panelH
  * button in tab order, and Escape, a click elsewhere or tabbing away folds them back in. The panel is laid over the shelf by the
  * stylesheet, across the width of the book it belongs to.
  */
-export function BookMenu({ title, disabled, triggerRef, pinned, onPin, onEdit, onShare, onRemove, shared = false }: Props) {
+export function BookMenu({ bookId, title, disabled, triggerRef, pinned, onPin, onEdit, onShare, onRemove, shared = false }: Props) {
   const panelId = useId();
   const root = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -115,6 +116,14 @@ export function BookMenu({ title, disabled, triggerRef, pinned, onPin, onEdit, o
             <button type="button" aria-label={`Share ${title}`} onClick={() => choose(onShare)}>
               <Share2 size={18} aria-hidden /> Share
             </button>
+          )}
+          {!shared && (
+            <a href={`/api/books/${encodeURIComponent(bookId)}/export.epub`} download onClick={() => {
+              setOpen(false);
+              triggerRef.current?.focus();
+            }}>
+              <Download size={18} aria-hidden /> Download EPUB
+            </a>
           )}
           {shared ? (
             <button type="button" aria-label={`Remove ${title} from my shelf`} onClick={() => choose(onRemove)}>
