@@ -1,8 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Block } from "../../shared/types.ts";
+import type { Block, BookDetail, Chapter } from "../../shared/types.ts";
 import { refreshDeviceTier } from "../deviceTier.ts";
 import { ChapterText, type TextActions } from "./ChapterText.tsx";
+import { ChapterSection } from "./ChapterSection.tsx";
 
 // prefs.ts applies the saved look to the page as it loads; these tests have no page.
 vi.mock("../prefs.ts", () => ({ useReadingLayout: () => "scroll" }));
@@ -17,6 +18,52 @@ const figure: Block = { id: "c1-figure", type: "image", page: 1, text: "", image
 const render = (blocks: Block[]) => renderToStaticMarkup(<ChapterText blocks={blocks} notes={[]} bookId="shared-book" chapterId="c1" actions={actions} />);
 
 describe("preserved book content", () => {
+  it("keeps the full marker in one accessible button and its back link outside the note text", () => {
+    const text = "An 🦉 account12 continues.";
+    const start = text.indexOf("12");
+    const html = render([
+      { id: "body", type: "paragraph", text, page: 1, runs: [{ start, end: start + 1, bold: true }],
+        noteRefs: [{ start, end: start + 2, target: "note" }] },
+      { id: "note", type: "paragraph", format: "footnote", page: 1, text: "12 See the journal." },
+    ]);
+    const paragraph = html.match(/<p[^>]*data-block="body"[^>]*>(.*?)<\/p>/s)?.[1] ?? "";
+    expect(paragraph.replace(/<[^>]+>/g, "")).toBe(text);
+    const button = paragraph.match(/<button([^>]*)>(.*?)<\/button>/s);
+    expect(button?.[1]).toContain('aria-label="Footnote 12"');
+    expect(button?.[2]?.replace(/<[^>]+>/g, "")).toBe("12");
+    const id = button?.[1]?.match(/\bid="([^"]+)"/)?.[1];
+    expect(id).toBeTruthy();
+    expect(html).toMatch(/data-block="note"[^>]*>12 See the journal\.<\/p>/);
+    expect(html).toContain(`href="#${id}"`);
+    expect(html).toContain("Back to reference");
+  });
+
+  it("keeps a reference on a heading that the reader folds into the chapter title", () => {
+    const chapter: Chapter = { id: "c1", title: "The account1", startPage: 1, endPage: 1, blocks: [
+      { id: "b1", type: "heading", level: 1, text: "The account1", page: 1, noteRefs: [{ start: 11, end: 12, target: "b2" }] },
+      { id: "b2", type: "paragraph", format: "footnote", text: "1 Printed source.", page: 1 },
+    ] };
+    const book: BookDetail = { id: "book", title: "Journal", author: null, pageCount: 1, chapterCount: 1, wordCount: 6,
+      addedAt: "", progress: null, readingStatus: "reading", hasCover: false, warnings: [], chapters: [{ ...chapter, wordCount: 6 }] };
+    const html = renderToStaticMarkup(<ChapterSection chapter={chapter} book={book} highlights={[]} notes={[]} lang="bn"
+      actions={actions} translate={false} onTranslationRefused={() => {}} />);
+    expect(html.match(/<h2\b[^>]*>(.*?)<\/h2>/s)?.[1]).toContain('aria-label="Footnote 1"');
+    expect(html).toContain("Back to reference");
+  });
+
+  it("leaves broken or overlapping footnote markers as plain source text", () => {
+    const html = render([
+      { id: "body", type: "paragraph", text: "Claim123.", page: 1, noteRefs: [
+        { start: 5, end: 7, target: "note" }, { start: 6, end: 7, target: "note" },
+        { start: 7, end: 8, target: "missing" }, { start: -1, end: 100, target: "note" },
+      ] },
+      { id: "note", type: "paragraph", text: "Printed source.", format: "footnote", page: 1 },
+    ]);
+    expect(html).toContain(">Claim123.</p>");
+    expect(html).not.toContain('class="footnote-marker"');
+    expect(html).not.toContain("Back to reference");
+  });
+
   it("isolates figures so illustrated prose remains skippable without changing order or heading levels", () => {
     const html = render([
       { id: "before", type: "paragraph", page: 1, text: "Before" }, figure,

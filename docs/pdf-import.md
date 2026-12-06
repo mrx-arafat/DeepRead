@@ -16,6 +16,8 @@ DeepRead previously emitted only headings and paragraphs. That discarded illustr
 
 Source-relative typography and inline runs preserve emphasis and font families. Strong repeated cell geometry becomes semantic tables with tabs/newlines in the exact selectable text; conservative thresholds protect prose columns and contents pages. Captions remain alongside figures. Reflow uses installed reading fonts in the source family rather than distributing arbitrary embedded font files.
 
+New PDF imports preserve footnote markers in the text. When a marker and a small-print note match on the same physical page, the marker opens a preview with a link to the note. The note links back to the marker. Ambiguous markers remain plain text. Read-aloud skips linked markers and keeps word highlights aligned with the printed text.
+
 The parser supplies PNGs temporarily. `library.add` deduplicates them by SHA-256, writes them under `books/<id>/figures/<hash>.png`, and stores only relative paths in `book.json`. Their bytes count against the storage limit. ObjectStore storage, scoped profiles, encryption, copying and deletion apply to these assets as they do to the rest of each book.
 
 `GET /api/books/:id/figures/:name` uses the reader's shelf permissions. Shared readers may see figures while a share remains active; they still cannot fetch the owner's source PDF. The route accepts only hash-named PNGs and requires private cache revalidation. The renderer accepts only book-relative asset paths.

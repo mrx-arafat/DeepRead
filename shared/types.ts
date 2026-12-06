@@ -6,7 +6,9 @@ export type Block = {
   id: string;
   type: "heading" | "paragraph" | "code" | "image" | "table";
   /** A list item keeps its printed marker and its exact selectable text. */
-  format?: "list-item" | "figure-text" | "caption";
+  format?: "list-item" | "figure-text" | "caption" | "footnote";
+  /** UTF-16 offsets of printed markers in text, with the id of each marker's note block. */
+  noteRefs?: { start: number; end: number; target: string }[];
   /** Font size is relative to the book's body size; content offsets always refer to text. */
   style?: { align?: "left" | "center" | "right" | "justify"; fontFamily?: "serif" | "sans-serif" | "monospace"; fontSize?: number; bold?: boolean; italic?: boolean };
   /** Inline styles retain exact offsets into text, including reconstructed spaces. */

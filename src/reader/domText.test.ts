@@ -5,7 +5,7 @@ import { rangeInBlock, wordRangeAtPoint } from "./textRanges.ts";
 describe("logical offsets through inline styles", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  function fixture() {
+  function fixture(before = "inter", inside = "esting", after = " words") {
     class TextNode {
       data: string;
       parentElement: ElementNode | null = null;
@@ -24,9 +24,9 @@ describe("logical offsets through inline styles", () => {
       get textContent(): string { return this.childNodes.map((child) => child.textContent).join(""); }
       closest(): ElementNode | null { return this.block ? this : this.parentElement?.closest() ?? null; }
     }
-    const first = new TextNode("inter");
-    const styled = new TextNode("esting");
-    const last = new TextNode(" words");
+    const first = new TextNode(before);
+    const styled = new TextNode(inside);
+    const last = new TextNode(after);
     const block = new ElementNode([first, new ElementNode([styled]), last], true);
     vi.stubGlobal("Text", TextNode);
     vi.stubGlobal("Element", ElementNode);
@@ -56,6 +56,19 @@ describe("logical offsets through inline styles", () => {
     expect(textPosition(block, 7)).toEqual({ node: styled, offset: 2 });
     expect(textPosition(block, 17)).toEqual({ node: last, offset: 6 });
     expect(textPosition(block, 18)).toBeNull();
+  });
+
+  it("round-trips UTF-16 positions before, inside and after a footnote button", () => {
+    const before = "An 🦉 account";
+    const { block, styled, ranges } = fixture(before, "12", " continues.");
+    const text = before + "12 continues.";
+    expect(blockText(block)).toBe(text);
+    for (let offset = 0; offset <= text.length; offset++) {
+      const position = textPosition(block, offset)!;
+      expect(offsetInBlock(block, position.node, position.offset)).toBe(offset);
+    }
+    rangeWithin(block, before.length + 1, before.length + 2);
+    expect(ranges[0]).toEqual({ start: [styled, 1], end: [styled, 2] });
   });
 
   it("paints a source range across an inline boundary for highlights, search and speech", () => {

@@ -41,4 +41,21 @@ describe("what is read aloud", () => {
     };
     expect(listenBlocks([chapter]).map(({ id }) => id)).toEqual(["chapter-title-c1", "ocr", "code"]);
   });
+
+  it("skips linked footnote digits while keeping spoken words at their original UTF-16 offsets", () => {
+    const text = "An 🦉 account12 cites 3 sources. More follows.";
+    const start = text.indexOf("12");
+    const source = { ...block("body", "paragraph", text), noteRefs: [{ start, end: start + 2, target: "note" }] };
+    const [first, second] = sentencesOf([source]);
+    expect(first!.text.trim().replace(/\s+/g, " ")).toBe("An 🦉 account cites 3 sources.");
+    expect(first!.text.indexOf("cites")).toBe(text.indexOf("cites"));
+    expect(second!.start).toBe(text.indexOf("More"));
+    expect(source.text).toBe(text);
+  });
+
+  it("also skips a printed marker in a heading used as the chapter title", () => {
+    const chapter: Chapter = { id: "c1", title: "The journey1", startPage: 1, endPage: 1,
+      blocks: [{ ...block("heading", "heading", "The journey1"), noteRefs: [{ start: 11, end: 12, target: "note" }] }] };
+    expect(sentencesOf(listenBlocks([chapter])).map((sentence) => sentence.text)).toEqual(["The journey"]);
+  });
 });

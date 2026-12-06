@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { Chapter, ParsedBook } from "../shared/types.ts";
+import { textForListening } from "../shared/footnotes.ts";
 import type { AppEnv } from "./app-env.ts";
 import type { Accounts } from "./deps.ts";
 import { apiError, bookNotFound, invalidBody, invalidId, readJsonObject } from "./http.ts";
@@ -58,7 +59,11 @@ function inBook(book: ParsedBook, text: string): boolean {
     let texts = chapterTexts.get(chapter);
     if (texts === undefined) {
       // "|" is never in compared text, so a match cannot run from one block into the next.
-      texts = ` ${[chapter.title, ...chapter.blocks.map((block) => block.text)].map(comparable).join(" | ")} `;
+      const passages = chapter.blocks.flatMap((block) => {
+        const spoken = textForListening(block);
+        return spoken === block.text ? [block.text] : [block.text, spoken];
+      });
+      texts = ` ${[chapter.title, ...passages].map(comparable).join(" | ")} `;
       chapterTexts.set(chapter, texts);
     }
     return texts.includes(wanted);

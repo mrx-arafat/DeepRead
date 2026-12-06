@@ -3,7 +3,8 @@ import { LANGUAGES, type BookDetail, type Chapter, type HighlightNote, type Lang
 import { chapterPosition, kindOf, minutes, readableBlocks } from "./book.ts";
 import { ChapterAid } from "./ChapterAid.tsx";
 import { ChapterClosing } from "./ChapterClosing.tsx";
-import { ChapterText, type TextActions } from "./ChapterText.tsx";
+import { ChapterText, formattedText, type TextActions } from "./ChapterText.tsx";
+import { ChapterFootnotes } from "./Footnotes.tsx";
 import type { SentPassage } from "./HandoffCard.tsx";
 import { titleId } from "./listenBlocks.ts";
 import { LookupTip } from "./LookupTip.tsx";
@@ -48,7 +49,8 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
   const translation = useChapterTranslation(book.id, chapter.id, lang, translationEligibility.eligible && blocks.length > 0, onTranslationRefused);
   const translated = translation.status === "ready" ? translation.blocks : null;
   // A first heading that repeats the chapter's title is shown as the title, so its translation goes under the title.
-  const titleTranslation = translated && blocks.length < chapter.blocks.length ? translated[chapter.blocks[0]!.id] : undefined;
+  const titleBlock = blocks.length < chapter.blocks.length ? chapter.blocks[0] : undefined;
+  const titleTranslation = translated && titleBlock ? translated[titleBlock.id] : undefined;
   const summary = book.chapters.find((item) => item.id === chapter.id);
   const kind = kindOf(summary ?? chapter);
   const position = chapterPosition(book.chapters, chapter.id);
@@ -80,7 +82,11 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
                 ? `Chapter ${position.number} of ${position.count} · about ${minutes(summary?.wordCount ?? 0)} min`
                 : `About ${minutes(summary?.wordCount ?? 0)} min`}
         </p>
-        <h2 id={headingId}>{chapter.title}</h2>
+        <h2 id={headingId}>{titleBlock?.noteRefs?.length ? (
+          <ChapterFootnotes chapterId={chapter.id} blocks={chapter.blocks} dismiss={actions.onDismiss}>
+            <span id={titleBlock.id}>{formattedText(titleBlock)}</span>
+          </ChapterFootnotes>
+        ) : chapter.title}</h2>
         <OriginalPage bookId={book.id} startPage={chapter.startPage} pageCount={book.pageCount} />
         {/* Outside the title: the voice highlights the title's own text node as it reads it. */}
         {titleTranslation && (
@@ -116,6 +122,7 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
       {onDismissTip && <LookupTip onDismiss={onDismissTip} />}
       <ChapterText
         blocks={blocks}
+        footnoteBlocks={chapter.blocks}
         notes={notes}
         bookId={book.id}
         chapterId={chapter.id}

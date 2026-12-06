@@ -13,8 +13,14 @@ export const isTitleId = (blockId: string): boolean => blockId.startsWith(TITLE_
 
 /** Every block read aloud for `chapters`, in order. */
 export function listenBlocks(chapters: Chapter[]): Block[] {
-  return chapters.flatMap((chapter) => [
-    { id: titleId(chapter.id), type: "heading", level: 1, text: chapter.title, page: chapter.blocks[0]?.page ?? chapter.startPage },
-    ...readableBlocks(chapter).filter((block) => block.type !== "image" && block.text.trim() !== ""),
-  ]);
+  return chapters.flatMap((chapter) => {
+    const blocks = readableBlocks(chapter);
+    const first = chapter.blocks[0];
+    const title: Block = { id: titleId(chapter.id), type: "heading", level: 1, text: chapter.title, page: first?.page ?? chapter.startPage };
+    if (blocks.length < chapter.blocks.length && first?.noteRefs?.length) {
+      title.text = first.text;
+      title.noteRefs = first.noteRefs;
+    }
+    return [title, ...blocks.filter((block) => block.type !== "image" && block.text.trim() !== "")];
+  });
 }
