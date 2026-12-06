@@ -1,3 +1,5 @@
+import type { BookReview } from "./pdf-review.ts";
+
 // Contract shared by the server and the web app.
 // The parser produces `ParsedBook`; the library stores it and serves the views below.
 
@@ -103,6 +105,7 @@ export type ResumeContextResponse = {
 export type BookSummary = {
   /** Absent on older books and means PDF. */
   sourceFormat?: "pdf" | "epub";
+  review?: BookReview;
   id: string;
   title: string;
   author: string | null;

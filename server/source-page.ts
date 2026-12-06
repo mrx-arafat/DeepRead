@@ -374,6 +374,7 @@ async function renderSourcePage(
   pageNumber: number,
   deadline: number,
   onImage: (image: SourcePageImage) => void,
+  imageOnly: boolean,
 ): Promise<SourcePageImage | null> {
   // Check before allocating the input buffer. This is the same upload size ceiling as the library.
   const file = await stat(pdfPath);
@@ -418,10 +419,15 @@ async function renderSourcePage(
       canvas: canvas as unknown as HTMLCanvasElement,
       viewport,
       background: "rgb(255,255,255)",
-      recordImages: true,
+      recordImages: !imageOnly,
     }).promise;
     const png = await canvas.encode("png");
     if (png.length > MAX_PNG_BYTES) return null;
+    if (imageOnly) {
+      const image: SourcePageImage = { data: new Uint8Array(png), type: "image/png", width, height };
+      onImage(image);
+      return image;
+    }
     const image: SourcePageImage & { text: SourcePageText } = {
       data: new Uint8Array(png),
       type: "image/png",
@@ -510,6 +516,7 @@ export function renderSourcePageIsolated(
   pdfPath: string,
   pageNumber: number,
   timeoutMs = TIMEOUT_MS,
+  imageOnly = false,
 ): Promise<SourcePageImage | null> {
   if (
     !Number.isSafeInteger(pageNumber) ||
@@ -525,7 +532,7 @@ export function renderSourcePageIsolated(
     let worker: Worker;
     try {
       worker = new Worker(new URL(import.meta.url), {
-        workerData: { deepreadSourcePage: { pdfPath, pageNumber, deadline } },
+        workerData: { deepreadSourcePage: { pdfPath, pageNumber, deadline, imageOnly } },
         resourceLimits: { maxOldGenerationSizeMb: 256 },
       });
     } catch {
@@ -575,13 +582,16 @@ if (
   !isMainThread &&
   typeof workerData?.deepreadSourcePage?.pdfPath === "string"
 ) {
-  const { pdfPath, pageNumber, deadline } = workerData.deepreadSourcePage as {
+  const { pdfPath, pageNumber, deadline, imageOnly } = workerData.deepreadSourcePage as {
     pdfPath: string;
     pageNumber: number;
     deadline: number;
+    imageOnly: boolean;
   };
-  renderSourcePage(pdfPath, pageNumber, deadline, (preview) =>
-    parentPort?.postMessage({ preview }, [preview.data.buffer]),
+  renderSourcePage(
+    pdfPath, pageNumber, deadline,
+    (preview) => parentPort?.postMessage({ preview }, [preview.data.buffer]),
+    imageOnly,
   ).then(
     (page) =>
       parentPort?.postMessage(page ? { text: page.text } : { page: null }),

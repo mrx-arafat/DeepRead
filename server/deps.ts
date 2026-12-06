@@ -5,6 +5,8 @@ import type { HandoffSettingsStore } from "./handoff-settings.ts";
 import type { Library, NewBook } from "./library.ts";
 import type { OpenRouter } from "./openrouter.ts";
 import type { EpubParsedBook } from "./parser/parseEpub.mjs";
+import type { ReviewJobs } from "./pdf-review/jobs.ts";
+import type { ReviewSettings } from "./pdf-review/settings.ts";
 import type { Profiles } from "./profiles.ts";
 import type { QuickTranslate } from "./translate.ts";
 import type { Voice } from "./voice.ts";
@@ -26,6 +28,7 @@ export type Accounts = {
 };
 
 type SharedDeps = {
+  pdfReview?: { jobs: ReviewJobs; settings?: ReviewSettings };
   parsePdf: ParsePdf;
   /** Optional in test wiring; the production server always supplies it. */
   parseEpub?: ParseEpub;

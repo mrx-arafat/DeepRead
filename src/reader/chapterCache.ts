@@ -22,6 +22,14 @@ export class ChapterCache {
     this.bounds = bounds;
   }
 
+  forgetBook(bookId: string): void {
+    for (const [key, entry] of this.entries) {
+      if (!key.startsWith(bookId + ":")) continue;
+      this.entries.delete(key);
+      this.characters -= entry.characters;
+    }
+  }
+
   has(key: string): boolean {
     return this.entries.has(key);
   }
@@ -70,6 +78,16 @@ export function cachedChapter(bookId: string, chapterId: string): Chapter | unde
 // its own, and the request is given up only when the last of them has.
 const pending = new Map<string, { promise: Promise<Chapter>; controller: AbortController; waiting: number }>();
 
+/** A completed import review can replace text that the shelf started fetching. */
+export function forgetBookChapters(bookId: string): void {
+  chapterCache.forgetBook(bookId);
+  for (const [key, request] of pending) {
+    if (!key.startsWith(bookId + ":")) continue;
+    request.controller.abort();
+    pending.delete(key);
+  }
+}
+
 /** The chapter, from the cache or else from the server, kept for the next read. Rejects with the signal's reason when `signal` aborts. */
 export function loadChapter(bookId: string, chapterId: string, signal?: AbortSignal): Promise<Chapter> {
   const key = chapterKey(bookId, chapterId);
@@ -81,7 +99,7 @@ export function loadChapter(bookId: string, chapterId: string, signal?: AbortSig
     const promise = api
       .getChapter(bookId, chapterId, controller.signal)
       .then((chapter) => {
-        chapterCache.set(key, chapter);
+        if (!controller.signal.aborted) chapterCache.set(key, chapter);
         return chapter;
       })
       .finally(() => {

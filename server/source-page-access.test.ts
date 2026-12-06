@@ -26,10 +26,12 @@ it("bounds PDF materialization before rendering and shares duplicate page reques
     const { id } = await library.add({ uploadPath, sha256: "c".repeat(64), parsed, cover: null });
     const first = library.sourcePage(id, 1), duplicate = library.sourcePage(id, 1), second = library.sourcePage(id, 2), busy = library.sourcePage(id, 3);
     await vi.waitFor(() => expect(downloads).toBe(2));
+    const review = library.sourcePage(id, 3, true);
     release();
     const [one, same, two, overflow] = await Promise.all([first, duplicate, second, busy]);
     expect(one).not.toBeNull(); expect(same).toBe(one); expect(two).not.toBeNull(); expect(overflow).toBeNull();
-    expect(await library.sourcePage(id, 1)).toBe(one); expect(downloads).toBe(2);
+    expect(await review).not.toBeNull();
+    expect(await library.sourcePage(id, 1)).toBe(one); expect(downloads).toBe(3);
     await library.remove(id); expect(await library.sourcePage(id, 1)).toBeNull();
   } finally { await rm(dir, { recursive: true, force: true }); }
 });

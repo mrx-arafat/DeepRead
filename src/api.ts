@@ -1,3 +1,4 @@
+import type { BookReview, ReviewSettingsPatch, ReviewSettingsView, ReviewTest } from "../shared/pdf-review.ts";
 import type { NoteChange } from "../shared/notes.ts";
 import type {
   AdminProfile,
@@ -351,6 +352,14 @@ export const api = {
   /** Turns the request down without giving anything. */
   declineAiRequest: (profileId: string, helper: AiProviderId) =>
     request<AdminProfile>(`/api/admin/ai-requests/${profileId}/${helper}`, { method: "DELETE" }),
+  bookReview: (id: string) => request<{ review: BookReview | null }>(`/api/books/${id}/review`),
+  cancelBookReview: (id: string) => {
+    changing(id);
+    return request<{ review: BookReview | null }>(`/api/books/${id}/review/cancel`, { method: "POST" });
+  },
+  adminPdfReview: () => request<ReviewSettingsView>("/api/admin/pdf-review"),
+  savePdfReview: (patch: ReviewSettingsPatch) => request<ReviewSettingsView>("/api/admin/pdf-review", json("PUT", patch)),
+  testPdfReview: () => request<ReviewTest>("/api/admin/pdf-review/test", { method: "POST" }),
   adminApiModel: () => request<OpenRouterAdminView>("/api/admin/openrouter"),
   saveApiModel: (patch: OpenRouterPatch) => request<OpenRouterAdminView>("/api/admin/openrouter", json("PUT", patch)),
   testApiModel: () => request<OpenRouterTest>("/api/admin/openrouter/test", { method: "POST" }),

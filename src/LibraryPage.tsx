@@ -1,3 +1,4 @@
+import { reviewPending } from "../shared/pdf-review.ts";
 import { ArrowRight, Bookmark, FileUp, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Link, useLocation } from "wouter";
@@ -128,6 +129,30 @@ export function LibraryPage() {
       current = false;
     };
   }, [attempt, reader]);
+
+  const reviewing = books?.some(book => reviewPending(book.review)) ?? false;
+  useEffect(() => {
+    if (!reviewing) return;
+    let current = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      try {
+        const pending = readShelf(reader).books?.filter(book => reviewPending(book.review)) ?? [];
+        const found = new Map((await api.listBooks()).map(book => [book.id, book]));
+        if (!current) return;
+        for (const before of pending) {
+          const latest = readShelf(reader).books?.find(book => book.id === before.id);
+          if (latest?.addedAt !== before.addedAt || !reviewPending(latest.review)) continue;
+          const book = found.get(before.id);
+          if (book) patchBook(reader, book.id, { review: book.review, wordCount: book.wordCount });
+          else dropBook(reader, before.id);
+        }
+      } catch { /* A temporary connection failure is retried on the next poll. */ }
+      if (current) timer = setTimeout(() => void refresh(), 2500);
+    }
+    timer = setTimeout(() => void refresh(), 2500);
+    return () => { current = false; clearTimeout(timer); };
+  }, [reviewing, reader]);
 
   const shelfShown = books !== null;
   useEffect(() => {
@@ -489,7 +514,7 @@ export function LibraryPage() {
                     <div className="up-next-cover" aria-hidden><Cover book={upNext} /></div>
                     <div><h4><BookTitle title={upNext.title} /></h4>{upNext.author && <p>{upNext.author}</p>}</div>
                   </div>
-                  <Link className="up-next-link" href={`/book/${upNext.id}`} aria-label={`Open ${upNext.title}`} onClick={() => startOpening(upNext.id, upNext.progress?.chapterId ?? upNext.openingChapterId)}>Open book <ArrowRight size={18} aria-hidden /></Link>
+                  <Link className="up-next-link" href={`/book/${upNext.id}`} aria-label={`Open ${upNext.title}`} onClick={() => startOpening(upNext.id, reviewPending(upNext.review) ? undefined : upNext.progress?.chapterId ?? upNext.openingChapterId)}>Open book <ArrowRight size={18} aria-hidden /></Link>
                 </section>
               )}
             </div>

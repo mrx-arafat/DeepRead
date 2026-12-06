@@ -318,6 +318,7 @@ describe("parsePdf layout fidelity", () => {
     } finally {
       ocr.mockRestore();
     }
+  });
 
   // PDF text rise moves a glyph off its baseline without moving the following word.
   const marked = (prefix: string, marker: string, suffix: string, y: number, rise: number) =>

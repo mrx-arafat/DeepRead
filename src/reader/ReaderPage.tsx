@@ -9,7 +9,9 @@ import { setPrefs, usePrefs } from "../prefs.ts";
 import { readableBlocks } from "./book.ts";
 import { BookSearch } from "./BookSearch.tsx";
 import type { BookSearchResult } from "./bookSearch.ts";
-import { loadChapter } from "./chapterCache.ts";
+import { reviewPending } from "../../shared/pdf-review.ts";
+import { ReviewWait } from "./ReviewWait.tsx";
+import { forgetBookChapters, loadChapter } from "./chapterCache.ts";
 import { HANDOFF_TARGETS, handoffLink, type HandoffLink, type HandoffTarget } from "./handoff.ts";
 import type { SentPassage } from "./HandoffCard.tsx";
 import { quoteStart } from "./highlights.ts";
@@ -78,7 +80,13 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   useEffect(() => { if (new URLSearchParams(location.search).get("perf") !== "1") return; let dispose: (() => void) | undefined; let closed = false; void import("./perf-report.ts").then(({ startPerfReport }) => { if (!closed) dispose = startPerfReport(); }); return () => { closed = true; dispose?.(); }; }, []);
   const prefs = usePrefs();
   const compact = useCompactReader();
-  const [book, setBook] = useState<BookDetail | null>(null);
+  const [detail, setDetail] = useState<BookDetail | null>(null);
+  const openDetail = useCallback((found: BookDetail) => {
+    if (found.review?.state === "done") forgetBookChapters(found.id);
+    setDetail(found);
+  }, []);
+  const waiting = detail?.review && reviewPending(detail.review) ? detail.review : undefined;
+  const book = waiting ? null : detail;
   const [error, setError] = useState<string | null>(null);
   const [tocOpen, setTocOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -93,7 +101,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   const [undoFocus, setUndoFocus] = useState(false);
   // What takes focus back after Undo, when focus was on it.
   const focusAfterUndo = useRef<string | null>(null);
-  const flow = useChapterFlow(bookId, chapterId, book);
+  const flow = useChapterFlow(bookId, book ? chapterId : null, book);
   // The chapters are on the page only once the book's details are in as well.
   const shown = useMemo(() => (book ? flow.chapters : []), [book, flow.chapters]);
   // Chapters after the one the page opened at arrive below the reader (ChapterText opens them as it nears them).
@@ -154,12 +162,12 @@ export function ReaderPage({ bookId, chapterId }: Props) {
     let cancelled = false;
     api
       .getBook(bookId)
-      .then((detail) => !cancelled && setBook(detail))
+      .then((detail) => !cancelled && openDetail(detail))
       .catch((err: Error) => !cancelled && setError(err.message));
     return () => {
       cancelled = true;
     };
-  }, [bookId]);
+  }, [bookId, openDetail]);
 
   // Everything read aloud, in reading order: listening carries on from one chapter's end into the next one's title.
   const blocks = useMemo(() => listenBlocks(flow.chapters), [flow.chapters]);
@@ -495,6 +503,10 @@ export function ReaderPage({ bookId, chapterId }: Props) {
     [pageError, book?.title, currentTitle],
   );
   useDocumentTitle(documentTitle);
+
+  if (detail && waiting) {
+    return <ReviewWait bookId={bookId} title={detail.title} review={waiting} shared={Boolean(detail.sharedBy)} onReady={openDetail} />;
+  }
 
   if (pageError) {
     return (

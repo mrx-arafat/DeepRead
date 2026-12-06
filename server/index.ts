@@ -14,6 +14,8 @@ import { loadEnvFiles } from "./env.ts";
 import { createLibrary } from "./library.ts";
 import type { Library } from "./library.ts";
 import { publicOriginFrom, remoteKeyFrom } from "./local-only.ts";
+import { createReviewJobs } from "./pdf-review/jobs.ts";
+import { createReviewSettings } from "./pdf-review/settings.ts";
 import { parseEpub, parsePdf } from "./parser/index.ts";
 import { createProfiles, MAX_NAME_CHARS, MAX_PASSKEY_CHARS, STRONG_PASSKEY_CHARS } from "./profiles.ts";
 import { sessionKey } from "./session-token.ts";
@@ -129,7 +131,11 @@ async function allLibraries(): Promise<Library[]> {
   return (await profiles.list()).map((profile) => profiles.library(profile.id));
 }
 
+const reviewSettings = accounts ? await createReviewSettings(dataDir, await loadSessionSecret(dataDir)) : undefined;
+const pdfReview = { settings: reviewSettings, jobs: createReviewJobs(reviewSettings ?? { forProfile: () => null }) };
+
 const app = createApp({
+  pdfReview,
   ...readers,
   parsePdf,
   parseEpub,
@@ -165,7 +171,22 @@ const server = serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, (info) =
   if (accounts) console.log("Each reader uses the AI helpers the admin gives them, on the admin page.");
   // Books added before covers were kept get theirs now, in the background, while the app already answers.
   void addMissingCovers();
+  void resumeReviews();
 });
+
+async function resumeReviews() {
+  try {
+    if (!readers.accounts) return await pdfReview.jobs.resume("", readers.library);
+    const { profiles } = readers.accounts;
+    for (const profile of await profiles.list()) {
+      await pdfReview.jobs.resume(profile.id, profiles.library(profile.id)).catch(() => {
+        console.warn("Could not resume PDF reviews for a library.");
+      });
+    }
+  } catch {
+    console.warn("Could not look for pending PDF reviews.");
+  }
+}
 
 async function logProfiles({ profiles }: Accounts): Promise<void> {
   const count = (await profiles.list()).length;
@@ -188,6 +209,7 @@ let stopping = false;
 async function shutdown(): Promise<void> {
   if (stopping) return;
   stopping = true;
+  pdfReview.jobs.stop();
   llm.close();
   await translator.flush();
   // The last wrong code is saved before the process goes, so stopping the server never lifts a lock.

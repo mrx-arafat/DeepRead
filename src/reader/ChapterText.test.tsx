@@ -4,7 +4,6 @@ import type { Block, BookDetail, Chapter } from "../../shared/types.ts";
 import { refreshDeviceTier } from "../deviceTier.ts";
 import { ChapterSection } from "./ChapterSection.tsx";
 import { ChapterText, type TextActions } from "./ChapterText.tsx";
-import { ChapterSection } from "./ChapterSection.tsx";
 
 // prefs.ts applies the saved look to the page as it loads; these tests have no page.
 vi.mock("../prefs.ts", () => ({ useReadingLayout: () => "scroll" }));

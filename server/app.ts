@@ -8,6 +8,7 @@ import type { AppDeps } from "./deps.ts";
 import { apiError, invalidBody, isLangCode, LANG_HELP, signInRequired } from "./http.ts";
 import { LibraryClosedError } from "./library.ts";
 import { accessGuard } from "./local-only.ts";
+import { reviewRoutes, reviewAdminRoutes } from "./pdf-review/routes.ts";
 import { adminRoutes } from "./routes-admin.ts";
 import { aiRoutes } from "./routes-ai.ts";
 import { booksRoutes } from "./routes-books.ts";
@@ -68,7 +69,9 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.route("/api", voiceRoutes({ voice: deps.voice, accounts: deps.accounts }));
   // Sharing is between profiles, so without them these addresses are unknown like any other.
   if (deps.accounts) app.route("/api", sharesRoutes(deps.accounts));
-  app.route("/api/books", booksRoutes({ parsePdf: deps.parsePdf, parseEpub: deps.parseEpub, renderCover: deps.renderCover }));
+  app.route("/api/books", reviewRoutes(deps.pdfReview?.jobs));
+  if (deps.accounts && deps.pdfReview?.settings) app.route("/api/admin/pdf-review", reviewAdminRoutes(deps.pdfReview.settings));
+  app.route("/api/books", booksRoutes({ parsePdf: deps.parsePdf, parseEpub: deps.parseEpub, renderCover: deps.renderCover, reviewJobs: deps.pdfReview?.jobs }));
   app.route("/api/ai", aiRoutes({ llm: deps.llm, accounts: deps.accounts }));
 
   // Unknown API paths answer in JSON, never with the web app's HTML.
