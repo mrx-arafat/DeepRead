@@ -9,7 +9,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { isHighlightColor, MAX_REFLECTION_CHARS, MAX_SAVED_ANSWER_CHARS } from "../shared/types.ts";
-import type { BookUpdate, Chapter, Note, ReadingProgress, ResumeContextResponse } from "../shared/types.ts";
+import type { BookUpdate, Chapter, Note, ParsedBook, ReadingProgress, ResumeContextResponse } from "../shared/types.ts";
 import { resumeText } from "../shared/resumeText.ts";
 import type { AppEnv } from "./app-env.ts";
 import type { ParseEpub, ParsePdf, RenderCover } from "./deps.ts";
@@ -528,7 +528,10 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
         "X-Content-Type-Options": "nosniff",
       };
       if (c.req.method === "HEAD") return c.body(null, 200, headers);
-      const response = c.body(epubStream(library, id, book, c.req.raw.signal, release), 200, headers);
+      // Node's Request links its signal to the client's only weakly; holding the request until the stream ends keeps a
+      // disconnect reaching the stream after the handler returns.
+      const request = c.req.raw;
+      const response = c.body(epubStream(library, id, book, request.signal, () => { void request; release(); }), 200, headers);
       streaming = true;
       return response;
     } finally {
