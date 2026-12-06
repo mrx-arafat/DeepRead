@@ -73,6 +73,10 @@ function layoutPdf(content: string, garbled = false, extraPages: string[] = [], 
       `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
   }
   objects[1] = `<< /Type /Pages /Kids [${kids.join(" ")}] /Count ${kids.length} >>`;
+  return pdfObjects(objects);
+}
+
+function pdfObjects(objects: string[]): Buffer {
   let pdf = "%PDF-1.4\n";
   const offsets: number[] = [];
   objects.forEach((body, at) => {
@@ -90,6 +94,72 @@ function draw(text: string, x: number, y: number, font = "F1", size = 12): strin
   const escaped = text.replace(/([\\()])/g, "\\$1");
   return `BT /${font} ${size} Tf 1 0 0 1 ${x} ${y} Tm (${escaped}) Tj ET`;
 }
+
+describe("printed page labels", () => {
+  let dir: string;
+  beforeAll(async () => { dir = await mkdtemp(join(tmpdir(), "deepread-folios-")); });
+  afterAll(async () => { await rm(dir, { recursive: true, force: true }); });
+
+  async function parseFolios(footers: string[], headers: string[] = []) {
+    const pages = footers.map((_, i) => `${4 + i * 2} 0 R`).join(" ");
+    const objects = [
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      `<< /Type /Pages /Kids [${pages}] /Count ${footers.length} /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> >>`,
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ];
+    for (const [i, footer] of footers.entries()) {
+      const content = [
+        draw("The path along the river led us to the ruins of a small village.", 60, 540),
+        headers[i] ? draw(headers[i]!, 60, 756, "F1", 9) : "",
+        footer ? draw(footer, 60, 36, "F1", 9) : "",
+      ].join("\n");
+      objects.push(`<< /Type /Page /Parent 2 0 R /Contents ${objects.length + 2} 0 R >>`,
+        `<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+    }
+    const path = join(dir, "folios.pdf");
+    await writeFile(path, pdfObjects(objects));
+    return parsePdf(path, { images: false, ocr: false });
+  }
+
+  it("keeps Roman front matter and the Arabic restart, filling only between observations", async () => {
+    const book = await parseFolios(["", "ix", "", "xi", "xii", "Page 1 of 21", "Page 2 of 21", "3/21", ""]);
+    expect(book.pageLabels).toEqual({ 2: "ix", 3: "x", 4: "xi", 5: "xii", 6: "1", 7: "2", 8: "3" });
+    expect(book.chapters.flatMap((c) => c.blocks).map((b) => b.text).join(" ")).not.toMatch(/\b(?:xi|21)\b/);
+  });
+
+  it("reads numbers beside running titles and keeps a second Arabic run after a restart", async () => {
+    const book = await parseFolios(["", "Garden 046", "047 Meadows", "", "049 Hills", "Islands 1", "2 Shores", "Woods 3", ""]);
+    expect(book.pageLabels).toEqual({ 2: "046", 3: "047", 4: "048", 5: "049", 6: "1", 7: "2", 8: "3" });
+  });
+
+  it("requires three distinct pages in the same run even when heads and feet repeat a number", async () => {
+    const marks = ["1", "2", "68", "4", "5"];
+    expect(await parseFolios(marks, marks)).not.toHaveProperty("pageLabels");
+    expect(await parseFolios(marks.map((mark) => `Gardens ${mark}`))).not.toHaveProperty("pageLabels");
+  });
+
+  it("preserves uppercase Roman labels and leaves a distant fragment unlabelled", async () => {
+    const book = await parseFolios(["VI", "", "VIII", "IX", ...Array<string>(10).fill(""), "XX", "XXI"]);
+    expect(book.pageLabels).toEqual({ 1: "VI", 2: "VII", 3: "VIII", 4: "IX" });
+  });
+
+  it("keeps a line of prose that happens to start with the printed page number", async () => {
+    const prose = "47 small boats crossed the river that morning.";
+    const book = await parseFolios(["45", "46", "47", "48"], ["", "", prose]);
+    expect(book.pageLabels).toEqual({ 1: "45", 2: "46", 3: "47", 4: "48" });
+    expect(book.chapters.flatMap((c) => c.blocks).map((b) => b.text).join(" ")).toContain(prose);
+  });
+
+  it("fills alternating missing folios beside a repeating chapter title", async () => {
+    const book = await parseFolios(["41", "", "43", "", "45"], Array<string>(5).fill("Chapter 2"));
+    expect(book.pageLabels).toEqual({ 1: "41", 2: "42", 3: "43", 4: "44", 5: "45" });
+  });
+
+  it("reads folios framed by the footer's printed separators", async () => {
+    const book = await parseFolios(["- 47 -", "| 48 |", "-49-"]);
+    expect(book.pageLabels).toEqual({ 1: "47", 2: "48", 3: "49" });
+  });
+});
 
 describe("parsePdf layout fidelity", () => {
   let dir: string;
