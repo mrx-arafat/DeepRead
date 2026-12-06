@@ -127,6 +127,7 @@ export const BookRow = memo(function BookRow({ book, mode, pending, deleteError,
             {sharedBy && <span className="visually-hidden">{sharedBy.name} shared this book with you.</span>}
           </p>
           <BookMenu
+            bookId={book.id}
             title={book.title}
             disabled={pending !== null}
             triggerRef={menuButton}

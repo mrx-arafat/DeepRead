@@ -161,6 +161,23 @@ describe("the PDF of a shared book", () => {
     expect(await json<ApiError>(gone)).toMatchObject({ error: "book_not_found" });
   });
 
+  it("lets only the owner download an EPUB and hides an ended share", async () => {
+    const { rafiCookie, minaCookie, mina, bookId, sharedId } = await sharedFromRafiToMina("Kokoro");
+    const own = await call("GET", `/api/books/${bookId}/export.epub`, rafiCookie);
+    expect(own.status).toBe(200);
+    expect(own.headers.get("Content-Type")).toBe("application/epub+zip");
+    expect(Buffer.from(await own.arrayBuffer()).readUInt32LE(0)).toBe(0x04034b50);
+    const refused = await call("GET", `/api/books/${sharedId}/export.epub`, minaCookie);
+    expect(refused.status).toBe(403);
+    expect(await json<ApiError>(refused)).toEqual({
+      error: "shared_epub_owner_only",
+      message: "Rafi shared this book with you to read here. The EPUB download stays with them.",
+    });
+    expect((await call("GET", `/api/books/${bookId}/export.epub`, minaCookie)).status).toBe(404);
+    expect((await call("DELETE", `/api/books/${bookId}/shares/${mina.id}`, rafiCookie)).status).toBe(204);
+    expect((await call("GET", `/api/books/${sharedId}/export.epub`, minaCookie)).status).toBe(404);
+  });
+
   it("should show the admin reading as someone just what that someone gets, and the owner's PDF when reading as the owner", async () => {
     const { adminCookie, rafi, mina, bookId, sharedId } = await sharedFromRafiToMina("Kokoro");
 

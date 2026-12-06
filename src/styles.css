@@ -1034,7 +1034,7 @@ select {
   bottom: 2.75rem;
 }
 
-.shelf-menu-panel button {
+.shelf-menu-panel :is(button, a) {
   display: flex;
   align-items: center;
   gap: 0.625rem;
@@ -1048,7 +1048,12 @@ select {
   text-align: left;
 }
 
-.shelf-menu-panel button:hover {
+.shelf-menu-panel a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.shelf-menu-panel :is(button, a):hover {
   background: var(--wash);
 }
 
@@ -6777,7 +6782,7 @@ select,
 
   .quiet-button:active:not(:disabled),
   .icon-button:active:not(:disabled),
-  .shelf-menu-panel button:active,
+  .shelf-menu-panel :is(button, a):active,
   .profile-menu-panel button:active,
   .profile-menu-panel a:active,
   .toc button:active,
