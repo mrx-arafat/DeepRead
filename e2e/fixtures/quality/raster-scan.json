@@ -1,0 +1,15 @@
+{
+  "pdf": "raster-scan.pdf",
+  "requiresOcr": true,
+  "pages": [
+    {
+      "page": 1,
+      "body": [
+        "We set two jars on the kitchen sill.",
+        "The morning light passed through the glass.",
+        "A row of bright circles appeared on the wall."
+      ],
+      "notContent": []
+    }
+  ]
+}

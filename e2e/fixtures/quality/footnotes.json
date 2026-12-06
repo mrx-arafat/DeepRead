@@ -1,0 +1,28 @@
+{
+  "pdf": "footnotes.pdf",
+  "pages": [
+    {
+      "page": 1,
+      "body": [
+        "The mason chose a pale stone1 for the eastern gate.",
+        "A softer block2 lined the well beside the path."
+      ],
+      "notContent": [],
+      "footnotes": [
+        { "marker": "1", "text": "The stone came from the northern quarry." },
+        { "marker": "2", "text": "The old ledger calls this block sandstone." }
+      ]
+    },
+    {
+      "page": 2,
+      "body": [
+        "The surveyor measured the arch1 after the flood.",
+        "Her drawing records a small change in its height."
+      ],
+      "notContent": [],
+      "footnotes": [
+        { "marker": "1", "text": "The height was measured from the towpath." }
+      ]
+    }
+  ]
+}
