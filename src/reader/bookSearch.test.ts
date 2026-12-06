@@ -43,6 +43,14 @@ describe("searchChapter", () => {
     expect(searchChapter(chapter, "  ")).toEqual([]);
   });
 
+  it("does not return matches from hidden running matter", () => {
+    const withHidden: Chapter = { ...chapter, blocks: [
+      { ...chapter.blocks[0]!, text: "Echo in a running head", hidden: true },
+      chapter.blocks[1]!,
+    ] };
+    expect(searchChapter(withHidden, "echo").map(({ blockId }) => blockId)).toEqual(["c2-b2", "c2-b2", "c2-b2"]);
+  });
+
   it("should apply a deterministic result cap in chapter and block order", () => {
     expect(searchChapter(chapter, "echo", 2).map((result) => result.offset)).toEqual([4, 3]);
     expect(searchChapter(chapter, "echo", 0)).toEqual([]);

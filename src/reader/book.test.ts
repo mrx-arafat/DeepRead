@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { Block, ChapterSummary } from "../../shared/types.ts";
+import type { Block, Chapter, ChapterSummary } from "../../shared/types.ts";
 import {
   textFraction,
+  readableBlocks,
+  repeatedChapterTitle,
   bookPercent,
   chapterMinutesLeft,
   chapterPosition,
@@ -141,6 +143,23 @@ describe("sentenceIndex", () => {
 
   it("should return -1 when the position is no longer on the page", () => {
     expect(sentenceIndex(sentencesOf([second]), { blockId: "c1-b1", start: 5 })).toBe(-1);
+  });
+});
+
+describe("readableBlocks", () => {
+  it("skips hidden blocks before removing a visible heading that repeats the chapter title", () => {
+    const chapter: Chapter = {
+      id: "c1", title: "The Chapter", startPage: 1, endPage: 1,
+      blocks: [
+        { id: "running", type: "heading", text: "A running head", page: 1, hidden: true },
+        { id: "title", type: "heading", text: "The Chapter", page: 1 },
+        { id: "body", type: "paragraph", text: "The book itself.", page: 1 },
+        { id: "footer", type: "paragraph", text: "47", page: 1, hidden: true },
+      ],
+    };
+    expect(readableBlocks(chapter).map(({ id }) => id)).toEqual(["body"]);
+    expect(repeatedChapterTitle(chapter)?.id).toBe("title");
+    expect(repeatedChapterTitle({ ...chapter, blocks: [{ ...chapter.blocks[1]!, hidden: true }, chapter.blocks[2]!] })).toBeUndefined();
   });
 });
 

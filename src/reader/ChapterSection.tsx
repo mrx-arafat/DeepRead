@@ -1,6 +1,6 @@
 import { memo, useMemo, useState } from "react";
 import { LANGUAGES, type BookDetail, type Chapter, type HighlightNote, type LangCode, type QuestionNote } from "../../shared/types.ts";
-import { chapterPosition, kindOf, minutes, readableBlocks } from "./book.ts";
+import { chapterPosition, kindOf, minutes, readableBlocks, repeatedChapterTitle } from "./book.ts";
 import { ChapterAid } from "./ChapterAid.tsx";
 import { ChapterClosing } from "./ChapterClosing.tsx";
 import { ChapterText, type TextActions } from "./ChapterText.tsx";
@@ -47,8 +47,9 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
   const translationEligibility = useChapterTranslationEligibility(book.id, chapter.id, lang, translate, translateNow);
   const translation = useChapterTranslation(book.id, chapter.id, lang, translationEligibility.eligible && blocks.length > 0, onTranslationRefused);
   const translated = translation.status === "ready" ? translation.blocks : null;
-  // A first heading that repeats the chapter's title is shown as the title, so its translation goes under the title.
-  const titleTranslation = translated && blocks.length < chapter.blocks.length ? translated[chapter.blocks[0]!.id] : undefined;
+  // Only the visible heading removed as a duplicate chapter title supplies the title translation.
+  const repeatedTitle = repeatedChapterTitle(chapter);
+  const titleTranslation = translated && repeatedTitle ? translated[repeatedTitle.id] : undefined;
   const summary = book.chapters.find((item) => item.id === chapter.id);
   const kind = kindOf(summary ?? chapter);
   const position = chapterPosition(book.chapters, chapter.id);
