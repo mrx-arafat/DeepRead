@@ -5,6 +5,8 @@ import type { CoverImage } from "./cover.ts";
 import type { HandoffSettingsStore } from "./handoff-settings.ts";
 import type { Library } from "./library.ts";
 import type { OpenRouter } from "./openrouter.ts";
+import type { ReviewJobs } from "./pdf-review/jobs.ts";
+import type { ReviewSettings } from "./pdf-review/settings.ts";
 import type { Profiles } from "./profiles.ts";
 import type { QuickTranslate } from "./translate.ts";
 import type { Voice } from "./voice.ts";
@@ -23,6 +25,7 @@ export type Accounts = {
 };
 
 type SharedDeps = {
+  pdfReview?: { jobs: ReviewJobs; settings?: ReviewSettings };
   parsePdf: ParsePdf;
   renderCover: RenderCover;
   /** The AI helper that answers, and which ones can. */

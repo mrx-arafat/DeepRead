@@ -15,7 +15,7 @@ import { isEncryptedStore, requireSealed } from "./encrypted-store.ts";
 import { isRecord } from "./http.ts";
 import { createLibrary, isBookId, slugify } from "./library.ts";
 import type { Library, SharedLimit } from "./library.ts";
-import { createShares, readerShelf } from "./shares.ts";
+import { createShares, readerShelf, sharedBookId } from "./shares.ts";
 import type { Shares } from "./shares.ts";
 import { countedStore, scopedStore } from "./storage.ts";
 import type { ObjectStore } from "./storage.ts";
@@ -458,7 +458,19 @@ export function createProfiles(options: ProfilesOptions): Profiles {
     let library = libraries.get(id);
     if (!library) {
       // Each its own temp folder: a library empties its folder on first use, which must not touch another's upload.
-      library = createLibrary(dataDir, { store: storeOf(id), limit, tempDir: join(tempRoot, id), shared });
+      library = createLibrary(dataDir, { store: storeOf(id), limit, tempDir: join(tempRoot, id), shared,
+        async sharedReaderData(bookId) {
+          // Ended shares keep their notes and place. Check every profile, including former recipients.
+          const sharedId = sharedBookId(id, bookId);
+          for (const reader of profiles) {
+            if (reader.id === id) continue;
+            const prefix = `profiles/${reader.id}/shared/${sharedId}/`;
+            const files = await store.list(prefix, { sized: false });
+            if (files.some(({ key }) => key === prefix + "progress.json" || key === prefix + "notes.json")) return true;
+          }
+          return false;
+        },
+      });
       libraries.set(id, library);
     }
     return library;

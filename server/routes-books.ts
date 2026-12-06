@@ -34,6 +34,7 @@ import { chosenCover } from "./cover-image.ts";
 import { ParseError } from "./parser/errors.ts";
 import { createParseGate, releaseWhenDone } from "./parse-gate.ts";
 import { isReadableBookId, parseSharedBookId } from "./shares.ts";
+import type { ReviewJobs } from "./pdf-review/jobs.ts";
 import { titleFromFileName } from "./upload-name.ts";
 import { createFigureVariants, figureWidth } from "./figure-variants.ts";
 import type { FigureVariants } from "./figure-variants.ts";
@@ -268,7 +269,7 @@ export async function sendJsonBody(c: Context, body: JsonBody): Promise<Response
 }
 
 /** The books of whoever is reading: every route works on c.var.library. */
-export function booksRoutes(deps: { parsePdf: ParsePdf; renderCover: RenderCover; variant?: FigureVariants }): Hono<AppEnv> {
+export function booksRoutes(deps: { parsePdf: ParsePdf; renderCover: RenderCover; variant?: FigureVariants; reviewJobs?: ReviewJobs }): Hono<AppEnv> {
   const variant = deps.variant ?? createFigureVariants();
   // Shared by every reader of this server: uploads are taken in one at a time (parse-gate.ts).
   const parseGate = createParseGate();
@@ -349,7 +350,10 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; renderCover: RenderCover
         return apiError(c, 500, "parse_failed", "This PDF could not be read because of an unexpected problem. Try again, or use a different copy of the book.");
       }
 
-      const { id, created } = await library.add({ uploadPath, sha256, parsed, cover: await cover });
+      const owner = c.var.session?.profile.id ?? "";
+      const reviewPlan = head === PDF_MAGIC ? deps.reviewJobs?.plan(owner) : undefined;
+      const { id, created } = await library.add({ uploadPath, sha256, parsed, cover: await cover, reviewPlan });
+      if (created && reviewPlan) deps.reviewJobs?.enqueue(owner, library, id, reviewPlan);
       const detail = await library.detail(id);
       if (!detail) throw new Error(`book ${id} vanished right after it was added`);
       return c.json(detail, created ? 201 : 200);

@@ -103,6 +103,13 @@ describe("original source page rendering", () => {
     ]);
   }, 20_000);
 
+  it("renders review pixels without extracting selectable text", async () => {
+    const path = await write("review.pdf", onePagePdf(200, 300, "BT /F1 24 Tf 40 200 Td (Words) Tj ET"));
+    const image = await renderSourcePageIsolated(path, 1, undefined, true);
+    expect(image?.data.length).toBeGreaterThan(100);
+    expect(image?.text).toBeUndefined();
+  });
+
   it("bounds even oversized square pages to four million pixels", async () => {
     const path = await write(
       "large.pdf",

@@ -297,7 +297,8 @@ export function readerShelf(own: Library, readerId: string, deps: ShelfDeps): Li
   async function shelved(id: string, summary: BookSummary, owner: PublicProfile, share: Share, pins: ReadonlyMap<string, string>): Promise<BookSummary> {
     // The owner's pin is theirs: it is replaced by the reader's own, which is none when they have not pinned the book.
     const [progress, readingStatus] = await Promise.all([copies.progress(share), copies.readingStatus(share)]);
-    return { ...summary, id, addedAt: share.sharedAt, progress, readingStatus, sharedBy: owner, pinnedAt: pins.get(id) };
+    const review = summary.review;
+    return { ...summary, ...(review && { review: { state: review.state, done: review.done, total: review.total } }), id, addedAt: share.sharedAt, progress, readingStatus, sharedBy: owner, pinnedAt: pins.get(id) };
   }
 
   return {
@@ -340,8 +341,8 @@ export function readerShelf(own: Library, readerId: string, deps: ShelfDeps): Li
       return isBookId(id) ? own.pdf(id) : null;
     },
 
-    async sourcePage(id, page) {
-      if (isBookId(id)) return own.sourcePage(id, page);
+    async sourcePage(id, page, imageOnly, signal) {
+      if (isBookId(id)) return own.sourcePage(id, page, imageOnly, signal);
       const from = await source(id);
       return from ? from.library.sourcePage(from.bookId, page) : null;
     },
@@ -361,15 +362,18 @@ export function readerShelf(own: Library, readerId: string, deps: ShelfDeps): Li
     async setProgress(id, chapterId, blockId, offset) {
       if (isBookId(id)) return own.setProgress(id, chapterId, blockId, offset);
       const from = await source(id);
-      const book = from && (await from.library.book(from.bookId));
-      const detail = from && (await from.library.detail(from.bookId));
-      if (!from || !book || !detail) return null;
-      const wordCounts = Object.fromEntries(detail.chapters.map((chapter) => [chapter.id, chapter.wordCount]));
-      const where = describePosition(book, wordCounts, chapterId, blockId, offset);
-      if (!where) return null;
-      const progress: ReadingProgress = { chapterId, blockId, offset, updatedAt: new Date().toISOString(), ...where };
-      await copies.saveProgress(from.share, progress);
-      return progress;
+      if (!from) return null;
+      return from.library.withReaderChange(from.bookId, async () => {
+        const book = await from.library.book(from.bookId);
+        const detail = await from.library.detail(from.bookId);
+        if (!book || !detail) return null;
+        const wordCounts = Object.fromEntries(detail.chapters.map((chapter) => [chapter.id, chapter.wordCount]));
+        const where = describePosition(book, wordCounts, chapterId, blockId, offset);
+        if (!where) return null;
+        const progress: ReadingProgress = { chapterId, blockId, offset, updatedAt: new Date().toISOString(), ...where };
+        await copies.saveProgress(from.share, progress);
+        return progress;
+      });
     },
 
     async setReadingStatus(id, status) {
@@ -411,8 +415,9 @@ export function readerShelf(own: Library, readerId: string, deps: ShelfDeps): Li
 
     async changeNotes(id, change) {
       if (isBookId(id)) return own.changeNotes(id, change);
-      if (!(await source(id))) return false;
-      await copies.changeNotes(id, change);
+      const from = await source(id);
+      if (!from) return false;
+      await from.library.withReaderChange(from.bookId, () => copies.changeNotes(id, change));
       return true;
     },
 

@@ -9,8 +9,12 @@
 // book to the top of the library, and is kept in memory the same way.
 // Uploads are parsed from <dataDir>/tmp on this computer whatever the store, because the parser reads a file.
 import { createHash, randomUUID } from "node:crypto";
+import { EventEmitter, once } from "node:events";
 import { mkdir, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { reviewPending } from "../shared/pdf-review.ts";
+import type { BookDiagnostics } from "../shared/diagnostics.ts";
+import type { PageReview, ReviewPlan, ReviewRecords } from "./pdf-review/records.ts";
 import { formatBytes } from "../shared/bytes.ts";
 import { FIGURE_NAME, separateFigures } from "./book-figures.ts";
 import { renderSourcePageIsolated } from "./source-page.ts";
@@ -56,6 +60,7 @@ const META_KEY = /^books\/([^/]+)\/meta\.json$/;
 const PINS_KEY = "pins.json";
 // Bound full-PDF materialization across profiles before storage downloads or renderer workers start.
 let activeSourcePages = 0;
+const sourcePageSlots = new EventEmitter();
 // Not a book id either, so pin changes queue apart from any one book's work.
 const PINNING = "pinning books";
 
@@ -114,6 +119,8 @@ function chapterWords(chapter: Chapter): number {
 type BookMeta = Omit<BookSummary, "hasCover" | "readingStatus"> & {
   /** Absent for books stored before shelf status was introduced. */
   readingStatus?: ReadingStatus;
+  reviewPlan?: ReviewPlan;
+  reviewedText?: boolean;
   sha256: string;
   chapterWordCounts: Record<string, number>;
   /** Whether page 1 is the book's cover. Absent in books stored before covers were kept: not looked at yet. */
@@ -165,6 +172,7 @@ export class LibraryClosedError extends Error {
 }
 
 export type NewBook = {
+  reviewPlan?: ReviewPlan;
   /** A finished upload on this computer; it is moved or copied into the store. */
   uploadPath: string;
   sha256: string;
@@ -196,6 +204,7 @@ export type SharedLimit = {
 };
 
 export type LibraryOptions = {
+  sharedReaderData?: (bookId: string) => Promise<boolean>;
   /** Where the books are kept. The data folder when not given. */
   store?: ObjectStore;
   /** The most bytes the books may take; null or absent for no limit. */
@@ -210,6 +219,9 @@ export type LibraryOptions = {
 };
 
 export type Library = {
+  review: ReviewRecords;
+  /** Shared notes and places also use the owner's book lock when a review could replace its chapters. */
+  withReaderChange<T>(id: string, write: () => Promise<T>): Promise<T>;
   /**
    * Where the next upload should be written, on this computer.
    * The file is named `title`, which is what the parser calls a book whose PDF has no title of its own.
@@ -242,7 +254,7 @@ export type Library = {
    */
   figure(id: string, name: string): Promise<StoredFigure | null>;
   /** The original printed page as an image, available through the same permissions as book text. */
-  sourcePage(id: string, page: number): Promise<SourcePageImage | null>;
+  sourcePage(id: string, page: number, imageOnly?: boolean, signal?: AbortSignal): Promise<SourcePageImage | null>;
   /**
    * Books stored before covers were kept have never been looked at: finds theirs, one book at a time, and notes the
    * books without one so they are not looked at again. Never rejects.
@@ -497,6 +509,7 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
   function toSummary(meta: BookMeta, pinnedAt?: string): BookSummary {
     return {
       id: meta.id,
+      ...(meta.review && { review: meta.review }),
       title: meta.title,
       author: meta.author,
       pageCount: meta.pageCount,
@@ -527,7 +540,7 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
     if (!lacksDetails(meta)) return meta;
     return serialized(meta.id, async () => {
       const fresh = await readMeta(meta.id);
-      const book = fresh && (await loadBook(meta.id));
+      const book = fresh && (await loadBook(fresh));
       if (!fresh || !book) return meta;
       const next = withDetails(fresh, book);
       if (next.progress) await writeMeta(next);
@@ -574,8 +587,8 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
     return [...listed];
   }
 
-  async function loadBook(id: string): Promise<ParsedBook | null> {
-    await ready();
+  async function loadBook(meta: BookMeta): Promise<ParsedBook | null> {
+    const id = meta.id;
     const cached = parsedBooks.get(id);
     if (cached) {
       // Read again: the last to be let go.
@@ -585,7 +598,8 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
     }
     const loading = loadingBooks.get(id);
     if (loading) return loading;
-    const run = store.read(keyOf(id, "book.json")).then((data) => {
+    const filename = meta.reviewedText ? "review/book.json" : "book.json";
+    const run = store.read(keyOf(id, filename)).then((data) => {
       const book = data && (JSON.parse(data.toString("utf8")) as ParsedBook);
       // Removal invalidates this read, including when the same book was imported again meanwhile.
       if (loadingBooks.get(id) !== run) return null;
@@ -635,7 +649,93 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
     }
   }
 
+  const watchers = new Map<string, Set<() => void>>();
+  function stopReview(id: string) {
+    for (const stop of watchers.get(id) ?? []) stop();
+    watchers.delete(id);
+  }
+
+  const withRoom = shared ? shared.adding : <T>(work: () => Promise<T>) => serialized(ADDING, work);
+  const pageKey = (id: string, plan: ReviewPlan, page: number) => keyOf(id, `review/${plan.batch}/${page}.json`);
+  async function writeCounted(key: string, json: string) {
+    if (limit !== null) await assertRoom(Math.max(0, Buffer.byteLength(json) - ((await store.size(key)) ?? 0)));
+    await store.write(key, json);
+  }
+
+  const review: ReviewRecords = {
+    async get(id) {
+      const meta = await readMeta(id);
+      if (!meta) return undefined;
+      return meta.reviewPlan && meta.review ? { plan: meta.reviewPlan, status: meta.review } : null;
+    },
+    async diagnostics(id) {
+      return (await readJson(keyOf(id, "diagnostics.json")) as BookDiagnostics | null) ?? undefined;
+    },
+    async page(id, page) {
+      if (!Number.isSafeInteger(page) || page < 1) return null;
+      const meta = await readMeta(id);
+      return meta?.reviewPlan ? await readJson(pageKey(id, meta.reviewPlan, page)) as PageReview | null : null;
+    },
+    watch(id, stop) {
+      if (closed) stop();
+      const set = watchers.get(id) ?? new Set();
+      set.add(stop);
+      watchers.set(id, set);
+      return () => {
+        set.delete(stop);
+        if (!set.size && watchers.get(id) === set) watchers.delete(id);
+      };
+    },
+    cancel(id) {
+      return serialized(id, async () => {
+        const meta = await readMeta(id);
+        if (!meta?.review || !reviewPending(meta.review)) return;
+        await writeMeta({ ...meta, review: { ...meta.review, state: "skipped" } });
+        stopReview(id);
+      });
+    },
+    retry(id, plan) {
+      return serialized(id, async () => {
+        const meta = await readMeta(id);
+        if (meta?.review?.state !== "failed" && meta?.review?.state !== "skipped") return false;
+        await writeMeta({ ...meta, reviewPlan: plan, review: { state: "queued", done: 0, total: 0 } });
+        return true;
+      });
+    },
+    update(id, plan, status, page, edited) {
+      return withRoom(() => serialized(id, async () => {
+        const meta = await readMeta(id);
+        if (!meta || meta.reviewPlan?.token !== plan.token || !reviewPending(meta.review)) return false;
+        if (page) await writeCounted(pageKey(id, plan, page.page), JSON.stringify(page));
+        let next = { ...meta, review: status };
+        let bytes = 0;
+        if (edited) {
+          const notes = await readJson(keyOf(id, "notes.json"));
+          if (meta.progress || (notes !== null && (!Array.isArray(notes) || notes.length)) || await options.sharedReaderData?.(id)) {
+            next.review = { ...status, note: "A reader has notes or a saved place. Changes were kept as suggestions." };
+          } else {
+            const json = JSON.stringify(edited);
+            bytes = Buffer.byteLength(json);
+            await writeCounted(keyOf(id, "review/book.json"), json);
+            const counts = Object.fromEntries(edited.chapters.map(chapter => [chapter.id, chapterWords(chapter)]));
+            const words = edited.chapters.reduce((sum, chapter) => sum + ((chapter.kind ?? "body") === "body" ? counts[chapter.id]! : 0), 0);
+            next = { ...next, reviewedText: true, chapterWordCounts: counts, wordCount: words };
+          }
+        }
+        // One atomic metadata write publishes both the new text and its counts.
+        await writeMeta(next);
+        if (edited && next.reviewedText) {
+          loadingBooks.delete(id);
+          remember(id, edited, bytes);
+        }
+        return true;
+      }));
+    },
+  };
+
   return {
+    review,
+    withReaderChange: serialized,
     async newUploadPath(title) {
       await ready();
       // A folder of its own, so two uploads with the same name never meet.
@@ -679,10 +779,9 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
 
     assertRoom,
 
-    add({ uploadPath, sha256, parsed, cover }) {
+    add({ uploadPath, sha256, parsed, cover, reviewPlan }) {
       // One at a time, so two uploads cannot both fit in the room that is left for one.
-      const oneAtATime = shared ? shared.adding : <T>(work: () => Promise<T>) => serialized(ADDING, work);
-      return oneAtATime(async () => {
+      return withRoom(async () => {
         await ready();
         const { book: storedBook, figures } = separateFigures(parsed);
         const figureBytes = [...figures.values()].reduce((sum, data) => sum + data.byteLength, 0);
@@ -704,6 +803,7 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
 
             const meta: BookMeta = {
               id,
+              ...(reviewPlan && { reviewPlan, review: { state: "queued", done: 0, total: 0 } as const }),
               title: parsed.title,
               author: parsed.author,
               pageCount: parsed.pageCount,
@@ -746,7 +846,7 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
 
     async detail(id) {
       const meta = await readMeta(id);
-      const book = await loadBook(id);
+      const book = meta && (await loadBook(meta));
       if (!meta || !book) return null;
       const chapters: ChapterSummary[] = book.chapters.map((chapter) => ({
         id: chapter.id,
@@ -761,7 +861,7 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
 
     async book(id) {
       const meta = await readMeta(id);
-      const parsed = meta && (await loadBook(id));
+      const parsed = meta && (await loadBook(meta));
       // meta.json owns the title and author, so an edit never has to rewrite the (large) parsed book.
       return meta && parsed ? { ...parsed, title: meta.title, author: meta.author } : null;
     },
@@ -773,23 +873,31 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
       return size === null ? null : { size, stream: (range) => store.stream(key, range) };
     },
 
-    async sourcePage(id, page) {
+    async sourcePage(id, page, imageOnly = false, signal) {
       const meta = await readMeta(id);
       if (!meta || !Number.isInteger(page) || page < 1 || page > meta.pageCount) return null;
-      const key = `${id}/${page}`;
+      const key = `${id}/${page}${imageOnly ? "/image" : ""}`;
       const known = sourcePages.get(key);
       if (known) return known;
       const drawing = drawingPages.get(key);
       if (drawing) return drawing;
-      if (activeSourcePages >= 2) return null;
+      while (activeSourcePages >= 2) {
+        if (!imageOnly) return null;
+        await once(sourcePageSlots, "available", { signal });
+      }
+      signal?.throwIfAborted();
       activeSourcePages++;
-      const run = withLocalPdf(id, (path) => renderSourcePageIsolated(path, page)).then((image) => {
-        if (image && image.data.byteLength <= 8 * 1024 * 1024) {
+      const run = withLocalPdf(id, (path) => renderSourcePageIsolated(path, page, undefined, imageOnly)).then((image) => {
+        if (!imageOnly && image && image.data.byteLength <= 8 * 1024 * 1024) {
           sourcePages.set(key, image);
           while (sourcePages.size > 2) sourcePages.delete(sourcePages.keys().next().value!);
         }
         return image;
-      }).finally(() => { drawingPages.delete(key); activeSourcePages--; });
+      }).finally(() => {
+        drawingPages.delete(key);
+        activeSourcePages--;
+        sourcePageSlots.emit("available");
+      });
       drawingPages.set(key, run);
       return run;
     },
@@ -877,7 +985,7 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
     setProgress(id, chapterId, blockId, offset) {
       return serialized(id, async () => {
         const meta = await readMeta(id);
-        const book = meta && (await loadBook(id));
+        const book = meta && (await loadBook(meta));
         const where = meta && book && describePosition(book, meta.chapterWordCounts, chapterId, blockId, offset);
         if (!meta || !where) return null;
         const progress: ReadingProgress = { chapterId, blockId, offset, updatedAt: new Date().toISOString(), ...where };
@@ -914,6 +1022,7 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
         for (const key of sourcePages.keys()) if (key.startsWith(`${id}/`)) sourcePages.delete(key);
         // meta.json first: the book leaves the library in one step, and the rest of its files go after it.
         await changeMeta(id, null, () => store.remove([keyOf(id, "meta.json")]));
+        stopReview(id);
         forgetParsed(id);
         loadingBooks.delete(id);
         // After meta.json, so a pin made meanwhile either saw the book gone or is cleared here.
@@ -1056,6 +1165,7 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
 
     async close() {
       closed = true;
+      for (const id of watchers.keys()) stopReview(id);
       // With a shared limit, adds wait in a queue of their own before they reach their book's: drained first, so an
       // add under way has finished (or refused) and whatever it queued on its book is among the tails awaited next.
       if (shared) await shared.adding(async () => {});
