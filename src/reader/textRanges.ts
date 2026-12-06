@@ -3,6 +3,7 @@
 
 import { HIGHLIGHT_COLORS } from "../../shared/types.ts";
 import type { Block, HighlightColor } from "../../shared/types.ts";
+import { textForListening } from "../../shared/footnotes.ts";
 import { matchQuoteAt } from "./quoteSource.ts";
 import { blockText, offsetInBlock, rangeWithin } from "./domText.ts";
 import { blockElement } from "./mountRegistry.ts";
@@ -152,10 +153,10 @@ const splitBlocks = new WeakMap<Block, Sentence[]>();
 // A long "heading" is more likely a paragraph the parser mistook for one, so it is split like any text.
 const MAX_HEADING = 160;
 
-function spansOf(block: Block): Span[] {
-  if (block.type !== "heading" || block.text.length > MAX_HEADING) return sentenceSpans(block.text);
-  const title = block.text.trim();
-  return title ? [{ start: block.text.indexOf(title), end: block.text.indexOf(title) + title.length }] : [];
+function spansOf(block: Block, text: string): Span[] {
+  if (block.type !== "heading" || text.length > MAX_HEADING) return sentenceSpans(text);
+  const title = text.trim();
+  return title ? [{ start: text.indexOf(title), end: text.indexOf(title) + title.length }] : [];
 }
 
 /** Every sentence of `blocks`, in reading order. */
@@ -163,10 +164,11 @@ export function sentencesOf(blocks: Block[]): Sentence[] {
   return blocks.flatMap((block) => {
     let list = splitBlocks.get(block);
     if (!list) {
-      list = spansOf(block).map((span) => ({
+      const text = textForListening(block);
+      list = spansOf(block, text).map((span) => ({
         ...span,
         blockId: block.id,
-        text: block.text.slice(span.start, span.end),
+        text: text.slice(span.start, span.end),
       }));
       splitBlocks.set(block, list);
     }

@@ -1,7 +1,9 @@
-import { memo, useEffect, useEffectEvent, useMemo, useRef, type CSSProperties, type MouseEvent } from "react";
+import { Fragment, memo, useEffect, useEffectEvent, useMemo, useRef, type CSSProperties, type MouseEvent } from "react";
+import { noteRefsIn } from "../../shared/footnotes.ts";
 import type { Block, LangCode, QuestionNote } from "../../shared/types.ts";
 import { TIER_PARAMS, useDeviceTier } from "../deviceTier.ts";
 import { headingTags } from "./book.ts";
+import { ChapterFootnotes, FootnoteBacklinks, FootnoteMarker } from "./Footnotes.tsx";
 import { type Chunk, chunksOf, pinnedForNotes } from "./chunkWindow.ts";
 import { HandoffCard, type SentPassage } from "./HandoffCard.tsx";
 import { NoteCard, type CardActions } from "./NoteCard.tsx";
@@ -25,6 +27,8 @@ export type TextActions = CardActions & {
 type Props = {
   blocks: Block[];
   pageLabels?: Record<string, string>;
+  /** Includes the first heading when its printed markers are shown in the chapter title. */
+  footnoteBlocks?: Block[];
   /** Questions for the whole book; each shows beside its own block. */
   notes: QuestionNote[];
   bookId: string;
@@ -58,7 +62,7 @@ function typography(style: Block["style"]): CSSProperties | undefined {
 }
 
 /** Only text and typed styles are rendered; every segment retains its offsets into the original text. */
-function formattedText(block: Block, start = 0, end = block.text.length) {
+function styledText(block: Block, start: number, end: number) {
   const runs = (block.runs ?? []).filter((run) => Number.isInteger(run.start) && Number.isInteger(run.end) && run.start >= 0 && run.end > run.start && run.end <= block.text.length && (
     Boolean(run.bold) !== Boolean(block.style?.bold) || Boolean(run.italic) !== Boolean(block.style?.italic) || run.underline || (run.fontFamily && run.fontFamily !== block.style?.fontFamily)
   ));
@@ -77,6 +81,19 @@ function formattedText(block: Block, start = 0, end = block.text.length) {
     if (family) style.fontFamily = FONTS[family];
     return <span key={from} style={style}>{text}</span>;
   });
+}
+
+export function formattedText(block: Block, start = 0, end = block.text.length) {
+  if (!block.noteRefs?.length) return styledText(block, start, end);
+  let from = start;
+  const parts = noteRefsIn(block).filter((ref) => ref.start >= start && ref.end <= end).map((ref) => {
+    const before = styledText(block, from, ref.start);
+    from = ref.end;
+    return <Fragment key={ref.start}>{before}<FootnoteMarker block={block} noteRef={ref}>
+      {styledText(block, ref.start, ref.end)}
+    </FootnoteMarker></Fragment>;
+  });
+  return <>{parts}{styledText(block, from, end)}</>;
 }
 
 /**
@@ -192,6 +209,7 @@ const TextChunk = memo(function TextChunk({ chunk, pageLabels, tags, charsBefore
                 {translated}
               </p>
             ) : null}
+            {block.format === "footnote" && <FootnoteBacklinks block={block} />}
           </div>
         );
       })}
@@ -222,7 +240,7 @@ const EMPTY_NOTES: QuestionNote[] = [];
  * On a phone only the chunks of rows near the reader are on the page; the rest hold their place as empty boxes of the
  * same height (useChunkWindow), so a chapter of thousands of paragraphs costs what is near the reader.
  */
-export function ChapterText({ blocks, pageLabels, notes, bookId, chapterId, actions, translation, openAt, ahead, sent = null }: Props) {
+export function ChapterText({ blocks, footnoteBlocks = blocks, pageLabels, notes, bookId, chapterId, actions, translation, openAt, ahead, sent = null }: Props) {
   const { onWord, onSelect, onDismiss } = actions;
   const container = useRef<HTMLDivElement>(null);
   const params = TIER_PARAMS[useDeviceTier()];
@@ -303,6 +321,7 @@ export function ChapterText({ blocks, pageLabels, notes, bookId, chapterId, acti
     // A selection dragged from the book text may end on a translation. One made in a translation alone asks nothing.
     const target = event.target instanceof Element ? event.target : null;
     if (event.button !== 0 || !target?.closest("[data-block], [data-translation-of]")) return;
+    if (target.closest(".footnote-marker") && window.getSelection()?.isCollapsed !== false) return;
     const { clientX, clientY } = event;
     // Wait a tick: a plain click only clears an old selection after mouseup.
     setTimeout(() => {
@@ -350,7 +369,7 @@ export function ChapterText({ blocks, pageLabels, notes, bookId, chapterId, acti
 
   const { mounted } = chunkWindow;
   const windowed = mounted !== "all";
-  return (
+  const content = (
     <div
       ref={container}
       className="chapter-text"
@@ -384,4 +403,5 @@ export function ChapterText({ blocks, pageLabels, notes, bookId, chapterId, acti
       )}
     </div>
   );
+  return <ChapterFootnotes chapterId={chapterId} blocks={footnoteBlocks} dismiss={onDismiss}>{content}</ChapterFootnotes>;
 }

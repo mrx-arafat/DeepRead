@@ -454,6 +454,33 @@ function compactItems(tc, view) {
 // ---------------------------------------------------------------------------------------------
 // Stage 2: items -> lines
 
+const NOTE_MARK = /^(?:[0-9⁰¹²³⁴⁵⁶⁷⁸⁹]{1,3}|[*†‡§])$/u;
+const NOTE_HEAD = /^(?:([0-9]{1,3})(?:[.)]\s*|\s+|(?=\p{Lu}\p{Ll}))|([⁰¹²³⁴⁵⁶⁷⁸⁹]{1,3}|[*†‡§])[.)]?\s*)(?=\S)/u;
+const AFTER_PROSE = /(?:\p{L}{2}|[.!?,:;"'’”)\]])$/u;
+
+/** Rejoin markers on a separate baseline before sorting each line's glyphs in reading order. */
+function attachRaisedMarkers(groups) {
+  const maxRise = groups.reduce((max, g) => Math.max(max, 0.8 * g.refSize), 0);
+  for (const [index, group] of groups.entries()) {
+    const ink = group.items.filter((it) => !it.ws);
+    if (!ink.length || !ink.every((it) => NOTE_MARK.test(it.s.trim()))) continue;
+    for (const mark of ink) {
+      const hosts = [];
+      for (let j = index + 1; j < groups.length && mark.y - groups[j].refY <= maxRise; j++) {
+        const g = groups[j];
+        const rise = mark.y - g.refY;
+        if (rise <= 0 || rise > 0.8 * g.refSize || mark.size >= 0.85 * g.refSize) continue;
+        if (g.items.some((it) => !it.ws && !NOTE_MARK.test(it.s.trim()) &&
+          (Math.abs(it.x + it.w - mark.x) < 0.75 * it.size || Math.abs(mark.x + mark.w - it.x) < 0.75 * it.size))) hosts.push(g);
+      }
+      if (hosts.length === 1) {
+        hosts[0].items.push(mark);
+        group.items = group.items.filter((it) => it !== mark);
+      }
+    }
+  }
+}
+
 function buildLines(page) {
   const { items, view } = page;
   const textItems = items.filter((it) => !it.ws);
@@ -478,6 +505,7 @@ function buildLines(page) {
     }
   }
 
+  attachRaisedMarkers(groups);
   const columnGroups = splitProseColumns(groups, view);
   const lines = [];
   for (const g of columnGroups) {
@@ -508,11 +536,6 @@ function buildLines(page) {
         if (prev) pendingSpace = true;
         continue;
       }
-      // footnote reference markers: small, raised, numeric
-      if (it.size < 0.85 * size && it.y - baseY > 0.15 * size && /^[\d\s,*\u2020\u2021\u00A7-]+$/.test(it.s)) {
-        page.droppedAlnum += alnum(it.s);
-        continue;
-      }
       // fake-bold overprint: same string drawn twice at (almost) the same spot
       if (prev && prev.s === it.s && Math.abs(prev.x - it.x) < 0.5 * size) {
         if (prev.style) prev.style.bold = true; // intentional overprint is a synthetic bold face
@@ -528,9 +551,24 @@ function buildLines(page) {
         }
       }
       pendingSpace = false;
+      const part = { text: it.s, x: it.x, x2: it.x + it.w, style: it.style };
+      const glyph = it.s.trim();
+      const raised = it.size < 0.85 * size && it.y - baseY > 0.15 * size && NOTE_MARK.test(glyph);
+      // The preceding word or punctuation distinguishes a prose reference from a list label or an exponent on a number.
+      if (raised && AFTER_PROSE.test(text.trimEnd()) && prev && it.x - (prev.x + prev.w) < size) {
+        part.markers = [{ at: it.s.indexOf(glyph), glyph, page: page.num }];
+      } else {
+        for (const m of it.s.matchAll(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+|[*†‡§]+/gu)) {
+          if (NOTE_MARK.test(m[0]) && AFTER_PROSE.test(m.index ? it.s.slice(0, m.index) : text) &&
+              !/^[\p{L}\p{N}]/u.test(it.s.slice(m.index + m[0].length))) {
+            (part.markers ??= []).push({ at: m.index, glyph: m[0], page: page.num });
+          }
+        }
+      }
+      if (raised && !prev) part.leadingLabel = glyph;
       text += it.s;
       includeWord(evidence, it);
-      parts.push({ text: it.s, x: it.x, x2: it.x + it.w, style: it.style });
+      parts.push(part);
       if (it.mono) monoChars += it.s.length;
       x2 = Math.max(x2, it.x + it.w);
       prev = it;
@@ -556,17 +594,6 @@ function buildLines(page) {
       top: view[3] - baseY,
       bottom: baseY - view[1],
     });
-  }
-
-  // footnote markers raised so far they formed their own "line": drop them
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const l = lines[i];
-    if (l.size < 0.85 * pageSize && l.text.length <= 4 && /^[\d*\u2020\u2021\u00A7,\s]+$/.test(l.text)) {
-      if (lines.some((o) => o !== l && o.size > l.size && Math.abs(o.y - l.y) < 0.8 * o.size && l.x >= o.x - 2 && l.x <= o.x2 + 2 * o.size)) {
-        page.droppedAlnum += alnum(l.text);
-        lines.splice(i, 1);
-      }
-    }
   }
 
   // attach drop caps to the top-most line to their right within their height
@@ -724,6 +751,10 @@ function removeHeadersFooters(pages) {
     for (const ln of cand) {
       const zone = zoneOf(pg, ln);
       if (!zone || ln.size > 1.1 * body) continue;
+      // Footnotes can count up with the pages too. A matching raised reference distinguishes them from folios.
+      const label = zone === "B" && noteLabel(ln);
+      if (label && pg.lines.some((l) => l.y > ln.y && ln.size < 0.85 * l.size && l.parts?.some((part) =>
+        part.markers?.some((m) => m.glyph.normalize("NFKC") === label)))) continue;
       const k = PAGE_NO_RE.test(ln.text.trim()) ? `${zone}:#pageno` : `${zone}:${keyOf(ln.text)}`;
       ln._hf = k;
       if (!stats.has(k)) stats.set(k, []);
@@ -1460,6 +1491,36 @@ function insertFigures(blocks, pages) {
   return out;
 }
 
+function noteLabel(line) {
+  const match = NOTE_HEAD.exec(line.text);
+  return (match?.[1] ?? match?.[2] ?? line.parts?.[0]?.leadingLabel)?.normalize("NFKC");
+}
+
+function possibleUnlabelledNote(line) {
+  return /^\p{L}/u.test(line.text) && /\s+\p{L}/u.test(line.text)
+    && !/^(?:fig(?:ure)?\.?|table|plate|illustration|copyright|printed in|page)\b/i.test(line.text)
+    && !line.mono && !line.captionId && !line.tableId && !line.headingLevel;
+}
+
+function trailingNotes(pg, stats) {
+  const marked = pg.lines.filter((line) => line.parts?.some((part) => part.markers));
+  // In a short document the most common font can belong to one long note.
+  const bodySizes = new Set([stats.bodySize, mode(marked.map((l) => l.size))]);
+  for (const size of bodySizes) {
+    if (!size) continue;
+    const last = pg.lines.findLastIndex((l) => Math.abs(l.size / size - 1) < 0.1);
+    const head = pg.lines[last + 1];
+    if (last < 0 || !head || head.size >= 0.85 * size || head.bottom >= (pg.view[3] - pg.view[1]) * 0.35) continue;
+    const labelled = noteLabel(head);
+    const separated = pg.lines[last].y - head.y > 2 * stats.leading;
+    const aligned = marked.some((line) => line.y > head.y && Math.abs(line.x - head.x) < 2 * size);
+    if (labelled || (separated && aligned && possibleUnlabelledNote(head))) {
+      return { start: last + 1, small: 0.85 * size };
+    }
+  }
+  return null;
+}
+
 function buildBlocks(pages, stats, starts, lex) {
   // headings without an outline match: level from size relative to body text
   const tierLevel = (size) => (size >= 1.6 * stats.bodySize ? 1 : size >= 1.12 * stats.bodySize ? 2 : 3);
@@ -1496,17 +1557,7 @@ function buildBlocks(pages, stats, starts, lex) {
       carryDropCap = last;
       lines.pop();
     }
-    // trailing small-print lines below the last body line are footnotes: defer them
-    let lastBody = -1;
-    lines.forEach((l, i) => {
-      if (stats.isBody(l)) lastBody = i;
-    });
-    // ...but only when the small print starts with a note marker ("12 Smith, ...", "* See ...")
-    const fnHead = lastBody >= 0 ? lines[lastBody + 1] : null;
-    const fnStart =
-      fnHead && fnHead.size < 0.85 * stats.bodySize && fnHead.bottom < (pg.view[3] - pg.view[1]) * 0.35 && /^(?:\d{1,3}\.?|[*\u2020\u2021\u00A7])\s?\S/.test(fnHead.text)
-        ? lastBody + 1
-        : -1;
+    const notes = trailingNotes(pg, stats);
     for (let i = 0; i < lines.length; i++) {
       const l = lines[i];
       const layout = l.layoutLeft != null ? { ...pg, leftEdge: l.layoutLeft, rightEdge: l.layoutRight } : pg;
@@ -1522,7 +1573,7 @@ function buildBlocks(pages, stats, starts, lex) {
         deferred = [];
       }
       const kind = l.tableId ? "table" : l.headingLevel ? "heading" : l.size >= 1.1 * stats.bodySize && !l.mono ? "large" : l.size < 0.85 * stats.bodySize ? "small" : "body";
-      const isFootnote = fnStart >= 0 && i >= fnStart && kind === "small";
+      const isFootnote = notes && i >= notes.start && l.size < notes.small && !l.headingLevel && !l.tableId && !l.captionId;
 
       // a contents entry is a block of its own, whatever its spacing says
       let startNew = !cur || forced || l.figureBreak || ((l.captionId || cur.captionId) && l.captionId !== cur.captionId) || l.contentsRow || cur.lastLine.contentsRow || (prev && prev.column !== l.column);
@@ -1568,10 +1619,16 @@ function buildBlocks(pages, stats, starts, lex) {
       if (isFootnote) {
         // hold footnotes so a body paragraph that continues on the next page is not cut in two
         const last = deferred.at(-1);
-        if (last && last.page === pg.num && !paragraphBreak(lines[i - 1], l, pg, stats)) {
+        const label = noteLabel(l);
+        if (!label && last?.lastLine === prev && !paragraphBreak(prev, l, pg, stats)) {
           last.text = joinLines(last.text, l.text, lex);
-          last.noteLines.push(l);
-        } else deferred.push({ kind: "small", text: l.text, page: pg.num, y: l.y, size: l.size, mono: l.mono, lastLine: l, noteLines: [l] });
+          last.lines.push(l);
+          last.lastLine = l;
+          last.nLines++;
+        } else {
+          deferred.push({ kind: "small", format: label ? "footnote" : undefined, noteLabel: label, noteCandidate: true,
+            text: l.text, page: pg.num, y: l.y, size: l.size, mono: l.mono, lastLine: l, nLines: 1, lines: [l] });
+        }
         continue;
       }
       if (startNew) {
@@ -1604,7 +1661,7 @@ function promoteStandaloneHeadings(blocks, stats) {
     const b = blocks[i];
     const next = blocks[i + 1];
     const prev = blocks[i - 1];
-    if ((b.kind !== "body" && b.kind !== "small") || b.format === "caption" || b.mono || !b.lines || b.nLines > 2 || !next) continue;
+    if ((b.kind !== "body" && b.kind !== "small") || b.noteCandidate || b.format === "caption" || b.mono || !b.lines || b.nLines > 2 || !next) continue;
     const text = b.text.trim();
     if (text.length > 60 || !/^\p{Lu}/u.test(text) || /[.,;:]$/.test(text) || /\d/.test(text)) continue;
     if (/^[\u2014\u2013-]/.test(next.text) || next.kind === "heading" || next.kind === "large") continue;
@@ -1713,21 +1770,32 @@ function assemble(blocks, starts, numPages) {
 
 /** Project source glyph formatting onto the finalized selectable text. Repairs remove only
  * whitespace and line-end hyphens, so ordered glyphs retain their exact final character offsets. */
-function typography(block, text, stats) {
+function typography(block, text, stats, markers) {
   const parts = (block.lines ?? []).flatMap((l) => l.parts ?? []);
   if (!parts.length) return {};
   const runs = [];
   let cursor = 0;
+  let aligned = true;
   for (const part of parts) {
-    for (const char of part.text.replace(/\u00AD/g, "")) {
-      if (/\s/u.test(char)) continue;
+    let sourceAt = 0;
+    for (const char of part.text) {
+      const at = sourceAt;
+      sourceAt += char.length;
+      if (char === "\u00AD" || /\s/u.test(char)) continue;
       while (/\s/u.test(text[cursor] ?? "") && cursor < text.length) cursor++;
       if (char !== text.slice(cursor, cursor + char.length)) {
         // Dehyphenation and letter spacing leave the next source glyph at the same offset.
         if (char === "-") continue;
+        aligned = false;
         const found = text.indexOf(char, cursor);
         if (found < 0 || found - cursor > 4) continue;
         cursor = found;
+      }
+      if (markers && part.markers && aligned) {
+        const marker = part.markers.find((m) => m.at === at);
+        if (marker && text.startsWith(marker.glyph, cursor)) markers.push({
+          page: marker.page, label: marker.glyph.normalize("NFKC"), start: cursor, end: cursor + marker.glyph.length,
+        });
       }
       const style = part.style ?? { fontFamily: block.mono ? "monospace" : "sans-serif", bold: false, italic: false };
       const prev = runs.at(-1);
@@ -1736,6 +1804,7 @@ function typography(block, text, stats) {
       cursor += char.length;
     }
   }
+  if (!aligned && markers) markers.length = 0;
   const familyWeights = new Map();
   for (const run of runs) familyWeights.set(run.fontFamily, (familyWeights.get(run.fontFamily) ?? 0) + run.end - run.start);
   const fontFamily = [...familyWeights].sort((a, b) => b[1] - a[1])[0]?.[0];
@@ -1766,8 +1835,55 @@ function codeText(block) {
   }).join("\n");
 }
 
+/** Pair only unique labels on each physical page, including markers inside continued paragraphs. */
+function linkFootnotes(chapters, pages) {
+  const pairs = [];
+  for (const { markers, notes } of pages.values()) {
+    if (!markers.length || !notes.length) continue;
+    const byLabel = Map.groupBy(notes, (note) => note.label);
+    const unmatched = [];
+    let matched = 0;
+    for (const [label, occurrences] of Map.groupBy(markers, (marker) => marker.label)) {
+      const matching = byLabel.get(label);
+      if (occurrences.length === 1 && matching?.length === 1) {
+        pairs.push([occurrences[0], matching[0]]);
+        matched++;
+      } else unmatched.push(...occurrences);
+    }
+    const unlabelled = byLabel.get(undefined);
+    if (unmatched.length === 1 && matched + 1 === notes.length && unlabelled?.length === 1 &&
+        unlabelled[0].canInfer && /^\d+$/.test(unmatched[0].label)) {
+      pairs.push([unmatched[0], unlabelled[0]]);
+    }
+  }
+  // A page can end one chapter and open another. Its bottom note belongs with the chapter that cites it.
+  const moved = new Set();
+  for (const [marker, note] of pairs) {
+    if (marker.chapter === note.chapter) continue;
+    const from = chapters[note.chapter], to = chapters[marker.chapter];
+    from.blocks.splice(from.blocks.indexOf(note.block), 1);
+    to.blocks.push(note.block);
+    moved.add(from);
+    moved.add(to);
+  }
+  for (const chapter of moved) chapter.blocks.forEach((block, i) => { block.id = `${chapter.id}-b${i + 1}`; });
+  const linked = new Set();
+  for (const [marker, note] of pairs) {
+    note.block.format = "footnote";
+    (marker.block.noteRefs ??= []).push({ start: marker.start, end: marker.end, target: note.block.id });
+    linked.add(marker.block);
+  }
+  for (const block of linked) block.noteRefs.sort((a, b) => a.start - b.start);
+}
+
 function toBook(chapters, meta, stats, emitted) {
-  return {
+  const pages = new Map();
+  const sources = new Map();
+  const pageNotes = (page) => {
+    if (!pages.has(page)) pages.set(page, { markers: [], notes: [] });
+    return pages.get(page);
+  };
+  const book = {
     title: meta.title,
     author: meta.author,
     pageCount: meta.pageCount,
@@ -1775,10 +1891,11 @@ function toBook(chapters, meta, stats, emitted) {
     chapters: chapters.map((c, ci) => {
       const id = `c${ci + 1}`;
       let bi = 0;
-      const recordId = (source) => {
-        const blockId = `${id}-b${++bi}`;
-        emitted.set(blockId, source);
-        return blockId;
+      // Footnote linking can move a note block to another chapter and renumber ids, so diagnostics
+      // map final ids to their source only after linking.
+      const record = (block, source) => {
+        sources.set(block, source);
+        return block;
       };
       return {
         id,
@@ -1788,29 +1905,36 @@ function toBook(chapters, meta, stats, emitted) {
         endPage: c.endPage,
         blocks: c.blocks
           .map((b) => {
-            if (b.kind === "image") return { id: recordId(b), type: "image", text: "", page: b.page, image: b.image };
-            if (b.kind === "table") {
-              const rows = b.lines.map((l) => l.cells.map((c) => c.text));
-              const text = rows.map((row) => row.join("\t")).join("\n");
-              return { id: recordId(b), type: "table", text, page: b.page, rows, ...typography(b, text, stats) };
-            }
-            const isCode = b.mono && (b.nLines > 1 || /[{};=]|^\s*(?:[$>] |# |\/\/)/.test(b.text));
-            const text = isCode ? codeText(b) : finalText(b.text);
+            if (b.kind === "image") return record({ id: `${id}-b${++bi}`, type: "image", text: "", page: b.page, image: b.image }, b);
+            const rows = b.kind === "table" ? b.lines.map((l) => l.cells.map((c) => c.text)) : undefined;
+            const isCode = !b.noteCandidate && b.mono && (b.nLines > 1 || /[{};=]|^\s*(?:[$>] |# |\/\/)/.test(b.text));
+            const text = rows ? rows.map((row) => row.join("\t")).join("\n") : isCode ? codeText(b) : finalText(b.text);
             if (!text) return null;
             const sentenceLike = BULLET_RE.test(text) || (text.length > 80 && /[.!?]["\u201D\u2019]?$/.test(text));
             const isHeading = (b.kind === "heading" || (b.kind === "large" && !sentenceLike)) && text.length <= 200 && b.nLines <= 4;
+            const markers = [];
             /** @type {Block} */
-            const block = { id: recordId(b), type: isCode ? "code" : isHeading ? "heading" : "paragraph", text, page: b.page, ...typography(b, text, stats) };
-            if (b.format) block.format = b.format;
+            const block = { id: `${id}-b${++bi}`, type: rows ? "table" : isCode ? "code" : isHeading ? "heading" : "paragraph",
+              text, page: b.page, ...typography(b, text, stats, markers) };
+            if (rows) block.rows = rows;
+            else if (b.format) block.format = b.format;
             else if (!isHeading && !isCode && BULLET_RE.test(text)) block.format = "list-item";
             if (isHeading) block.level = /** @type {1|2|3} */ (Math.min(3, Math.max(1, b.level ?? 2)));
-            return block;
+            if (b.noteCandidate) {
+              pageNotes(b.page).notes.push({ block, chapter: ci, label: b.noteLabel, canInfer: possibleUnlabelledNote(b.lines[0]) });
+            } else {
+              for (const marker of markers) pageNotes(marker.page).markers.push({ ...marker, block, chapter: ci });
+            }
+            return record(block, b);
           })
           .filter(Boolean),
       };
     }),
     warnings: meta.warnings,
   };
+  linkFootnotes(book.chapters, pages);
+  for (const chapter of book.chapters) for (const block of chapter.blocks) emitted.set(block.id, sources.get(block));
+  return book;
 }
 
 // ---------------------------------------------------------------------------------------------

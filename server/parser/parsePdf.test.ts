@@ -55,7 +55,7 @@ function layoutPdf(content: string, garbled = false, extraPages: string[] = [], 
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
     `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] ${pageOptions} /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R /F3 7 0 R /F4 8 0 R /F5 9 0 R >> >> >>`,
     `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
-    `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica ${garbled ? "/ToUnicode 10 0 R" : ""} >>`,
+    `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding ${garbled ? "/ToUnicode 10 0 R" : ""} >>`,
     "<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique >>",
@@ -165,9 +165,9 @@ describe("parsePdf layout fidelity", () => {
   let dir: string;
   beforeAll(async () => { dir = await mkdtemp(join(tmpdir(), "deepread-layout-")); });
   afterAll(async () => { await rm(dir, { recursive: true, force: true }); });
-  const parse = async (name: string, content: string, options: ParseOptions = {}) => {
+  const parse = async (name: string, content: string, options: ParseOptions = {}, morePages: string[] = []) => {
     const path = join(dir, `${name}.pdf`);
-    await writeFile(path, layoutPdf(content));
+    await writeFile(path, layoutPdf(content, false, morePages));
     const book = await parsePdf(path, options);
     return { book, blocks: book.chapters.flatMap((c) => c.blocks) };
   };
@@ -318,6 +318,145 @@ describe("parsePdf layout fidelity", () => {
     } finally {
       ocr.mockRestore();
     }
+
+  // PDF text rise moves a glyph off its baseline without moving the following word.
+  const marked = (prefix: string, marker: string, suffix: string, y: number, rise: number) =>
+    `BT /F1 12 Tf 60 ${y} Td (${prefix}) Tj /F1 7 Tf ${rise} Ts (${marker}) Tj /F1 12 Tf 0 Ts (${suffix}) Tj ET`;
+  const native = { images: false, ocr: false };
+  it("links two raised footnote markers after dehyphenation and keeps close notes separate", async () => {
+    const { blocks } = await parse("raised-notes", [
+      draw("Readers of chapter 12 noticed an extraor-", 60, 716),
+      marked("dinary claim", "12", " and followed the evidence", 700, 3),
+      marked("through a second source", "123", " before drawing a conclusion.", 684, 6),
+      draw("12 First source with details", 60, 100, "F1", 8),
+      draw("continued on this second line.", 70, 90, "F1", 8),
+      draw("123 Second source.", 60, 80, "F1", 8),
+    ].join("\n"), native);
+    const body = blocks[0]!;
+    expect(body.text).toBe("Readers of chapter 12 noticed an extraordinary claim12 and followed the evidence through a second source123 before drawing a conclusion.");
+    const notes = blocks.filter((b) => b.format === "footnote");
+    expect(notes.map((b) => b.text)).toEqual(["12 First source with details continued on this second line.", "123 Second source."]);
+    const first = body.text.indexOf("12 and");
+    const second = body.text.indexOf("123 before");
+    expect(body.noteRefs).toEqual([{ start: first, end: first + 2, target: notes[0]!.id }, { start: second, end: second + 3, target: notes[1]!.id }]);
+  });
+
+  it.each([["*", "*", "*"], ["\x86", "\x86", "†"], ["2", "²", "2"]])("matches a raised %s to its printed footnote label", async (glyph, label, visible) => {
+    const { blocks } = await parse("symbols", [
+      marked("These words cite a source", glyph, " without interrupting the passage.", 700, 6),
+      draw(`${label} Source of the quotation.`, 60, 80, "F1", 8),
+    ].join("\n"), native);
+    const body = blocks[0]!;
+    const start = body.text.indexOf(visible);
+    expect(body.noteRefs).toEqual([{ start, end: start + visible.length, target: blocks[1]!.id }]);
+    expect(blocks[1]!.format).toBe("footnote");
+  });
+
+  it("links a superscript glyph embedded in ordinary text without treating a baseline number as a marker", async () => {
+    const { blocks } = await parse("embedded-note", [
+      draw("Chapter 2 describes the original account² and cites its source.", 60, 700),
+      draw("2. Printed source.", 60, 80, "F1", 8),
+    ].join("\n"), native);
+    const start = blocks[0]!.text.indexOf("²");
+    expect(blocks[0]!.noteRefs).toEqual([{ start, end: start + 1, target: blocks[1]!.id }]);
+  });
+
+  it.each([
+    ["1 First printed note.", "1 Second printed note."],
+    ["A source with no printed number.", "Another source with no printed number."],
+  ])("keeps the marker without linking ambiguous footnotes", async (first, second) => {
+    const { blocks } = await parse("ambiguous", [
+      marked("The account cites this passage", "1", " near the end of the discussion.", 700, 6),
+      draw(first, 60, 100, "F1", 8), draw(second, 60, 78, "F1", 8),
+    ].join("\n"), native);
+    expect(blocks[0]!.text).toContain("passage1 near");
+    expect(blocks.flatMap((b) => b.noteRefs ?? [])).toEqual([]);
+  });
+
+  it("infers a single missing footnote number without adding it to the printed note", async () => {
+    const { blocks } = await parse("missing-number", [
+      marked("The account cites this passage", "7", " near the end of the discussion.", 700, 3),
+      draw("Source of this quotation.", 60, 80, "F1", 8),
+    ].join("\n"), native);
+    expect(blocks[1]).toMatchObject({ format: "footnote", text: "Source of this quotation." });
+    expect(blocks[0]!.noteRefs?.[0]?.target).toBe(blocks[1]!.id);
+  });
+
+  it("resolves repeated footnote numbers by physical page inside a continued paragraph", async () => {
+    const { blocks } = await parse("continued-notes", [
+      marked("A source", "1", " gives the first half of the account which continues", 690, 6),
+      draw("1 Source on the first page.", 60, 80, "F1", 8),
+    ].join("\n"), native, [[
+      marked("on the next page where another source", "1", " gives the rest.", 700, 3),
+      draw("1 Source on the second page.", 60, 80, "F1", 8),
+    ].join("\n")]);
+    const body = blocks[0]!;
+    expect(body.text).toContain("continues on the next page");
+    expect(body.noteRefs?.map((ref) => blocks.find((b) => b.id === ref.target)?.text)).toEqual(["1 Source on the first page.", "1 Source on the second page."]);
+  });
+
+  it("keeps numbered footnotes in the footer area even when their numbers track the page", async () => {
+    const pages = ["First", "Second", "Third"].map((word, i) => [
+      marked(`${word} observers`, String(i + 1), " each recorded the date and place of the discovery.", 600, 6),
+      draw(`${i + 1} ${word} journal.`, 60, 74, "F1", 8),
+      draw(String(i + 1), 300, 30, "F1", 9),
+    ].join("\n"));
+    const { blocks } = await parse("margin-notes", pages[0]!, native, pages.slice(1));
+    expect(blocks.filter((b) => b.format === "footnote").map((b) => b.text)).toEqual(["1 First journal.", "2 Second journal.", "3 Third journal."]);
+    expect(blocks.flatMap((b) => b.noteRefs ?? [])).toHaveLength(3);
+    expect(blocks.some((b) => /^\d+$/.test(b.text))).toBe(false);
+  });
+
+  it("keeps equations and baseline numbers unlinked when a matching note is printed below", async () => {
+    const { blocks } = await parse("exponents", [
+      draw("Chapter 2 uses x² to discuss the height of an object in motion.", 60, 700),
+      draw("2 Sources for this page.", 60, 80, "F1", 8),
+    ].join("\n"), native);
+    expect(blocks[0]!.noteRefs).toBeUndefined();
+    expect(blocks[0]!.text).toContain("Chapter 2 uses x²");
+  });
+
+  it("does not infer an unlabelled note from a Roman folio or a centered imprint", async () => {
+    for (const footer of ["iv", "Printed in London"]) {
+      const { blocks } = await parse("imprint", [
+        marked("These words bear a reference", "3", " whose note has not survived.", 700, 3),
+        draw(footer, 270, 45, "F1", 8),
+      ].join("\n"), native);
+      expect(blocks.flatMap((b) => b.noteRefs ?? [])).toEqual([]);
+    }
+  });
+
+  it("matches a note label printed against its first word", async () => {
+    const { blocks } = await parse("tight-label", [
+      marked("The survey cites an account", "23", " written long before the journey began.", 700, 3),
+      draw("23First journal entry.", 60, 80, "F1", 8),
+    ].join("\n"), native);
+    expect(blocks[0]!.noteRefs?.[0]?.target).toBe(blocks[1]!.id);
+    expect(blocks[1]!.format).toBe("footnote");
+  });
+
+  it("matches a footnote when most of the page's text is in the note itself", async () => {
+    const { blocks } = await parse("long-note", [
+      marked("A short account", "2", " survives.", 700, 6),
+      draw("2 This much longer note describes the original source of that account in some detail.", 60, 80, "F1", 8),
+    ].join("\n"), native);
+    expect(blocks[1]!.format).toBe("footnote");
+    expect(blocks[0]!.noteRefs?.[0]?.target).toBe(blocks[1]!.id);
+  });
+
+  it("keeps the note with its reference when a new chapter starts lower on the same page", async () => {
+    const prose = "The expedition kept a detailed journal from the beginning of the journey.";
+    const { book } = await parse("chapter-boundary", [
+      draw("Chapter 1 Opening", 60, 730, "F3", 20),
+      marked("The first chapter quotes a journey", "4", " described in the old journal.", 665, 6),
+      draw("Chapter 2 The expedition", 60, 490, "F3", 20),
+      ...Array.from({ length: 7 }, (_, i) => draw(prose, 60, 448 - i * 16)),
+      draw("4 Journal of the first journey.", 60, 80, "F1", 8),
+    ].join("\n"), native, [[draw("Chapter 3 Homecoming", 60, 730, "F3", 20), draw(prose, 60, 660)].join("\n")]);
+    const chapter = book.chapters.find((c) => c.blocks.some((b) => b.text.startsWith("The first chapter")))!;
+    const source = chapter.blocks.find((b) => b.noteRefs)!;
+    expect(chapter.blocks.find((b) => b.id === source?.noteRefs?.[0]?.target)?.text).toBe("4 Journal of the first journey.");
+    expect(book.chapters.find((c) => c.title.startsWith("Chapter 2"))?.blocks.some((b) => b.format === "footnote")).toBe(false);
   });
 
   it("keeps every unpunctuated list item separate and attaches hanging continuation lines", async () => {
