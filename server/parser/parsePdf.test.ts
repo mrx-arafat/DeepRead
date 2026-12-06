@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ParsedBook } from "../../shared/types.ts";
 import { parsePdf } from "./parsePdf.mjs";
 import type { ParseOptions } from "./parsePdf.mjs";
+import * as visuals from "./pdfVisuals.mjs";
 
 // The public-domain test book the reader-journey tests read: a Project Gutenberg PDF made from HTML.
 const fixture = fileURLToPath(new URL("../../e2e/fixtures/problems-of-philosophy.pdf", import.meta.url));
@@ -48,11 +49,11 @@ describe("parsePdf on The Problems of Philosophy", () => {
 });
 
 // Small real PDFs exercise pdf.js item geometry as well as the layout heuristics.
-function layoutPdf(content: string, garbled = false): Buffer {
+function layoutPdf(content: string, garbled = false, extraPages: string[] = [], pageOptions = ""): Buffer {
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R /F3 7 0 R /F4 8 0 R /F5 9 0 R >> >> >>",
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] ${pageOptions} /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R /F3 7 0 R /F4 8 0 R /F5 9 0 R >> >> >>`,
     `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
     `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica ${garbled ? "/ToUnicode 10 0 R" : ""} >>`,
     "<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>",
@@ -64,6 +65,14 @@ function layoutPdf(content: string, garbled = false): Buffer {
     const cmap = `/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def /CMapName /Broken def /CMapType 2 def 1 begincodespacerange <00> <FF> endcodespacerange 95 beginbfchar\n${Array.from({ length: 95 }, (_, i) => `<${(32 + i).toString(16).padStart(2, "0")}> <${(0xe000 + i).toString(16)}>`).join("\n")}\nendbfchar endcmap CMapName currentdict /CMap defineresource pop end end`;
     objects.push(`<< /Length ${cmap.length} >>\nstream\n${cmap}\nendstream`);
   }
+  const kids = ["3 0 R"];
+  for (const stream of extraPages) {
+    const page = objects.length + 1;
+    kids.push(`${page} 0 R`);
+    objects.push(objects[2]!.replace("/Contents 4 0 R", `/Contents ${page + 1} 0 R`),
+      `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+  }
+  objects[1] = `<< /Type /Pages /Kids [${kids.join(" ")}] /Count ${kids.length} >>`;
   let pdf = "%PDF-1.4\n";
   const offsets: number[] = [];
   objects.forEach((body, at) => {
@@ -92,6 +101,154 @@ describe("parsePdf layout fidelity", () => {
     const book = await parsePdf(path, options);
     return { book, blocks: book.chapters.flatMap((c) => c.blocks) };
   };
+
+  it("records separate physical page boxes for one paragraph without changing its text or id", async () => {
+    const first = "This paragraph starts at the bottom of the first printed page";
+    const next = "and continues at the top of the next printed page.";
+    const path = join(dir, "spanning.pdf");
+    await writeFile(path, layoutPdf(draw(first, 60, 50), false, [draw(next, 72, 730), ""]));
+    const { chapters, diagnostics } = await parsePdf(path);
+    expect(chapters.flatMap((chapter) => chapter.blocks)).toMatchObject([
+      { id: "c1-b1", text: `${first} ${next}`, page: 1 },
+    ]);
+    expect(diagnostics?.pages).toMatchObject([
+      { page: 1, source: "native", coverage: 1, flags: [] },
+      { page: 2, source: "native", coverage: 1, flags: [] },
+      { page: 3, source: "blank" },
+    ]);
+    const [a, b] = diagnostics.blocks["c1-b1"]!.boxes;
+    expect([a?.page, b?.page]).toEqual([1, 2]);
+    expect(a?.x0).toBeCloseTo(60 / 612);
+    expect(b?.x0).toBeCloseTo(72 / 612);
+    expect(a!.y0).toBeGreaterThan(0.90);
+    expect(b!.y1).toBeLessThan(0.10);
+    for (const box of [a!, b!]) {
+      expect(box.x0).toBeGreaterThanOrEqual(0);
+      expect(box.x1).toBeLessThanOrEqual(1);
+      expect(box.y0).toBeGreaterThanOrEqual(0);
+      expect(box.y1).toBeLessThanOrEqual(1);
+      expect(box.x1).toBeGreaterThan(box.x0);
+      expect(box.y1).toBeGreaterThan(box.y0);
+    }
+  });
+
+  it("maps cropped and rotated pages into the same top-left coordinates as Original pages", async () => {
+    const content = draw("These words extend beyond the edge of the crop and still belong to this page.", 38, 300);
+    const path = join(dir, "crop-rotation.pdf");
+    const bytes = layoutPdf(content, false, [], "/CropBox [40 100 400 500] /Rotate 90");
+    await writeFile(path, bytes);
+    const { diagnostics } = await parsePdf(path, { images: false, ocr: false });
+    const box = diagnostics.blocks["c1-b1"]!.boxes[0]!;
+    expect(box.x0).toBeGreaterThan(0.45);
+    expect(box.x1).toBeLessThan(0.55);
+    expect(box.y0).toBe(0);
+    expect(box.y1).toBe(1);
+  });
+
+  it("keeps both lines of a deferred note in its source box", async () => {
+    const { book, blocks } = await parse("deferred-note", [
+      draw("Here is enough native body text to establish the size of the main type.", 60, 700),
+      draw("More body text belongs to the same page and stays in the main paragraph.", 60, 684),
+      draw("1 A note in small print continues", 60, 100, "F1", 8),
+      draw("on a second line.", 60, 90, "F1", 8),
+    ].join("\n"));
+    const note = blocks.find((b) => b.text === "1 A note in small print continues on a second line.")!;
+    const box = book.diagnostics.blocks[note.id]!.boxes[0]!;
+    expect(box.y0).toBeLessThan((792 - 100) / 792);
+    expect(box.y1).toBeGreaterThanOrEqual((792 - 90) / 792);
+    expect(book.diagnostics.pages[0]?.coverage).toBe(1);
+  });
+
+  it("detects missing source text even when the book keeps over 97 percent of its letters", async () => {
+    const lines = Array.from({ length: 50 }, (_, i) => draw("This clearly printed line keeps enough letters in the rest of the book.", 50, 770 - i * 14));
+    const visible = "The paragraph that remains is here.";
+    const skipped = "Sideways words that the reflow parser skips.";
+    const sideways = draw(skipped, 400, 200).replace("1 0 0 1", "0 1 -1 0");
+    const path = join(dir, "coverage.pdf");
+    await writeFile(path, layoutPdf(lines.join("\n"), false, [[draw(visible, 60, 700), sideways].join("\n")]));
+    const { diagnostics, warnings } = await parsePdf(path, { ocr: false, images: false });
+    const count = (s: string) => s.replace(/[^a-z]/gi, "").length;
+    expect(diagnostics?.pages[1]?.coverage).toBeCloseTo(count(visible) / count(visible + skipped));
+    expect(diagnostics.pages[1]?.flags).toEqual(expect.arrayContaining(["orphan-text", "low-coverage"]));
+    expect(warnings.join(" ")).toMatch(/page 2.*Original pages/i);
+  });
+
+  it("counts discarded OCR words and flags weak text on a raster page", async () => {
+    const words = ["The", "recognized", "paragraph", "contains", "enough", "words", "to", "read"];
+    const confidences = [94, 95, 49, 91, 97, 94, 98, 96];
+    const tsv = ["header", ...[...words, "noise"].map((word, i) =>
+      ["5", 1, 1, 1, 1, i + 1, 30 + i * 110, 180, 100, 20, confidences[i] ?? 12, word].join("\t"))].join("\n");
+    const ocr = vi.spyOn(visuals, "ocrRunnerForOneParse").mockReturnValue(async () => tsv);
+    try {
+      const path = join(dir, "weak-scan.pdf");
+      await writeFile(path, scannedPdf());
+      const { chapters, diagnostics, warnings } = await parsePdf(path);
+      const blocks = chapters.flatMap((c) => c.blocks);
+      expect(blocks[0]?.text).toBe(words.join(" "));
+      expect(diagnostics?.pages[0]).toMatchObject({
+        source: "ocr", coverage: 1, flags: expect.arrayContaining(["ocr", "sparse", "low-confidence"]),
+        ocrMeanConfidence: confidences.reduce((sum, n) => sum + n) / words.length,
+      });
+      expect(diagnostics.blocks[blocks[0]!.id]).toMatchObject({
+        minConfidence: 49, flags: expect.arrayContaining(["ocr", "low-confidence"]), boxes: [{ page: 1 }],
+      });
+      expect(diagnostics.blocks[blocks[1]!.id]?.boxes).toEqual([{ page: 1, x0: 0, y0: 0, x1: 1, y1: 1 }]);
+      expect(warnings.join(" ")).toMatch(/page 1.*low confidence.*Original pages/i);
+      expect(warnings.join(" ")).toMatch(/1 word\b/i);
+    } finally {
+      ocr.mockRestore();
+    }
+  });
+
+  it("attributes recognized figure labels to the figure on a mixed page", async () => {
+    const tsv = "header\n5\t1\t1\t1\t1\t1\t100\t50\t90\t20\t74\tLegend";
+    const ocr = vi.spyOn(visuals, "ocrRunnerForOneParse").mockReturnValue(async () => tsv);
+    try {
+      const path = join(dir, "labeled-figure.pdf");
+      await writeFile(path, scannedPdf(true));
+      const { chapters, diagnostics } = await parsePdf(path);
+      const blocks = chapters.flatMap((c) => c.blocks);
+      expect(diagnostics?.pages[0]).toMatchObject({ source: "mixed", coverage: 1, ocrMeanConfidence: 74 });
+      const label = blocks.find((b) => b.format === "figure-text")!;
+      const evidence = diagnostics.blocks[label.id]!;
+      expect(evidence.flags).toEqual(expect.arrayContaining(["ocr", "low-confidence"]));
+      expect(evidence.minConfidence).toBe(74);
+      const box = evidence.boxes[0]!;
+      expect(box.x0).toBeCloseTo((30 + 100 / 1.5) / 612);
+      expect(box.y0).toBeCloseTo((792 - 705 + 50 / 1.5) / 792);
+      expect(diagnostics.blocks[blocks[0]!.id]?.flags).toEqual([]);
+    } finally {
+      ocr.mockRestore();
+    }
+  });
+
+  it("retains the page confidence when OCR reads too little text to use", async () => {
+    const path = join(dir, "short-ocr.pdf");
+    await writeFile(path, layoutPdf(draw("This native page has enough readable words for import to succeed.", 60, 700), false,
+      ["0 0 0 rg 100 400 200 100 re f"]));
+    const tsv = "header\n5\t1\t1\t1\t1\t1\t30\t100\t80\t20\t64\tPartial";
+    const ocr = vi.spyOn(visuals, "ocrRunnerForOneParse").mockReturnValue(async () => tsv);
+    try {
+      const { diagnostics } = await parsePdf(path);
+      expect(diagnostics.pages[1]).toMatchObject({ source: "blank", ocrMeanConfidence: 64, flags: expect.arrayContaining(["ocr-failed"]) });
+    } finally {
+      ocr.mockRestore();
+    }
+  });
+
+  it("records an OCR failure without losing the readable native page", async () => {
+    const path = join(dir, "failed-ocr.pdf");
+    await writeFile(path, layoutPdf(draw("This native page has enough readable words for import to succeed.", 60, 700), false,
+      ["0 0 0 rg 100 400 200 100 re f"]));
+    const ocr = vi.spyOn(visuals, "ocrRunnerForOneParse").mockReturnValue(async () => { throw new Error("Local OCR failed."); });
+    try {
+      const { diagnostics, warnings } = await parsePdf(path);
+      expect(diagnostics?.pages[1]).toMatchObject({ source: "blank", flags: expect.arrayContaining(["ocr-failed"]) });
+      expect(warnings.join(" ")).toMatch(/page 2.*Original pages/i);
+    } finally {
+      ocr.mockRestore();
+    }
+  });
 
   it("keeps every unpunctuated list item separate and attaches hanging continuation lines", async () => {
     const { blocks } = await parse("lists", [
@@ -388,6 +545,7 @@ it.skipIf(!hasTesseract)("recovers visible text when the PDF font character map 
     await writeFile(path, layoutPdf(content, true));
     const book = await parsePdf(path, { pageTimeoutMs: 20_000 });
     const text = book.chapters.flatMap((c) => c.blocks).map((b) => b.text).join(" ");
+    expect(book.diagnostics.pages[0]).toMatchObject({ source: "ocr", flags: expect.arrayContaining(["garbled-native"]) });
     expect(text).toContain("This visible paragraph uses a broken character map.");
     expect(text).toContain("Local recognition recovers the words from the page.");
     expect(book.warnings.some((w) => w.includes("Recovered text with local OCR"))).toBe(true);

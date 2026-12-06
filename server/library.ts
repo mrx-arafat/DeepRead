@@ -11,6 +11,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import type { BookDiagnostics } from "../shared/diagnostics.ts";
 import { formatBytes } from "../shared/bytes.ts";
 import { FIGURE_NAME, separateFigures } from "./book-figures.ts";
 import { renderSourcePageIsolated } from "./source-page.ts";
@@ -168,7 +169,7 @@ export type NewBook = {
   /** A finished upload on this computer; it is moved or copied into the store. */
   uploadPath: string;
   sha256: string;
-  parsed: ParsedBook;
+  parsed: ParsedBook & { diagnostics?: BookDiagnostics };
   /** Page 1 of the PDF when it is a cover. */
   cover: CoverImage | null;
 };
@@ -226,6 +227,8 @@ export type Library = {
   detail(id: string): Promise<BookDetail | null>;
   /** The parsed book as the reader sees it: with the title and author the reader last set. */
   book(id: string): Promise<ParsedBook | null>;
+  /** Import evidence for an owned book. Older books have none. */
+  diagnostics(id: string): Promise<BookDiagnostics | null>;
   pdf(id: string): Promise<StoredPdf | null>;
   /** Null when the book has no cover of its own, or has not been looked at yet. */
   cover(id: string): Promise<CoverImage | null>;
@@ -684,7 +687,10 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
       const oneAtATime = shared ? shared.adding : <T>(work: () => Promise<T>) => serialized(ADDING, work);
       return oneAtATime(async () => {
         await ready();
-        const { book: storedBook, figures } = separateFigures(parsed);
+        const { diagnostics, ...readerBook } = parsed;
+        const diagnosticsJson = diagnostics && JSON.stringify(diagnostics);
+        const diagnosticsBytes = diagnosticsJson ? Buffer.byteLength(diagnosticsJson) : 0;
+        const { book: storedBook, figures } = separateFigures(readerBook);
         const figureBytes = [...figures.values()].reduce((sum, data) => sum + data.byteLength, 0);
         const bookJson = JSON.stringify(storedBook);
         const chapterWordCounts = Object.fromEntries(parsed.chapters.map((c) => [c.id, chapterWords(c)]));
@@ -720,13 +726,14 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
             if (opening !== undefined) meta.openingChapterId = opening;
             const metaJson = JSON.stringify(meta);
             const pdfBytes = (await stat(uploadPath)).size;
-            await assertRoom(pdfBytes + Buffer.byteLength(bookJson) + figureBytes + (cover?.data.byteLength ?? 0) + Buffer.byteLength(metaJson));
+            await assertRoom(pdfBytes + Buffer.byteLength(bookJson) + diagnosticsBytes + figureBytes + (cover?.data.byteLength ?? 0) + Buffer.byteLength(metaJson));
 
             try {
               // Whatever an earlier copy of this book left behind (old notes, old answers) must not become part of this one.
               await store.removeAll(folderOf(id));
               await store.putFile(keyOf(id, "source.pdf"), uploadPath);
               await store.write(keyOf(id, "book.json"), bookJson);
+              if (diagnosticsJson) await store.write(keyOf(id, "diagnostics.json"), diagnosticsJson);
               for (const [name, data] of figures) await store.write(keyOf(id, `figures/${name}`), data);
               if (cover) await store.write(keyOf(id, COVER_FILES[cover.type]), cover.data);
               // Last: the book is in the library from this moment, with everything it needs already stored.
@@ -764,6 +771,11 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
       const parsed = meta && (await loadBook(id));
       // meta.json owns the title and author, so an edit never has to rewrite the (large) parsed book.
       return meta && parsed ? { ...parsed, title: meta.title, author: meta.author } : null;
+    },
+
+    async diagnostics(id) {
+      if (!isBookId(id) || !(await exists(id))) return null;
+      return await readJson(keyOf(id, "diagnostics.json")) as BookDiagnostics | null;
     },
 
     async pdf(id) {

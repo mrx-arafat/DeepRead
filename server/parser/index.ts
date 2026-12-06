@@ -1,9 +1,9 @@
-import type { ParsedBook } from "../../shared/types.ts";
+import type { PdfImport } from "./parsePdf.mjs";
 import { toParseError } from "./messages.ts";
 import { PdfParseError, parsePdfIsolated } from "./parsePdf.mjs";
 
 /** Turn a PDF on disk into chapters and clean paragraphs. Throws ParseError when it cannot become a book. */
-export async function parsePdf(filePath: string): Promise<ParsedBook> {
+export async function parsePdf(filePath: string): Promise<PdfImport> {
   try {
     return await parsePdfIsolated(filePath);
   } catch (err) {

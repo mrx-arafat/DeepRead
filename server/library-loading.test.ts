@@ -3,6 +3,9 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ParsedBook } from "../shared/types.ts";
+import { copyBooks } from "./copy-books.ts";
+import { createEncryptedStore, startsSealed } from "./encrypted-store.ts";
+import type { BookDiagnostics } from "../shared/diagnostics.ts";
 import { createLibrary } from "./library.ts";
 import { createLocalStore } from "./storage.ts";
 
@@ -110,4 +113,40 @@ describe("concurrent parsed book loading", () => {
     expect(await state.library.book(state.id)).toEqual(fixture("Replacement passage."));
     expect(state.reads()).toBe(2);
   });
+});
+
+it("stores import diagnostics separately, counts their bytes, and copies and removes them with the book", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "deepread-diagnostics-"));
+  folders.push(dir);
+  const raw = createLocalStore(dir);
+  const store = createEncryptedStore(raw, Buffer.alloc(32, 7));
+  const library = createLibrary(dir, { store });
+  const diagnostics: BookDiagnostics = { version: 1, pages: [{ page: 1, source: "native", coverage: 1, flags: [] }],
+    blocks: { "c1-b1": { boxes: [{ page: 1, x0: 0, y0: 0, x1: 1, y1: 1 }], flags: [] } } };
+  const parsed = { ...fixture(), diagnostics };
+  const uploadPath = await library.newUploadPath("Test");
+  await writeFile(uploadPath, "%PDF-fixture");
+  const upload = { uploadPath, sha256: "a".repeat(64), parsed, cover: null };
+  const { id } = await library.add(upload);
+  const key = `books/${id}/diagnostics.json`;
+  expect(await store.read(key)).toEqual(Buffer.from(JSON.stringify(diagnostics)));
+  expect(startsSealed((await raw.read(key))!)).toBe(true);
+  expect(await library.book(id)).toEqual(fixture());
+  expect(JSON.parse((await store.read(`books/${id}/book.json`))!.toString())).toEqual(fixture());
+  const used = (await library.usage()).used;
+  const copy = createLocalStore(join(dir, "copy"));
+  await copyBooks(store, copy, { tempDir: dir, limit: used });
+  expect(await copy.read(key)).toEqual(await store.read(key));
+  expect(await library.remove(id)).toBe(true);
+  expect(await store.read(key)).toBeNull();
+  expect((await library.usage()).used).toBe(0);
+
+  const limited = createLibrary(dir, { store, limit: used - 1 });
+  const again = await limited.newUploadPath("Test");
+  await writeFile(again, "%PDF-fixture");
+  await expect(limited.add({ ...upload, uploadPath: again })).rejects.toMatchObject({ name: "StorageFullError" });
+  expect(await limited.list()).toEqual([]);
+  const legacy = await limited.add({ ...upload, uploadPath: again, parsed: fixture() });
+  expect(await limited.diagnostics(legacy.id)).toBeNull();
+  expect((await limited.usage()).used + Buffer.byteLength(JSON.stringify(diagnostics))).toBe(used);
 });

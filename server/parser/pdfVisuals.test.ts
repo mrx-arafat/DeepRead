@@ -131,9 +131,11 @@ describe("PDF figure geometry", () => {
 
 describe("local OCR", () => {
   it("maps confident words to parser baseline coordinates", () => {
+    const counts = { rejectedWords: 0, acceptedWords: 0, confidenceSum: 0 };
     expect(
-      ocrTsvItems(tsv, { convertToPdfPoint: (x, y) => [x / 2, 800 - y / 2] }),
-    ).toEqual([{ s: "Readable", x: 20, y: 740, w: 40, size: 10 }]);
+      ocrTsvItems(tsv, { convertToPdfPoint: (x, y) => [x / 2, 800 - y / 2] }, counts),
+    ).toEqual([{ s: "Readable", x: 20, y: 740, w: 40, size: 10, confidence: 96 }]);
+    expect(counts).toEqual({ rejectedWords: 1, acceptedWords: 1, confidenceSum: 96 });
   });
   it("reports missing OCR without uploading anything", async () => {
     await expect(
