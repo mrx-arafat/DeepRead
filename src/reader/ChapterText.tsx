@@ -112,10 +112,11 @@ const BlockText = memo(function BlockText({ block, bookId, hasSourcePages, pageL
     const sized = Number.isInteger(image.width) && image.width > 0 && Number.isInteger(image.height) && image.height > 0;
     const widths = sized ? [480, 960, 1440].filter((width) => width < image.width) : [];
     const srcSet = widths.length ? [...widths.map((width) => `${src}?width=${width} ${width}w`), `${src} ${image.width}w`].join(", ") : undefined;
+    const figureStyle = image.layout && sized ? { "--figure-width": `${image.width}px` } as CSSProperties : undefined;
     return (
-      <figure className="book-figure" data-book-figure={block.id} data-fixed-size={sized ? "" : undefined} id={block.id}>
+      <figure className="book-figure" data-book-figure={block.id} data-fixed-size={sized ? "" : undefined} id={block.id} data-figure-layout={image.layout} style={figureStyle}>
         <img src={src} srcSet={srcSet} sizes={srcSet ? `auto, (max-width: 72rem) 100vw, ${image.width}px` : undefined}
-          style={sized ? { width: `min(100%, ${image.width}px)`, aspectRatio: `${image.width} / ${image.height}` } : undefined}
+          style={sized ? { width: image.layout ? undefined : `min(100%, ${image.width}px)`, aspectRatio: `${image.width} / ${image.height}` } : undefined}
           width={image.width} height={image.height} alt={image.alt} loading="lazy" decoding="async" />
       </figure>
     );

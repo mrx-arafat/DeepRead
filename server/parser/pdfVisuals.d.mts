@@ -59,7 +59,7 @@ export function detectFigureRegions(
 ): FigureRegion[];
 export function ocrTsvItems(
   tsv: string,
-  viewport: { convertToPdfPoint(x: number, y: number): number[] },
+  viewport: { width?: number; rotation?: number; convertToPdfPoint(x: number, y: number): number[] },
   counts?: OcrCounts,
 ): CompactOcrItem[];
 export function runLocalOcr(png: Buffer, options?: OcrOptions): Promise<string>;

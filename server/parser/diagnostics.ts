@@ -34,23 +34,25 @@ export function includeWord(fragment: Evidence, word: Word) {
 type Line = { evidence: Evidence; carriedFrom?: Evidence; orphan?: boolean };
 type SourceBlock = { page: number; lines?: Line[]; noteLines?: Line[]; labelEvidence?: Evidence } & (
   | { kind: "image"; x: number; y: number; width: number; height: number }
-  | { kind: "body" | "small" | "large" | "heading" | "table" }
+  | { kind: "body" | "small" | "large" | "heading" | "table" | "orphan" }
 );
 type Page = {
   num: number; rawAlnum: number; droppedAlnum: number; hfAlnum: number; failed?: boolean;
   viewport?: ReturnType<PDFPageProxy["getViewport"]>;
+  upright?: ReturnType<PDFPageProxy["getViewport"]> | null;
   quality?: { sparse: boolean; garbled: boolean; recovered: boolean; ocrFailed: boolean; ocrStats?: OcrStats };
   items: { s: string }[];
 };
 
-function normalizedBox(fragment: Evidence, viewport: Page["viewport"]) {
+function normalizedBox(fragment: Evidence, viewport: Page["viewport"], upright?: Page["upright"]) {
   if (!viewport || !fragment.rect.every(Number.isFinite)) return;
   const [left, bottom, right, top] = fragment.rect;
-  const [ax, ay] = viewport.convertToViewportPoint(left, bottom);
-  const [bx, by] = viewport.convertToViewportPoint(right, top);
+  const [ax, ay] = upright ? [left, upright.height - bottom] : viewport.convertToViewportPoint(left, bottom);
+  const [bx, by] = upright ? [right, upright.height - top] : viewport.convertToViewportPoint(right, top);
+  const { width, height } = upright ?? viewport;
   const clip = (n: number) => Math.min(1, Math.max(0, n));
-  const x0 = clip(Math.min(ax, bx) / viewport.width), x1 = clip(Math.max(ax, bx) / viewport.width);
-  const y0 = clip(Math.min(ay, by) / viewport.height), y1 = clip(Math.max(ay, by) / viewport.height);
+  const x0 = clip(Math.min(ax, bx) / width), x1 = clip(Math.max(ax, bx) / width);
+  const y0 = clip(Math.min(ay, by) / height), y1 = clip(Math.max(ay, by) / height);
   if (x0 < x1 && y0 < y1) return { page: fragment.page, x0, y0, x1, y1 };
 }
 
@@ -105,7 +107,8 @@ export function collectDiagnostics(pages: Page[], emitted: Map<string, SourceBlo
     for (const fragment of blockFragments(block)) {
       const page = pages[fragment.page - 1]!;
       const count = counts[fragment.page - 1]!;
-      const box = normalizedBox(fragment, page.viewport);
+      // Cropped figure labels retain PDF coordinates. Reflowed lines and figures use the upright page.
+      const box = normalizedBox(fragment, page.viewport, block.labelEvidence ? undefined : page.upright);
       if (box) boxes.push(box);
       // Figure labels add readable words outside the PDF text layer.
       if (!block.labelEvidence) count.kept += fragment.chars;
@@ -117,7 +120,7 @@ export function collectDiagnostics(pages: Page[], emitted: Map<string, SourceBlo
     }
     if (words) flags.push("ocr");
     if (lowConfidence(words, sum, min)) flags.push("low-confidence");
-    if (block.lines?.some((line) => line.orphan) || !boxes.length) {
+    if (block.kind === "orphan" || block.lines?.some((line) => line.orphan) || !boxes.length) {
       flags.push("orphan-text");
       counts[block.page - 1]!.orphan = true;
     }

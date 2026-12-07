@@ -12,6 +12,37 @@
   object-fit: contain;
 }
 
+.book-figure[data-figure-layout] img {
+  width: 100%;
+}
+
+/* Wide reader rows share a text column, so prose can wrap across a row boundary. */
+@media (min-width: 72rem) {
+  .chapter-text .book-figure[data-figure-layout^="float-"] {
+    width: var(--figure-width, 50%);
+    max-width: 50%;
+    margin: 0 0 0.75em;
+  }
+
+  .book-figure[data-figure-layout="full"] img {
+    width: min(100%, var(--figure-width, 100%));
+  }
+
+  .chapter-text .book-figure[data-figure-layout="float-left"] {
+    float: left;
+    margin-right: 1em;
+  }
+
+  .chapter-text .book-figure[data-figure-layout="float-right"] {
+    float: right;
+    margin-left: 1em;
+  }
+
+  .chapter-text:has(.book-figure[data-figure-layout^="float-"]) .row > :is(h3, h4, h5, .book-figure) {
+    clear: both;
+  }
+}
+
 /* Reserve the image's aspect ratio before loading; keep a complete figure on a reading page. */
 :root[data-layout="pages"] .book-figure img {
   max-height: max(8rem, calc(100dvh - var(--topbar) - 10rem));

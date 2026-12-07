@@ -251,9 +251,8 @@ async function extract(filePath, o, warnings) {
         if (early?.error) throw early.error;
         const page = early?.page ?? await withTimeout(doc.getPage(p), o.pageTimeoutMs, `Loading page ${p}`);
         const tc = early?.tc ?? await withTimeout(page.getTextContent(), o.pageTimeoutMs, `Reading text of page ${p}`);
-        let rawAlnum = tc.items.reduce((n, it) => n + (typeof it.str === "string" ? alnum(cleanStr(it.str)) : 0), 0);
-        const nativeItems = compactItems(tc, page.view);
-        let items = nativeItems;
+        const { upright, items: nativeItems, rawAlnum: nativeAlnum } = nativePageText(page, tc);
+        let items = nativeItems, rawAlnum = nativeAlnum;
         const originalText = items.map((it) => it.s).join("");
         const garbled = textQuality(originalText).garbled;
         const sparse = originalText.replace(/\s/g, "").length < 40;
@@ -331,7 +330,7 @@ async function extract(filePath, o, warnings) {
         const fromOcr = items !== nativeItems;
         const repairEnglish = englishWordRepairsEnabled(o.ocrLanguage, info?.Language, items);
         const nativeBeforeOcr = fromOcr && repairEnglish && nativeItems.length ? nativeItems : undefined;
-        pages.push({ num: p, view: page.view, viewport: page.getViewport({ scale: 1 }), quality, items, figures, fromOcr, nativeBeforeOcr, repairEnglish, rawAlnum, droppedAlnum: 0, hfAlnum: 0 });
+        pages.push({ num: p, view: page.view, upright, viewport: page.getViewport({ scale: 1 }), quality, items, figures, fromOcr, nativeBeforeOcr, repairEnglish, rawAlnum, droppedAlnum: 0, hfAlnum: 0 });
         page.cleanup();
       } catch (e) {
         failures++;
@@ -342,6 +341,15 @@ async function extract(filePath, o, warnings) {
       }
     }
     await settleAll();
+    for (const pg of pages) if (pg.upright) orientForReflow(pg);
+    for (const entry of outline) {
+      const viewport = pages[entry.page - 1]?.upright;
+      if (!viewport) continue;
+      // On a quarter-turned page the horizontal source coordinate sets the displayed height.
+      const [, b, , d, , f] = viewport.transform;
+      const source = b ? entry.left : entry.top;
+      entry.top = source == null ? null : (b || d) * source + f;
+    }
     if (failures) warnings.push(`${failures} page(s) could not be read and were skipped.`);
     if (ocrPages) warnings.push(`Recovered text with local OCR on ${ocrPages} page(s); recognition may contain mistakes. The original page is retained when figures are enabled.`);
     let warningCount = 0;
@@ -378,7 +386,7 @@ async function readTextAhead(doc, from, textPages, o, deadline, readEarly) {
       return null;
     }
     readEarly.set(q, { page, tc });
-    const items = compactItems(tc, page.view);
+    const { items } = nativePageText(page, tc);
     if (visibleChars(items) >= 40) textPages++;
     read.push({ num: q, view: page.view, items, figures: [] });
   }
@@ -411,6 +419,7 @@ async function readOutline(doc, o) {
     return {
       page: Number.isInteger(index) && index >= 0 && index < doc.numPages ? index + 1 : null,
       top: typeof top === "number" && Number.isFinite(top) ? top : null,
+      left: ["XYZ", "FitR", "FitV", "FitBV"].includes(kind) && Number.isFinite(dest[2]) ? dest[2] : null,
     };
   };
   const walk = async (items, depth, parent) => {
@@ -422,7 +431,7 @@ async function readOutline(doc, o) {
       } catch {
         /* unresolvable destination: keep the title, locate it by text later */
       }
-      const entry = { title, depth, page: target.page, top: target.top, parent, children: [] };
+      const entry = { title, depth, ...target, parent, children: [] };
       if (title) {
         out.push(entry);
         parent?.children.push(entry);
@@ -434,17 +443,59 @@ async function readOutline(doc, o) {
   return out;
 }
 
+/** The parser measures height from the bottom of the displayed page, in PDF units. */
+function reflowViewport(page) {
+  return page.rotate ? page.getViewport({ scale: 1 / page.userUnit, rotation: -page.rotate, dontFlip: true }) : null;
+}
+
+function nativePageText(page, tc) {
+  const upright = reflowViewport(page);
+  const displayed = compactItems(tc, page.view, upright);
+  // Some quarter-turned pages contain only sideways body text. Read that text on its
+  // native baseline, keeping the displayed margins excluded and the original viewport for diagnostics.
+  if (page.rotate % 180 && displayed.rawAlnum && !visibleChars(displayed.items)) {
+    const native = compactItems(tc, page.view, null, upright);
+    if (visibleChars(native.items) >= 40 && !textQuality(native.items.map((it) => it.s).join("")).garbled) {
+      return { ...native, upright: null };
+    }
+  }
+  return { ...displayed, upright };
+}
+
+/** Crops and OCR start in source coordinates. Turn their geometry together with the native baselines. */
+function orientForReflow(pg) {
+  const viewport = pg.upright;
+  pg.view = [0, 0, viewport.width, viewport.height];
+  for (const item of pg.items) [item.x, item.y] = viewport.convertToViewportPoint(item.x, item.y);
+  for (const hint of pg.nativeBeforeOcr ?? []) [hint.x, hint.y] = viewport.convertToViewportPoint(hint.x, hint.y);
+  for (const f of pg.figures) {
+    const [x0, y0] = viewport.convertToViewportPoint(f.x, f.y - f.height);
+    const [x1, y1] = viewport.convertToViewportPoint(f.x + f.width, f.y);
+    Object.assign(f, { x: Math.min(x0, x1), y: Math.max(y0, y1), width: Math.abs(x1 - x0), height: Math.abs(y1 - y0) });
+  }
+}
+
 /** Keep only what layout analysis needs; drop rotated/vertical/off-page text. */
-function compactItems(tc, view) {
+function compactItems(tc, view, upright, display = upright) {
   const out = [];
+  let rawAlnum = 0;
+  const displayLeft = display ? 0 : view[0];
+  const displayWidth = display?.width ?? view[2] - view[0];
   for (const it of tc.items) {
     if (typeof it.str !== "string" || it.str.length === 0) continue;
-    const [a, b, c, d, e, f] = it.transform;
+    const matrix = display ? pdfjsModule.Util.transform(display.transform, it.transform) : it.transform;
+    const [a, b, c, d] = upright ? matrix : it.transform;
+    const [, , , , e, f] = it.transform;
+    if (it.dir === "ttb" || tc.styles?.[it.fontName]?.vertical) continue;
+    // Ignore vertical margin labels. Unreadable text inside the body still counts towards coverage.
+    const displayX = (matrix[4] - displayLeft) / displayWidth;
+    if (Math.abs(matrix[1]) > Math.abs(matrix[0]) && (displayX < 0.15 || displayX > 0.85)) continue;
+    const s = cleanStr(it.str);
+    rawAlnum += alnum(s);
     const size = Math.hypot(c, d);
     if (!(size > 0.5)) continue;
-    if (a <= 0 || d <= 0 || Math.abs(b) > 0.05 * a || Math.abs(c) > 0.05 * d) continue; // rotated text
+    if (a <= 0 || d <= 0 || Math.abs(b) > 0.05 * a || Math.abs(c) > 0.05 * d) continue;
     if (e < view[0] - 5 || e > view[2] + 5 || f < view[1] - 5 || f > view[3] + 5) continue; // off-page
-    const s = cleanStr(it.str);
     // whitespace-only items are explicit word breaks (pdf.js emits them even when the geometric gap is tiny)
     if (!s.trim()) out.push({ s: " ", ws: true, x: e, y: f, w: Math.max(0, it.width), size });
     else {
@@ -453,7 +504,7 @@ function compactItems(tc, view) {
         mono: font?.fontFamily === "monospace", fontName: it.fontName, fontFamily: font?.fontFamily });
     }
   }
-  return out;
+  return { items: out, rawAlnum };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -486,7 +537,7 @@ function attachRaisedMarkers(groups) {
   }
 }
 
-function buildLines(page) {
+function buildLines(page, spacedInitials) {
   const { items, view } = page;
   const textItems = items.filter((it) => !it.ws);
   if (!textItems.length) return [];
@@ -606,16 +657,18 @@ function buildLines(page) {
     const cands = lines.filter((l) => l.x >= dc.x + dc.w - 2 && l.x <= dc.x + dc.w + 2 * l.size && l.y <= dc.y + dc.size * 0.9 && l.y >= dc.y - 0.3 * dc.size);
     const target = cands.sort((p, q) => q.y - p.y)[0];
     if (target) {
-      // "L" + "et's" abut; a drop cap that is a whole word ("A few", "I have") is followed by a real gap
       const gap = target.x - (dc.x + dc.w);
-      target.text = dc.s.trim() + (gap > 0.15 * target.size ? " " : "") + target.text;
+      const initial = dc.s.trim();
+      if (gap > 0.15 * target.size && gap <= target.size) spacedInitials.push({ line: target, initial });
+      target.text = initial + (gap > 0.15 * target.size ? " " : "") + target.text;
       target.x = dc.x;
       includeWord(target.evidence, dc);
-      target.parts.unshift({ text: dc.s.trim(), x: dc.x, x2: dc.x + dc.w, style: dc.style });
+      target.parts.unshift({ text: initial, x: dc.x, x2: dc.x + dc.w, style: dc.style });
     } else {
+      const part = { text: dc.s.trim(), x: dc.x, x2: dc.x + dc.w, style: dc.style };
       const evidence = pageFragment(page.num);
       includeWord(evidence, dc);
-      lines.push({ evidence, orphan: true, page: page.num, x: dc.x, x2: dc.x + dc.w, y: dc.y, size: dc.size, text: dc.s.trim(), mono: false, top: view[3] - dc.y, bottom: dc.y - view[1] });
+      lines.push({ evidence, orphan: true, page: page.num, view, x: dc.x, x2: dc.x + dc.w, y: dc.y, size: dc.size, text: part.text, parts: [part], mono: false, top: view[3] - dc.y, bottom: dc.y - view[1] });
     }
   }
   lines.sort((p, q) => q.y - p.y || p.x - q.x);
@@ -1080,11 +1133,11 @@ function buildLexicon(pages) {
 }
 
 /** Count independent readings before using a discarded text layer to amend OCR. */
-function buildPageLines(pages) {
+function buildPageLines(pages, spacedInitials) {
   const pending = [];
   for (const pg of pages) {
     if (pg.nativeBeforeOcr) pending.push(pg);
-    else pg.lines = buildLines(pg);
+    else pg.lines = buildLines(pg, spacedInitials);
   }
   if (!pending.length) return;
   const counts = buildLexicon(pages.filter((pg) => pg.repairEnglish));
@@ -1092,7 +1145,7 @@ function buildPageLines(pages) {
     pg.items = applyHiddenWordHints(pg.items, pg.nativeBeforeOcr, counts);
     delete pg.nativeBeforeOcr;
     pg.rawAlnum = pg.items.reduce((n, it) => n + alnum(it.s), 0);
-    pg.lines = buildLines(pg);
+    pg.lines = buildLines(pg, spacedInitials);
   }
 }
 
@@ -1115,6 +1168,19 @@ function repairWordSpacing(pages, counts) {
     }
   }
   return linesChanged;
+}
+
+/** A decorative initial can have padding. For ambiguous "A" and "I", check the book's own words. */
+function repairDropCapGaps(spacedInitials, lex) {
+  for (const { line, initial } of spacedInitials) {
+    const rest = line.text.slice(initial.length + 1);
+    const tail = rest.match(/^\p{L}+/u)?.[0];
+    if (!tail || !line.text.startsWith(initial + " ")) continue;
+    const letter = initial.replace(/^["\u201C\u2018']/, "");
+    const joined = (letter + tail).toLowerCase();
+    const seenWhole = lex.has(joined) && lex.get(tail.toLowerCase()) === 1;
+    if (seenWhole || (!/^[AI]$/.test(letter) && /^\p{Ll}/u.test(tail))) line.text = initial + rest;
+  }
 }
 
 /** Join two consecutive lines of the same paragraph. */
@@ -1452,16 +1518,41 @@ function applyMarks(marks, pages, stats) {
 // ---------------------------------------------------------------------------------------------
 // Stage 7: lines -> blocks
 
+const CAPTION_START = /^(?:fig(?:ure)?\.?|table|plate|illustration)\s*(?:\d+|[IVX]+)\b/i;
+
+/** Return the first body line on the side where most adjacent lines occur. A tie keeps a full row. */
+function figureWrapStart(figure, pg, stats) {
+  if (figure.scanned || figure.width >= 0.6 * (pg.view[2] - pg.view[0])) return null;
+  const left = [], right = [];
+  for (const line of pg.lines) {
+    const middle = line.y + 0.4 * line.size;
+    if (middle <= figure.y - figure.height || middle >= figure.y || !stats.isBody(line) ||
+        line.mono || line.tableId || line.headingLevel || line.contentsRow || CAPTION_START.test(line.text)) continue;
+    if (line.x2 <= figure.x) left.push(line);
+    else if (line.x >= figure.x + figure.width) right.push(line);
+  }
+  if (left.length === right.length) return null;
+  return left.length > right.length ? left[0] : right[0];
+}
+
 /** Keep figures between paragraphs without changing the detected column reading order. */
 function prepareFigureBreaks(pages, stats) {
   for (const pg of pages) {
+    for (const figure of pg.figures ?? []) {
+      const first = figureWrapStart(figure, pg, stats);
+      figure.image.layout = first ? (first.x >= figure.x + figure.width ? "float-left" : "float-right") : "full";
+      if (first) {
+        figure.wrapStart = first;
+        first.figureBreak = true;
+      }
+    }
     const figures = (pg.figures ?? []).filter((f) => !f.scanned);
     for (let i = 0; i < pg.lines.length; i++) {
       const line = pg.lines[i];
       const prev = pg.lines[i - 1];
       const local = figures.filter((f) => line.gutter == null || (line.column === 0 ? f.x < line.gutter : f.x + f.width > line.gutter));
-      if (local.some((f) => line.y < f.y && (!prev || prev.column !== line.column || prev.y >= f.y - f.height))) line.figureBreak = true;
-      if (!/^(?:fig(?:ure)?\.?|table|plate|illustration)\s*(?:\d+|[IVX]+)\b/i.test(line.text) ||
+      if (local.some((f) => !f.wrapStart && line.y < f.y && (!prev || prev.column !== line.column || prev.y >= f.y - f.height))) line.figureBreak = true;
+      if (!CAPTION_START.test(line.text) ||
           !local.some((f) => line.y <= f.y - f.height && f.y - f.height - line.y < 5 * line.size)) continue;
       const captionId = `p${pg.num}-caption${i}`;
       const fontKey = (l) => {
@@ -1508,6 +1599,11 @@ function insertFigures(blocks, pages) {
         const ownLines = (block.lines ?? []).filter((l) => l.page === pg.num);
         if (block.page === pg.num || ownLines.length) lastOnPage = i;
         if (figure.scanned) continue;
+        if (figure.wrapStart) {
+          if (!ownLines.includes(figure.wrapStart)) continue;
+          insertion = i;
+          break;
+        }
         const line = ownLines[0] ?? (block.page === pg.num ? block : null);
         if (!line || line.kind === "image") continue;
         if (column != null && line.column != null && line.column < column) continue;
@@ -1529,7 +1625,7 @@ function insertFigures(blocks, pages) {
     }
   }
   for (const block of out) {
-    if (!/^(?:fig(?:ure)?\.?|table|plate|illustration)\s*(?:\d+|[IVX]+)\b/i.test(block.text)) continue;
+    if (!CAPTION_START.test(block.text)) continue;
     const size = block.size ?? 12;
     if (pages[block.page - 1]?.figures?.some((f) => !f.scanned && block.y <= f.y - f.height && f.y - f.height - block.y < 5 * size)) block.format = "caption";
   }
@@ -1566,11 +1662,12 @@ function trailingNotes(pg, stats) {
   return null;
 }
 
-function buildBlocks(pages, stats, starts, lex) {
+function buildBlocks(pages, stats, starts, lex, warnings) {
   // headings without an outline match: level from size relative to body text
   const tierLevel = (size) => (size >= 1.6 * stats.bodySize ? 1 : size >= 1.12 * stats.bodySize ? 2 : 3);
   const isLabel = (t) => /^(?:(?:chapter|part|book|section)\s*(?:\d+|[ivxlc]+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)?|\d{1,3}|[ivxlc]{1,6})\.?$/i.test(t.trim());
   const blocks = [];
+  const owners = new Map();
   let cur = null;
   let deferred = []; // footnote-like small blocks held back while a paragraph continues across a page break
   let startIdx = 0;
@@ -1583,24 +1680,21 @@ function buildBlocks(pages, stats, starts, lex) {
       deferred = [];
     }
   };
-  let carryDropCap = null;
   for (const [pi, pg] of pages.entries()) {
-    const lines = pg.lines;
+    let lines = pg.lines;
     // An original scan belongs to this page, so its recovered text cannot straddle that figure.
     if (pg.figures?.some((f) => f.scanned) || pages[pi - 1]?.figures?.some((f) => f.scanned)) flush();
-    // a drop cap orphaned at the bottom of the previous page (its line starts the next page)
-    if (carryDropCap && lines.length) {
-      const first = lines.find((x) => stats.isBody(x));
-      if (first && !first.text.startsWith(carryDropCap.text)) {
-        first.text = carryDropCap.text + first.text;
-        first.carriedFrom = carryDropCap.evidence;
-      } else pages[pi - 1].droppedAlnum += alnum(carryDropCap.text);
-    }
-    carryDropCap = null;
+    // A detached initial can belong to the opening word on the next page.
     const last = lines.at(-1);
-    if (last && /^\p{Lu}$/u.test(last.text) && last.size >= 1.8 * stats.bodySize && pages[pi + 1]) {
-      carryDropCap = last;
-      lines.pop();
+    if (last && !last.headingLevel && /^\p{Lu}$/u.test(last.text) && last.size >= 1.8 * stats.bodySize && pages[pi + 1]) {
+      lines = lines.slice(0, -1);
+      const first = pages[pi + 1].lines[0];
+      if (first && stats.isBody(first) && !first.headingLevel && /^\p{Ll}/u.test(first.text)) {
+        first.text = last.text + first.text;
+        first.parts.unshift(...last.parts);
+        first.carriedFrom = last.evidence;
+        owners.set(last, null); // already part of the next line
+      }
     }
     const notes = trailingNotes(pg, stats);
     for (let i = 0; i < lines.length; i++) {
@@ -1674,6 +1768,7 @@ function buildBlocks(pages, stats, starts, lex) {
           deferred.push({ kind: "small", format: label ? "footnote" : undefined, noteLabel: label, noteCandidate: true,
             text: l.text, page: pg.num, y: l.y, size: l.size, mono: l.mono, lastLine: l, nLines: 1, lines: [l] });
         }
+        owners.set(l, deferred.at(-1));
         continue;
       }
       if (startNew) {
@@ -1689,12 +1784,37 @@ function buildBlocks(pages, stats, starts, lex) {
         cur.lines.push(l);
         cur.nLines++;
       }
+      owners.set(l, cur);
     }
+    // End the paragraph before a detached line that will stay on this page.
+    if (last && !owners.has(last)) flush();
   }
   flush();
   blocks.push(...deferred);
   promoteStandaloneHeadings(blocks, stats);
-  return blocks;
+  return rescueUnclaimedLines(pages, blocks, owners, warnings);
+}
+
+/** Place each unclaimed line after the preceding line's block, using the page's column reading order. */
+function rescueUnclaimedLines(pages, blocks, owners, warnings) {
+  const after = new Map();
+  let previous = null;
+  let count = 0;
+  for (const pg of pages) {
+    for (const line of pg.lines) {
+      if (owners.has(line)) {
+        previous = owners.get(line) ?? previous;
+        continue;
+      }
+      if (!after.has(previous)) after.set(previous, []);
+      after.get(previous).push({ kind: "orphan", text: line.text, lines: [line], nLines: 1,
+        page: line.page, y: line.y, size: line.size });
+      count++;
+    }
+  }
+  if (!count) return blocks;
+  warnings.push(`Kept ${count} unclaimed text ${count === 1 ? "line as a paragraph" : "lines as paragraphs"}.`);
+  return [...(after.get(null) ?? []), ...blocks.flatMap((b) => [b, ...(after.get(b) ?? [])])];
 }
 
 /**
@@ -2016,7 +2136,8 @@ export async function parsePdf(filePath, options = {}) {
   const missingPages = pages.filter((pg, index) => perPage[index] < 40 && !pg.figures?.length && !pg.failed).length;
   if (missingPages > 0.25 * numPages) warnings.push(`${missingPages} of ${numPages} pages have little or no text and no retained figures.`);
 
-  buildPageLines(pages);
+  const spacedInitials = [];
+  buildPageLines(pages, spacedInitials);
   const hf = removeHeadersFooters(pages);
   if (hf.removed) warnings.push(`Removed ${hf.removed} running header/footer/page-number lines (${hf.patterns.length} patterns).`);
   repairFakeSpaces(pages, warnings);
@@ -2024,6 +2145,7 @@ export async function parsePdf(filePath, options = {}) {
   if (repairWordSpacing(pages.filter((pg) => pg.repairEnglish), lex)) lex = buildLexicon(pages);
   const stats = bookStats(pages);
   for (const pg of pages) for (const l of pg.lines) Object.assign(l, { pageLeft: l.layoutLeft ?? pg.leftEdge, pageRight: l.layoutRight ?? pg.rightEdge });
+  repairDropCapGaps(spacedInitials, lex);
 
   let structure = o.useOutline && ex.outline.length ? structureFromOutline(ex.outline, pages, stats, numPages, warnings) : null;
   if (o.useOutline && !ex.outline.length) warnings.push("The PDF has no outline (bookmarks).");
@@ -2042,7 +2164,7 @@ export async function parsePdf(filePath, options = {}) {
   markContentsRows(pages, starts, stats);
 
   prepareFigureBreaks(pages, stats);
-  const blocks = insertFigures(buildBlocks(pages, stats, starts, lex), pages);
+  const blocks = insertFigures(buildBlocks(pages, stats, starts, lex, warnings), pages);
   const chapters = assemble(blocks, starts, numPages);
 
   const title =
