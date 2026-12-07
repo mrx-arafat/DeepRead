@@ -22,9 +22,9 @@ const book: BookSummary = {
   hasCover: false,
 };
 
-function render(pending: string | null, status: BookSummary["readingStatus"]): string {
+function render(pending: string | null, status: BookSummary["readingStatus"], review?: BookSummary["review"]): string {
   return renderToStaticMarkup(createElement(BookRow, {
-    book: { ...book, readingStatus: status },
+    book: { ...book, readingStatus: status, review },
     mode: "view",
     pending,
     deleteError: null,
@@ -47,6 +47,10 @@ describe("BookRow reading status", () => {
     expect(html).toContain("Reading status for Book One");
     expect(html).toContain('<option value="saved" selected="">Saved for later</option>');
     expect(html).toContain("More actions for Book One");
+  });
+
+  it("shows the progress of a review on the shelf", () => {
+    expect(render(null, "reading", { state: "running", done: 12, total: 40 })).toContain("Improving text, 12 of 40 pages");
   });
 
   it("should prevent another change while a book write is pending", () => {

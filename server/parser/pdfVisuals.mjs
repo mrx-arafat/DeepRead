@@ -4,6 +4,7 @@ import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, dirname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
+import { includeWord, pageFragment } from "./diagnostics.ts";
 
 const MAX_GRAPHICS_OPERATIONS = 100_000;
 const MAX_FIGURE_PRIMITIVES = 4096;
@@ -191,11 +192,20 @@ export function detectFigureRegions(
 }
 
 /** Tesseract word boxes (top-left pixels) -> ordinary parser items (PDF coordinates). */
-export function ocrTsvItems(tsv, viewport) {
+export function ocrTsvItems(tsv, viewport, counts) {
   const items = [];
+  let verticalMarginLine = false;
   for (const row of tsv.split(/\r?\n/).slice(1)) {
     const cells = row.split("\t");
-    if (cells.length < 12 || cells[0] !== "5") continue;
+    if (cells.length < 12) continue;
+    if (cells[0] === "4" && viewport.width > 0) {
+      // Tesseract reads rotated side labels as tall lines, even when a word on the line is short.
+      const left = Number(cells[6]), width = Number(cells[8]), height = Number(cells[9]);
+      const atSide = left + width < 0.15 * viewport.width || left > 0.85 * viewport.width;
+      verticalMarginLine = atSide && height > Math.max(2 * width, 0.04 * viewport.width);
+      continue;
+    }
+    if (cells[0] !== "5" || verticalMarginLine) continue;
     const [left, top, width, height, confidence] = cells
       .slice(6, 11)
       .map(Number);
@@ -204,19 +214,31 @@ export function ocrTsvItems(tsv, viewport) {
       .join("\t")
       .replace(/[\u0000-\u001f]/g, " ")
       .trim();
+    if (!s) continue;
     if (
-      !s ||
       confidence < 30 ||
       ![left, top, width, height, confidence].every(Number.isFinite) ||
       width <= 0 ||
       height <= 0
-    )
+    ) {
+      if (counts) counts.rejectedWords++;
       continue;
+    }
     const [x, y] = viewport.convertToPdfPoint(left, top + height);
     const [x2, y2] = viewport.convertToPdfPoint(left + width, top);
-    // Existing layout heuristics support horizontal text; rotated scans keep the page picture.
-    if (x2 <= x || y2 <= y) continue;
-    items.push({ s, x, y, w: x2 - x, size: y2 - y });
+    // Keep the baseline in PDF space and the word dimensions along its displayed axes.
+    const sideways = viewport.rotation === 90 || viewport.rotation === 270;
+    const w = sideways ? Math.abs(y2 - y) : Math.abs(x2 - x);
+    const size = sideways ? Math.abs(x2 - x) : Math.abs(y2 - y);
+    if (!(w > 0 && size > 0)) {
+      if (counts) counts.rejectedWords++;
+      continue;
+    }
+    items.push({ s, x, y, w, size, confidence });
+    if (counts) {
+      counts.acceptedWords++;
+      counts.confidenceSum += confidence;
+    }
   }
   return items;
 }
@@ -453,6 +475,7 @@ export async function drawPageVisuals(page, options = {}) {
       if (pixels[i] + pixels[i + 1] + pixels[i + 2] < 720) ink++;
     if (ink < 4) return finished();
   }
+  const ocrStats = { pageAttempted: scanned && ocr, failed: false, rejectedWords: 0, acceptedWords: 0, confidenceSum: 0 };
   if (scanned && ocr) {
     try {
       // Known to be missing: fail before encoding a page-sized PNG nobody will read.
@@ -464,9 +487,11 @@ export async function drawPageVisuals(page, options = {}) {
             language: ocrLanguage,
           }),
           viewport,
+          ocrStats,
         ),
       );
     } catch (error) {
+      ocrStats.failed = true;
       warnings.push(error.message);
     }
   }
@@ -510,21 +535,21 @@ export async function drawPageVisuals(page, options = {}) {
         );
         continue;
       }
-      let ocrText;
+      let ocrText, labelEvidence;
       let alt = scanned
         ? `Original scanned page ${pageNumber}`
         : `Figure on page ${pageNumber}`;
       if (!scanned && ocr && figures.length < 2) {
         try {
-          const labels = ocrTsvItems(
+          const items = ocrTsvItems(
             await ocrRunner(png, {
               timeoutMs: Math.max(1, budget(ocrTimeoutMs) - 250),
               language: ocrLanguage,
             }),
             { convertToPdfPoint: (x, y) => [x, height - y] },
-          )
-            .map((item) => item.s)
-            .join(" ");
+            ocrStats,
+          );
+          const labels = items.map((item) => item.s).join(" ");
           if (labels) {
             alt += `: ${labels.slice(0, 1000)}`;
             const nativeWords = new Set(
@@ -544,10 +569,22 @@ export async function drawPageVisuals(page, options = {}) {
             if (
               words.filter((word) => nativeWords.has(word)).length <
               words.length * 0.8
-            )
+            ) {
               ocrText = labels.slice(0, 1000);
+              labelEvidence = pageFragment(pageNumber);
+              let offset = 0;
+              for (const item of items) {
+                if (offset >= ocrText.length) break;
+                // The OCR word is measured in the crop. Put it back on the original PDF page.
+                const [ax, ay] = viewport.convertToPdfPoint(x + item.x, y + height - item.y);
+                const [bx, by] = viewport.convertToPdfPoint(x + item.x + item.w, y + height - item.y - item.size);
+                includeWord(labelEvidence, { ...item, x: Math.min(ax, bx), y: Math.min(ay, by), w: Math.abs(ax - bx), size: Math.abs(ay - by) });
+                offset += item.s.length + 1;
+              }
+            }
           }
         } catch (error) {
+          ocrStats.failed = true;
           if (!warnings.includes(error.message)) warnings.push(error.message);
         }
       }
@@ -561,6 +598,7 @@ export async function drawPageVisuals(page, options = {}) {
         width: b[2] - b[0],
         height: b[3] - b[1],
         scanned,
+        labelEvidence,
         image: {
           src: `data:image/png;base64,${png.toString("base64")}`,
           width,
@@ -570,7 +608,7 @@ export async function drawPageVisuals(page, options = {}) {
         },
       });
     }
-    return { figures, ocrItems, warnings, ocrUsed: ocrItems.length > 0 };
+    return { figures, ocrItems, warnings, ocrUsed: ocrItems.length > 0, ocrStats };
   })();
   // A caller that timed out never reads it; keep a late failure from becoming an unhandled rejection.
   done.catch(() => {});

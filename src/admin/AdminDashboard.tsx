@@ -1,3 +1,4 @@
+import { AdminPdfReview } from "./AdminPdfReview.tsx";
 import { ArrowLeft, UserPlus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
@@ -293,6 +294,7 @@ export function AdminDashboard({ session }: { session: Session }) {
           )}
           {!onlyAdmin && <AdminShares changed={profiles} />}
           <AdminApiModel profiles={profiles} onProfileChanged={profileChanged} onChanged={loadHelpers} />
+          <AdminPdfReview profiles={profiles} />
           <AdminTranslation />
           <AdminHandoff />
         </>

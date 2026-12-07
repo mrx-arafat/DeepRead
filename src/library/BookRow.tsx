@@ -1,3 +1,4 @@
+import { reviewMessage, reviewPending } from "../../shared/pdf-review.ts";
 import { memo, useEffect, useId, useRef } from "react";
 import type { KeyboardEvent } from "react";
 import { Link } from "wouter";
@@ -74,8 +75,9 @@ export const BookRow = memo(function BookRow({ book, mode, pending, deleteError,
     if (event.key === "Escape" && mode === "delete" && !busy) close();
   }
 
-  const open = () => startOpening(book.id, book.progress?.chapterId ?? book.openingChapterId);
+  const open = () => startOpening(book.id, reviewPending(book.review) ? undefined : book.progress?.chapterId ?? book.openingChapterId);
   const note = readingNote(book);
+  const improving = book.review && reviewPending(book.review) ? reviewMessage(book.review) : null;
   const { sharedBy } = book;
   return (
     <li className="shelf-item" data-state={note.state} data-new={(book.progress === null && book.readingStatus === "reading") || undefined} onKeyDown={handleKeyDown}>
@@ -120,13 +122,14 @@ export const BookRow = memo(function BookRow({ book, mode, pending, deleteError,
       ) : (
         <div className="shelf-info">
           <p className="shelf-meta">
-            <span className="shelf-meta-lead">{note.lead}</span>
-            {note.detail && <span>{note.detail}</span>}
+            <span className="shelf-meta-lead">{improving ?? note.lead}</span>
+            {!improving && note.detail && <span>{note.detail}</span>}
             {/* The chapter is on the Continue card for the book read last; every book tells a screen reader where it stopped. */}
             {book.progress && <span className="visually-hidden">Stopped in {book.progress.chapterTitle}</span>}
             {sharedBy && <span className="visually-hidden">{sharedBy.name} shared this book with you.</span>}
           </p>
           <BookMenu
+            bookId={book.id}
             title={book.title}
             disabled={pending !== null}
             triggerRef={menuButton}

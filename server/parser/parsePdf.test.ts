@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { deflateSync } from "node:zlib";
 import { createCanvas } from "@napi-rs/canvas";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -9,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ParsedBook } from "../../shared/types.ts";
 import { parsePdf } from "./parsePdf.mjs";
 import type { ParseOptions } from "./parsePdf.mjs";
+import * as visuals from "./pdfVisuals.mjs";
 
 // The public-domain test book the reader-journey tests read: a Project Gutenberg PDF made from HTML.
 const fixture = fileURLToPath(new URL("../../e2e/fixtures/problems-of-philosophy.pdf", import.meta.url));
@@ -18,6 +20,21 @@ describe("parsePdf on The Problems of Philosophy", () => {
   beforeAll(async () => {
     book = await parsePdf(fixture);
   }, 60_000);
+
+  it("preserves the exact chapter and block text from the born-digital fixture", () => {
+    // Captured from the parser before word repairs. JSON also records empty blocks and boundaries.
+    const text = JSON.stringify(book.chapters.map((c) => c.blocks.map((b) => b.text)));
+    expect(createHash("sha256").update(text).digest("hex"))
+      .toBe("6644ba3794092e0662e0e698e1b9fec983879e3e640dbb17f12ba16651a16665");
+  });
+
+  it("preserves every Gutenberg block and its chapter placement", () => {
+    // The block arrays from the parser before the layout repairs (0f70564).
+    const blocks = book.chapters.map((chapter) => chapter.blocks);
+    expect(blocks.flat()).toHaveLength(376);
+    expect(createHash("sha256").update(JSON.stringify(blocks)).digest("hex"))
+      .toBe("9a16d4ec18aab6f5a962aaf78c26cc75f7763a79c6665c77cf10affd39fba3c6");
+  });
 
   it("should give every line of the contents page its own entry, without the stray dot of an empty number column", () => {
     const front = book.chapters[0]!;
@@ -48,13 +65,13 @@ describe("parsePdf on The Problems of Philosophy", () => {
 });
 
 // Small real PDFs exercise pdf.js item geometry as well as the layout heuristics.
-function layoutPdf(content: string, garbled = false): Buffer {
+function layoutPdf(content: string, garbled = false, extraPages: string[] = [], pageOptions = ""): Buffer {
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R /F3 7 0 R /F4 8 0 R /F5 9 0 R >> >> >>",
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] ${pageOptions} /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R /F3 7 0 R /F4 8 0 R /F5 9 0 R >> >> >>`,
     `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
-    `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica ${garbled ? "/ToUnicode 10 0 R" : ""} >>`,
+    `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding ${garbled ? "/ToUnicode 10 0 R" : ""} >>`,
     "<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique >>",
@@ -64,6 +81,18 @@ function layoutPdf(content: string, garbled = false): Buffer {
     const cmap = `/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def /CMapName /Broken def /CMapType 2 def 1 begincodespacerange <00> <FF> endcodespacerange 95 beginbfchar\n${Array.from({ length: 95 }, (_, i) => `<${(32 + i).toString(16).padStart(2, "0")}> <${(0xe000 + i).toString(16)}>`).join("\n")}\nendbfchar endcmap CMapName currentdict /CMap defineresource pop end end`;
     objects.push(`<< /Length ${cmap.length} >>\nstream\n${cmap}\nendstream`);
   }
+  const kids = ["3 0 R"];
+  for (const stream of extraPages) {
+    const page = objects.length + 1;
+    kids.push(`${page} 0 R`);
+    objects.push(objects[2]!.replace("/Contents 4 0 R", `/Contents ${page + 1} 0 R`),
+      `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+  }
+  objects[1] = `<< /Type /Pages /Kids [${kids.join(" ")}] /Count ${kids.length} >>`;
+  return pdfObjects(objects);
+}
+
+function pdfObjects(objects: string[]): Buffer {
   let pdf = "%PDF-1.4\n";
   const offsets: number[] = [];
   objects.forEach((body, at) => {
@@ -82,16 +111,574 @@ function draw(text: string, x: number, y: number, font = "F1", size = 12): strin
   return `BT /${font} ${size} Tf 1 0 0 1 ${x} ${y} Tm (${escaped}) Tj ET`;
 }
 
+describe("printed page labels", () => {
+  let dir: string;
+  beforeAll(async () => { dir = await mkdtemp(join(tmpdir(), "deepread-folios-")); });
+  afterAll(async () => { await rm(dir, { recursive: true, force: true }); });
+
+  async function parseFolios(footers: string[], headers: string[] = []) {
+    const pages = footers.map((_, i) => `${4 + i * 2} 0 R`).join(" ");
+    const objects = [
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      `<< /Type /Pages /Kids [${pages}] /Count ${footers.length} /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> >>`,
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ];
+    for (const [i, footer] of footers.entries()) {
+      const content = [
+        draw("The path along the river led us to the ruins of a small village.", 60, 540),
+        headers[i] ? draw(headers[i]!, 60, 756, "F1", 9) : "",
+        footer ? draw(footer, 60, 36, "F1", 9) : "",
+      ].join("\n");
+      objects.push(`<< /Type /Page /Parent 2 0 R /Contents ${objects.length + 2} 0 R >>`,
+        `<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+    }
+    const path = join(dir, "folios.pdf");
+    await writeFile(path, pdfObjects(objects));
+    return parsePdf(path, { images: false, ocr: false });
+  }
+
+  it("keeps Roman front matter and the Arabic restart, filling only between observations", async () => {
+    const book = await parseFolios(["", "ix", "", "xi", "xii", "Page 1 of 21", "Page 2 of 21", "3/21", ""]);
+    expect(book.pageLabels).toEqual({ 2: "ix", 3: "x", 4: "xi", 5: "xii", 6: "1", 7: "2", 8: "3" });
+    expect(book.chapters.flatMap((c) => c.blocks).map((b) => b.text).join(" ")).not.toMatch(/\b(?:xi|21)\b/);
+  });
+
+  it("reads numbers beside running titles and keeps a second Arabic run after a restart", async () => {
+    const book = await parseFolios(["", "Garden 046", "047 Meadows", "", "049 Hills", "Islands 1", "2 Shores", "Woods 3", ""]);
+    expect(book.pageLabels).toEqual({ 2: "046", 3: "047", 4: "048", 5: "049", 6: "1", 7: "2", 8: "3" });
+  });
+
+  it("requires three distinct pages in the same run even when heads and feet repeat a number", async () => {
+    const marks = ["1", "2", "68", "4", "5"];
+    expect(await parseFolios(marks, marks)).not.toHaveProperty("pageLabels");
+    expect(await parseFolios(marks.map((mark) => `Gardens ${mark}`))).not.toHaveProperty("pageLabels");
+  });
+
+  it("preserves uppercase Roman labels and leaves a distant fragment unlabelled", async () => {
+    const book = await parseFolios(["VI", "", "VIII", "IX", ...Array<string>(10).fill(""), "XX", "XXI"]);
+    expect(book.pageLabels).toEqual({ 1: "VI", 2: "VII", 3: "VIII", 4: "IX" });
+  });
+
+  it("keeps a line of prose that happens to start with the printed page number", async () => {
+    const prose = "47 small boats crossed the river that morning.";
+    const book = await parseFolios(["45", "46", "47", "48"], ["", "", prose]);
+    expect(book.pageLabels).toEqual({ 1: "45", 2: "46", 3: "47", 4: "48" });
+    expect(book.chapters.flatMap((c) => c.blocks).map((b) => b.text).join(" ")).toContain(prose);
+  });
+
+  it("fills alternating missing folios beside a repeating chapter title", async () => {
+    const book = await parseFolios(["41", "", "43", "", "45"], Array<string>(5).fill("Chapter 2"));
+    expect(book.pageLabels).toEqual({ 1: "41", 2: "42", 3: "43", 4: "44", 5: "45" });
+  });
+
+  it("reads folios framed by the footer's printed separators", async () => {
+    const book = await parseFolios(["- 47 -", "| 48 |", "-49-"]);
+    expect(book.pageLabels).toEqual({ 1: "47", 2: "48", 3: "49" });
+  });
+});
+
 describe("parsePdf layout fidelity", () => {
   let dir: string;
   beforeAll(async () => { dir = await mkdtemp(join(tmpdir(), "deepread-layout-")); });
   afterAll(async () => { await rm(dir, { recursive: true, force: true }); });
-  const parse = async (name: string, content: string, options: ParseOptions = {}) => {
+  const parse = async (name: string, content: string | string[], options: ParseOptions = {}, morePages: string[] = []) => {
+    const pages = [content, ...morePages].flat();
     const path = join(dir, `${name}.pdf`);
-    await writeFile(path, layoutPdf(content));
+    await writeFile(path, layoutPdf(pages[0]!, false, pages.slice(1)));
     const book = await parsePdf(path, options);
     return { book, blocks: book.chapters.flatMap((c) => c.blocks) };
   };
+
+  it("records separate physical page boxes for one paragraph without changing its text or id", async () => {
+    const first = "This paragraph starts at the bottom of the first printed page";
+    const next = "and continues at the top of the next printed page.";
+    const path = join(dir, "spanning.pdf");
+    await writeFile(path, layoutPdf(draw(first, 60, 50), false, [draw(next, 72, 730), ""]));
+    const { chapters, diagnostics } = await parsePdf(path);
+    expect(chapters.flatMap((chapter) => chapter.blocks)).toMatchObject([
+      { id: "c1-b1", text: `${first} ${next}`, page: 1 },
+    ]);
+    expect(diagnostics?.pages).toMatchObject([
+      { page: 1, source: "native", coverage: 1, flags: [] },
+      { page: 2, source: "native", coverage: 1, flags: [] },
+      { page: 3, source: "blank" },
+    ]);
+    const [a, b] = diagnostics.blocks["c1-b1"]!.boxes;
+    expect([a?.page, b?.page]).toEqual([1, 2]);
+    expect(a?.x0).toBeCloseTo(60 / 612);
+    expect(b?.x0).toBeCloseTo(72 / 612);
+    expect(a!.y0).toBeGreaterThan(0.90);
+    expect(b!.y1).toBeLessThan(0.10);
+    for (const box of [a!, b!]) {
+      expect(box.x0).toBeGreaterThanOrEqual(0);
+      expect(box.x1).toBeLessThanOrEqual(1);
+      expect(box.y0).toBeGreaterThanOrEqual(0);
+      expect(box.y1).toBeLessThanOrEqual(1);
+      expect(box.x1).toBeGreaterThan(box.x0);
+      expect(box.y1).toBeGreaterThan(box.y0);
+    }
+  });
+
+  it("maps cropped and rotated pages into the same top-left coordinates as Original pages", async () => {
+    const content = draw("These words extend beyond the edge of the crop and still belong to this page.", 38, 300);
+    const path = join(dir, "crop-rotation.pdf");
+    const bytes = layoutPdf(content, false, [], "/CropBox [40 100 400 500] /Rotate 90");
+    await writeFile(path, bytes);
+    const { diagnostics } = await parsePdf(path, { images: false, ocr: false });
+    const box = diagnostics.blocks["c1-b1"]!.boxes[0]!;
+    expect(box.x0).toBeGreaterThan(0.45);
+    expect(box.x1).toBeLessThan(0.55);
+    expect(box.y0).toBe(0);
+    expect(box.y1).toBe(1);
+  });
+
+  it("keeps both lines of a deferred note in its source box", async () => {
+    const { book, blocks } = await parse("deferred-note", [
+      draw("Here is enough native body text to establish the size of the main type.", 60, 700),
+      draw("More body text belongs to the same page and stays in the main paragraph.", 60, 684),
+      draw("1 A note in small print continues", 60, 100, "F1", 8),
+      draw("on a second line.", 60, 90, "F1", 8),
+    ].join("\n"));
+    const note = blocks.find((b) => b.text === "1 A note in small print continues on a second line.")!;
+    const box = book.diagnostics.blocks[note.id]!.boxes[0]!;
+    expect(box.y0).toBeLessThan((792 - 100) / 792);
+    expect(box.y1).toBeGreaterThanOrEqual((792 - 90) / 792);
+    expect(book.diagnostics.pages[0]?.coverage).toBe(1);
+  });
+
+  it("detects missing source text even when the book keeps over 97 percent of its letters", async () => {
+    const lines = Array.from({ length: 50 }, (_, i) => draw("This clearly printed line keeps enough letters in the rest of the book.", 50, 770 - i * 14));
+    const visible = "The paragraph that remains is here.";
+    const skipped = "Sideways words that the reflow parser skips.";
+    const sideways = draw(skipped, 400, 200).replace("1 0 0 1", "0 1 -1 0");
+    const path = join(dir, "coverage.pdf");
+    await writeFile(path, layoutPdf(lines.join("\n"), false, [[draw(visible, 60, 700), sideways].join("\n")]));
+    const { diagnostics, warnings } = await parsePdf(path, { ocr: false, images: false });
+    const count = (s: string) => s.replace(/[^a-z]/gi, "").length;
+    expect(diagnostics?.pages[1]?.coverage).toBeCloseTo(count(visible) / count(visible + skipped));
+    expect(diagnostics.pages[1]?.flags).toEqual(expect.arrayContaining(["orphan-text", "low-coverage"]));
+    expect(warnings.join(" ")).toMatch(/page 2.*Original pages/i);
+  });
+
+  it("counts discarded OCR words and flags weak text on a raster page", async () => {
+    const words = ["The", "recognized", "paragraph", "contains", "enough", "words", "to", "read"];
+    const confidences = [94, 95, 49, 91, 97, 94, 98, 96];
+    const tsv = ["header", ...[...words, "noise"].map((word, i) =>
+      ["5", 1, 1, 1, 1, i + 1, 30 + i * 110, 180, 100, 20, confidences[i] ?? 12, word].join("\t"))].join("\n");
+    const ocr = vi.spyOn(visuals, "ocrRunnerForOneParse").mockReturnValue(async () => tsv);
+    try {
+      const path = join(dir, "weak-scan.pdf");
+      await writeFile(path, scannedPdf());
+      const { chapters, diagnostics, warnings } = await parsePdf(path);
+      const blocks = chapters.flatMap((c) => c.blocks);
+      expect(blocks[0]?.text).toBe(words.join(" "));
+      expect(diagnostics?.pages[0]).toMatchObject({
+        source: "ocr", coverage: 1, flags: expect.arrayContaining(["ocr", "sparse", "low-confidence"]),
+        ocrMeanConfidence: confidences.reduce((sum, n) => sum + n) / words.length,
+      });
+      expect(diagnostics.blocks[blocks[0]!.id]).toMatchObject({
+        minConfidence: 49, flags: expect.arrayContaining(["ocr", "low-confidence"]), boxes: [{ page: 1 }],
+      });
+      expect(diagnostics.blocks[blocks[1]!.id]?.boxes).toEqual([{ page: 1, x0: 0, y0: 0, x1: 1, y1: 1 }]);
+      expect(warnings.join(" ")).toMatch(/page 1.*low confidence.*Original pages/i);
+      expect(warnings.join(" ")).toMatch(/1 word\b/i);
+    } finally {
+      ocr.mockRestore();
+    }
+  });
+
+  it("attributes recognized figure labels to the figure on a mixed page", async () => {
+    const tsv = "header\n5\t1\t1\t1\t1\t1\t100\t50\t90\t20\t74\tLegend";
+    const ocr = vi.spyOn(visuals, "ocrRunnerForOneParse").mockReturnValue(async () => tsv);
+    try {
+      const path = join(dir, "labeled-figure.pdf");
+      await writeFile(path, scannedPdf(true));
+      const { chapters, diagnostics } = await parsePdf(path);
+      const blocks = chapters.flatMap((c) => c.blocks);
+      expect(diagnostics?.pages[0]).toMatchObject({ source: "mixed", coverage: 1, ocrMeanConfidence: 74 });
+      const label = blocks.find((b) => b.format === "figure-text")!;
+      const evidence = diagnostics.blocks[label.id]!;
+      expect(evidence.flags).toEqual(expect.arrayContaining(["ocr", "low-confidence"]));
+      expect(evidence.minConfidence).toBe(74);
+      const box = evidence.boxes[0]!;
+      expect(box.x0).toBeCloseTo((30 + 100 / 1.5) / 612);
+      expect(box.y0).toBeCloseTo((792 - 705 + 50 / 1.5) / 792);
+      expect(diagnostics.blocks[blocks[0]!.id]?.flags).toEqual([]);
+    } finally {
+      ocr.mockRestore();
+    }
+  });
+
+  it("retains the page confidence when OCR reads too little text to use", async () => {
+    const path = join(dir, "short-ocr.pdf");
+    await writeFile(path, layoutPdf(draw("This native page has enough readable words for import to succeed.", 60, 700), false,
+      ["0 0 0 rg 100 400 200 100 re f"]));
+    const tsv = "header\n5\t1\t1\t1\t1\t1\t30\t100\t80\t20\t64\tPartial";
+    const ocr = vi.spyOn(visuals, "ocrRunnerForOneParse").mockReturnValue(async () => tsv);
+    try {
+      const { diagnostics } = await parsePdf(path);
+      expect(diagnostics.pages[1]).toMatchObject({ source: "blank", ocrMeanConfidence: 64, flags: expect.arrayContaining(["ocr-failed"]) });
+    } finally {
+      ocr.mockRestore();
+    }
+  });
+
+  it("records an OCR failure without losing the readable native page", async () => {
+    const path = join(dir, "failed-ocr.pdf");
+    await writeFile(path, layoutPdf(draw("This native page has enough readable words for import to succeed.", 60, 700), false,
+      ["0 0 0 rg 100 400 200 100 re f"]));
+    const ocr = vi.spyOn(visuals, "ocrRunnerForOneParse").mockReturnValue(async () => { throw new Error("Local OCR failed."); });
+    try {
+      const { diagnostics, warnings } = await parsePdf(path);
+      expect(diagnostics?.pages[1]).toMatchObject({ source: "blank", flags: expect.arrayContaining(["ocr-failed"]) });
+      expect(warnings.join(" ")).toMatch(/page 2.*Original pages/i);
+    } finally {
+      ocr.mockRestore();
+    }
+  });
+
+  // PDF text rise moves a glyph off its baseline without moving the following word.
+  const marked = (prefix: string, marker: string, suffix: string, y: number, rise: number) =>
+    `BT /F1 12 Tf 60 ${y} Td (${prefix}) Tj /F1 7 Tf ${rise} Ts (${marker}) Tj /F1 12 Tf 0 Ts (${suffix}) Tj ET`;
+  const native = { images: false, ocr: false };
+  it("links two raised footnote markers after dehyphenation and keeps close notes separate", async () => {
+    const { blocks } = await parse("raised-notes", [
+      draw("Readers of chapter 12 noticed an extraor-", 60, 716),
+      marked("dinary claim", "12", " and followed the evidence", 700, 3),
+      marked("through a second source", "123", " before drawing a conclusion.", 684, 6),
+      draw("12 First source with details", 60, 100, "F1", 8),
+      draw("continued on this second line.", 70, 90, "F1", 8),
+      draw("123 Second source.", 60, 80, "F1", 8),
+    ].join("\n"), native);
+    const body = blocks[0]!;
+    expect(body.text).toBe("Readers of chapter 12 noticed an extraordinary claim12 and followed the evidence through a second source123 before drawing a conclusion.");
+    const notes = blocks.filter((b) => b.format === "footnote");
+    expect(notes.map((b) => b.text)).toEqual(["12 First source with details continued on this second line.", "123 Second source."]);
+    const first = body.text.indexOf("12 and");
+    const second = body.text.indexOf("123 before");
+    expect(body.noteRefs).toEqual([{ start: first, end: first + 2, target: notes[0]!.id }, { start: second, end: second + 3, target: notes[1]!.id }]);
+  });
+
+  it.each([["*", "*", "*"], ["\x86", "\x86", "†"], ["2", "²", "2"]])("matches a raised %s to its printed footnote label", async (glyph, label, visible) => {
+    const { blocks } = await parse("symbols", [
+      marked("These words cite a source", glyph, " without interrupting the passage.", 700, 6),
+      draw(`${label} Source of the quotation.`, 60, 80, "F1", 8),
+    ].join("\n"), native);
+    const body = blocks[0]!;
+    const start = body.text.indexOf(visible);
+    expect(body.noteRefs).toEqual([{ start, end: start + visible.length, target: blocks[1]!.id }]);
+    expect(blocks[1]!.format).toBe("footnote");
+  });
+
+  it("links a superscript glyph embedded in ordinary text without treating a baseline number as a marker", async () => {
+    const { blocks } = await parse("embedded-note", [
+      draw("Chapter 2 describes the original account² and cites its source.", 60, 700),
+      draw("2. Printed source.", 60, 80, "F1", 8),
+    ].join("\n"), native);
+    const start = blocks[0]!.text.indexOf("²");
+    expect(blocks[0]!.noteRefs).toEqual([{ start, end: start + 1, target: blocks[1]!.id }]);
+  });
+
+  it.each([
+    ["1 First printed note.", "1 Second printed note."],
+    ["A source with no printed number.", "Another source with no printed number."],
+  ])("keeps the marker without linking ambiguous footnotes", async (first, second) => {
+    const { blocks } = await parse("ambiguous", [
+      marked("The account cites this passage", "1", " near the end of the discussion.", 700, 6),
+      draw(first, 60, 100, "F1", 8), draw(second, 60, 78, "F1", 8),
+    ].join("\n"), native);
+    expect(blocks[0]!.text).toContain("passage1 near");
+    expect(blocks.flatMap((b) => b.noteRefs ?? [])).toEqual([]);
+  });
+
+  it("infers a single missing footnote number without adding it to the printed note", async () => {
+    const { blocks } = await parse("missing-number", [
+      marked("The account cites this passage", "7", " near the end of the discussion.", 700, 3),
+      draw("Source of this quotation.", 60, 80, "F1", 8),
+    ].join("\n"), native);
+    expect(blocks[1]).toMatchObject({ format: "footnote", text: "Source of this quotation." });
+    expect(blocks[0]!.noteRefs?.[0]?.target).toBe(blocks[1]!.id);
+  });
+
+  it("resolves repeated footnote numbers by physical page inside a continued paragraph", async () => {
+    const { blocks } = await parse("continued-notes", [
+      marked("A source", "1", " gives the first half of the account which continues", 690, 6),
+      draw("1 Source on the first page.", 60, 80, "F1", 8),
+    ].join("\n"), native, [[
+      marked("on the next page where another source", "1", " gives the rest.", 700, 3),
+      draw("1 Source on the second page.", 60, 80, "F1", 8),
+    ].join("\n")]);
+    const body = blocks[0]!;
+    expect(body.text).toContain("continues on the next page");
+    expect(body.noteRefs?.map((ref) => blocks.find((b) => b.id === ref.target)?.text)).toEqual(["1 Source on the first page.", "1 Source on the second page."]);
+  });
+
+  it("keeps numbered footnotes in the footer area even when their numbers track the page", async () => {
+    const pages = ["First", "Second", "Third"].map((word, i) => [
+      marked(`${word} observers`, String(i + 1), " each recorded the date and place of the discovery.", 600, 6),
+      draw(`${i + 1} ${word} journal.`, 60, 74, "F1", 8),
+      draw(String(i + 1), 300, 30, "F1", 9),
+    ].join("\n"));
+    const { blocks } = await parse("margin-notes", pages[0]!, native, pages.slice(1));
+    expect(blocks.filter((b) => b.format === "footnote").map((b) => b.text)).toEqual(["1 First journal.", "2 Second journal.", "3 Third journal."]);
+    expect(blocks.flatMap((b) => b.noteRefs ?? [])).toHaveLength(3);
+    expect(blocks.some((b) => /^\d+$/.test(b.text))).toBe(false);
+  });
+
+  it("keeps equations and baseline numbers unlinked when a matching note is printed below", async () => {
+    const { blocks } = await parse("exponents", [
+      draw("Chapter 2 uses x² to discuss the height of an object in motion.", 60, 700),
+      draw("2 Sources for this page.", 60, 80, "F1", 8),
+    ].join("\n"), native);
+    expect(blocks[0]!.noteRefs).toBeUndefined();
+    expect(blocks[0]!.text).toContain("Chapter 2 uses x²");
+  });
+
+  it("does not infer an unlabelled note from a Roman folio or a centered imprint", async () => {
+    for (const footer of ["iv", "Printed in London"]) {
+      const { blocks } = await parse("imprint", [
+        marked("These words bear a reference", "3", " whose note has not survived.", 700, 3),
+        draw(footer, 270, 45, "F1", 8),
+      ].join("\n"), native);
+      expect(blocks.flatMap((b) => b.noteRefs ?? [])).toEqual([]);
+    }
+  });
+
+  it("matches a note label printed against its first word", async () => {
+    const { blocks } = await parse("tight-label", [
+      marked("The survey cites an account", "23", " written long before the journey began.", 700, 3),
+      draw("23First journal entry.", 60, 80, "F1", 8),
+    ].join("\n"), native);
+    expect(blocks[0]!.noteRefs?.[0]?.target).toBe(blocks[1]!.id);
+    expect(blocks[1]!.format).toBe("footnote");
+  });
+
+  it("matches a footnote when most of the page's text is in the note itself", async () => {
+    const { blocks } = await parse("long-note", [
+      marked("A short account", "2", " survives.", 700, 6),
+      draw("2 This much longer note describes the original source of that account in some detail.", 60, 80, "F1", 8),
+    ].join("\n"), native);
+    expect(blocks[1]!.format).toBe("footnote");
+    expect(blocks[0]!.noteRefs?.[0]?.target).toBe(blocks[1]!.id);
+  });
+
+  it("keeps the note with its reference when a new chapter starts lower on the same page", async () => {
+    const prose = "The expedition kept a detailed journal from the beginning of the journey.";
+    const { book } = await parse("chapter-boundary", [
+      draw("Chapter 1 Opening", 60, 730, "F3", 20),
+      marked("The first chapter quotes a journey", "4", " described in the old journal.", 665, 6),
+      draw("Chapter 2 The expedition", 60, 490, "F3", 20),
+      ...Array.from({ length: 7 }, (_, i) => draw(prose, 60, 448 - i * 16)),
+      draw("4 Journal of the first journey.", 60, 80, "F1", 8),
+    ].join("\n"), native, [[draw("Chapter 3 Homecoming", 60, 730, "F3", 20), draw(prose, 60, 660)].join("\n")]);
+    const chapter = book.chapters.find((c) => c.blocks.some((b) => b.text.startsWith("The first chapter")))!;
+    const source = chapter.blocks.find((b) => b.noteRefs)!;
+    expect(chapter.blocks.find((b) => b.id === source?.noteRefs?.[0]?.target)?.text).toBe("4 Journal of the first journey.");
+    expect(book.chapters.find((c) => c.title.startsWith("Chapter 2"))?.blocks.some((b) => b.format === "footnote")).toBe(false);
+  });
+
+
+  it("repairs a damaged native line while preserving healthy prose, code and style offsets", async () => {
+    const { blocks } = await parse("broken-spacing", [
+      draw("Clean native prose mentions andthe once and keeps its spelling.", 60, 740),
+      draw("????????????? ofthe", 60, 700, "F3"),
+      draw("The words thebook and hisLife have lost their spaces.", 60, 660),
+      draw("const hisBook = andthe;", 60, 610, "F2"),
+    ].join("\n"), { images: false, ocr: false, ocrLanguage: "eng" });
+    const text = blocks.map((b) => b.text).join(" ");
+    expect(text).toContain("Clean native prose mentions andthe once and keeps its spelling.");
+    expect(text).toContain("The words the book and his Life have lost their spaces.");
+    expect(blocks.find((b) => b.type === "code")?.text).toBe("const hisBook = andthe;");
+    const bold = blocks.find((b) => b.text.includes("????"));
+    const run = bold?.runs?.find((r) => r.bold);
+    expect(bold?.text.slice(run?.start, run?.end)).toBe("????????????? of the");
+  });
+
+  it("respects the configured OCR language on damaged native text", async () => {
+    vi.stubEnv("DEEPREAD_OCR_LANG", "deu");
+    try {
+      const { blocks } = await parse("german", [
+        draw("The surrounding native text has enough letters to be accepted.", 60, 740),
+        draw("????????????? ofthe", 60, 700),
+      ].join("\n"), { images: false, ocr: false });
+      expect(blocks.map((b) => b.text).join(" ")).toContain("????????????? ofthe");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("leaves untagged Latin-script books alone without evidence of English prose", async () => {
+    const { blocks } = await parse("untagged-german", [
+      draw("Das Buch beschreibt einen langen Spaziergang durch den Wald.", 60, 740),
+      draw("????????????? ofthe", 60, 700),
+    ].join("\n"), { images: false, ocr: false, ocrLanguage: "eng" });
+    expect(blocks.map((b) => b.text).join(" ")).toContain("????????????? ofthe");
+  });
+
+  it.each([0, 90])("uses aligned hidden words and repairs glued words on an accepted OCR page rotated %i degrees", async (rotation) => {
+    // At scale 2 these TSV word boxes share the baseline of the invisible PDF text.
+    const words: [number, number, string][] = [
+      [60, 26, "bo0k,"], [90, 24, "read"], [125, 27, "w0rd"],
+      [164, 45, "thebook"], [218, 40, "stays"], [270, 55, "available"],
+      [337, 34, "here"], [390, 36, "today."],
+      [440, 34, "lunivar"], [490, 34, "lunivar"], [540, 34, "lun1var"],
+    ];
+    const tsv = ["header", ...words.map(([x, w, word]) =>
+      [5, 1, 1, 1, 1, 1, 2 * x, 164, 2 * w, 20, 90, word].join("\t"))].join("\n");
+    const runner = vi.spyOn(visuals, "ocrRunnerForOneParse").mockReturnValue(async () => tsv);
+    try {
+      const path = join(dir, "hidden-words.pdf");
+      const content = [
+        rotation ? "0 1 -1 0 792 0 cm" : "",
+        "0.5 g 60 510 180 60 re f",
+        "BT /F1 12 Tf 3 Tr 1 0 0 1 60 700 Tm (book road) Tj ET",
+        "BT /F1 12 Tf 3 Tr 1 0 0 1 450 700 Tm (word) Tj ET",
+        "BT /F1 12 Tf 3 Tr 1 0 0 1 540 700 Tm (lunivar) Tj ET",
+        "BT /F1 12 Tf 3 Tr 1 0 0 1 60 300 Tm (????????????????????) Tj ET",
+      ].join("\n");
+      await writeFile(path, layoutPdf(content, false, [], `/Rotate ${rotation}`));
+      const book = await parsePdf(path, { ocrLanguage: "eng", images: false });
+      const blocks = book.chapters.flatMap((c) => c.blocks);
+      expect(book.warnings.some((w) => w.includes("Recovered text with local OCR"))).toBe(true);
+      expect(blocks.map((b) => b.text).join(" ")).toBe("book, read w0rd the book stays available here today. lunivar lunivar lunivar");
+      expect(book.diagnostics.pages[0]).toMatchObject({ source: "ocr", coverage: 1, ocrMeanConfidence: 90 });
+      const [box] = book.diagnostics.blocks[blocks[0]!.id]!.boxes;
+      expect(box?.x0).toBeCloseTo(60 / (rotation ? 792 : 612));
+      expect(box?.y0).toBeCloseTo(82 / (rotation ? 612 : 792));
+    } finally {
+      runner.mockRestore();
+    }
+  });
+
+  it("keeps the repaired figure label consistent in reflow and image metadata", async () => {
+    const tsv = "header\n5\t1\t1\t1\t1\t1\t10\t10\t60\t15\t95\thisLife";
+    const runner = vi.spyOn(visuals, "ocrRunnerForOneParse").mockReturnValue(async () => tsv);
+    try {
+      const { blocks } = await parse("figure-spacing", [
+        draw("An ordinary paragraph introduces the illustration below.", 60, 700),
+        "0.2 0.4 0.7 rg 60 610 190 70 re f",
+      ].join("\n"), { ocrLanguage: "eng" });
+      expect(blocks.find((b) => b.format === "figure-text")?.text).toBe("his Life");
+      expect(blocks.find((b) => b.image)?.image).toMatchObject({
+        ocrText: "his Life", alt: "Figure on page 1: his Life",
+      });
+    } finally {
+      runner.mockRestore();
+    }
+  });
+
+  it.each([
+    ["T", "he journey begins beside a large printed initial.", "The journey"],
+    ["A", "few travelers paused beside the road to read the map.", "A few"],
+    ["I", "have a long way to travel before the end of the day.", "I have"],
+  ])("joins the drop cap %s to a word while preserving a whole-word initial", async (initial, rest, start) => {
+    const { blocks } = await parse("initial", [
+      draw(initial, 60, 682, "F2", 36),
+      draw(rest, 86, 700), draw("and the following line has the same inset.", 86, 684),
+    ].join("\n"));
+    expect(blocks[0]?.text.startsWith(start)).toBe(true);
+    expect(blocks[0]?.runs?.[0]).toMatchObject({ start: 0, end: 1, fontFamily: "monospace" });
+  });
+
+  it("uses words elsewhere in the book to join an ambiguous spaced initial", async () => {
+    const { blocks } = await parse("ambiguous-initial", [
+      draw("A", 60, 682, "F2", 36), draw("fter dawn the journey could begin.", 86, 700),
+      draw("After a few hours we stopped to rest beside the road.", 60, 604),
+    ].join("\n"));
+    expect(blocks[0]?.text).toBe("After dawn the journey could begin.");
+  });
+
+  it("excludes rotated margin labels on both sides from prose and the coverage warning", async () => {
+    const prose = "The only horizontal passage on this page stays in the book.";
+    const { blocks, book } = await parse("side-labels", [
+      draw(prose, 60, 600),
+      "BT /F1 12 Tf 0 1 -1 0 25 400 Tm (The left edge has a printed label) Tj ET",
+      "BT /F1 12 Tf 0 -1 1 0 586 690 Tm (Another label runs down the right side) Tj ET",
+    ].join("\n"));
+    expect(blocks.map((b) => b.text)).toEqual([prose]);
+    expect(book.warnings.join(" ")).not.toContain("Text coverage check");
+  });
+
+  it("uses the displayed page orientation for side labels, body order, and figure layout", async () => {
+    const path = join(dir, "sideways-page.pdf");
+    const prose = "The horizontal passage begins beside the printed figure";
+    await writeFile(path, layoutPdf([
+      "0.2 0.4 0.7 rg 80 40 120 100 re f 0 0 0 rg",
+      `BT /F1 12 Tf 0 1 -1 0 100 168 Tm (${prose}) Tj ET`,
+      "BT /F1 12 Tf 0 1 -1 0 116 168 Tm (and continues on the next line.) Tj ET",
+      draw("This vertical label is long enough to fool the text layer check.", 60, 24),
+    ].join("\n"), false, [], "/Rotate 90"));
+    const book = await parsePdf(path, { ocr: false });
+    const blocks = book.chapters.flatMap((c) => c.blocks);
+    expect(blocks.map((b) => b.text)).toEqual(["", prose + " and continues on the next line."]);
+    expect(blocks[0]?.image?.layout).toBe("float-left");
+    expect(book.diagnostics.blocks[blocks[0]!.id]!.boxes).toEqual([
+      { page: 1, x0: 40 / 792, y0: 80 / 612, x1: 140 / 792, y1: 200 / 612 },
+    ]);
+  });
+
+  it("rescues unclaimed lines once on their printed page, in order, and counts them", async () => {
+    const prose = "This paragraph has enough words to be read as native text.";
+    const { blocks, book } = await parse("orphan-lines", [
+      [draw(prose, 60, 650), draw("Q", 60, 80, "F1", 36)].join("\n"),
+      "",
+      [draw(prose, 60, 650), draw("Z", 60, 80, "F1", 36)].join("\n"),
+      draw("Zebras begin the next complete paragraph in their own right.", 60, 700),
+    ], { images: false, ocr: false });
+    expect(blocks.map((b) => [b.page, b.type, b.text])).toEqual([
+      [1, "paragraph", prose], [1, "paragraph", "Q"],
+      [3, "paragraph", prose], [3, "paragraph", "Z"],
+      [4, "paragraph", "Zebras begin the next complete paragraph in their own right."],
+    ]);
+    expect(book.warnings.join(" ")).toMatch(/2 unclaimed (?:text )?lines/i);
+    for (const orphan of [blocks[1]!, blocks[3]!]) {
+      expect(book.diagnostics.blocks[orphan.id]).toMatchObject({ boxes: [{ page: orphan.page }], flags: ["orphan-text"] });
+    }
+  });
+
+  it("claims an initial once when its opening word continues on the next page", async () => {
+    const { blocks, book } = await parse("carried-initial", [
+      [draw("The previous paragraph ends before the detached initial.", 60, 700), draw("T", 60, 80, "F3", 36)].join("\n"),
+      draw("he next paragraph begins here with a printed capital.", 60, 700),
+    ]);
+    const next = blocks.find((b) => b.page === 2);
+    expect(next?.text).toBe("The next paragraph begins here with a printed capital.");
+    expect(next?.runs?.[0]).toMatchObject({ start: 0, end: 1, bold: true });
+    expect(book.diagnostics.blocks[next!.id]!.boxes.map((b) => b.page)).toEqual([1, 2]);
+    expect(book.diagnostics.pages.map((p) => p.coverage)).toEqual([1, 1]);
+    expect(blocks).toHaveLength(2);
+    expect(book.warnings.join(" ")).not.toContain("unclaimed");
+  });
+
+  it.each([
+    { name: "left", x: 50, width: 120, textX: 200, y: 600, layout: "float-left" },
+    { name: "right", x: 420, width: 120, textX: 50, y: 600, layout: "float-right" },
+    { name: "above", x: 50, width: 120, textX: 200, y: 710, layout: "full" },
+    { name: "wide", x: 30, width: 370, textX: 405, y: 600, layout: "full" },
+  ])("sets the figure layout from adjacent body text ($name)", async ({ name, x, width, textX, y, layout }) => {
+    const { blocks } = await parse(name, [
+      `0.2 0.4 0.7 rg ${x} 540 ${width} 100 re f 0 0 0 rg`,
+      draw("The body text begins here", textX, y), draw("and continues beside it.", textX, y - 16),
+    ].join("\n"), { ocr: false });
+    expect(blocks.find((b) => b.type === "image")?.image?.layout).toBe(layout);
+    if (layout !== "full") {
+      expect(blocks.map((b) => b.type)).toEqual(["image", "paragraph"]);
+      expect(blocks[1]?.text).toBe("The body text begins here and continues beside it.");
+    }
+  });
+
+  it("uses the side with more body lines and keeps balanced or caption-only figures full", async () => {
+    const left = draw("Some prose on the left.", 60, 600);
+    const right = draw("Some prose on the right.", 340, 624);
+    const pages = [
+      [left, right, draw("More prose on the right.", 340, 608)],
+      [left, right],
+      [draw("Figure 1. The caption beside the illustration.", 340, 624)],
+    ].map((lines) => [draw("A complete paragraph above the illustration on this page.", 60, 740),
+      "0.2 0.4 0.7 rg 210 520 100 120 re f 0 0 0 rg", ...lines].join("\n"));
+    const { blocks } = await parse("side-evidence", pages, { ocr: false });
+    expect(blocks.filter((b) => b.image).map((b) => b.image?.layout)).toEqual(["float-left", "full", "full"]);
+  });
 
   it("keeps every unpunctuated list item separate and attaches hanging continuation lines", async () => {
     const { blocks } = await parse("lists", [
@@ -284,6 +871,13 @@ function scannedPdf(illustrated = false, mixedNativeLabel = false): Buffer {
     "The original page remains available to check the text.",
     "Every paragraph should remain searchable and selectable.",
   ].forEach((text, i) => context.fillText(text, 45, 90 + i * 75));
+  if (!illustrated) {
+    context.save();
+    context.translate(28, 420);
+    context.rotate(-Math.PI / 2);
+    context.fillText("MARGIN EDITION", 0, 0);
+    context.restore();
+  }
   const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
   const rgb = Buffer.alloc(canvas.width * canvas.height * 3);
   for (let p = 0, i = 0; p < pixels.length; p += 4) {
@@ -366,6 +960,7 @@ it.skipIf(!hasTesseract)("recovers actual scanned image text with local OCR and 
     const text = blocks.filter((b) => b.type !== "image").map((b) => b.text).join(" ");
     expect(text).toContain("The scanned page has readable words inside an image.");
     expect(text).toContain("Every paragraph should remain searchable and selectable.");
+    expect(text).not.toMatch(/MARGIN|EDITION/i);
     expect(blocks.at(-1)).toMatchObject({ type: "image", text: "", image: { alt: "Original scanned page 1" } });
     expect(book.warnings.some((w) => w.includes("Recovered text with local OCR"))).toBe(true);
     expect(book.warnings.some((w) => w.includes("content is missing"))).toBe(false);
@@ -388,6 +983,7 @@ it.skipIf(!hasTesseract)("recovers visible text when the PDF font character map 
     await writeFile(path, layoutPdf(content, true));
     const book = await parsePdf(path, { pageTimeoutMs: 20_000 });
     const text = book.chapters.flatMap((c) => c.blocks).map((b) => b.text).join(" ");
+    expect(book.diagnostics.pages[0]).toMatchObject({ source: "ocr", flags: expect.arrayContaining(["garbled-native"]) });
     expect(text).toContain("This visible paragraph uses a broken character map.");
     expect(text).toContain("Local recognition recovers the words from the page.");
     expect(book.warnings.some((w) => w.includes("Recovered text with local OCR"))).toBe(true);

@@ -19,6 +19,16 @@ describe("notebookSource", () => {
     expect(notebookSource(highlight, chapter)).toEqual({ chapterId: "c2", blockId: "c2-b1", offset: 11, matchLength: 4 });
   });
 
+  it("locates a quote across hidden running matter and skips hidden anchors", () => {
+    const reviewed: Chapter = { ...chapter, blocks: [
+      chapter.blocks[0]!,
+      { id: "running-head", type: "paragraph", text: "Running head", page: 3, hidden: true },
+      { id: "body", type: "paragraph", text: "Next page.", page: 3 },
+    ] };
+    expect(notebookSource({ ...highlight, quote: "Then quiet.\nNext page.", offset: 23 }, reviewed)).toMatchObject({ blockId: "c2-b1", offset: 23 });
+    expect(notebookSource({ ...highlight, blockId: "running-head", quote: "Running", offset: 0 }, reviewed)).toBeNull();
+  });
+
   it("should refuse stale offsets and missing anchors", () => {
     expect(notebookSource({ ...highlight, offset: 5 }, chapter)).toBeNull();
     expect(notebookSource({ ...highlight, blockId: "missing" }, chapter)).toBeNull();

@@ -31,6 +31,8 @@ const book: ParsedBook = {
         { id: "c1-b2", type: "paragraph", text: "The Nellie swung to her anchor. The sea-reach of the Thames.", page: 1 },
         { id: "c1-b3", type: "paragraph", text: "The flood had made, the wind was nearly calm—and being bound down the river, we waited.", page: 2 },
         { id: "c1-b4", type: "paragraph", text: 'He said: "... " and was silent.', page: 2 },
+        { id: "c1-b5", type: "paragraph", text: "The river12 ran past 3 towns.", page: 2, noteRefs: [{ start: 9, end: 11, target: "c1-b6" }] },
+        { id: "c1-b6", type: "paragraph", format: "footnote", text: "12 From the log.", page: 2 },
       ],
     },
     // Enough sentences of their own to run past what one reader may have made at once.
@@ -168,6 +170,12 @@ describe("the natural voice from the server", () => {
     ];
     for (const text of sent) expect((await speak(id, { text, speed: 1 })).status).toBe(200);
     expect(asked.map((one) => one.text)).toEqual(sent);
+  });
+
+  it("accepts speech with linked footnote digits omitted and still checks ordinary numbers", async () => {
+    const id = await addBook();
+    expect((await speak(id, { text: "The river ran past 3 towns.", speed: 1 })).status).toBe(200);
+    expect((await speak(id, { text: "The river ran past towns.", speed: 1 })).status).toBe(422);
   });
 
   it("should make only so many new sentences for one reader at a time, and still send the ones already made", async () => {

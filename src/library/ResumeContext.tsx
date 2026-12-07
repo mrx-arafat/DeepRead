@@ -82,7 +82,7 @@ export function ResumeContext({ book, onClose }: Props): ReactElement {
       )}
       {context?.highlight && content?.chapter && (
         <section className="resume-highlight" aria-label="Your highlight">
-          <h3>Your highlight <span className="resume-source">on page {context.highlight.page}</span></h3>
+          <h3>Your highlight {book.sourceFormat !== "epub" && <span className="resume-source">on page {context.highlight.page}</span>}</h3>
           <blockquote>{context.highlight.quote}</blockquote>
           <Link
             href={`/book/${book.id}/${content.chapter.id}`}

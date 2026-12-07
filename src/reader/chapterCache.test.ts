@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Chapter } from "../../shared/types.ts";
 import { api } from "../api.ts";
-import { ChapterCache, cachedChapter, chapterKey, loadChapter } from "./chapterCache.ts";
+import { ChapterCache, cachedChapter, chapterKey, forgetBookChapters, loadChapter } from "./chapterCache.ts";
 
 vi.mock("../api.ts", () => ({ api: { getChapter: vi.fn() } }));
 
@@ -72,6 +72,20 @@ describe("loadChapter", () => {
     expect(cachedChapter("book", "shared")).toBe(answer);
     expect(await loadChapter("book", "shared")).toBe(answer);
     expect(getChapter).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops old chapters and late prefetches when reviewed text becomes available", async () => {
+    const old = chapter("one", "Before review");
+    getChapter.mockResolvedValueOnce(old);
+    await loadChapter("reviewed", "one");
+    let settle!: (value: Chapter) => void;
+    getChapter.mockReturnValueOnce(new Promise(resolve => { settle = resolve; }));
+    const late = loadChapter("reviewed", "two");
+    forgetBookChapters("reviewed");
+    settle(old);
+    await late;
+    expect(cachedChapter("reviewed", "one")).toBeUndefined();
+    expect(cachedChapter("reviewed", "two")).toBeUndefined();
   });
 
   it("should give the request up when the last reader stops waiting, and ask again on the next read", async () => {

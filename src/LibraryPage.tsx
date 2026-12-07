@@ -1,3 +1,4 @@
+import { reviewPending } from "../shared/pdf-review.ts";
 import { ArrowRight, Bookmark, FileUp, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Link, useLocation } from "wouter";
@@ -129,6 +130,30 @@ export function LibraryPage() {
     };
   }, [attempt, reader]);
 
+  const reviewing = books?.some(book => reviewPending(book.review)) ?? false;
+  useEffect(() => {
+    if (!reviewing) return;
+    let current = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      try {
+        const pending = readShelf(reader).books?.filter(book => reviewPending(book.review)) ?? [];
+        const found = new Map((await api.listBooks()).map(book => [book.id, book]));
+        if (!current) return;
+        for (const before of pending) {
+          const latest = readShelf(reader).books?.find(book => book.id === before.id);
+          if (latest?.addedAt !== before.addedAt || !reviewPending(latest.review)) continue;
+          const book = found.get(before.id);
+          if (book) patchBook(reader, book.id, { review: book.review, wordCount: book.wordCount });
+          else dropBook(reader, before.id);
+        }
+      } catch { /* A temporary connection failure is retried on the next poll. */ }
+      if (current) timer = setTimeout(() => void refresh(), 2500);
+    }
+    timer = setTimeout(() => void refresh(), 2500);
+    return () => { current = false; clearTimeout(timer); };
+  }, [reviewing, reader]);
+
   const shelfShown = books !== null;
   useEffect(() => {
     if (!shelfShown) return;
@@ -163,7 +188,7 @@ export function LibraryPage() {
       return;
     }
     if (files.length !== 1) {
-      setError("Add one PDF at a time. No files were added; drop one PDF to try again.");
+      setError("Drop one PDF or EPUB at a time.");
       return;
     }
     void add(files[0]);
@@ -379,14 +404,14 @@ export function LibraryPage() {
           {empty && (
             <div className="library-intro">
               <p>Read a book in English. Tap any word, select any passage, and get it explained right there.</p>
-              <p>Meanings in {LANGUAGES[lang]} and simple English. Works with PDFs whose text you can select, not scans.</p>
+              <p>Meanings in {LANGUAGES[lang]} and simple English. Read a PDF or a DRM-free, reflowable EPUB.</p>
             </div>
           )}
           <div className="drop" data-dragging={dragging || undefined}>
             <input
               ref={input}
               type="file"
-              accept="application/pdf,.pdf"
+              accept="application/pdf,.pdf,application/epub+zip,.epub"
               className="visually-hidden"
               tabIndex={-1}
               aria-hidden
@@ -423,7 +448,7 @@ export function LibraryPage() {
                     ref={addButton}
                     type="button"
                     className="button"
-                    title="Add a PDF book"
+                    title="Add a PDF or EPUB book"
                     aria-disabled={adding || undefined}
                     onClick={() => {
                       if (!adding) input.current?.click();
@@ -432,7 +457,7 @@ export function LibraryPage() {
                     <FileUp size={18} aria-hidden /> Add a book
                   </button>
                   <span className="drop-hint">
-                    {dragging ? "Drop one PDF to add it" : empty ? "or drop one PDF here" : "or drop one PDF anywhere"}
+                    {dragging ? "Drop one PDF or EPUB to add it" : empty ? "or drop one PDF or EPUB here" : "or drop one PDF or EPUB anywhere"}
                   </span>
                 </div>
               )}
@@ -489,7 +514,7 @@ export function LibraryPage() {
                     <div className="up-next-cover" aria-hidden><Cover book={upNext} /></div>
                     <div><h4><BookTitle title={upNext.title} /></h4>{upNext.author && <p>{upNext.author}</p>}</div>
                   </div>
-                  <Link className="up-next-link" href={`/book/${upNext.id}`} aria-label={`Open ${upNext.title}`} onClick={() => startOpening(upNext.id, upNext.progress?.chapterId ?? upNext.openingChapterId)}>Open book <ArrowRight size={18} aria-hidden /></Link>
+                  <Link className="up-next-link" href={`/book/${upNext.id}`} aria-label={`Open ${upNext.title}`} onClick={() => startOpening(upNext.id, reviewPending(upNext.review) ? undefined : upNext.progress?.chapterId ?? upNext.openingChapterId)}>Open book <ArrowRight size={18} aria-hidden /></Link>
                 </section>
               )}
             </div>

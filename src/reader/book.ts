@@ -69,10 +69,16 @@ export function previousInFlow(chapters: ChapterSummary[], chapterId: string): C
   return kindOf(previous) === "front" && kindOf(current) !== "front" ? undefined : previous;
 }
 
+/** The visible first heading that duplicates the chapter title, and is therefore rendered as that title. */
+export function repeatedChapterTitle(chapter: Chapter): Block | undefined {
+  const first = chapter.blocks.find((block) => block.hidden !== true);
+  return first?.type === "heading" && normalize(first.text) === normalize(chapter.title) ? first : undefined;
+}
+
 /** The blocks a chapter shows. Its title is already the section heading, so a first block repeating it is dropped. */
 export function readableBlocks(chapter: Chapter): Block[] {
-  const [first, ...rest] = chapter.blocks;
-  return first?.type === "heading" && normalize(first.text) === normalize(chapter.title) ? rest : chapter.blocks;
+  const repeated = repeatedChapterTitle(chapter);
+  return chapter.blocks.filter((block) => block.hidden !== true && block !== repeated);
 }
 
 /**

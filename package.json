@@ -16,6 +16,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "e2e:run": "node scripts/e2e-runner.mjs",
+    "quality": "node scripts/quality-eval.mjs",
     "verify:code": "pnpm test -- --reporter=dot && pnpm typecheck && pnpm build"
   },
   "dependencies": {
@@ -33,8 +34,10 @@
     "pdfjs-dist": "6.3.289",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
+    "sax": "1.6.1",
     "vite": "^8.3.1",
-    "wouter": "^3.13.0"
+    "wouter": "^3.13.0",
+    "yauzl": "3.4.0"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

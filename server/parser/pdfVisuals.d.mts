@@ -1,9 +1,12 @@
+import type { Evidence, OcrCounts, OcrStats } from "./diagnostics.ts";
+
 export interface CompactOcrItem {
   s: string;
   x: number;
   y: number;
   w: number;
   size: number;
+  confidence?: number;
 }
 export interface FigureRegion {
   bounds: number[];
@@ -19,6 +22,7 @@ export interface PdfFigure {
   y: number;
   width: number;
   height: number;
+  labelEvidence?: Evidence;
   image: {
     src: string;
     width: number;
@@ -55,18 +59,21 @@ export function detectFigureRegions(
 ): FigureRegion[];
 export function ocrTsvItems(
   tsv: string,
-  viewport: { convertToPdfPoint(x: number, y: number): number[] },
+  viewport: { width?: number; rotation?: number; convertToPdfPoint(x: number, y: number): number[] },
+  counts?: OcrCounts,
 ): CompactOcrItem[];
 export function runLocalOcr(png: Buffer, options?: OcrOptions): Promise<string>;
-export function extractPageVisuals(
-  page: import("pdfjs-dist").PDFPageProxy,
-  options?: VisualOptions,
-): Promise<{
+type VisualResult = {
   figures: PdfFigure[];
   ocrItems: CompactOcrItem[];
   warnings: string[];
   ocrUsed: boolean;
-}>;
+  ocrStats?: OcrStats;
+};
+export function extractPageVisuals(
+  page: import("pdfjs-dist").PDFPageProxy,
+  options?: VisualOptions,
+): Promise<VisualResult>;
 export function drawPageVisuals(
   page: import("pdfjs-dist").PDFPageProxy,
   options?: VisualOptions,
@@ -75,12 +82,7 @@ export function drawPageVisuals(
   pixels: number;
   labelOcr: boolean;
   ocrUsed: boolean;
-  done: Promise<{
-    figures: PdfFigure[];
-    ocrItems: CompactOcrItem[];
-    warnings: string[];
-    ocrUsed: boolean;
-  }>;
+  done: Promise<VisualResult>;
 }>;
 export type OcrRunner =((png: Buffer, options: OcrOptions) => Promise<string>) & { unavailable?: Error | null };
 export function ocrRunnerForOneParse(

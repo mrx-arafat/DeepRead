@@ -1,4 +1,4 @@
-// The longest title the edit form accepts, and what a file system accepts for one name (255 bytes, ".pdf" included).
+// The longest title the edit form accepts, and what a file system accepts for one name (255 bytes, extension included).
 const MAX_CHARS = 200;
 const MAX_BYTES = 240;
 
@@ -10,7 +10,7 @@ const MAX_BYTES = 240;
 export function titleFromFileName(fileName: string): string {
   let name = (fileName.split(/[\\/]/).pop() ?? "")
     .normalize("NFC")
-    .replace(/\.pdf$/i, "")
+    .replace(/\.(?:pdf|epub)$/i, "")
     .replace(/\p{Cc}/gu, "")
     .replace(/_+/g, " ");
   // "problems-of-philosophy" has hyphens instead of spaces; "Russell - Problems" uses its hyphen as punctuation.

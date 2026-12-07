@@ -20,7 +20,7 @@ describe("handoffLink", () => {
     expect(link.label).toBe("ChatGPT");
     expect(link.prompt).toContain('I am reading "The Problems of Philosophy" by Bertrand Russell, chapter "Chapter I. Appearance and Reality", in English. My first language is Bangla.');
     expect(link.prompt).toContain('"""\nThe paragraph before.\n\nTo the eye it is oblong, brown and shiny. >>The colour depends on the light.<< Nothing more.\n"""');
-    expect(link.prompt).toContain("5. The hard words in the selected part, each with a simple meaning and the Bangla word in Bangla script.");
+    expect(link.prompt).toContain("5. Hard words: the hard words in the selected part, each with a simple meaning and the Bangla word in Bangla script.");
     expect(link.href).toBe(`https://chatgpt.com/?q=${encodeURIComponent(link.prompt)}`);
     expect(handoffLink("google", passage).href).toBe(`https://www.google.com/search?udm=50&q=${encodeURIComponent(link.prompt)}`);
     expect(handoffLink("copy", passage)).toMatchObject({ label: "Copy prompt", href: null, prompt: link.prompt });

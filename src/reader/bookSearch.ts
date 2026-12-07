@@ -35,6 +35,7 @@ export function searchChapter(chapter: Chapter, query: string, limit = MAX_SEARC
   const pattern = new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu");
   const results: BookSearchResult[] = [];
   for (const block of chapter.blocks) {
+    if (block.hidden) continue;
     pattern.lastIndex = 0;
     for (const match of block.text.matchAll(pattern)) {
       results.push({
