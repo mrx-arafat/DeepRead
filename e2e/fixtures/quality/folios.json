@@ -1,0 +1,50 @@
+{
+  "pdf": "folios.pdf",
+  "pages": [
+    {
+      "page": 1,
+      "body": [
+        "These field notes follow the river through a changing season.",
+        "Before setting out we packed a compass and a blank ledger."
+      ],
+      "notContent": ["Estuary field journal", "i"],
+      "label": "i"
+    },
+    {
+      "page": 2,
+      "body": [
+        "Each entry gives the place where a sample was collected.",
+        "We used the same names as the boat crews along the banks."
+      ],
+      "notContent": ["Estuary field journal", "ii"],
+      "label": "ii"
+    },
+    {
+      "page": 3,
+      "body": [
+        "Low water exposed a ridge of clay at the southern landing.",
+        "A line of tiny shells marked the highest reach of the tide."
+      ],
+      "notContent": ["Estuary field journal", "1"],
+      "label": "1"
+    },
+    {
+      "page": 4,
+      "body": [
+        "Rain fell on the hills throughout the following morning.",
+        "By noon the first branches had floated past our camp."
+      ],
+      "notContent": ["Estuary field journal", "2"],
+      "label": "2"
+    },
+    {
+      "page": 5,
+      "body": [
+        "We returned to the ridge when the western sky cleared.",
+        "The new bank of silt was already dotted with bird tracks."
+      ],
+      "notContent": ["Estuary field journal", "3"],
+      "label": "3"
+    }
+  ]
+}

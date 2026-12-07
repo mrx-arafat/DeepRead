@@ -45,6 +45,14 @@ Keep these Pages instances separate from the Scroll areas because saved progress
 
 The test book `fixtures/problems-of-philosophy.pdf` is Bertrand Russell's *The Problems of Philosophy*, from Project Gutenberg, in the public domain.
 
+## PDF import quality
+
+Run `pnpm quality` for a baseline. Run `pnpm quality --compare` after a parser change. Both use the public parser directly and save a timestamped JSON report under `e2e/quality-results/`. A comparison checks each unchanged fixture against the latest report. More character errors, leaks, missing phrases or wrong links, or lower label accuracy, link precision or recall, cause a nonzero exit. Parser failures also cause a nonzero exit. Timing is informational.
+
+The JSON files in `fixtures/quality/` give the expected text in order on every physical page. The Gutenberg transcript uses the selectable text in the existing 53-page PDF, grouped by printed line independently of the DeepRead parser. It joins wrapped hyphenated words and omits the empty-column dots beside two contents entries. The other fixtures are original to DeepRead. Run `node scripts/quality-fixtures.mjs` to regenerate their PDFs from the checked-in text. They cover columns, raised footnote markers, running heads, Roman and Arabic folios, a raster scan and a scan with incorrect invisible text. The raster-only fixture is skipped when Tesseract is absent.
+
+CER sums page-level Levenshtein edits and divides by reference characters. Both sides join text fragments with a space and include printed footnotes after the body. Strict CER uses the original code points. Normalized CER applies NFC and collapses whitespace. A unique opening phrase can identify a page break inside a reflowed paragraph. The report lists missing phrases and leaked running matter by page. A correct footnote link needs the printed marker, a valid UTF-16 range and the matching note on that page. Unavailable labels or links and rates with no denominator display as `n/a`.
+
 ## Headless Playwright checks
 
 For the supported reader journeys, use the isolated runner instead of starting servers and uploading the fixture by hand:

@@ -16,6 +16,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "e2e:run": "node scripts/e2e-runner.mjs",
+    "quality": "node scripts/quality-eval.mjs",
     "verify:code": "pnpm test -- --reporter=dot && pnpm typecheck && pnpm build"
   },
   "dependencies": {

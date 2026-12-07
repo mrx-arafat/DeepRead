@@ -12,3 +12,4 @@ data/
 .playwright-cli/
 test-results/
 .perf-traces/
+/e2e/quality-results/
