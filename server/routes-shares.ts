@@ -81,13 +81,13 @@ export function sharesRoutes(accounts: Accounts): Hono<AppEnv> {
       const book = share.ownerId === owner ? books.get(share.bookId) : undefined;
       const profile = people.get(share.recipientId);
       if (!book || !profile) continue;
-      const entry = given.get(share.bookId) ?? { bookId: book.id, title: book.title, author: book.author, hasCover: book.hasCover, with: [] };
+      const entry = given.get(share.bookId) ?? { bookId: book.id, title: book.title, author: book.author, hasCover: book.hasCover, ...(book.coverAt === undefined ? {} : { coverAt: book.coverAt }), with: [] };
       entry.with.push({ profile, sharedAt: share.sharedAt });
       given.set(share.bookId, entry);
     }
     const received = (await c.var.library.list()).flatMap((book) =>
       book.sharedBy
-        ? [{ bookId: book.id, title: book.title, author: book.author, hasCover: book.hasCover, from: book.sharedBy, sharedAt: book.addedAt }]
+        ? [{ bookId: book.id, title: book.title, author: book.author, hasCover: book.hasCover, ...(book.coverAt === undefined ? {} : { coverAt: book.coverAt }), from: book.sharedBy, sharedAt: book.addedAt }]
         : [],
     );
     const overview: SharingOverview = { given: [...given.values()].sort((a, b) => a.title.localeCompare(b.title)), received };

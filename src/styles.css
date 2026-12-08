@@ -4068,6 +4068,14 @@ h5[data-block] {
     gap: 0;
   }
 
+  /* Pinned in pixels, not rem: 44px is all a touch target needs, and at a large text size four buttons that grew with
+     the font (66px at 150%) left the book's title about 80px of the row. */
+  .topbar > .icon-button,
+  .topbar-tools > .icon-button {
+    width: 44px;
+    height: 44px;
+  }
+
   .topbar:has(.topbar-actions:popover-open) .topbar-more {
     background: var(--wash);
     color: var(--ink);

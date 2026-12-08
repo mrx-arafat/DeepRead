@@ -108,7 +108,7 @@ export function SharingPage() {
                 {overview.given.map((book) => (
                   <li key={book.bookId} className="sharing-row">
                     <span className="sharing-cover">
-                      <Cover book={{ id: book.bookId, title: book.title, author: book.author, hasCover: book.hasCover }} />
+                      <Cover book={{ id: book.bookId, title: book.title, author: book.author, hasCover: book.hasCover, coverAt: book.coverAt }} />
                     </span>
                     <div className="sharing-body">
                       <h3 className="sharing-title">{book.title}</h3>
@@ -156,7 +156,7 @@ export function SharingPage() {
                 {overview.received.map((book) => (
                   <li key={book.bookId} className="sharing-row">
                     <Link href={`/book/${book.bookId}`} className="sharing-cover" aria-label={`Read ${book.title}`}>
-                      <Cover book={{ id: book.bookId, title: book.title, author: book.author, hasCover: book.hasCover }} />
+                      <Cover book={{ id: book.bookId, title: book.title, author: book.author, hasCover: book.hasCover, coverAt: book.coverAt }} />
                     </Link>
                     <div className="sharing-body">
                       <h3 className="sharing-title">{book.title}</h3>

@@ -982,6 +982,26 @@ describe("DeepRead with profiles", () => {
       expect((await call("DELETE", `/api/admin/shares/${mina.id}/${hers}/${admin}`, adminCookie)).status).toBe(404);
     });
 
+    it("should tell the owner and the reader when the owner's cover changed, so neither keeps the old one for a day", async () => {
+      const adminCookie = await signIn(admin, PASSKEY);
+      const mina = await addProfile(adminCookie, "Mina", "246810");
+      const minaCookie = await signIn(mina.id, "246810");
+      const bookId = await upload(adminCookie, "No Longer Human");
+      await share(adminCookie, bookId, mina.id);
+      const before = await json<SharingOverview>(call("GET", "/api/shares", adminCookie));
+      expect(before.given[0]).not.toHaveProperty("coverAt");
+
+      const form = new FormData();
+      form.set("file", new File([await png(600, 900)], "cover.png", { type: "image/png" }));
+      expect((await call("PUT", `/api/books/${bookId}/cover`, adminCookie, form)).status).toBe(200);
+
+      const given = (await json<SharingOverview>(call("GET", "/api/shares", adminCookie))).given[0];
+      const received = (await json<SharingOverview>(call("GET", "/api/shares", minaCookie))).received[0];
+      expect(given?.coverAt).toEqual(expect.any(String));
+      expect(received?.coverAt).toBe(given?.coverAt);
+      expect([given?.hasCover, received?.hasCover]).toEqual([true, true]);
+    });
+
     describe("pinning", () => {
       const pin = (cookie: string, id: string) => call("PUT", `/api/books/${id}/pin`, cookie);
       const unpin = (cookie: string, id: string) => call("DELETE", `/api/books/${id}/pin`, cookie);

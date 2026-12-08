@@ -435,7 +435,7 @@ export type SharingOverview = {
 };
 
 /** Enough of a book to show its cover and name it. */
-type SharedBookInfo = { bookId: string; title: string; author: string | null; hasCover: boolean };
+type SharedBookInfo = { bookId: string; title: string; author: string | null; hasCover: boolean; coverAt?: string };
 
 /** One share as the admin dashboard lists it. */
 export type AdminShare = { owner: PublicProfile; recipient: PublicProfile; bookId: string; title: string; sharedAt: string };
