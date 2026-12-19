@@ -2496,6 +2496,39 @@ li:not(.toc-matter) + .toc-matter {
   .notebook__entries { padding-inline: 0 0.25rem; }
   .notebook__kinds { gap: 0.25rem; }
   .notebook__kinds button { min-height: 2.75rem; padding-inline: 0.5rem; }
+
+  /* The list is the point of the page, and search, status and filters held the top half of a phone screen with the
+     entries scrolling in what was left. The whole list view scrolls as one instead: the controls go up out of the way,
+     and the title bar with Close stays. The chapter headings give up sticking, or they would sit under that bar. */
+  .notebook[data-view="list"] {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .notebook[data-view="list"] .notebook__head {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    flex: none;
+    background: var(--paper);
+  }
+
+  .notebook[data-view="list"] .notebook__panes {
+    display: block;
+    flex: none;
+  }
+
+  .notebook[data-view="list"] .notebook__list {
+    overflow: visible;
+  }
+
+  .notebook[data-view="list"] .notebook__group-title {
+    position: static;
+  }
+
+  .notebook__list-head .link-button {
+    min-width: 2.75rem;
+  }
 }
 
 @media (max-width: 30rem) {
