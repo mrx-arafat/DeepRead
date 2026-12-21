@@ -44,6 +44,7 @@ function fakeOpenRouter(ready: boolean): OpenRouter {
       baseUrlSource: null,
     }),
     admit() {},
+    flush: async () => {},
     balance: async () => null,
     available: async () => ready,
     save: async () => {

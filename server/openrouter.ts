@@ -65,6 +65,8 @@ export type OpenRouter = Llm & {
   test(): Promise<OpenRouterTest>;
   /** Counts a request by `reader` against their day, or throws LlmError once they have used all of it. */
   admit(reader: string): void;
+  /** Resolves once every request counted so far is saved to the data folder. The server waits for it as it stops, and tests before they remove the folder. */
+  flush(): Promise<void>;
   /** What the key has spent and may spend, kept for a minute; null with no key, for any service but OpenRouter, or when OpenRouter cannot say. */
   balance(): Promise<{ used: number; limit: number | null } | null>;
 };
@@ -670,6 +672,8 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter {
     models: () => listModels(resolved()),
     test,
     admit,
+    // The writes run one after another and never fail, so the last one queued is done when every earlier one is.
+    flush: () => writing,
     balance,
   };
 }

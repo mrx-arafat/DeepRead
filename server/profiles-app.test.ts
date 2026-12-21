@@ -97,7 +97,10 @@ describe("DeepRead with profiles", () => {
   let admin: string;
   // Every DeepRead started on this data folder: signing in saves the locks without waiting, so each is flushed before the folder goes.
   const started: Profiles[] = [];
-  const flushed = (): Promise<unknown> => Promise.all(started.map((profiles) => profiles.flush()));
+  // Counting a request saves the day's count in the background as well, so each API model is flushed with them.
+  const counting: OpenRouter[] = [];
+  const flushed = (): Promise<unknown> =>
+    Promise.all([...started.map((profiles) => profiles.flush()), ...counting.map((openrouter) => openrouter.flush())]);
 
   /** DeepRead starting (again) on the same data folder: profiles.json, the books and the session secret carry over. */
   async function start({
@@ -108,6 +111,7 @@ describe("DeepRead with profiles", () => {
   }: { limit?: number | null; parsePdf?: ParsePdf; ai?: { llm: Ai; openrouter?: OpenRouter }; store?: ObjectStore } = {}): Promise<void> {
     const profiles = createProfiles({ store, dataDir, limit, adminPasskey: PASSKEY, adminName: "Arafat" });
     started.push(profiles);
+    if (ai.openrouter) counting.push(ai.openrouter);
     const key = sessionKey(await loadSessionSecret(dataDir), PASSKEY);
     app = createApp({
       accounts: { profiles, sessionKey: key },
@@ -172,6 +176,7 @@ describe("DeepRead with profiles", () => {
     vi.restoreAllMocks();
     await flushed();
     started.length = 0;
+    counting.length = 0;
     await rm(dataDir, { recursive: true, force: true });
   });
 

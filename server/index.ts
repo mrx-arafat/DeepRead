@@ -212,6 +212,8 @@ async function shutdown(): Promise<void> {
   pdfReview.jobs.stop();
   llm.close();
   await translator.flush();
+  // Each reader's requests today are saved before the process goes, so a restart never gives anyone a request back.
+  await openrouter.flush();
   // The last wrong code is saved before the process goes, so stopping the server never lifts a lock.
   await accounts?.profiles.flush();
   server.close();

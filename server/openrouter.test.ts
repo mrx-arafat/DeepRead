@@ -1,6 +1,6 @@
 // The API model: the key, model and address the admin keeps, the streamed answers from OpenRouter or any other
 // OpenAI-compatible service, and what goes wrong, with the network replaced by a fake fetch.
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -474,6 +474,18 @@ describe("createOpenRouter", () => {
       expect(() => restarted.admit("mina")).toThrow(expect.objectContaining({ kind: "failed", message: expect.stringContaining("2 requests") }));
       expect(() => restarted.admit("sam")).not.toThrow();
       await usageOnDisk({ day: "2026-10-07", counts: { mina: 2, sam: 2 } });
+    });
+
+    it("should let the server wait until every count is saved, so stopping it never gives a request back", async () => {
+      const llm = open();
+      llm.admit("mina");
+      llm.admit("sam");
+      llm.admit("mina");
+      await llm.flush();
+      // Read at once, with no polling: flush() is what waited for the write.
+      expect(JSON.parse(await readFile(usageFile(), "utf8"))).toEqual({ day: "2026-10-07", counts: { mina: 2, sam: 1 } });
+      // The write goes through a temporary file; none is left for removing the folder to trip over.
+      expect(await readdir(dataDir)).toEqual(["openrouter-usage.json"]);
     });
 
     it("should begin the day from zero when the counts kept are from an earlier day", async () => {
