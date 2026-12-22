@@ -43,7 +43,8 @@ export function closingMarks(blocks: Block[], notes: QuestionNote[], highlights:
  * sentence, where balanced lines would otherwise put it, reads as a stumble.
  */
 export function sentencesOf(text: string): string[] {
-  return text.split(/(?<=[.?]["'\u201D)]*)\s+(?=\p{Lu})/u);
+  // Marked, then split: a lookbehind would stop old iPhones loading the reader.
+  return text.replace(/([.?]["'\u201D)]*)\s+(?=\p{Lu})/gu, "$1\u0000").split("\u0000");
 }
 
 /**

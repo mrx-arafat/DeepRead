@@ -81,14 +81,23 @@ function kindOf(label: string | null): SectionKind {
 
 // **bold**, then *italic* or _italic_. The end of the line also closes one, so an emphasis still streaming in
 // ("you *belie") never shows its asterisks. A star with a space after it ("2 * 3") is just a star.
-const EMPHASIS = /\*\*(.*?)(?:\*\*|$)|(?<![\w*])\*(?=[^\s*]|$)(.*?)(?:\*|$)|(?<!\w)_(?=[^\s_]|$)(.*?)(?:_(?!\w)|$)/g;
+// What may stand before an opening mark is checked in `inline`: a lookbehind would stop old iPhones loading the reader.
+const EMPHASIS = /\*\*(.*?)(?:\*\*|$)|\*(?=[^\s*]|$)(.*?)(?:\*|$)|_(?=[^\s_]|$)(.*?)(?:_(?!\w)|$)/g;
 
 /** One line of the AI's text with its emphasis shown as bold or italic instead of the marks it typed. */
 export function inline(text: string): ReactNode {
   const parts: ReactNode[] = [];
   let from = 0;
-  for (const match of text.matchAll(EMPHASIS)) {
-    const [whole, bold, italic = match[3]] = match;
+  const emphasis = new RegExp(EMPHASIS);
+  for (let match = emphasis.exec(text); match; match = emphasis.exec(text)) {
+    const [whole, bold, star, underscore] = match;
+    const before = text[match.index - 1] ?? "";
+    // A mark inside a word ("snake_case", "2*3") is just a mark: look again from the next character.
+    if ((star !== undefined && /[\w*]/.test(before)) || (underscore !== undefined && /\w/.test(before))) {
+      emphasis.lastIndex = match.index + 1;
+      continue;
+    }
+    const italic = star ?? underscore;
     parts.push(text.slice(from, match.index));
     parts.push(bold === undefined ? <em key={match.index}>{italic}</em> : <strong key={match.index}>{bold}</strong>);
     from = match.index + whole.length;

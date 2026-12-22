@@ -22,8 +22,9 @@ const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
 const HYPHENS = new Set(["-", "\u2010", "\u2011"]);
 
 // Borrowed phrases whose words mean nothing on their own in English: "priori" alone is no help to a reader.
+// The first group is what stands before the phrase: a lookbehind would stop old iPhones loading the reader.
 const PHRASES = new RegExp(
-  `(?<![\\p{L}\\p{N}])(?:${[
+  `(^|[^\\p{L}\\p{N}])(${[
     "a priori",
     "a posteriori",
     "a fortiori",
@@ -77,7 +78,7 @@ export function wordAt(text: string, offset: number): Span | null {
   const end = parts[last]!;
   const word = { start: parts[first]!.index, end: end.index + end.segment.length };
   for (const match of text.matchAll(PHRASES)) {
-    const phrase = { start: match.index, end: match.index + match[0].length };
+    const phrase = { start: match.index + match[1]!.length, end: match.index + match[0].length };
     if (phrase.start <= word.start && word.end <= phrase.end) return phrase;
     if (phrase.start > word.end) break;
   }
