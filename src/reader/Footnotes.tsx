@@ -49,27 +49,29 @@ function FootnotePopover({ anchor, chapterId, note, label, close }: {
   });
   useLayoutEffect(() => {
     const panel = refs.floating.current;
-    panel?.showPopover();
+    panel?.showPopover?.();
     panel?.focus({ preventScroll: true });
   }, [refs]);
+  // Safari before iOS 17 has no popovers: the note is then a plain floating box, taken away by closing it here.
+  const dismiss = () => (refs.floating.current?.hidePopover ? refs.floating.current.hidePopover() : close());
 
   return createPortal(
     <div ref={refs.setFloating} id={`${anchor.id}-note`} popover="auto" role="dialog" aria-label={label}
       className="popover footnote-popover" tabIndex={-1} style={floatingStyles}
       onToggle={(event) => { if (event.newState === "closed") close(); }}
       onBlur={(event) => {
-        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.hidePopover();
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) dismiss();
       }}>
       <div className="word-head">
         <strong className="word-term">{label}</strong>
-        <button type="button" className="icon-button" aria-label="Close footnote" onClick={() => refs.floating.current?.hidePopover()}>
+        <button type="button" className="icon-button" aria-label="Close footnote" onClick={dismiss}>
           <X size={18} aria-hidden />
         </button>
       </div>
       <p>{note.text}</p>
       <a href={`#${note.id}`} onClick={(event) => {
         event.preventDefault();
-        refs.floating.current?.hidePopover();
+        dismiss();
         jumpTo(chapterId, note.id);
       }}>Jump to note</a>
     </div>, document.body

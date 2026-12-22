@@ -38,6 +38,8 @@ function precompress(): Plugin {
 export default defineConfig({
   plugins: [react(), precompress()],
   build: {
+    // Vite's own floor is iOS 16.4: an iPhone 7 stops at iOS 15, and drops every `(width <= 40rem)` rule it is sent.
+    target: ["chrome111", "edge111", "firefox114", "safari15", "ios15"],
     rolldownOptions: {
       output: {
         // React in a file of its own: it changes only when React is upgraded, so after a DeepRead update a returning

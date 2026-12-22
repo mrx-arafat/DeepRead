@@ -1,12 +1,13 @@
 import { Search, X } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { overlayOpen } from "../overlayOpen.ts";
 
 /** Search stays above changing results so typing never moves the field away. */
 export function LibrarySearch({ query, onQuery, count }: { query: string; onQuery: (query: string) => void; count: number }) {
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     function focusSearch(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.altKey || document.querySelector("dialog[open], :popover-open")) return;
+      if (event.defaultPrevented || event.altKey || overlayOpen()) return;
       const editing = event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]");
       if ((event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey)) || (event.key === "/" && !editing && !event.metaKey && !event.ctrlKey)) {
         event.preventDefault();

@@ -43,6 +43,7 @@ import { useNotes } from "./useNotes.ts";
 import { usePages } from "./usePages.ts";
 import { blockAtTop, eyeLine, useReadingPosition } from "./useReadingPosition.ts";
 import { WordPopover, type Lookup } from "./WordPopover.tsx";
+import { overlayOpen } from "../overlayOpen.ts";
 
 type Props = { bookId: string; chapterId: string | null };
 
@@ -245,7 +246,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   // The chapter list is a modal dialog that closes itself and puts focus back, so it is left to do that.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || tocOpen || document.querySelector(":popover-open, dialog[open]")) return;
+      if (event.key !== "Escape" || tocOpen || overlayOpen()) return;
       if (word || selection) {
         dismiss();
       } else if (listenActive) {

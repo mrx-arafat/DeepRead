@@ -6903,3 +6903,10 @@ select,
 :root[data-tier="low"] :is(.shelf-menu-panel, .profile-menu-panel) {
   animation: none;
 }
+
+/* Safari before iOS 17 has no popovers: without this every closed panel would sit on top of the book for good. */
+@supports not selector(:popover-open) {
+  [popover]:not(.footnote-popover) {
+    display: none !important;
+  }
+}

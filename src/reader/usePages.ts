@@ -11,6 +11,7 @@ import {
   type Box,
 } from "./paging.ts";
 import { scrollBehavior } from "../motion.ts";
+import { overlayOpen } from "../overlayOpen.ts";
 
 export type Pages = {
   /** Where the strip over the bottom of the page starts, in px from the window top; null while scrolling. */
@@ -44,7 +45,7 @@ const OWN_GESTURES = "input, select, textarea, dialog, [popover], .topbar, .list
 
 /** The Aa menu or the chapter list is open, or `target` is a control that takes the gesture itself. */
 function gestureTaken(target: EventTarget | null): boolean {
-  if (document.querySelector(":popover-open, dialog[open]")) return true;
+  if (overlayOpen()) return true;
   return target instanceof Element && target.closest(OWN_GESTURES) !== null;
 }
 
@@ -217,7 +218,7 @@ export function usePages(on: boolean, ready: boolean, paused: boolean): Pages {
       if (target?.closest("input, select, textarea, [contenteditable], dialog, [popover]")) return;
       // Space presses a focused button or link; the arrows and Page keys do nothing there, so they still turn.
       if (event.key === " " && target?.closest("button, a, summary")) return;
-      if (document.querySelector(":popover-open, dialog[open]")) return;
+      if (overlayOpen()) return;
       if (scrollSelfWithKey(target, event.key, event.shiftKey)) {
         event.preventDefault();
         return;
