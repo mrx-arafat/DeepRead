@@ -28,6 +28,7 @@ export type ReadingPosition = Position & {
   /** `replace` takes this page of history instead of adding one. */
   visitPlace: (target: Place, replace?: boolean) => boolean;
   holdForLink: () => { returnTo: Place; visiting: boolean } | null;
+  backFromLink: () => void;
   returnToPlace: () => void;
   cancelReturn: () => void;
   stayHere: () => void;
@@ -354,7 +355,9 @@ export function useReadingPosition(
   // Where the reader last stood still outside a visit, and the visit under way: a new page of history knows neither.
   const stood = useRef<Place | null>(null);
   const visit = useRef(detour);
-  visit.current = detour;
+  // A new page of history renders before anyone can give it its state: the visit under way is not over because of that.
+  if (historyState !== null) visit.current = detour;
+  const linked = useRef(false);
   const restored = useRef<{ place: Place; scrollY: number } | null>(null);
   // The book is opening at a place whose text is not on the page yet: nothing is saved until it is (or the reader moves).
   const awaiting = useRef(false);
@@ -413,8 +416,16 @@ export function useReadingPosition(
     const returnTo = visit.current?.returnTo ?? stood.current ?? placeAtEyeLine();
     if (!returnTo) return null;
     history.replaceState({ place: returnTo, readingDetour: { bookId, returnTo } }, "", location.pathname + location.search);
+    linked.current = true;
     return { returnTo, visiting };
   }, [bookId]);
+
+  // Back from a linked passage to a page of this same chapter: nothing reopens it, so the place is restored here.
+  const backFromLink = useCallback(() => {
+    const place = placeIn(history.state);
+    if (!linked.current || !place || detourIn(history.state, bookId)) return;
+    if (finishReturn(place)) linked.current = false;
+  }, [bookId, finishReturn]);
 
   const returnToPlace = useCallback(() => {
     const active = detourIn(history.state, bookId);
@@ -668,5 +679,5 @@ export function useReadingPosition(
 
   // The first render with the book comes before any effect has measured or named the chapter: it shows the opening too.
   const shown = position.chapterId === null && book ? openingPosition(book, chapterId, true) : position;
-  return { ...shown, detour, returning: detour?.returning === true && detourError === null, detourError, visitPlace, holdForLink, returnToPlace, cancelReturn, stayHere };
+  return { ...shown, detour, returning: detour?.returning === true && detourError === null, detourError, visitPlace, holdForLink, backFromLink, returnToPlace, cancelReturn, stayHere };
 }

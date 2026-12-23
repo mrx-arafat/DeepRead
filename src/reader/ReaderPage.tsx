@@ -543,7 +543,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
     const blockId = blockInHash(location.hash);
     const linkedChapter = location.pathname.split("/")[3];
     // Back and Forward come here too: those pages of history have their state, and no address keeps its #.
-    if (!blockId || !book || history.state !== null) return;
+    if (!blockId || !book || history.state !== null) return position.backFromLink();
     const held = position.holdForLink();
     if (!held) return;
     const signal = opening.current.signal;
