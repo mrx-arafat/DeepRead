@@ -59,7 +59,7 @@ export function WordAnswer({ text, status, lang, fallback }: AnswerProps) {
   return (
     <>
       <p className="word-native" lang={lang} aria-live="polite">
-        {native ?? <span className="skeleton" style={{ width: "7rem" }} />}
+        {native ?? (status !== "error" && <span className="skeleton" style={{ width: "7rem" }} />)}
       </p>
 
       {/* Without an answer (no AI helper, or it failed) there is nothing to label: the error below says why. */}

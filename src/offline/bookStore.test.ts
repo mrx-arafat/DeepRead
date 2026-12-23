@@ -1,27 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { SessionInfo } from "../../shared/types.ts";
+import { fakeCaches } from "./fakeCaches.ts";
 import { createBookStore, READER_HEADER, readerCacheName } from "./bookStore.ts";
-
-/** Cache Storage as far as the store uses it. */
-function fakeCaches() {
-  const all = new Map<string, Map<string, Response>>();
-  const storage = {
-    open: async (name: string) => {
-      const entries = all.get(name) ?? new Map<string, Response>();
-      all.set(name, entries);
-      return {
-        match: async (path: string) => entries.get(path)?.clone(),
-        put: async (path: string, response: Response) => void entries.set(path, response),
-        keys: async () => [...entries.keys()].map((path) => ({ url: `http://deepread${path}`, path })),
-        delete: async (request: { path: string }) => entries.delete(request.path),
-      };
-    },
-    match: async (path: string, { cacheName }: { cacheName: string }) => all.get(cacheName)?.get(path)?.clone(),
-    keys: async () => [...all.keys()],
-    delete: async (name: string) => all.delete(name),
-  };
-  return { all, storage: storage as unknown as CacheStorage };
-}
 
 const signedIn = (id: string, expiresAt = "2099-01-01T00:00:00Z"): SessionInfo => ({
   mode: "profiles",
@@ -86,5 +66,23 @@ describe("books kept for offline reading", () => {
   it("should drop a book that is no longer on the shelf", async () => {
     await store.keepOnly("ana", ["b2"]);
     expect(await store.read("ana", CHAPTER)).toBeUndefined();
+  });
+
+  it("should say whether an answer was kept", async () => {
+    expect(await store.keep(CHAPTER, answer("ana"), true)).toBe(true);
+    expect(await store.keep(CHAPTER, answer("ben"), false)).toBe(false);
+    await store.wipe();
+    expect(await store.keep(CHAPTER, answer("ana"), true)).toBe(false);
+  });
+
+  it("should bring a kept book's place up to the shelf's when that is newer, and never back", async () => {
+    const at = (chapterId: string, updatedAt: string) => ({ chapterId, updatedAt });
+    const place = async () => ((await (await store.read("ana", "/api/books/b1"))!.json()) as { progress: unknown }).progress;
+    await store.keep("/api/books/b1", new Response(JSON.stringify({ id: "b1", progress: at("c3", "2026-01-02T00:00:00Z") }), { headers: { [READER_HEADER]: "ana" } }), true);
+
+    await store.freshenPlaces("ana", [{ id: "b1", progress: at("c1", "2026-01-01T00:00:00Z") }, { id: "b2", progress: null }] as never);
+    expect(await place()).toMatchObject({ chapterId: "c3" });
+    await store.freshenPlaces("ana", [{ id: "b1", progress: at("c10", "2026-01-03T00:00:00Z") }] as never);
+    expect(await place()).toMatchObject({ chapterId: "c10" });
   });
 });

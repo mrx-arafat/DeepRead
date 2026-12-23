@@ -19,9 +19,12 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
-      // One older version stays: another tab may still be running it, and asking for its files.
-      const older = (await caches.keys()).filter((name) => name.startsWith(SHELL) && name !== CURRENT);
-      for (const name of older.slice(0, -1)) await caches.delete(name);
+      // With another tab open every older version stays, as that tab may still be running any of them and asking for its
+      // files. They go when an update is taken with one tab open, or none.
+      const open = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      if (open.length <= 1) {
+        for (const name of await caches.keys()) if (name.startsWith(SHELL) && name !== CURRENT) await caches.delete(name);
+      }
       await self.clients.claim();
     })(),
   );
@@ -42,7 +45,20 @@ async function keptPicture(url) {
   return (await caches.open("deepread-books:" + reader)).match(url.pathname, { ignoreSearch: true, ignoreVary: true });
 }
 
-async function shellFile(request) {
+/** A proxy saying there is no DeepRead behind it, Cloudflare's own answers among them (src/api.ts has the same list). */
+const noServer = (status) => [502, 503, 504].includes(status) || (status >= 520 && status <= 530);
+
+async function picture(request, url) {
+  const answer = await fetch(request).catch((error) => error);
+  if (answer instanceof Response && !noServer(answer.status)) return answer;
+  const kept = await keptPicture(url);
+  if (kept) return kept;
+  if (answer instanceof Response) return answer;
+  throw answer;
+}
+
+async function shellFile(event) {
+  const { request } = event;
   // This version's files first, then an older one's.
   const names = [CURRENT, ...(await caches.keys()).filter((name) => name.startsWith(SHELL) && name !== CURRENT)];
   for (const name of names) {
@@ -52,7 +68,9 @@ async function shellFile(request) {
   const answer = await fetch(request);
   // Files named after their content (fonts for other scripts) are kept the first time they are used.
   if (answer.status === 200 && new URL(request.url).pathname.startsWith("/assets/")) {
-    await (await caches.open(CURRENT)).put(request, answer.clone());
+    const copy = answer.clone();
+    // Beside the answer, not before it: with no room left to keep the file, the page still gets it.
+    event.waitUntil(caches.open(CURRENT).then((cache) => cache.put(request, copy)).catch(() => {}));
   }
   return answer;
 }
@@ -63,13 +81,7 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/")) {
     // The server is asked first: it alone knows whether this reader still has the book.
-    if (PICTURE.test(url.pathname)) {
-      event.respondWith(fetch(request).catch(async (error) => {
-        const kept = await keptPicture(url);
-        if (kept) return kept;
-        throw error;
-      }));
-    }
+    if (PICTURE.test(url.pathname)) event.respondWith(picture(request, url));
     return;
   }
   // Every page of the app is the one shell. The kept one, so a deploy changes nothing until the reader takes it.
@@ -77,5 +89,5 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(caches.open(CURRENT).then(async (cache) => (await cache.match("/", { ignoreVary: true })) ?? fetch(request)));
     return;
   }
-  event.respondWith(shellFile(request));
+  event.respondWith(shellFile(event));
 });

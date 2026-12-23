@@ -1,7 +1,7 @@
 import { AlignJustify, AlignLeft, ArrowLeft, AudioWaveform, BookOpen, ChevronRight, Monitor, ScrollText, Settings, X } from "lucide-react";
 import { memo, useEffect, useState, type FocusEvent, type ReactNode, type ToggleEvent } from "react";
 import { LANGUAGES, type AiProviderId, type AiStatus, type LangCode } from "../../shared/types.ts";
-import { api } from "../api.ts";
+import { api, OFFLINE } from "../api.ts";
 import { refreshDeviceTier, useDeviceTier } from "../deviceTier.ts";
 import { FONT_SIZES, setPrefs, type Prefs } from "../prefs.ts";
 import { useSession } from "../profiles/session.tsx";
@@ -387,7 +387,12 @@ function TranslationSwitch({ prefs, blocked }: { prefs: Prefs; blocked: boolean 
         <span className="switch-track" aria-hidden />
       </button>
       <p id={`${PANEL}-translation-hint`} className="settings-hint">
-        {blocked ? "The admin has turned translation off." : `Show each paragraph in ${LANGUAGES[prefs.lang]} under it.`}
+        {blocked
+          ? "The admin has turned translation off."
+          : // Said here too: the message at the chapter's head is out of sight for a reader part-way down.
+            prefs.translation && globalThis.navigator?.onLine === false
+            ? OFFLINE
+            : `Show each paragraph in ${LANGUAGES[prefs.lang]} under it.`}
       </p>
     </div>
   );

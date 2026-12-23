@@ -109,7 +109,9 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   const startAt = flow.chapters.findIndex((chapter) => chapter === flow.start);
   useNoteMarks(notes, highlights, shown);
   const position = useReadingPosition(bookId, chapterId, book, flow.start);
-  const noteNeedsAttention = Boolean(book && syncState.phase !== "saved" && syncState.phase !== "saving");
+  // Read with no network and nothing waiting to be sent, there is nothing to report, and the box would cover the page.
+  const nothingWaiting = syncState.phase === "offline" && syncState.pending === 0 && navigator.onLine === false;
+  const noteNeedsAttention = Boolean(book && syncState.phase !== "saved" && syncState.phase !== "saving" && !nothingWaiting);
   const turning = prefs.layout === "pages";
   const pages = usePages(turning, Boolean(book && flow.start), Boolean(word || selection));
   // Whether the admin lets readers show translations: asked once for the page, for the Aa menu. Null until known.

@@ -18,6 +18,11 @@ export const readerCacheName = (reader: string): string => `${PREFIX}:${reader}`
 
 const json = (value: unknown): Response => new Response(JSON.stringify(value), { headers: { "content-type": "application/json" } });
 
+// Answers that came from this device, not from DeepRead: the place in them may be older than the server's.
+const stored = new WeakSet<object>();
+export const markStoredCopy = (value: object): void => void stored.add(value);
+export const isStoredCopy = (value: object): boolean => stored.has(value);
+
 export function createBookStore(storage: () => CacheStorage | undefined = () => globalThis.caches, now: () => number = Date.now) {
   /** Storage may be missing (an http page), blocked or full: the app then works as it did, online only. */
   async function attempt<T>(fallback: T, use: (caches: CacheStorage) => Promise<T>): Promise<T> {
@@ -57,12 +62,14 @@ export function createBookStore(storage: () => CacheStorage | undefined = () => 
     return (await ownerOf(caches)) === reader ? caches.open(readerCacheName(reader)) : null;
   }
 
-  async function write(caches: CacheStorage, reader: string, path: string, response: Response): Promise<void> {
+  async function write(caches: CacheStorage, reader: string, path: string, response: Response): Promise<boolean> {
     const cache = await cacheOf(caches, reader);
-    if (!cache) return;
+    if (!cache) return false;
     await cache.put(path, response);
     // Signed out while it was being written: the write made the cache again, so it goes again.
-    if ((await ownerOf(caches)) !== reader) await caches.delete(readerCacheName(reader));
+    if ((await ownerOf(caches)) === reader) return true;
+    await caches.delete(readerCacheName(reader));
+    return false;
   }
 
   /** Changes a stored JSON answer in place, when there is one. */
@@ -100,15 +107,16 @@ export function createBookStore(storage: () => CacheStorage | undefined = () => 
     /**
      * Keeps an answer DeepRead gave at `path`. It is filed under the reader the server says answered, and only when the
      * books here are theirs. `authoritative` answers (the JSON ones, which the browser always checks with the server) that
-     * name someone else mean this device now reads as them, so everything kept goes.
+     * name someone else mean this device now reads as them, so everything kept goes. Resolves with whether it was kept.
      */
-    keep: (path: string, response: Response, authoritative: boolean): Promise<void> =>
-      attempt(undefined, async (caches) => {
+    keep: (path: string, response: Response, authoritative: boolean): Promise<boolean> =>
+      attempt(false, async (caches) => {
         const reader = response.headers.get(READER_HEADER);
-        if (!reader || response.status !== 200) return;
+        if (!reader || response.status !== 200) return false;
         const owner = await ownerOf(caches);
-        if (owner === reader) await write(caches, reader, path, response);
-        else if (owner !== null && authoritative) await drop(caches);
+        if (owner === reader) return write(caches, reader, path, response);
+        if (owner !== null && authoritative) await drop(caches);
+        return false;
       }),
 
     /** The stored answer at `path`, only when it is `reader`'s. */
@@ -124,6 +132,20 @@ export function createBookStore(storage: () => CacheStorage | undefined = () => 
         const id = bookOf(path);
         return id !== undefined && !bookIds.includes(decodeURIComponent(id));
       })),
+
+    /** The shelf's places, copied into the books kept beside it where they are newer: the reader read on elsewhere. */
+    freshenPlaces: (reader: string, books: BookSummary[]): Promise<void> =>
+      attempt(undefined, async (caches) => {
+        const cache = await cacheOf(caches, reader);
+        if (!cache) return;
+        for (const { id, progress } of books) {
+          const kept = progress && (await cache.match(`/api/books/${id}`));
+          if (!progress || !kept) continue;
+          const book = (await kept.json()) as BookDetail;
+          if (book.progress && !(Date.parse(progress.updatedAt) > Date.parse(book.progress.updatedAt))) continue;
+          await write(caches, reader, `/api/books/${id}`, json({ ...book, progress }));
+        }
+      }),
 
     /** A place the server has taken, so a book reopened offline is not sent back to the older one stored with it. */
     patchProgress: (reader: string, bookId: string, progress: ReadingProgress): Promise<void> =>

@@ -1,0 +1,136 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "../api.ts";
+import { fakeCaches } from "./fakeCaches.ts";
+import { bookStore, isStoredCopy, READER_HEADER } from "./bookStore.ts";
+
+const session = (id: string) => ({ profile: { id }, admin: false, impersonatedBy: null, expiresAt: "2099-01-01T00:00:00Z" });
+const signedIn = (id: string | null) => ({ mode: "profiles", session: id && session(id) });
+const json = (body: unknown, reader?: string, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: reader ? { [READER_HEADER]: reader } : {} });
+const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+/** Who the browser's cookie names, and the answers held back until the test lets them go. */
+let cookie: string | null;
+let calls: string[];
+let respond: (call: string) => Promise<Response> | Response;
+let caches: ReturnType<typeof fakeCaches>;
+
+beforeEach(async () => {
+  cookie = "ana";
+  calls = [];
+  respond = (call) => {
+    if (call === "GET /api/session") return json(signedIn(cookie));
+    if (call === "GET /api/books") return json([{ id: "b1", progress: null }], cookie!);
+    return json({ id: "b1", hasCover: false, progress: null, blocks: [] }, cookie!);
+  };
+  caches = fakeCaches();
+  vi.stubGlobal("caches", caches.storage);
+  const local = new Map<string, string>();
+  vi.stubGlobal("localStorage", { getItem: (key: string) => local.get(key) ?? null, setItem: (key: string, value: string) => void local.set(key, value) });
+  vi.stubGlobal("fetch", (path: string, init?: RequestInit) => {
+    const call = `${init?.method ?? "GET"} ${path}`;
+    calls.push(call);
+    return Promise.resolve().then(() => respond(call));
+  });
+  await api.session();
+  await api.getChapter("b1", "c1");
+  await settle();
+  calls = [];
+});
+afterEach(() => vi.unstubAllGlobals());
+
+const kept = () => bookStore.read("ana", "/api/books/b1/chapters/c1");
+
+describe("who is reading, and the books kept for them", () => {
+  it.each(["this tab", "another tab"])("should not bring a reader back from a session answer that comes after a sign-out in %s", async (where) => {
+    expect(await kept()).toBeDefined();
+    const usual = respond;
+    let late: (answer: Response) => void = () => {};
+    let first = true;
+    respond = (call) => {
+      if (call === "GET /api/session" && first) {
+        first = false;
+        return new Promise((resolve) => (late = resolve));
+      }
+      if (call.startsWith("DELETE")) {
+        cookie = null;
+        return new Response(null, { status: 204 });
+      }
+      return usual(call);
+    };
+    const asked = api.session();
+    await settle();
+    if (where === "this tab") await api.signOut();
+    else {
+      cookie = null;
+      localStorage.setItem("deepread.sessionTurn", "another tab's");
+      await bookStore.wipe();
+    }
+    late(json(signedIn("ana")));
+
+    expect(await asked).toEqual(signedIn(null));
+    expect(await bookStore.session()).toBeNull();
+    expect([...caches.all.keys()]).toEqual([]);
+  });
+
+  it("should not store, nor drop the next reader's books for, an answer asked for by the last one", async () => {
+    let late: (answer: Response) => void = () => {};
+    const usual = respond;
+    respond = (call) => {
+      if (call.endsWith("/chapters/c2")) return new Promise((resolve) => (late = resolve));
+      if (call.startsWith("POST")) return json(session((cookie = "ben")));
+      return usual(call);
+    };
+    const asked = api.getChapter("b1", "c2");
+    await settle();
+    await api.signIn("ben", "1234");
+    late(json({ blocks: [] }, "ana"));
+    await asked;
+    await settle();
+    expect(await bookStore.owner()).toBe("ben");
+  });
+
+  it("should keep books for the same reader again after a wrong code", async () => {
+    const usual = respond;
+    respond = (call) => (call.startsWith("POST") ? json({ error: "wrong_code", message: "That code is not right." }, undefined, 401) : usual(call));
+    await expect(api.signIn("ben", "0000")).rejects.toMatchObject({ code: "wrong_code" });
+    await settle();
+    expect(await kept()).toBeUndefined();
+    await api.getChapter("b1", "c1");
+    await settle();
+    expect(await kept()).toBeDefined();
+  });
+
+  it("should ask for nothing more when an answer could not be kept", async () => {
+    await bookStore.wipe();
+    await api.getBook("b1");
+    await settle();
+    expect(calls).toEqual(["GET /api/books/b1"]);
+  });
+});
+
+describe("the copy kept on this device", () => {
+  it.each([
+    ["Cloudflare finds no server", () => new Response("<html>1033</html>", { status: 530 })],
+    ["the answer is cut off", () => new Response('{"blocks":[', { headers: { [READER_HEADER]: "ana" } })],
+  ])("should answer when %s, marked as a copy", async (_, answer) => {
+    respond = answer;
+    const chapter = await api.getChapter("b1", "c1");
+    expect(chapter).toMatchObject({ blocks: [] });
+    expect(isStoredCopy(chapter)).toBe(true);
+  });
+
+  it("should take a replaced cover the next time the book is opened", async () => {
+    const usual = respond;
+    let cover = "old";
+    respond = (call) => {
+      if (call.endsWith("/cover")) return new Response(cover, { headers: { [READER_HEADER]: "ana" } });
+      return call === "GET /api/books/b1" ? json({ id: "b1", hasCover: true, progress: null }, "ana") : usual(call);
+    };
+    for (cover of ["old", "new"]) {
+      await api.getBook("b1");
+      await settle();
+      expect(await (await bookStore.read("ana", "/api/books/b1/cover"))!.text()).toBe(cover);
+    }
+  });
+});
