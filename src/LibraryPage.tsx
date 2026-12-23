@@ -1,5 +1,5 @@
 import { reviewPending } from "../shared/pdf-review.ts";
-import { ArrowRight, Bookmark, FileUp, X } from "lucide-react";
+import { ArrowRight, Bookmark, FileUp, LibraryBig, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Link, useLocation } from "wouter";
 import { formatBytes } from "../shared/bytes.ts";
@@ -7,6 +7,8 @@ import { LANGUAGES } from "../shared/types.ts";
 import type { BookSummary, BookUpdate, ReadingStatus } from "../shared/types.ts";
 import { api } from "./api.ts";
 import { batchSummary, cancelBatch, dismissBatch, readBatch, startBatch, watchBatch } from "./library/batchUpload.ts";
+import { ClassicsDialog } from "./library/ClassicsDialog.tsx";
+import type { Classic } from "../shared/catalog.ts";
 import { BookRow } from "./library/BookRow.tsx";
 import { BookTitle } from "./library/BookTitle.tsx";
 import type { Mode } from "./library/BookRow.tsx";
@@ -19,7 +21,7 @@ import { Cover } from "./library/Cover.tsx";
 import { ContinueCard } from "./library/ContinueCard.tsx";
 import { ResumeContext } from "./library/ResumeContext.tsx";
 import { addBook, dropBook, patchBook, readerKey, readShelf, rememberBooks, rememberStorage, watchShelves } from "./library/shelfCache.ts";
-import { UploadPanel } from "./library/UploadPanel.tsx";
+import { titleFromFileName, UploadPanel } from "./library/UploadPanel.tsx";
 import type { UploadState } from "./library/UploadPanel.tsx";
 import { useFileDrop } from "./library/useFileDrop.ts";
 import { APP_NAME, useDocumentTitle } from "./pageTitle.ts";
@@ -108,13 +110,14 @@ export function LibraryPage() {
     }),
     [],
   );
+  const [choosingClassic, setChoosingClassic] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const selectedFilter = useRef<HTMLButtonElement>(null);
   const uploadingNow = useRef(false);
   // A file dropped on a dialog over the shelf is not meant for the shelf.
   const showingContext = context?.reader === reader && books?.some((book) => book.id === context.book.id) === true;
-  const inDialog = active?.kind === "edit" || active?.kind === "share" || showingContext;
+  const inDialog = active?.kind === "edit" || active?.kind === "share" || showingContext || choosingClassic;
   const dragging = useFileDrop(onDrop, !inDialog);
 
   useEffect(() => {
@@ -210,27 +213,44 @@ export function LibraryPage() {
     void startBatch(reader, files);
   }
 
-  async function add(file: File | undefined) {
-    if (!file || uploadingNow.current) return;
+  function add(file: File | undefined) {
+    if (!file) return;
+    void arrive({ fileName: file.name, size: file.size, sent: 0, phase: "sending" }, (signal) =>
+      api.uploadBook(file, {
+        signal,
+        // Once the last byte has gone, the wait is DeepRead reading the book.
+        onSent: (sent, total) =>
+          setUpload((now) => now && { ...now, sent: total > 0 ? sent / total : 0, phase: sent >= total ? "reading" : "sending" }),
+      }),
+    );
+  }
+
+  /** A free classic arrives as an upload does, except that the server fetches it, so there is nothing to send or cancel. */
+  function addClassic(classic: Classic) {
+    if (readBatch()?.running) return;
+    void arrive({ fileName: `${classic.title}.epub`, size: 0, sent: 1, phase: "reading", classic: true }, () => api.addClassic(classic.id));
+  }
+
+  /** One book on its way onto the shelf, shown in the upload card. */
+  async function arrive(
+    from: Pick<UploadState, "fileName" | "size" | "sent" | "phase" | "classic">,
+    send: (signal: AbortSignal) => ReturnType<typeof api.uploadBook>,
+  ) {
+    if (uploadingNow.current) return;
     uploadingNow.current = true;
     dismissBatch();
     setError(null);
     setAlready(null);
     const stop = new AbortController();
     stopUpload.current = stop;
-    setUpload({ fileName: file.name, size: file.size, sent: 0, phase: "sending", startedAt: Date.now(), readyAt: null, book: null });
+    setUpload({ ...from, startedAt: Date.now(), readyAt: null, book: null });
     const finish = () => {
       setUpload(null);
       stopUpload.current = null;
       uploadingNow.current = false;
     };
     try {
-      const { book, alreadyHad } = await api.uploadBook(file, {
-        signal: stop.signal,
-        // Once the last byte has gone, the wait is DeepRead reading the book.
-        onSent: (sent, total) =>
-          setUpload((now) => now && { ...now, sent: total > 0 ? sent / total : 0, phase: sent >= total ? "reading" : "sending" }),
-      });
+      const { book, alreadyHad } = await send(stop.signal);
       if (alreadyHad) {
         // Stay on the shelf: the reader asked to add a book, not to open one, and nothing was added.
         setAlready({ id: book.id, title: book.title });
@@ -251,7 +271,8 @@ export function LibraryPage() {
         addButton.current?.focus();
         return;
       }
-      setError(addFailure(file.name, err));
+      // A classic has no file of the reader's to name: it goes by its title.
+      setError(addFailure(from.classic ? titleFromFileName(from.fileName) : from.fileName, err));
       finish();
     }
   }
@@ -477,6 +498,16 @@ export function LibraryPage() {
                   >
                     <FileUp size={18} aria-hidden /> Add a book
                   </button>
+                  <button
+                    type="button"
+                    className="quiet-button classics-button"
+                    aria-disabled={adding || undefined}
+                    onClick={() => {
+                      if (!adding) setChoosingClassic(true);
+                    }}
+                  >
+                    <LibraryBig size={18} aria-hidden /> Free classics
+                  </button>
                   <span className="drop-hint">
                     {dragging ? "Drop PDF or EPUB files to add them" : empty ? "or drop PDF or EPUB files here" : "or drop PDF or EPUB files anywhere"}
                   </span>
@@ -605,6 +636,7 @@ export function LibraryPage() {
             {storageLine}
           </section>
         )}
+        {choosingClassic && <ClassicsDialog onAdd={addClassic} onClose={() => setChoosingClassic(false)} />}
         {showingContext && context && <ResumeContext key={`${reader}:${context.book.id}`} book={context.book} onClose={() => setContext(null)} />}
       </main>
     </>

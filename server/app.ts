@@ -71,7 +71,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   if (deps.accounts) app.route("/api", sharesRoutes(deps.accounts));
   app.route("/api/books", reviewRoutes(deps.pdfReview?.jobs));
   if (deps.accounts && deps.pdfReview?.settings) app.route("/api/admin/pdf-review", reviewAdminRoutes(deps.pdfReview.settings));
-  app.route("/api/books", booksRoutes({ uploadAnswerMs: deps.uploadAnswerMs, parsePdf: deps.parsePdf, parseEpub: deps.parseEpub, renderCover: deps.renderCover, reviewJobs: deps.pdfReview?.jobs }));
+  app.route("/api/books", booksRoutes({ uploadAnswerMs: deps.uploadAnswerMs, parsePdf: deps.parsePdf, parseEpub: deps.parseEpub, fetchBook: deps.fetchBook, renderCover: deps.renderCover, reviewJobs: deps.pdfReview?.jobs }));
   app.route("/api/ai", aiRoutes({ llm: deps.llm, accounts: deps.accounts }));
 
   // Unknown API paths answer in JSON, never with the web app's HTML.

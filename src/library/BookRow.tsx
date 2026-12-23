@@ -136,6 +136,7 @@ export const BookRow = memo(function BookRow({ book, mode, pending, deleteError,
             pinned={book.pinnedAt !== undefined}
             onPin={() => onPin(book)}
             shared={sharedBy !== undefined}
+            edition={book.sourceFormat === "epub"}
             onEdit={sharedBy ? undefined : () => onMode(book.id, "edit")}
             onShare={sharedBy || readerId === null ? undefined : () => onMode(book.id, "share")}
             onRemove={() => onMode(book.id, "delete")}

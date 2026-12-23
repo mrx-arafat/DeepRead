@@ -124,6 +124,8 @@ type BookMeta = Omit<BookSummary, "hasCover" | "readingStatus"> & {
   readingStatus?: ReadingStatus;
   reviewPlan?: ReviewPlan;
   reviewedText?: boolean;
+  /** Set for a book added from the free classics: its source may rebuild the file, so the hash alone cannot tell. */
+  catalogId?: string;
   sha256: string;
   chapterWordCounts: Record<string, number>;
   /** Whether the book has its own cover. Absent in books stored before covers were kept: not looked at yet. */
@@ -186,6 +188,7 @@ export type NewBook = {
   sourceFormat?: SourceFormat;
   /** Page 1 of the PDF, or the cover image supplied by an EPUB. */
   cover: CoverImage | null;
+  catalogId?: string;
 };
 
 /** A book's PDF: its size, and its bytes when asked for. `stream` is null if the book went in the meantime. */
@@ -242,6 +245,8 @@ export type Library = {
   assertRoom(bytes: number): Promise<void>;
   /** Throws StorageFullError when there is no room for it. */
   add(book: NewBook): Promise<{ id: string; created: boolean }>;
+  /** The reader's own book that came from this free classic, if it is still on the shelf. */
+  findByCatalogId(catalogId: string): Promise<string | null>;
   detail(id: string): Promise<BookDetail | null>;
   /** The parsed book as the reader sees it: with the title and author the reader last set. */
   book(id: string): Promise<ParsedBook | null>;
@@ -796,9 +801,16 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
       return null;
     },
 
+    async findByCatalogId(catalogId) {
+      for (const id of await bookIds()) {
+        if ((await readMeta(id).catch(() => null))?.catalogId === catalogId) return id;
+      }
+      return null;
+    },
+
     assertRoom,
 
-    add({ uploadPath, sha256, parsed, sourceFormat = "pdf", cover, reviewPlan }) {
+    add({ uploadPath, sha256, parsed, sourceFormat = "pdf", cover, reviewPlan, catalogId }) {
       // One at a time, so two uploads cannot both fit in the room that is left for one.
       return withRoom(async () => {
         await ready();
@@ -826,6 +838,7 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
             const meta: BookMeta = {
               id,
               ...(reviewPlan && { reviewPlan, review: { state: "queued", done: 0, total: 0 } as const }),
+              ...(catalogId && { catalogId }),
               title: parsed.title,
               author: parsed.author,
               pageCount: parsed.pageCount,
@@ -889,6 +902,7 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
         warnings: book.warnings,
         sourceFormat: sourceFormatOf(meta),
         ...(book.language === undefined ? {} : { language: book.language }),
+        ...(book.edition === undefined ? {} : { edition: book.edition }),
         ...(book.pageLabels === undefined ? {} : { pageLabels: book.pageLabels }),
       };
     },

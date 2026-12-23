@@ -288,6 +288,11 @@ export const api = {
     // 201 is a new book; 200 means this exact file is already in the library and nothing was added.
     return { book: (await res.json()) as BookDetail, alreadyHad: res.status === 200 };
   },
+  /** The server fetches the book from its source and adds it as an upload: same answers, the 202 included. */
+  addClassic: async (classicId: string): Promise<{ book: BookDetail; alreadyHad: boolean }> => {
+    const res = await uploadAnswer(await accept(`/api/books/catalog/${classicId}`, { method: "POST" }));
+    return { book: (await res.json()) as BookDetail, alreadyHad: res.status === 200 };
+  },
   saveProgress: (bookId: string, chapterId: string, blockId: string, offset: number) => {
     changing(bookId);
     const file = progressFiler();

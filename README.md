@@ -202,6 +202,15 @@ At the end it says how many were added, how many you already had, and why any fi
 DeepRead works with PDFs whose text you can select (most e-books and Project Gutenberg books).
 Scanned books, where each page is a photo, are recognized locally when the server has Tesseract installed (see [PDF import](docs/pdf-import.md)).
 
+#### Free classics
+
+No book at hand? Click **Free classics** next to **Add a book** and choose one of 14 public-domain volumes, from short modern stories to the Apostolic Fathers.
+Each shows its author, translator, length, licence and source, and each collection runs from easier to harder English.
+DeepRead fetches only the book you choose, from [Project Gutenberg](https://www.gutenberg.org/), and adds it like an upload.
+Their licence line says public domain in the USA; check the rule where you live.
+
+For any EPUB added from now on, **...** then **Edition and sources** shows the translator, source and licence the file names.
+
 <table><tr><td><img src="docs/images/library-empty.webp" alt="The first screen: a welcome box with an empty shelf and the Add a book button" width="900"></td></tr></table>
 
 ### 2. Your library
