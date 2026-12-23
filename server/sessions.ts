@@ -96,15 +96,18 @@ export function toSession({ profile, actor, expiresAt }: SignedIn): Session {
  */
 export function readerGuard(deps: AppDeps): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
+    // Every answer names whose library gave it: the browser keeps books for offline reading under that name only.
     if (!deps.accounts) {
       c.set("library", deps.library);
       c.set("session", null);
-      return next();
+      await next();
+      return void c.header("X-DeepRead-Reader", "single");
     }
     const session = await currentSession(c, deps.accounts);
     if (!session) return signInRequired(c);
     c.set("session", session);
     c.set("library", deps.accounts.profiles.shelf(session.profile.id));
-    return next();
+    await next();
+    c.header("X-DeepRead-Reader", session.profile.id);
   };
 }

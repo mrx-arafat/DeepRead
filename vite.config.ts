@@ -1,6 +1,7 @@
 /// <reference types="vitest/config" />
 // Types only from vitest: a reader's install has no test tools, and `vite build` must still load this file.
 import react from "@vitejs/plugin-react";
+import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
@@ -35,8 +36,40 @@ function precompress(): Plugin {
   };
 }
 
+/**
+ * Tells the built service worker (public/sw.js) which files make up this build, so it can keep them all as it installs:
+ * the app then opens offline, reader page included. The version is a hash of the names, which carry their content's, so
+ * every changed build is a new worker. Fonts for scripts other than Latin are left until a page needs them.
+ */
+function offlineShell(): Plugin {
+  let outDir = "";
+  const files = ["/", "/manifest.webmanifest", "/favicon.svg", "/favicon.ico", "/apple-touch-icon.png", "/icon-192.png"];
+  let page = "";
+  return {
+    name: "deepread:offline-shell",
+    apply: "build",
+    writeBundle(output, bundle) {
+      outDir = output.dir!;
+      for (const name of Object.keys(bundle)) {
+        if (/\.(js|css)$/.test(name) || /-latin-wght-.*\.woff2$/.test(name)) files.push(`/${name}`);
+      }
+      page = readFileSync(join(outDir, "index.html"), "utf8");
+    },
+    // After the public folder has been copied, which is where the worker comes from.
+    closeBundle() {
+      if (!page) return;
+      const path = join(outDir, "sw.js");
+      const version = createHash("sha256").update(JSON.stringify(files)).update(page).digest("hex").slice(0, 12);
+      const worker = readFileSync(path, "utf8")
+        .replace('const VERSION = "dev";', `const VERSION = "${version}";`)
+        .replace('const FILES = ["/"];', `const FILES = ${JSON.stringify(files)};`);
+      writeFileSync(path, worker);
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), precompress()],
+  plugins: [react(), precompress(), offlineShell()],
   build: {
     // Vite's own floor is iOS 16.4: an iPhone 7 stops at iOS 15, and drops every `(width <= 40rem)` rule it is sent.
     target: ["chrome111", "edge111", "firefox114", "safari15", "ios15"],

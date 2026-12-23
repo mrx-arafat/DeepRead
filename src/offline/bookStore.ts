@@ -1,0 +1,136 @@
+// The books kept on this device for reading with no network. They belong to one reader at a time: each reader's are in a
+// cache named after them, a marker says whose they are, and a sign-in, sign-out or switch of profile deletes them all.
+// What is stored comes only from answers DeepRead stamped with that same reader (server/sessions.ts), so an answer to
+// another cookie (a second tab signed in as someone else) is never filed as this reader's. public/sw.js reads the same
+// names for figures and covers.
+import type { BookDetail, BookSummary, ReadingProgress, SessionInfo } from "../../shared/types.ts";
+import { readerKey } from "../library/shelfCache.ts";
+
+/** Every cache this module makes starts with this; the app shell's (public/sw.js) do not. */
+const PREFIX = "deepread-books";
+const MARKER_CACHE = PREFIX;
+const MARKER = "/offline/session";
+
+/** The response header naming the profile whose library answered ("single" without profiles). */
+export const READER_HEADER = "X-DeepRead-Reader";
+
+export const readerCacheName = (reader: string): string => `${PREFIX}:${reader}`;
+
+const json = (value: unknown): Response => new Response(JSON.stringify(value), { headers: { "content-type": "application/json" } });
+
+export function createBookStore(storage: () => CacheStorage | undefined = () => globalThis.caches, now: () => number = Date.now) {
+  /** Storage may be missing (an http page), blocked or full: the app then works as it did, online only. */
+  async function attempt<T>(fallback: T, use: (caches: CacheStorage) => Promise<T>): Promise<T> {
+    const caches = storage();
+    if (!caches) return fallback;
+    try {
+      return await use(caches);
+    } catch {
+      return fallback;
+    }
+  }
+
+  async function marked(caches: CacheStorage): Promise<SessionInfo | null> {
+    // `match` through the storage, not `open`: looking must not create a cache.
+    const kept = await caches.match(MARKER, { cacheName: MARKER_CACHE });
+    return kept ? ((await kept.json()) as SessionInfo) : null;
+  }
+
+  async function ownerOf(caches: CacheStorage): Promise<string | null> {
+    const info = await marked(caches);
+    return info ? readerKey(info) : null;
+  }
+
+  /** The marker goes first, so nothing is readable or storable while the books are being deleted. */
+  async function drop(caches: CacheStorage): Promise<void> {
+    await caches.delete(MARKER_CACHE);
+    for (const name of await caches.keys()) if (name.startsWith(PREFIX)) await caches.delete(name);
+  }
+
+  /** `reader`'s cache, when the books here are theirs; null for anyone else. */
+  async function cacheOf(caches: CacheStorage, reader: string): Promise<Cache | null> {
+    return (await ownerOf(caches)) === reader ? caches.open(readerCacheName(reader)) : null;
+  }
+
+  async function write(caches: CacheStorage, reader: string, path: string, response: Response): Promise<void> {
+    const cache = await cacheOf(caches, reader);
+    if (!cache) return;
+    await cache.put(path, response);
+    // Signed out while it was being written: the write made the cache again, so it goes again.
+    if ((await ownerOf(caches)) !== reader) await caches.delete(readerCacheName(reader));
+  }
+
+  /** Changes a stored JSON answer in place, when there is one. */
+  async function patch<T>(caches: CacheStorage, reader: string, path: string, change: (value: T) => T): Promise<void> {
+    const kept = await (await cacheOf(caches, reader))?.match(path);
+    if (kept) await write(caches, reader, path, json(change((await kept.json()) as T)));
+  }
+
+  async function removeWhere(caches: CacheStorage, reader: string, gone: (path: string) => boolean): Promise<void> {
+    const cache = await cacheOf(caches, reader);
+    if (!cache) return;
+    for (const request of await cache.keys()) if (gone(new URL(request.url).pathname)) await cache.delete(request);
+  }
+
+  const bookOf = (path: string): string | undefined => /^\/api\/books\/([^/]+)/.exec(path)?.[1];
+
+  return {
+    /** Deletes every reader's books from this device. */
+    wipe: (): Promise<void> => attempt(undefined, drop),
+
+    /** What DeepRead just said about who is signed in. Someone else, or nobody, deletes the books kept here. */
+    remember: (info: SessionInfo): Promise<void> =>
+      attempt(undefined, async (caches) => {
+        const signedOut = info.mode === "profiles" && !info.session;
+        if (signedOut || ((await ownerOf(caches)) ?? readerKey(info)) !== readerKey(info)) await drop(caches);
+        if (!signedOut) await (await caches.open(MARKER_CACHE)).put(MARKER, json(info));
+      }),
+
+    /** Who was signed in when DeepRead was last reached, for starting with no network; null once their sign-in has run out. */
+    session: (): Promise<SessionInfo | null> =>
+      attempt(null, async (caches) => {
+        const info = await marked(caches);
+        if (info?.mode === "profiles" && !(Date.parse(info.session?.expiresAt ?? "") > now())) return null;
+        return info;
+      }),
+
+    owner: (): Promise<string | null> => attempt(null, ownerOf),
+
+    /**
+     * Keeps an answer DeepRead gave at `path`. It is filed under the reader the server says answered, and only when the
+     * books here are theirs. `authoritative` answers (the JSON ones, which the browser always checks with the server) that
+     * name someone else mean this device now reads as them, so everything kept goes.
+     */
+    keep: (path: string, response: Response, authoritative: boolean): Promise<void> =>
+      attempt(undefined, async (caches) => {
+        const reader = response.headers.get(READER_HEADER);
+        if (!reader || response.status !== 200) return;
+        const owner = await ownerOf(caches);
+        if (owner === reader) await write(caches, reader, path, response);
+        else if (owner !== null && authoritative) await drop(caches);
+      }),
+
+    /** The stored answer at `path`, only when it is `reader`'s. */
+    read: (reader: string, path: string): Promise<Response | undefined> =>
+      attempt(undefined, async (caches) => (await cacheOf(caches, reader))?.match(path)),
+
+    forgetBook: (reader: string, bookId: string): Promise<void> =>
+      attempt(undefined, (caches) => removeWhere(caches, reader, (path) => bookOf(path) === bookId)),
+
+    /** The shelf as the server now lists it: books no longer on it (removed, or no longer shared) go. */
+    keepOnly: (reader: string, bookIds: string[]): Promise<void> =>
+      attempt(undefined, (caches) => removeWhere(caches, reader, (path) => {
+        const id = bookOf(path);
+        return id !== undefined && !bookIds.includes(decodeURIComponent(id));
+      })),
+
+    /** A place the server has taken, so a book reopened offline is not sent back to the older one stored with it. */
+    patchProgress: (reader: string, bookId: string, progress: ReadingProgress): Promise<void> =>
+      attempt(undefined, async (caches) => {
+        await patch<BookDetail>(caches, reader, `/api/books/${bookId}`, (book) => ({ ...book, progress }));
+        await patch<BookSummary[]>(caches, reader, "/api/books", (books) => books.map((book) => (book.id === bookId ? { ...book, progress } : book)));
+      }),
+  };
+}
+
+export const bookStore = createBookStore();

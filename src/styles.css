@@ -6910,3 +6910,28 @@ select,
     display: none !important;
   }
 }
+
+/* A newer DeepRead is waiting (offline/UpdateNotice.tsx): out of the way of the text, and only a tap takes it. */
+.update-notice {
+  position: fixed;
+  top: calc(0.5rem + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  white-space: nowrap;
+  padding: 0.25rem 1rem;
+  min-height: 2.75rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.16);
+  font-size: 0.875rem;
+}
+
+.update-notice .link-button {
+  min-height: 2.75rem;
+}

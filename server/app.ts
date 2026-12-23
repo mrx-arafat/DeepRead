@@ -86,7 +86,8 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
       await next();
       if (c.res.status !== 200) return;
       if (c.req.path.startsWith("/assets/")) c.header("Cache-Control", "public, max-age=31536000, immutable");
-      else if (c.res.headers.get("Content-Type")?.startsWith("text/html")) c.header("Cache-Control", "no-cache");
+      // The service worker and the manifest, like the shell, are asked for afresh, so a deploy is noticed.
+      else if (c.req.path === "/sw.js" || c.req.path === "/manifest.webmanifest" || c.res.headers.get("Content-Type")?.startsWith("text/html")) c.header("Cache-Control", "no-cache");
     });
     // Text files go out as the brotli or gzip copy the build wrote beside them (vite.config.ts), to browsers that take it.
     app.use("/*", serveStatic({ root: deps.webRoot, precompressed: true }));
