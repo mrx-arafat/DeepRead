@@ -199,6 +199,7 @@ The steps below are the same for every profile.
 Click **Add a book**, or drop PDF or EPUB files anywhere on the page. The library header's **Appearance** menu offers Light, Sepia, and Dark themes beside your profile menu. On phones, the labeled **Theme** control sits beside the full-width Add a book button below your profile.
 You can choose or drop several files at once. DeepRead adds them one after another, puts each on the shelf as it arrives, and opens none of them by itself.
 At the end it says how many were added, how many you already had, and why any file failed. **Cancel** adds no more files; a book DeepRead is already reading still arrives.
+A file cut off while it was being sent may have got there all the same, so the summary names it for you to check.
 DeepRead works with PDFs whose text you can select (most e-books and Project Gutenberg books).
 Scanned books, where each page is a photo, are recognized locally when the server has Tesseract installed (see [PDF import](docs/pdf-import.md)).
 

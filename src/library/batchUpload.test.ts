@@ -55,13 +55,28 @@ describe("adding several books", () => {
     expect(batchSummary(readBatch()!.result!)).toBe("No new books were added. The reader changed, so 1 file was not added. 1 file may still arrive. Check your shelf.");
   });
 
-  it("should cut off a file still being sent", async () => {
+  it("should cut off a file still being sent, and say it may have got there all the same", async () => {
     await startBatch("single", files("a.epub", "b.epub"), async (_file, watch) => {
       watch!.onSent!(1, 2);
       cancelBatch();
       watch!.signal!.throwIfAborted();
       return answer();
     });
-    expect(readBatch()!.result).toEqual({ added: 0, already: 0, failures: [], unsure: [], unsent: 2 });
+    expect(readBatch()!.result).toEqual({
+      added: 0,
+      already: 0,
+      failures: [],
+      unsure: ["a.epub was cut off while being sent. It may still arrive. Check your shelf."],
+      unsent: 1,
+    });
+  });
+
+  it("should not doubt a file the busy server turned away before the reader cancelled", async () => {
+    await startBatch("single", files("a.epub", "b.epub"), async () => {
+      // Cancel lands during the wait that follows.
+      setTimeout(cancelBatch);
+      throw new ApiFailure("busy", "Busy.", 503);
+    }, 1000);
+    expect(readBatch()!.result).toMatchObject({ unsure: [], unsent: 2 });
   });
 });

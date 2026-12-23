@@ -12,9 +12,9 @@ export interface BatchResult {
   already: number;
   /** A sentence for each file that could not be added, naming it. */
   failures: string[];
-  /** A sentence for each file DeepRead was reading when contact was lost: it may be on the shelf or not. */
+  /** A sentence for each file that may be on the shelf or not: cut off while being sent, or contact lost while it was read. */
   unsure: string[];
-  /** Files never sent, or cut off while being sent. */
+  /** Files never sent to DeepRead. */
   unsent: number;
   /** Why they were not: someone else reading now, or (absent) the reader cancelled. */
   readerChanged?: boolean;
@@ -86,7 +86,8 @@ export function dismissBatch(reader: string): void {
 
 /**
  * Stops the batch. A file still being sent is cut off; one DeepRead already has will arrive whatever the browser does,
- * so its answer is waited for and counted, and nothing after it is sent.
+ * so its answer is waited for and counted, and nothing after it is sent. The browser reports its progress late, so a
+ * file cut off may have reached DeepRead whole: the summary says it may still arrive.
  */
 export function cancelBatch(becauseReaderChanged = false): void {
   if (!state?.running) return;
@@ -109,11 +110,14 @@ export async function startBatch(reader: string, files: File[], send = api.uploa
     abort = new AbortController();
     const { signal } = abort;
     const upload: UploadState = { fileName: file.name, size: file.size, sent: 0, phase: "sending", startedAt: Date.now(), readyAt: null, book: null };
+    // Offered to the server and not turned away: only then can it have the file.
+    let offered = false;
     const show = () => change({ reader, running: { index: at + 1, total: files.length, upload, stopping: false }, result: null });
     try {
       for (let tries = 1; ; tries++) {
         sentAll = false;
         show();
+        offered = true;
         try {
           const { book, alreadyHad } = await send(file, {
             reader,
@@ -133,11 +137,15 @@ export async function startBatch(reader: string, files: File[], send = api.uploa
           // Turned away unread because others are uploading: nothing was kept, so the same file is offered again.
           if (!(error instanceof ApiFailure) || error.code !== "busy" || tries >= BUSY_TRIES || stopped) throw error;
           sentAll = false;
+          offered = false;
           await pause(busyWaitMs, signal);
         }
       }
     } catch (error) {
-      if (signal.aborted) break;
+      if (signal.aborted) {
+        if (offered) result.unsure.push(`${file.name} was cut off while being sent. It may still arrive. Check your shelf.`);
+        break;
+      }
       const code = error instanceof ApiFailure ? error.code : "";
       if (code === "reader_changed" || code === "sign_in_required") stopped = readerChanged = true;
       // Refused before the file was looked at: it is one of those not added.
