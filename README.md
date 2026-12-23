@@ -471,6 +471,7 @@ The rules behind sharing are under [Sharing a book](#sharing-a-book).
 DeepRead can be installed as an app: **Install** in the address bar or menu of Chrome, or **Share → Add to Home Screen** on an iPhone. It then opens without the browser's bars, and the **Continue reading** shortcut opens the book you read last.
 
 - A chapter you have opened opens again with no network, with its pictures, and your place is sent when the network returns. Chapters you have not opened, explanations, word cards and translation need a connection.
+- Offline, **Find in this book** searches the chapters you have opened. Searching all books and showing saved bookmarks need a connection.
 - The offline copies belong to whoever is reading. Signing out or switching profile deletes them from that device.
 - After an update, DeepRead shows **Reload** and changes nothing until you tap it.
 
