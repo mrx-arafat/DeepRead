@@ -1,6 +1,7 @@
 import type { SearchResponse } from "../shared/search.ts";
 import type { BookReview, ReviewSettingsPatch, ReviewSettingsView, ReviewTest } from "../shared/pdf-review.ts";
 import type { NoteChange } from "../shared/notes.ts";
+import type { CollectionsResult, CollectionsSource } from "../shared/collections.ts";
 import type {
   AdminProfile,
   AdminShare,
@@ -465,6 +466,13 @@ export const api = {
   addClassic: async (classicId: string): Promise<{ book: BookDetail; alreadyHad: boolean }> => {
     const res = await uploadAnswer(await accept(`/api/books/catalog/${classicId}`, { method: "POST" }));
     return { book: (await res.json()) as BookDetail, alreadyHad: res.status === 200 };
+  },
+  /** The Collections sources the server offers, Gutenberg's whole catalogue first among them. */
+  collectionsSources: (signal?: AbortSignal) => request<CollectionsSource[]>("/api/collections", { signal }),
+  /** One search page of one source; `cursor` came from the page before it and is sent back as it came. */
+  collectionsSearch: (source: string, query: string, cursor?: string, signal?: AbortSignal) => {
+    const params = new URLSearchParams({ q: query, ...(cursor ? { cursor } : {}) });
+    return request<CollectionsResult>(`/api/collections/${encodeURIComponent(source)}/search?${params}`, { signal });
   },
   saveProgress: (bookId: string, chapterId: string, blockId: string, offset: number) => {
     changing(bookId);

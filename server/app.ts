@@ -11,7 +11,7 @@ import { accessGuard } from "./local-only.ts";
 import { reviewRoutes, reviewAdminRoutes } from "./pdf-review/routes.ts";
 import { adminRoutes } from "./routes-admin.ts";
 import { aiRoutes } from "./routes-ai.ts";
-import { booksRoutes } from "./routes-books.ts";
+import { booksRoutes, collectionsRoutes } from "./routes-books.ts";
 import { openrouterRoutes } from "./routes-openrouter.ts";
 import { handoffAdminRoutes, handoffRoutes } from "./routes-handoff.ts";
 import { translationAdminRoutes, translationRoutes } from "./routes-translation.ts";
@@ -74,6 +74,8 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.route("/api/books", reviewRoutes(deps.pdfReview?.jobs));
   if (deps.accounts && deps.pdfReview?.settings) app.route("/api/admin/pdf-review", reviewAdminRoutes(deps.pdfReview.settings));
   app.route("/api/books", booksRoutes({ uploadAnswerMs: deps.uploadAnswerMs, parsePdf: deps.parsePdf, parseEpub: deps.parseEpub, fetchBook: deps.fetchBook, renderCover: deps.renderCover, reviewJobs: deps.pdfReview?.jobs }));
+  // The Collections sources' browsing side: which sources there are, and a search page of one.
+  app.route("/api", collectionsRoutes());
   app.route("/api/ai", aiRoutes({ llm: deps.llm, accounts: deps.accounts }));
 
   // Unknown API paths answer in JSON, never with the web app's HTML.

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Router } from "wouter";
 import { CATEGORIES, filterCategories, findClassic, matchesClassic } from "../../shared/catalog.ts";
 import { classicArt } from "./classicArt.ts";
+import { intoClassic } from "./ClassicsDialog.tsx";
 import { ClassicsDialog } from "./ClassicsDialog.tsx";
 
 const draw = (owned?: ReadonlyMap<string, string>): string =>
@@ -64,5 +65,12 @@ describe("the Collections window", () => {
 
   it("has a drawn cover for every classic", () => {
     for (const book of CATEGORIES.flatMap((category) => category.books)) expect(classicArt(book.id).picture, book.title).toBeTruthy();
+  });
+});
+
+describe("results from the whole catalogue", () => {
+  it("become cards with their number kept as the id, and hide what the feed does not say", () => {
+    const card = intoClassic({ id: "1342", title: "Pride and Prejudice", author: "Jane Austen", year: 1813, summary: null, words: 0, format: "epub", sourceUrl: null });
+    expect(card).toEqual({ id: "1342", title: "Pride and Prejudice", author: "Jane Austen", translator: null, summary: "", includes: undefined, words: 0 });
   });
 });
