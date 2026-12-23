@@ -136,6 +136,11 @@ export type BookSummary = {
    * src/reader/book.ts), so the shelf can start loading it on the tap. Absent for books added before it was kept.
    */
   openingChapterId?: string;
+  /**
+   * The Project Gutenberg number of a book added from the free classics: its source may rebuild the file, so the hash
+   * alone cannot tell that the book is already here. Absent for every other book.
+   */
+  catalogId?: string;
   /** When the reader pinned the book to the top of their library; absent when it is not pinned. Pins are the reader's own, shared books included. */
   pinnedAt?: string;
   /**

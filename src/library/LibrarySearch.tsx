@@ -1,4 +1,4 @@
-import { Search, X } from "lucide-react";
+import { Search, TextSearch, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { BookSearch } from "../reader/BookSearch.tsx";
@@ -32,10 +32,20 @@ export function LibrarySearch({ query, onQuery, count }: { query: string; onQuer
           onChange={(event) => onQuery(event.target.value)}
           onKeyDown={(event) => { if (event.key === "Escape" && query) { event.preventDefault(); event.stopPropagation(); onQuery(""); } }} />
         {query ? <button type="button" className="icon-button" aria-label="Clear book search" title="Clear book search" onClick={() => { onQuery(""); input.current?.focus(); }}><X size={18} aria-hidden /></button> : <kbd aria-hidden>/</kbd>}
+        <button
+          type="button"
+          className="library-search-inside"
+          aria-label="Inside books: search the text of every book"
+          title="Inside books: search the text of every book"
+          onClick={() => setInside(true)}
+        >
+          <TextSearch size={18} aria-hidden />
+          <span className="library-search-inside-label">Inside books</span>
+        </button>
       </div>
-      <div className="library-search-meta">
+      {/* For screen readers: the field says what it searches, and how many books answer. */}
+      <div className="visually-hidden">
         <p id="library-search-help">Search by title or author</p>
-        <button type="button" className="link-button" onClick={() => setInside(true)}>Search inside all books</button>
         <p className="library-search-count" role="status">{query.trim() ? `${count} ${count === 1 ? "book" : "books"} found` : `${count} ${count === 1 ? "book" : "books"}`}</p>
       </div>
       {inside && (

@@ -1,67 +1,830 @@
-/* The free classics list (ClassicsDialog.tsx) and a book's edition page (EditionPage.tsx). */
-.classics-dialog {
-  width: min(40rem, calc(100vw - 2rem));
-  max-height: calc(100dvh - 2rem - var(--safe-top) - var(--safe-bottom));
-  overflow: auto;
+/* The Collections window (ClassicsDialog.tsx), the button that opens it, and a book's edition page (EditionPage.tsx).
+   Written for Safari 15: no color-mix(), container queries or range media queries. */
+
+/* Declared as a colour, so it can fade from book to book and everything painted with it fades in step.
+   Safari before 16.4 does not know @property: there the colour changes at once, everywhere. */
+@property --spot-paper {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #1e2228;
 }
 
-.classics-head {
+/* The window wears the colours of the book in its spotlight (--spot-paper and --spot-ink, set on the element), so it looks
+   the same in every theme. A full-screen sheet on a phone. */
+.spotlight {
+  /* Smaller on a short phone, which leaves the words their room. */
+  --cover: min(11rem, 21vh);
+  width: 100vw;
+  /* Safari before 15.4 has no dvh. */
+  height: 100vh;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--spot-paper);
+  color: var(--spot-ink);
+}
+
+.spotlight[open] {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
+  flex-direction: column;
+  overflow: hidden;
 }
 
-.classics-dialog h3 {
-  margin: 1.5rem 0 0;
-  font-size: 1rem;
+.spotlight:focus {
+  outline: none;
 }
 
-.classics-dialog ol {
+.spotlight::backdrop {
+  background: rgb(8 6 4 / 0.72);
+}
+
+.spotlight :is(h2, h3, h4, p, ul) {
   margin: 0;
   padding: 0;
-  list-style: none;
 }
 
-.classics-dialog li {
+.spotlight :is(h2, h3) {
+  font-family: var(--font-display, var(--font-book));
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.spotlight :is(button, input) {
+  font-family: inherit;
+}
+
+.spotlight :is(button, a):focus-visible {
+  outline: 3px solid var(--spot-ink);
+  outline-offset: 3px;
+}
+
+/* The same drawing again, large and faint. It fades out before it reaches the words. */
+.spot-backdrop {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 24rem;
+  object-fit: cover;
+  object-position: 50% 92%;
+  opacity: 0.34;
+  -webkit-mask-image: linear-gradient(#000 45%, transparent);
+  mask-image: linear-gradient(#000 45%, transparent);
+  pointer-events: none;
+}
+
+.spot-backdrop[data-place="bottom"] {
+  object-position: 50% 18%;
+}
+
+.spot-header {
+  position: relative;
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 1rem;
-  padding: 0.75rem 0;
-  border-bottom: 1px solid var(--rule);
+  gap: 0.625rem;
+  padding: calc(0.625rem + var(--safe-top)) 0.75rem 0.5rem 1.125rem;
 }
 
-.classics-dialog li > div {
-  flex: 1;
+.spot-name {
+  flex: 1 0 auto;
+}
+
+.spot-name h2 {
+  font-size: 1.25rem;
+  line-height: 1.2;
+}
+
+/* On a phone the line is only read out: the header has room for the name and the search. */
+.spot-name p {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.spot-search {
+  position: relative;
+  flex: 0 1 11rem;
   min-width: 0;
 }
 
-.classics-dialog li > .quiet-button {
-  min-height: 2.75rem;
+.spot-search > svg {
+  position: absolute;
+  top: 50%;
+  left: 0.875rem;
+  transform: translateY(-50%);
+  pointer-events: none;
 }
 
-.classics-dialog h4 {
-  margin: 0;
+.spot-search input {
+  width: 100%;
+  height: 2.75rem;
+  padding: 0 0.75rem 0 2.375rem;
+  border: 1.5px solid currentColor;
+  border-radius: 99px;
+  background: var(--spot-paper);
+  color: inherit;
+  /* 1rem, or iOS zooms the page when the box is focused. */
+  font-size: 1rem;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.spot-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.spot-search input::placeholder {
+  color: var(--spot-ink);
+  opacity: 0.85;
+}
+
+.spot-search input:focus-visible {
+  outline: 3px solid var(--spot-ink);
+  outline-offset: 2px;
+}
+
+.spot-search button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.spot-round {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  background: var(--spot-paper);
+  color: inherit;
+  cursor: pointer;
+}
+
+.spot-round:disabled {
+  visibility: hidden;
+}
+
+/* The book: its cover above its words, side by side from 52rem. */
+.spot-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1.125rem;
+  padding: 0.5rem 1.25rem 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.spot-turn {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.25rem;
+  perspective: 80rem;
+}
+
+.spot-cover {
+  position: relative;
+  flex: none;
+  display: block;
+  width: var(--cover);
+  height: calc(var(--cover) * 1.5);
+  overflow: hidden;
+  border-radius: 0.1875rem 0.375rem 0.375rem 0.1875rem;
+  background: var(--spot-paper);
+  box-shadow:
+    0 1.75rem 3.5rem -0.75rem rgb(0 0 0 / 0.6),
+    0 0.25rem 0.75rem rgb(0 0 0 / 0.3);
+}
+
+.spot-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* The hinge of the board. */
+.spot-cover::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, rgb(0 0 0 / 0.28), rgb(255 255 255 / 0.2) 3%, rgb(0 0 0 / 0.2) 6%, transparent 9%);
+}
+
+.spot-cover-words {
+  position: absolute;
+  right: 7%;
+  left: 12%;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--cover) * 0.03);
+  font-size: calc(var(--cover) * 0.1);
+}
+
+.spot-cover-words[data-length="short"] {
+  font-size: calc(var(--cover) * 0.122);
+}
+
+.spot-cover-words[data-length="long"] {
+  font-size: calc(var(--cover) * 0.086);
+}
+
+.spot-cover-words[data-place="top"] {
+  top: 6%;
+}
+
+.spot-cover-words[data-place="bottom"] {
+  bottom: 6%;
+}
+
+.spot-cover-words[data-place="plate"] {
+  top: 7%;
+  right: 9%;
+  padding: 5% 6%;
+  border: 1px solid var(--spot-ink);
+  background: #f3dfa0;
+}
+
+.spot-cover-title {
+  font-family: var(--font-book);
+  font-weight: 650;
+  line-height: 1.12;
+}
+
+.spot-cover-author {
+  font-size: calc(var(--cover) * 0.066);
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.spot-say {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 34rem;
+  margin: 0 auto;
+}
+
+.spot-say h3 {
+  font-size: 1.75rem;
+  line-height: 1.1;
+}
+
+.spot-say .spot-byline {
+  margin-top: 0.375rem;
+  font-size: 1rem;
+}
+
+.spot-say .spot-summary {
+  margin-top: 0.75rem;
   font-family: var(--font-book);
   font-size: 1.0625rem;
+  line-height: 1.5;
 }
 
-.classics-dialog li p {
-  margin: 0.125rem 0 0;
-  color: var(--ink-soft);
+.spot-say .spot-inside {
+  margin-top: 0.5rem;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+/* On a phone the button stays in reach while a long description scrolls under it. */
+.spot-action {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.125rem;
+  margin-top: auto;
+  padding: 0.875rem 0 0.75rem;
+  background: var(--spot-paper);
+}
+
+.spot-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 3rem;
+  padding: 0 1.5rem;
+  border: 2px solid var(--spot-ink);
+  border-radius: 99px;
+  background: var(--spot-ink);
+  color: var(--spot-paper);
+  font-size: 1.0625rem;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.spotlight .spot-owned {
+  background: transparent;
+  color: var(--spot-ink);
+}
+
+.spot-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 1rem;
+  white-space: nowrap;
+}
+
+.spot-say .spot-terms {
+  padding-bottom: 0.875rem;
   font-size: 0.875rem;
 }
 
-.classics-dialog a,
-.edition a {
-  color: var(--pen);
+/* A 44px target that does not make its line taller. */
+.spot-terms a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin: -0.75rem 0;
+  padding: 0.75rem 0.25rem;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 
+.spot-none {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1rem;
+  padding: 1.5rem 1.25rem 4rem;
+}
+
+.spot-none h3 {
+  max-width: 100%;
+  font-size: 1.75rem;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+/* Every book in the source, small. Always dark, so the drawings stand out like lit windows. */
+.spot-reel {
+  position: relative;
+  flex: none;
+  display: flex;
+  gap: 1.75rem;
+  padding: 0.625rem 1.25rem calc(0.75rem + var(--safe-bottom));
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  background: #0e0c0a;
+  color: #cfc6b7;
+  scrollbar-width: none;
+}
+
+.spot-reel::-webkit-scrollbar {
+  display: none;
+}
+
+.spot-reel h4 {
+  position: -webkit-sticky;
+  position: sticky;
+  left: 0;
+  display: inline-block;
+  margin-bottom: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.spot-reel ul {
+  display: flex;
+  gap: 0.5rem;
+  list-style: none;
+}
+
+.spot-reel button {
+  position: relative;
+  display: block;
+  width: 2.875rem;
+  height: 4.3125rem;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0.1875rem;
+  cursor: pointer;
+}
+
+.spot-reel button img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0.72;
+}
+
+.spot-reel button:is(:hover, [aria-current="true"]) img {
+  opacity: 1;
+}
+
+.spot-reel button[aria-current="true"] {
+  box-shadow:
+    0 0 0 2px #0e0c0a,
+    0 0 0 4px #f2c988;
+}
+
+.spot-reel button:focus-visible {
+  outline-color: #fff;
+}
+
+.spot-have {
+  position: absolute;
+  right: 0.1875rem;
+  bottom: 0.1875rem;
+  display: grid;
+  place-items: center;
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: 50%;
+  background: #f2c988;
+  color: #17130c;
+}
+
+/* The narrowest phones: the button and the reading time stay on one line. */
+@media (max-width: 22.5rem) {
+  .spot-action {
+    gap: 0.625rem;
+  }
+
+  .spot-add {
+    gap: 0.375rem;
+    padding: 0 0.875rem;
+    font-size: 1rem;
+  }
+
+  .spot-time {
+    font-size: 0.9375rem;
+  }
+
+  .spot-time svg {
+    display: none;
+  }
+}
+
+@media (min-width: 40rem) {
+  .spotlight {
+    --cover: min(19rem, 28vh);
+  }
+
+  .spot-stage {
+    justify-content: center;
+    gap: 2rem;
+  }
+
+  .spot-say {
+    flex: 0 0 auto;
+  }
+
+  .spot-say h3 {
+    font-size: 2.25rem;
+  }
+
+  .spot-action {
+    margin-top: 0.5rem;
+  }
+
+  .spot-search {
+    flex-basis: 16rem;
+  }
+}
+
+@media (min-width: 52rem) {
+  .spotlight {
+    --cover: min(18rem, 34vh);
+    width: min(74rem, calc(100vw - 2rem));
+    height: calc(100vh - 2rem);
+    height: calc(100dvh - 2rem);
+    max-height: 50rem;
+    border-radius: 1.125rem;
+    box-shadow: 0 2.5rem 6rem -1rem rgb(0 0 0 / 0.7);
+  }
+
+  .spot-backdrop {
+    left: auto;
+    right: 0;
+    width: 72%;
+    height: 100%;
+    opacity: 0.42;
+    -webkit-mask-image: linear-gradient(90deg, transparent 30%, #000 78%);
+    mask-image: linear-gradient(90deg, transparent 30%, #000 78%);
+  }
+
+  .spot-header {
+    gap: 0.75rem;
+    padding: 1.125rem 1.5rem 0.5rem 2.75rem;
+  }
+
+  .spot-name h2 {
+    font-size: 1.5rem;
+  }
+
+  .spot-name p {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+    font-size: 0.9375rem;
+  }
+
+  .spot-stage {
+    flex-direction: row;
+    align-items: center;
+    gap: 2.5rem;
+    padding: 0 2.75rem;
+  }
+
+  .spot-turn {
+    order: 2;
+    flex: 1;
+  }
+
+  .spot-turn .spot-round {
+    width: 3.25rem;
+    height: 3.25rem;
+  }
+
+  .spot-say {
+    flex: 0 1 46%;
+    min-width: 0;
+    margin: auto 0;
+    padding: 0.5rem 0;
+  }
+
+  .spot-say h3 {
+    font-size: clamp(2.5rem, 4.3vw, 3.75rem);
+    line-height: 1.03;
+    letter-spacing: -0.025em;
+  }
+
+  .spot-say h3[data-long] {
+    font-size: clamp(2.125rem, 3.5vw, 3rem);
+  }
+
+  .spot-say .spot-byline {
+    margin-top: 0.875rem;
+    font-size: 1.125rem;
+  }
+
+  .spot-say .spot-summary {
+    margin-top: 1rem;
+    font-size: 1.1875rem;
+  }
+
+  .spot-action {
+    position: static;
+    margin-top: 1.25rem;
+    padding: 0 0 0.875rem;
+    background: none;
+  }
+
+  .spot-say .spot-terms {
+    padding-bottom: 0;
+  }
+
+  .spot-none {
+    padding: 0 2.75rem 3rem;
+  }
+
+  .spot-reel {
+    gap: 2.25rem;
+    padding: 0.875rem 2.75rem 1.125rem;
+  }
+
+  .spot-reel button {
+    width: 3.25rem;
+    height: 4.875rem;
+  }
+}
+
+/* A short laptop window: smaller words, so the button is on screen without scrolling. */
+@media (min-width: 52rem) and (max-height: 44rem) {
+  .spot-say h3 {
+    font-size: 2.5rem;
+  }
+
+  .spot-say h3[data-long] {
+    font-size: 2rem;
+  }
+
+  .spot-say .spot-byline {
+    margin-top: 0.5rem;
+    font-size: 1rem;
+  }
+
+  .spot-say .spot-summary {
+    margin-top: 0.625rem;
+    font-size: 1.0625rem;
+  }
+
+  /* In reach even when the words are too tall for the window. */
+  .spot-action {
+    position: sticky;
+    margin-top: 0;
+    padding: 0.75rem 0;
+    background: var(--spot-paper);
+  }
+
+  .spot-reel button {
+    width: 2.875rem;
+    height: 4.3125rem;
+  }
+}
+
+/* A phone on its side: the whole screen for one book. The strip goes; the arrows, a swipe and the search still reach every book. */
+@media (min-width: 40rem) and (max-height: 30rem) {
+  .spotlight {
+    --cover: min(12rem, 44vh);
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    border-radius: 0;
+  }
+
+  .spot-header {
+    padding: calc(0.5rem + var(--safe-top)) calc(1rem + var(--safe-right)) 0.25rem calc(1.5rem + var(--safe-left));
+  }
+
+  .spot-name p,
+  .spot-reel {
+    display: none;
+  }
+
+  .spot-backdrop {
+    left: auto;
+    right: 0;
+    width: 60%;
+    height: 100%;
+    -webkit-mask-image: linear-gradient(90deg, transparent 20%, #000 78%);
+    mask-image: linear-gradient(90deg, transparent 20%, #000 78%);
+  }
+
+  .spot-stage {
+    flex-direction: row;
+    align-items: center;
+    gap: 1.5rem;
+    padding: 0 calc(1.25rem + var(--safe-right)) 0 calc(1.5rem + var(--safe-left));
+  }
+
+  .spot-turn {
+    order: 2;
+    flex: 1;
+    gap: 0.75rem;
+  }
+
+  .spot-turn .spot-round {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+
+  .spot-say {
+    flex: 0 1 50%;
+    min-width: 0;
+    margin: auto 0;
+    padding: 0;
+  }
+
+  .spot-say h3,
+  .spot-say h3[data-long] {
+    font-size: 1.625rem;
+    line-height: 1.1;
+  }
+
+  .spot-say .spot-byline {
+    margin-top: 0.25rem;
+    font-size: 0.9375rem;
+  }
+
+  .spot-say .spot-summary {
+    margin-top: 0.5rem;
+    font-size: 1rem;
+    line-height: 1.4;
+  }
+
+  .spot-action {
+    position: sticky;
+    margin-top: 0;
+    padding: 0.625rem 0;
+    background: var(--spot-paper);
+  }
+}
+
+@media (hover: hover) {
+  .spot-round:hover {
+    background: var(--spot-ink);
+    color: var(--spot-paper);
+  }
+
+  .spot-add:hover {
+    box-shadow: 0 0.75rem 1.75rem -0.5rem rgb(0 0 0 / 0.55);
+    transform: translateY(-1px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .spotlight {
+    transition: --spot-paper 0.35s;
+  }
+
+  .spot-backdrop {
+    animation: spot-fade 0.6s both;
+  }
+
+  .spot-say {
+    animation: spot-rise 0.4s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+  }
+
+  .spot-cover {
+    --from: 1;
+    animation: spot-turn 0.5s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+  }
+
+  .spot-cover[data-turn="previous"] {
+    --from: -1;
+  }
+
+  .spot-add,
+  .spot-round,
+  .spot-reel button img {
+    transition: transform 0.15s, box-shadow 0.15s, background-color 0.15s, color 0.15s, opacity 0.15s;
+  }
+
+  .spot-reel {
+    scroll-behavior: smooth;
+  }
+}
+
+/* Light reading (slower phones): the next book appears at once. */
+:root[data-tier="low"] :is(.spot-backdrop, .spot-say, .spot-cover) {
+  animation: none;
+}
+
+@keyframes spot-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes spot-rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem);
+  }
+}
+
+@keyframes spot-turn {
+  from {
+    opacity: 0;
+    transform: translateX(calc(var(--from) * 4rem)) rotateY(calc(var(--from) * -50deg));
+  }
+}
+
+/* A book's edition page (EditionPage.tsx) */
 .edition {
   max-width: 40rem;
   margin: 0 auto;
   padding: 2rem 1.25rem;
   overflow-wrap: anywhere;
+}
+
+.edition a {
+  color: var(--pen);
 }
 
 .edition dt {
@@ -74,6 +837,7 @@
   margin: 0.25rem 0 0;
 }
 
+/* The button that opens the window */
 .classics-button {
   min-height: 2.75rem;
 }

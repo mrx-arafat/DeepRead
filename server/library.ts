@@ -124,8 +124,6 @@ type BookMeta = Omit<BookSummary, "hasCover" | "readingStatus"> & {
   readingStatus?: ReadingStatus;
   reviewPlan?: ReviewPlan;
   reviewedText?: boolean;
-  /** Set for a book added from the free classics: its source may rebuild the file, so the hash alone cannot tell. */
-  catalogId?: string;
   sha256: string;
   chapterWordCounts: Record<string, number>;
   /** Whether the book has its own cover. Absent in books stored before covers were kept: not looked at yet. */
@@ -540,6 +538,7 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
       hasCover: meta.cover === true,
       ...(meta.coverAt === undefined ? {} : { coverAt: meta.coverAt }),
       ...(meta.openingChapterId === undefined ? {} : { openingChapterId: meta.openingChapterId }),
+      ...(meta.catalogId === undefined ? {} : { catalogId: meta.catalogId }),
       ...(pinnedAt === undefined ? {} : { pinnedAt }),
     };
   }

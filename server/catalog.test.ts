@@ -53,7 +53,10 @@ describe("free classics", () => {
 
     const first = await add();
     expect(first.status).toBe(201);
-    expect(((await first.json()) as BookDetail).title).toBe("The Willows");
+    const added = (await first.json()) as BookDetail;
+    expect(added.title).toBe("The Willows");
+    // The free classics window marks the books already on the shelf by this number.
+    expect(added.catalogId).toBe("11438");
     expect((await add()).status).toBe(200);
     expect(fetched).toHaveBeenCalledExactlyOnceWith("https://www.gutenberg.org/ebooks/11438.epub3.images");
     expect((await app.request("/api/books/catalog/1", { method: "POST" })).status).toBe(404);

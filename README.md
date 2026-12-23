@@ -203,16 +203,23 @@ A file cut off while it was being sent may have got there all the same, so the s
 DeepRead works with PDFs whose text you can select (most e-books and Project Gutenberg books).
 Scanned books, where each page is a photo, are recognized locally when the server has Tesseract installed (see [PDF import](docs/pdf-import.md)).
 
-#### Free classics
+#### Collections
 
-No book at hand? Click **Free classics** next to **Add a book** (on a phone it sits under the search box) and choose one of 14 public-domain volumes, from short modern stories to the Apostolic Fathers.
-Each shows its author, translator, length, licence and source, and each collection runs from easier to harder English.
+No book at hand? Click **Collections** next to **Add a book** (on a phone it sits under the search box).
+Today it holds the free classics: 14 public-domain volumes, from short modern stories to the Apostolic Fathers.
+One book at a time fills the window in its own colours, with what it is about, its author, translator, reading time, licence and source.
+Turn to the next one with the arrows, the arrow keys or a swipe, or pick any cover from the strip below, where each group runs from easier to harder English.
+Search by title, author or story.
+**Add to my books** puts the book on your shelf, and one you already have shows **In library** and opens it.
+
+<table><tr><td><img src="docs/images/collections.webp" alt="The Collections window with one book in the spotlight: its title, what it is about and the Add to my books button beside a large drawn cover, and a strip of every cover below" width="900"></td></tr></table>
+
 DeepRead fetches only the book you choose, from [Project Gutenberg](https://www.gutenberg.org/), and adds it like an upload.
 Their licence line says public domain in the USA; check the rule where you live.
 
 For any EPUB added from now on, **...** then **Edition and sources** shows the translator, source and licence the file names.
 
-<table><tr><td><img src="docs/images/library-empty.webp" alt="The first screen: a welcome box with the DeepRead mark, the Add a book button and Free classics" width="900"></td></tr></table>
+<table><tr><td><img src="docs/images/library-empty.webp" alt="The first screen: a welcome box with the DeepRead mark, the Add a book button and Collections" width="900"></td></tr></table>
 
 ### 2. Your library
 
@@ -221,12 +228,14 @@ Otherwise DeepRead makes a cloth cover from the title, and shows it too when a c
 To use a picture of your own, open **...** then **Edit**, and choose **Choose a picture** (a PNG, JPEG or WebP up to 5 MB, saved at once; large photos are made smaller first). **Use the book's own cover** puts back the PDF's first page, or the made cover. A book shared with you keeps its owner's cover.
 The shelf has your books by status on one side (**All books**, **Reading**, **Saved for later**, **Finished**; a bar at the bottom of the screen on a phone), and a choice of a grid of covers or a list.
 The book you read last waits under **Continue reading** (at the foot of the side panel, or at the top on a phone), with the chapter you stopped in and how much is left, and wears a ribbon on its cover.
-Click it to open it right there.
+When you have books saved for later, the first one not in **Continue reading** appears under it as **Up next** on **All books** (compactly beneath it on a phone).
+Click either to open it right there.
 **Where I left off** opens an optional dialog over the shelf with a short passage before your saved position and the nearest saved highlight before that position in the same chapter, when one exists.
 It uses the book's own text and makes no AI request. Close it to stay on the shelf, or press **Continue** to read without a detour.
 When it shows a highlight, **View highlight in book** opens that exact passage. **Return to your place** brings back your saved line, even after changing screen size or reading layout. DeepRead holds your saved progress during the visit; **Keep reading here** deliberately adopts the new location instead.
 At the beginning of a chapter there may be no preceding passage yet; if the saved passage is missing, DeepRead says so.
-The list shows how far you are in each book, with the time left, or **New** and the time it takes to read for a book you have not opened.
+Under each cover and in the list, a thin line and label show how far you are, with the time left, or **New** and the time it takes to read for a book you have not opened.
+Under **All books**, a short line shows how many books are on your shelf and how many you have finished.
 
 Each book also has a **Reading status** menu (on its cover when you point at it, under its author on a phone, and in its row in the list): **Reading**, **Saved for later**, or **Finished**. New books start in Reading; you can change the status at any time, including for a book shared with you. It belongs to your profile and survives reloads. The progress line remains your last place, not a judgement that you finished; even reaching the end never changes the status for you. Choose a status at the side to see only those books. Moving a book out of Reading removes it from **Continue reading** until you put it back.
 
@@ -246,7 +255,7 @@ The **...** button on a cover lets you pin the book to the top, edit its title a
 Pins are yours alone, even on a book someone shared with you, and they follow you to any device that opens this DeepRead.
 A book someone shared with you shows their picture in a small circle at the top corner of its cover (point at it to see their name), and only lets you take it off your shelf.
 
-<table><tr><td><img src="docs/images/library.webp" alt="The library: status filters and the Continue reading card with Where I left off in the side panel, and a grid of book covers under All books with search, sort and grid or list above it" width="900"></td></tr></table>
+<table><tr><td><img src="docs/images/library.webp" alt="The library: status filters and the Continue reading card with Where I left off and Up next in the side panel, and a grid of book covers with reading progress under All books, with search, sort and grid or list above it" width="900"></td></tr></table>
 
 ### 3. Read
 
@@ -255,7 +264,8 @@ It opens at the book itself, past the title page and contents, and the next chap
 Scroll up from the start of a chapter and the one before it comes in above, without moving the text you are on, so you can re-read how the last chapter ended.
 Your place is saved as you go.
 
-Use the magnifying glass in the reader toolbar to **Find in this book**, or switch to **All books** to search every book you can open, your own and those shared with you. On the library page the same search is **Search inside all books**.
+Use the magnifying glass in the reader toolbar to **Find in this book**, or switch to **All books** to search every book you can open, your own and those shared with you.
+On the library page the same search is the **Inside books** button at the right end of the search box.
 Several words find the paragraphs that hold all of them, `"an exact phrase"` finds it as written, and `-word` leaves out paragraphs with a word starting that way.
 Results show the book, the chapter and a short excerpt; choosing one marks the match in the text. **Return to your place** restores the line you were reading in that book without replacing saved progress, or **Keep reading here** makes the found passage your new place.
 A search shows at most 100 passages (20 from one book across all books) and stops after a few seconds, saying so. It is a plain scan of the book text, not an AI answer. If DeepRead's server cannot be reached, **Find in this book** still searches the chapters this device has, and says how many that was.
@@ -444,7 +454,7 @@ Open the **...** menu under its cover, choose **Share**, and turn on the switch 
 The book appears on their shelf with your picture in the corner of its cover, and they read it with their own place, notes and saved answers.
 Nothing is copied, and they cannot change it, rename it or pass it on.
 
-<table><tr><td><img src="docs/images/shared-shelf.webp" alt="Another profile's library: the shared book on the shelf with the sharer's picture in a small circle at the top corner of its cover, and its Reading status menu" width="900"></td></tr></table>
+<table><tr><td><img src="docs/images/shared-shelf.webp" alt="Another profile's library: the shared book on the shelf with the sharer's picture in a small circle at the top corner of its cover, and New with the time it takes to read under it" width="900"></td></tr></table>
 
 Turn the switch off, or press the cross beside their name on the **Sharing** page, and the book leaves their shelf at once.
 What they kept of it waits out of sight, so sharing it again lets them carry on where they were.

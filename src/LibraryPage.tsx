@@ -16,9 +16,9 @@ import { addFailure, filterBooks, latestRead, shortTitle, splitPinned } from "./
 import type { StartedBook } from "./library/bookText.ts";
 import { LibrarySearch } from "./library/LibrarySearch.tsx";
 import { LibrarySidebar } from "./library/LibrarySidebar.tsx";
-import { startOpening } from "./library/openBook.ts";
 import { loadReader } from "./loadReader.ts";
 import { ContinueCard } from "./library/ContinueCard.tsx";
+import { UpNextCard } from "./library/UpNextCard.tsx";
 import { ResumeContext } from "./library/ResumeContext.tsx";
 import { addBook, dropBook, patchBook, readerKey, readShelf, rememberBooks, rememberStorage, watchShelves } from "./library/shelfCache.ts";
 import { titleFromFileName, UploadPanel } from "./library/UploadPanel.tsx";
@@ -407,6 +407,12 @@ export function LibraryPage() {
 
   const empty = books?.length === 0;
   const resume = books && latestRead(books);
+  const upNext = books?.find((book) => book.readingStatus === "saved" && book.id !== resume?.id);
+  const finishedCount = books?.filter((book) => book.readingStatus === "finished").length ?? 0;
+  // The free classics already on the shelf, by their catalog number. A book someone else shared is not the reader's copy.
+  const ownedClassics = new Map((books ?? []).flatMap<[string, string]>((book) => (book.catalogId && !book.sharedBy ? [[book.catalogId, book.id]] : [])));
+  const showResume = Boolean(resume && !query.trim() && (statusFilter === "all" || statusFilter === "reading"));
+  const showUpNext = Boolean(upNext && !query.trim() && statusFilter === "all");
   // A shelf with books on it gets the sidebar; a first visit keeps the welcome.
   const shelf = Boolean(books && books.length > 0);
 
@@ -464,14 +470,17 @@ export function LibraryPage() {
             onSelect={setStatusFilter}
             count={(value) => (value === "all" ? searchedBooks.length : searchedBooks.filter((book) => book.readingStatus === value).length)}
           >
-            {resume && !query.trim() && (statusFilter === "all" || statusFilter === "reading") && (
-              <ContinueCard book={resume} onContext={() => setContext({ book: resume, reader })} />
+            {(showResume || showUpNext) && (
+              <div className="library-side-foot">
+                {showResume && resume && <ContinueCard book={resume} onContext={() => setContext({ book: resume, reader })} />}
+                {showUpNext && upNext && <UpNextCard book={upNext} />}
+              </div>
             )}
           </LibrarySidebar>
         )}
         <div className="library-body" data-view={view}>
         {/* Held back until the list has loaded: a first visit turns this into the welcome below, and showing the add button first would make it jump. */}
-        <div className="library-top" data-empty={empty || undefined} data-waiting={(books === null && !loadError) || undefined}>
+        <div className="library-top" data-empty={empty || undefined} data-profiles={session ? true : undefined} data-waiting={(books === null && !loadError) || undefined}>
           {books && books.length > 0 ? (
             <LibrarySearch query={query} onQuery={setQuery} count={visibleBooks.length} />
           ) : (
@@ -542,7 +551,7 @@ export function LibraryPage() {
                       if (!adding) setChoosingClassic(true);
                     }}
                   >
-                    <LibraryBig size={18} aria-hidden /> Free classics
+                    <LibraryBig size={18} aria-hidden /> Collections
                   </button>
                   <span className="drop-hint">
                     {dragging ? "Drop PDF or EPUB files to add them" : empty ? "or drop PDF or EPUB files here" : "or drop PDF or EPUB files anywhere"}
@@ -597,7 +606,12 @@ export function LibraryPage() {
 
         {shelf && (
           <div className="library-heading">
-            <h2>{query.trim() ? "Results" : STATUS_FILTERS.find((item) => item.value === statusFilter)?.label}</h2>
+            <div className="library-heading-title">
+              <h2>{query.trim() ? "Results" : STATUS_FILTERS.find((item) => item.value === statusFilter)?.label}</h2>
+              {books && !query.trim() && statusFilter === "all" && (
+                <p className="library-tally">{books.length} {books.length === 1 ? "book" : "books"}, {finishedCount} finished</p>
+              )}
+            </div>
             <div className="library-sort">
               <ArrowUpDown size={16} aria-hidden />
               <label htmlFor="library-sort" className="visually-hidden">Sort by</label>
@@ -640,7 +654,7 @@ export function LibraryPage() {
         {storageLine}
           </section>
         )}
-        {choosingClassic && <ClassicsDialog onAdd={addClassic} onClose={() => setChoosingClassic(false)} />}
+        {choosingClassic && <ClassicsDialog onAdd={addClassic} onClose={() => setChoosingClassic(false)} owned={ownedClassics} />}
         {showingContext && context && <ResumeContext key={`${reader}:${context.book.id}`} book={context.book} onClose={() => setContext(null)} />}
         </div>
       </main>

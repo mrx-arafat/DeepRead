@@ -74,7 +74,7 @@ steps:
   - click: Back to your books
   - checkPageContains: Your books
   # The book was only opened, not scrolled, so its progress reads "Just started"; a percentage appears once the reader has moved.
-  - assertVisually: A Continue reading card (at the foot of the side panel, or near the top on a phone) shows a small book cover, the title in serif, the chapter, a line with the words Just started or a percentage and the time left, a chevron, and a Where I left off button below. Under the All books heading there is one cloth-coloured book cover with the title stamped in cream serif and the title under it; on a phone a three-dot button sits on the cover and a Reading status selector below. Contrast is comfortable and nothing overlaps
+  - assertVisually: A Continue reading card (at the foot of the side panel, or near the top on a phone) shows a small book cover, the title in serif, the chapter, a line with the words Just started or a percentage and the time left, a chevron, and a Where I left off button below. Under the All books heading (with the book and finished count) there is one cloth-coloured book cover with the title stamped in cream serif, the title under it, a thin progress bar, and the line with Just started or a percentage and the time left; on a phone a three-dot button sits on the cover and a Reading status selector below. Contrast is comfortable and nothing overlaps
   - javascript:
       environment: browser
       code: return window.__measure();
