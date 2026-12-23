@@ -46,7 +46,8 @@ export function intoClassic(entry: SourceEntry): Classic {
   return { id: entry.id, title: entry.title, author: entry.author ?? "", translator: null, summary: entry.summary ?? "", includes: undefined, words: entry.words };
 }
 
-/** The book's drawn cover, lettered here so its title stays real, sharp text at every size. */function SpotCover({ book, turn }: { book: Classic; turn: Turn }) {
+/** The book's drawn cover, lettered here so its title stays real, sharp text at every size. */
+function SpotCover({ book, turn }: { book: Classic; turn: Turn }) {
   const { picture, title } = classicArt(book.id);
   const length = book.title.length <= 18 ? "short" : book.title.length <= 34 ? "medium" : "long";
   return (
@@ -95,7 +96,9 @@ export function ClassicsDialog({ onAdd, onClose, owned }: Props) {
   const matches = useMemo(() => {
     const local = filterCategories(FREE_CLASSICS.categories, query).filter((category) => category.books.length > 0);
     // The catalogue's answers come last, under their own heading, so the curated shelf keeps its place.
-    if (far.books.length > 0) local.push({ name: WHOLE_CATALOGUE, subtitle: "Everything else Project Gutenberg offers", books: far.books });
+    const shown = new Set(local.flatMap((category) => category.books.map((item) => item.id)));
+    const others = far.books.filter((item) => !shown.has(item.id));
+    if (others.length > 0) local.push({ name: WHOLE_CATALOGUE, subtitle: "Everything else Project Gutenberg offers", books: others });
     return local;
   }, [query, far]);
   const books = matches.flatMap((category) => category.books);
@@ -123,11 +126,15 @@ export function ClassicsDialog({ onAdd, onClose, owned }: Props) {
       return;
     }
     const controller = new AbortController();
+    // Said from the first letter, so the window never claims that nothing matches before the catalogue was asked.
+    setHunting(true);
     const timer = window.setTimeout(() => {
-      setHunting(true);
       api.collectionsSearch("gutenberg", wanted, undefined, controller.signal)
         .then((page) => setFar({ for: wanted, books: page.entries.map(intoClassic), cursor: page.cursor }))
-        .catch(() => {})
+        .catch(() => {
+          // The answers of the search before are not answers to this one.
+          if (!controller.signal.aborted) setFar({ for: "", books: [], cursor: null });
+        })
         .finally(() => {
           if (!controller.signal.aborted) setHunting(false);
         });
@@ -139,21 +146,22 @@ export function ClassicsDialog({ onAdd, onClose, owned }: Props) {
   }, [query]);
 
   // Reaching the catalogue's last answer asks for the page after, until the catalogue has no more.
+  const onLast = index === books.length - 1;
   useEffect(() => {
     const wanted = query.trim();
-    if (!far.cursor || far.for !== wanted || hunting || index !== books.length - 1) return;
+    if (!far.cursor || far.for !== wanted || !onLast) return;
     const controller = new AbortController();
-    setHunting(true);
     api.collectionsSearch("gutenberg", wanted, far.cursor, controller.signal)
       .then((page) =>
-        setFar((current) => (current.for === wanted ? { for: current.for, books: [...current.books, ...page.entries.map(intoClassic)], cursor: page.cursor } : current)),
+        setFar((current) => {
+          if (current.for !== wanted) return current;
+          const known = new Set(current.books.map((item) => item.id));
+          return { for: wanted, books: [...current.books, ...page.entries.map(intoClassic).filter((item) => !known.has(item.id))], cursor: page.cursor };
+        }),
       )
-      .catch(() => {})
-      .finally(() => {
-        if (!controller.signal.aborted) setHunting(false);
-      });
+      .catch(() => {});
     return () => controller.abort();
-  }, [far, hunting, index, books.length, query]);
+  }, [far, onLast, query]);
 
   const show = (next: Classic | undefined, way: Turn) => {
     if (!next) return;

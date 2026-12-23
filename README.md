@@ -207,6 +207,7 @@ Scanned books, where each page is a photo, are recognized locally when the serve
 
 No book at hand? Click **Collections** next to **Add a book** (on a phone it sits under the search box).
 Today it holds the free classics: 14 public-domain volumes, from short modern stories to the Apostolic Fathers.
+Type three letters or more in its search box and it also looks through the whole Project Gutenberg catalogue, and any book it finds can be added the same way.
 One book at a time fills the window in its own colours, with what it is about, its author, translator, reading time, licence and source.
 Turn to the next one with the arrows, the arrow keys or a swipe, or pick any cover from the strip below, where each group runs from easier to harder English.
 Search by title, author or story.

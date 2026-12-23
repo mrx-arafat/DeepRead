@@ -28,9 +28,33 @@ const ART: Record<string, ClassicArt> = {
   45315: { paper: "#f0dfba", ink: "#3b130a", title: "top" },
 };
 
-const PLAIN: ClassicArt = { paper: "#1e2228", ink: "#f3ead8", title: "top" };
+const PAIRS = Object.values(ART);
 
-/** A classic's cover drawing and colours; a book nobody has drawn a cover for gets a plain dark one. */
+const steps = (count: number, line: (i: number) => string): string => Array.from({ length: count }, (_, i) => line(i)).join("");
+/** Line drawings for the books nobody has drawn a cover for, on the same 200 by 300 sheet, below where the title goes. */
+const MOTIFS = [
+  // A sun going down behind the sea.
+  steps(7, (i) => `M0 ${222 + i * 13}q25-9 50 0t50 0t50 0t50 0`) + "M62 214a38 38 0 0 1 76 0",
+  // Arches, one inside another.
+  steps(7, (i) => `M${16 + i * 12} 300v-78a${84 - i * 12} ${84 - i * 12} 0 0 1 ${168 - i * 24} 0v78`),
+  // Rays from the foot of the cover.
+  steps(13, (i) => `M100 306L${(100 + 190 * Math.cos((Math.PI * i) / 12)).toFixed(1)} ${(306 - 176 * Math.sin((Math.PI * i) / 12)).toFixed(1)}`) + "M70 300a30 30 0 0 1 60 0",
+  // A lattice of diamonds.
+  steps(4, (row) => steps(5, (i) => `M${i * 50 - (row % 2) * 25} ${156 + row * 36}l25 36l-25 36l-25-36z`)),
+  // Hills behind hills.
+  steps(6, (i) => `M0 ${196 + i * 19}q${36 + i * 9}-${44 - i * 5} 100-6t100-${10 - i * 3}`) + "M150 158a14 14 0 1 0 .1 0",
+];
+
+/** A cover for a book of the whole catalogue: its number picks the colours and the drawing, so it always looks the same. */
+function drawnFor(id: string): ClassicArt & { picture: string } {
+  const number = Number(id) || 0;
+  const { paper, ink } = PAIRS[number % PAIRS.length]!;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 300"><rect width="200" height="300" fill="${paper}"/><path d="${MOTIFS[number % MOTIFS.length]}" fill="none" stroke="${ink}" stroke-opacity=".42" stroke-width="2.4"/></svg>`;
+  return { paper, ink, title: "top", picture: `data:image/svg+xml,${encodeURIComponent(svg)}` };
+}
+
+/** A book's cover drawing and colours: its own for a featured classic, one made from its number for any other book. */
 export function classicArt(id: string): ClassicArt & { picture: string | undefined } {
-  return { ...(ART[id] ?? PLAIN), picture: pictures[`./classic-art/${id}.svg`] };
+  const art = ART[id];
+  return art ? { ...art, picture: pictures[`./classic-art/${id}.svg`] } : drawnFor(id);
 }

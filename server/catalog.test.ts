@@ -59,7 +59,7 @@ describe("free classics", () => {
     expect(added.catalogId).toBe("11438");
     expect((await add()).status).toBe(200);
     expect(fetched).toHaveBeenCalledExactlyOnceWith("https://www.gutenberg.org/ebooks/11438.epub3.images");
-    expect((await app.request("/api/books/catalog/1", { method: "POST" })).status).toBe(404);
+    expect((await app.request("/api/books/catalog/not-a-number", { method: "POST" })).status).toBe(404);
     const other = await app.request("/api/books", { method: "POST", headers: { "x-deepread-reader": "someone-else" } });
     expect(other.status).toBe(409);
   });
