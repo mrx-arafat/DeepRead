@@ -9,6 +9,8 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { findClassic } from "../shared/catalog.ts";
+import type { BookSource, SourceEntry, SourcePage } from "../shared/collections.ts";
+import { loadSources } from "./sources/registry.ts";
 import { isHighlightColor, MAX_REFLECTION_CHARS, MAX_SAVED_ANSWER_CHARS } from "../shared/types.ts";
 import type { BookUpdate, Chapter, Note, ParsedBook, ReadingProgress, ResumeContextResponse } from "../shared/types.ts";
 import { resumeText } from "../shared/resumeText.ts";
@@ -280,6 +282,55 @@ export async function sendJsonBody(c: Context, body: JsonBody): Promise<Response
   return c.body(body.text, 200, { ...headers, ETag: body.tag });
 }
 
+// The Collections sources, read once from the settings: Project Gutenberg always, then DEEPREAD_OPDS_SOURCES.
+let knownSources: Map<string, BookSource> | null = null;
+const collectionsSources = (): Map<string, BookSource> => (knownSources ??= loadSources());
+
+// Search pages fetched just now, shared by every reader of this server, so turning back a page or retyping a
+// query does not knock on a far-away catalogue again. Small on purpose: forty pages of cards, a minute old at most.
+const searchMemory = new Map<string, { at: number; page: SourcePage }>();
+const SEARCH_MEMORY_MS = 60_000;
+
+function rememberPage(key: string, page: SourcePage): void {
+  if (searchMemory.size > 40) searchMemory.delete(searchMemory.keys().next().value as string);
+  searchMemory.set(key, { at: Date.now(), page });
+}
+
+/** Browsing the Collections sources: which there are, and one search page of one of them. Mounted at /api. */
+export function collectionsRoutes(): Hono<AppEnv> {
+  const routes = new Hono<AppEnv>();
+  const sources = collectionsSources();
+  routes.get("/collections", (c) =>
+    c.json(
+      [...sources.values()].map((source) => ({ name: source.name, displayName: source.displayName, provider: source.provider, licence: source.licence })),
+    ),
+  );
+  routes.get("/collections/:name/search", async (c) => {
+    const source = sources.get(c.req.param("name"));
+    if (!source) return apiError(c, 404, "unknown_source", "That collection source is not offered.");
+    const query = (c.req.query("q") ?? "").trim().slice(0, 120);
+    if (!query) return apiError(c, 400, "empty_query", "Type a title, an author, or a subject to search for.");
+    const cursor = c.req.query("cursor") ?? null;
+    const key = `${source.name}|${cursor ?? ""}|${query.toLowerCase()}`;
+    const remembered = searchMemory.get(key);
+    if (remembered && Date.now() - remembered.at < SEARCH_MEMORY_MS) {
+      return c.json({ source: source.name, ...remembered.page });
+    }
+    const page = await source
+      .search(query, cursor)
+      .catch((error: unknown) => {
+        console.warn(`could not search ${source.name} for "${query}":`, error);
+        return null;
+      });
+    if (!page) {
+      return apiError(c, 502, "source_unreachable", `DeepRead could not ask ${source.provider} just now. Try again in a moment.`);
+    }
+    rememberPage(key, page);
+    return c.json({ source: source.name, entries: page.entries, cursor: page.cursor });
+  });
+  return routes;
+}
+
 /** The books of whoever is reading: every route works on c.var.library. */
 export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; renderCover: RenderCover; variant?: FigureVariants; reviewJobs?: ReviewJobs; uploadAnswerMs?: number; fetchBook?: FetchBook }): Hono<AppEnv> {
   const variant = deps.variant ?? createFigureVariants();
@@ -288,6 +339,8 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
   const uploads = createUploadJobs(deps.uploadAnswerMs);
   const exportGate = createParseGate({ slots: 2, maxWaiting: 0, waitMs: 0 });
   const { parsePdf, parseEpub = readEpub, renderCover, fetchBook = fetchFromSource } = deps;
+  // The Collections sources: Project Gutenberg, then whatever DEEPREAD_OPDS_SOURCES adds (sources/registry.ts).
+  const sources = collectionsSources();
   const routes = new Hono<AppEnv>();
 
   routes.get("/", async (c) => c.json(await c.var.library.list()));
@@ -328,13 +381,19 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
     },
   );
 
-  // A free classic: only its number comes from the browser. It takes its turn and answers exactly as an upload does.
+  // A book from a Collections source: the featured list or any Project Gutenberg number, since the browser sends
+  // only an id. Both roads end in the same dedupe (the catalog id) and the same keepBook an upload goes through.
   routes.post("/catalog/:classicId", async (c) => {
-    const classic = findClassic(c.req.param("classicId"));
-    if (!classic) return apiError(c, 404, "unknown_classic", "That book is not in the free classics list.");
+    const requested = c.req.param("classicId");
+    const classic = findClassic(requested);
+    const gutenberg = sources.get("gutenberg")!;
+    // For a number beyond the featured list, the feed's own page for it says what the book is called.
+    const entry = classic ? null : await gutenberg.entry(requested).catch(() => null);
+    if (!classic && !entry) return apiError(c, 404, "unknown_classic", "That book is not in the Collections sources.");
+    const title = classic?.title ?? entry?.title ?? requested;
     const { library } = c.var;
     // Asked first, so a book already on the shelf costs its source nothing.
-    const existingId = await library.findByCatalogId(classic.id);
+    const existingId = await library.findByCatalogId(requested);
     const existing = existingId ? await library.detail(existingId) : null;
     if (existing) return c.json(existing, 200);
     const release = await parseGate.enter();
@@ -344,24 +403,66 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
     }
     const work = (async () => {
       // Asked again now it is this request's turn: the same book may have arrived while it waited.
-      const nowId = await library.findByCatalogId(classic.id);
+      const nowId = await library.findByCatalogId(requested);
       const already = nowId ? await library.detail(nowId) : null;
       if (already) return c.json(already, 200);
       let bytes: Awaited<ReturnType<FetchBook>>;
       try {
-        bytes = await fetchBook(epubAddress(classic.id));
+        bytes = classic ? await fetchBook(epubAddress(classic.id)) : await gutenberg.fetch(requested);
       } catch (error) {
-        console.warn(`could not fetch classic ${classic.id}:`, error);
+        console.warn(`could not fetch ${classic ? "classic" : "book"} ${requested}:`, error);
         return apiError(c, 502, "source_unreachable", "DeepRead could not get this book from Project Gutenberg. Check the internet connection and try again.");
       }
-      return keepBook(c, new File([bytes], `${classic.title}.epub`), "epub", () => {}, classic.id);
+      return keepBook(c, new File([bytes], `${title}.epub`), "epub", () => {}, requested);
     })();
     // An EPUB brings its own cover, so there is no drawer to wait for.
     void work.then(release, release);
     return answerUpload(c, work);
   });
 
-  /** The work's own answer when it is quick; otherwise 202 and the id to ask for it with. */
+  // A book from any other Collections source: the same road, with the source's own fetcher bringing the file.
+  // Sources other than Gutenberg namespace their ids into the catalog id, so a name clash across sources cannot
+  // make one book stand in for another.
+  routes.post("/from/:name/:sourceId", async (c) => {
+    const name = c.req.param("name");
+    const sourceId = c.req.param("sourceId");
+    const source = sources.get(name);
+    if (!source) return apiError(c, 404, "unknown_source", "That collection source is not offered.");
+    const catalogId = name === "gutenberg" ? sourceId : `${name}:${sourceId}`;
+    const { library } = c.var;
+    const existingId = await library.findByCatalogId(catalogId);
+    const existing = existingId ? await library.detail(existingId) : null;
+    if (existing) return c.json(existing, 200);
+    const entry = await source.entry(sourceId).catch(() => null);
+    if (!entry) return apiError(c, 404, "unknown_source_entry", "That book is not in this source.");
+    const release = await parseGate.enter();
+    if (!release) {
+      c.header("Retry-After", "60");
+      return apiError(c, 503, "busy", "DeepRead is busy reading other books just now. Try again in a minute.");
+    }
+    const work = (async () => {
+      const nowId = await library.findByCatalogId(catalogId);
+      const already = nowId ? await library.detail(nowId) : null;
+      if (already) return c.json(already, 200);
+      let bytes: Uint8Array<ArrayBuffer>;
+      try {
+        bytes = await source.fetch(sourceId);
+      } catch (error) {
+        console.warn(`could not fetch ${name} book ${sourceId}:`, error);
+        return apiError(c, 502, "source_unreachable", `DeepRead could not get this book from ${source.provider}. Check the internet connection and try again.`);
+      }
+      // The file says what it is: an EPUB is a zip, a PDF announces itself. Anything else is declined here,
+      // where an honest message is cheap, rather than deep in the parser.
+      const head = Buffer.from(bytes.slice(0, 5)).toString("latin1");
+      const format = bytes[0] === 0x50 && bytes[1] === 0x4b ? "epub" : head === PDF_MAGIC ? "pdf" : null;
+      if (!format) return apiError(c, 415, "not_readable", `${source.provider} had this book in a format DeepRead does not read yet.`);
+      return keepBook(c, new File([bytes], `${entry.title}.${format}`), format, () => {}, catalogId);
+    })();
+    void work.then(release, release);
+    return answerUpload(c, work);
+  });
+
+  /** The work's answer when it is quick; otherwise 202 and the id to ask for it with. */
   async function answerUpload(c: Context<AppEnv>, work: Promise<Response>): Promise<Response> {
     const answer = await uploads.run(c.var.session?.profile.id ?? "", work, () =>
       apiError(c, 500, "upload_failed", "DeepRead could not finish adding this book. Try again."),

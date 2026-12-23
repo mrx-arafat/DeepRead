@@ -4,6 +4,8 @@ import type { CSSProperties, KeyboardEvent, TouchEvent } from "react";
 import { Link } from "wouter";
 import { classicSource, filterCategories, FREE_CLASSICS, UNNAMED } from "../../shared/catalog.ts";
 import type { Classic } from "../../shared/catalog.ts";
+import type { SourceEntry } from "../../shared/collections.ts";
+import { api } from "../api.ts";
 import { minutes } from "../reader/book.ts";
 import { duration } from "./bookText.ts";
 import { classicArt } from "./classicArt.ts";
@@ -21,6 +23,12 @@ type Turn = "next" | "previous";
 const ALL_BOOKS = FREE_CLASSICS.categories.flatMap((category) => category.books);
 /** How far a finger travels sideways before it turns to another book. */
 const SWIPE_PX = 48;
+/** The section the search results from the whole catalogue sit under, after the curated ones. */
+const WHOLE_CATALOGUE = "From the whole catalogue";
+/** Typing this much before the catalogue is asked: three letters already say a lot and spare the network the rest. */
+const REMOTE_AT_LEAST = 3;
+/** How long typing may go on before the catalogue is asked, so it is asked once, not per letter. */
+const REMOTE_DEBOUNCE_MS = 400;
 
 function byline(book: Classic): string {
   if (!book.translator) return book.author;
@@ -33,8 +41,12 @@ function insideOf(book: Classic): string | null {
   return book.includes;
 }
 
-/** The book's drawn cover, lettered here so its title stays real, sharp text at every size. */
-function SpotCover({ book, turn }: { book: Classic; turn: Turn }) {
+/** A result from the catalogue as a card the window already knows how to draw; words stay unknown until it is added. */
+export function intoClassic(entry: SourceEntry): Classic {
+  return { id: entry.id, title: entry.title, author: entry.author ?? "", translator: null, summary: entry.summary ?? "", includes: undefined, words: entry.words };
+}
+
+/** The book's drawn cover, lettered here so its title stays real, sharp text at every size. */function SpotCover({ book, turn }: { book: Classic; turn: Turn }) {
   const { picture, title } = classicArt(book.id);
   const length = book.title.length <= 18 ? "short" : book.title.length <= 34 ? "medium" : "long";
   return (
@@ -66,6 +78,9 @@ export function ClassicsDialog({ onAdd, onClose, owned }: Props) {
   const [chosen, setChosen] = useState(() => (ALL_BOOKS.find((book) => !owned?.has(book.id)) ?? ALL_BOOKS[0])?.id);
   const [turn, setTurn] = useState<Turn>("next");
   const [query, setQuery] = useState("");
+  // The whole catalogue's answers for the query: a page of them, then more as the reader keeps turning.
+  const [far, setFar] = useState<{ for: string; books: Classic[]; cursor: string | null }>({ for: "", books: [], cursor: null });
+  const [hunting, setHunting] = useState(false);
 
   useLayoutEffect(() => {
     const box = dialog.current;
@@ -77,7 +92,12 @@ export function ClassicsDialog({ onAdd, onClose, owned }: Props) {
     };
   }, []);
 
-  const matches = useMemo(() => filterCategories(FREE_CLASSICS.categories, query).filter((category) => category.books.length > 0), [query]);
+  const matches = useMemo(() => {
+    const local = filterCategories(FREE_CLASSICS.categories, query).filter((category) => category.books.length > 0);
+    // The catalogue's answers come last, under their own heading, so the curated shelf keeps its place.
+    if (far.books.length > 0) local.push({ name: WHOLE_CATALOGUE, subtitle: "Everything else Project Gutenberg offers", books: far.books });
+    return local;
+  }, [query, far]);
   const books = matches.flatMap((category) => category.books);
   const index = Math.max(0, books.findIndex((book) => book.id === chosen));
   const book = books[index];
@@ -92,6 +112,48 @@ export function ClassicsDialog({ onAdd, onClose, owned }: Props) {
     if (strip && thumb) strip.scrollLeft = thumb.offsetLeft - (strip.clientWidth - thumb.offsetWidth) / 2;
     if (stage.current) stage.current.scrollTop = 0;
   }, [book?.id]);
+
+  // The whole catalogue is asked once the reader stops typing, and again as they keep turning onto its last page.
+  // A search that lost the race (the reader typed on) is simply abandoned: the newer answer replaces it.
+  useEffect(() => {
+    const wanted = query.trim();
+    if (wanted.length < REMOTE_AT_LEAST) {
+      setFar({ for: "", books: [], cursor: null });
+      setHunting(false);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      setHunting(true);
+      api.collectionsSearch("gutenberg", wanted, undefined, controller.signal)
+        .then((page) => setFar({ for: wanted, books: page.entries.map(intoClassic), cursor: page.cursor }))
+        .catch(() => {})
+        .finally(() => {
+          if (!controller.signal.aborted) setHunting(false);
+        });
+    }, REMOTE_DEBOUNCE_MS);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [query]);
+
+  // Reaching the catalogue's last answer asks for the page after, until the catalogue has no more.
+  useEffect(() => {
+    const wanted = query.trim();
+    if (!far.cursor || far.for !== wanted || hunting || index !== books.length - 1) return;
+    const controller = new AbortController();
+    setHunting(true);
+    api.collectionsSearch("gutenberg", wanted, far.cursor, controller.signal)
+      .then((page) =>
+        setFar((current) => (current.for === wanted ? { for: current.for, books: [...current.books, ...page.entries.map(intoClassic)], cursor: page.cursor } : current)),
+      )
+      .catch(() => {})
+      .finally(() => {
+        if (!controller.signal.aborted) setHunting(false);
+      });
+    return () => controller.abort();
+  }, [far, hunting, index, books.length, query]);
 
   const show = (next: Classic | undefined, way: Turn) => {
     if (!next) return;
@@ -180,8 +242,8 @@ export function ClassicsDialog({ onAdd, onClose, owned }: Props) {
 
           <div key={book.id} className="spot-say">
             <h3 data-long={book.title.length > 30 ? "" : undefined}>{book.title}</h3>
-            <p className="spot-byline">{byline(book)}</p>
-            <p className="spot-summary">{book.summary}</p>
+            {(book.author || book.translator) && <p className="spot-byline">{byline(book)}</p>}
+            {book.summary.trim() !== "" && <p className="spot-summary">{book.summary}</p>}
             {inside && <p className="spot-inside">Inside: {inside}</p>}
             <div className="spot-action">
               {bookId ? (
@@ -203,11 +265,13 @@ export function ClassicsDialog({ onAdd, onClose, owned }: Props) {
                   Add to my books
                 </button>
               )}
-              <span className="spot-time">
-                <Clock size={16} aria-hidden="true" />
-                {duration(minutes(book.words))}
-                <span className="visually-hidden"> to read</span>
-              </span>
+              {book.words > 0 && (
+                <span className="spot-time">
+                  <Clock size={16} aria-hidden="true" />
+                  {duration(minutes(book.words))}
+                  <span className="visually-hidden"> to read</span>
+                </span>
+              )}
             </div>
             <p className="spot-terms">
               {FREE_CLASSICS.licence}{" "}
@@ -221,11 +285,17 @@ export function ClassicsDialog({ onAdd, onClose, owned }: Props) {
         </div>
       ) : (
         <div className="spot-none">
-          <h3>No book matches "{query.trim()}"</h3>
-          <p>Try a shorter word, an author, or the name of a story.</p>
-          <button type="button" className="spot-add" onClick={clearSearch}>
-            Show every book
-          </button>
+          {hunting ? (
+            <h3>Looking in the whole catalogue...</h3>
+          ) : (
+            <>
+              <h3>No book matches "{query.trim()}"</h3>
+              <p>Try a shorter word, an author, or the name of a story.</p>
+              <button type="button" className="spot-add" onClick={clearSearch}>
+                Show every book
+              </button>
+            </>
+          )}
         </div>
       )}
 
