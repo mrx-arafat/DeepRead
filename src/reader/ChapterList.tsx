@@ -74,7 +74,7 @@ export function ChapterList({ book, currentId, onClose, bookmarks, canRestore, o
       {canRestore && (
         <p className="toc-undo" role="status">Bookmark removed. <button type="button" className="link-button" autoFocus onClick={onRestore}><Undo2 size={16} aria-hidden /> Undo</button></p>
       )}
-      {bookmarksMissing && <p className="toc-undo" role="status">Bookmarks not shown. {bookmarksMissing}</p>}
+      {bookmarksMissing && <p className="toc-undo" role="status">Saved bookmarks may be missing. {bookmarksMissing}</p>}
       <ol ref={list}>
         {book.chapters.map((item) => (
           // Front and back matter stay one tap away, but quieter and without a reading time.

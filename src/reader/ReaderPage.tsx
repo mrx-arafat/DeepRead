@@ -758,8 +758,8 @@ export function ReaderPage({ bookId, chapterId }: Props) {
 
       {tocOpen && book && <ChapterList book={book} currentId={position.chapterId ?? chapterId} onClose={() => setTocOpen(false)}
         bookmarks={bookmarks}
-        // Notes are not kept for offline reading, so an empty list there would look like the bookmarks were gone.
-        bookmarksMissing={syncState.phase === "offline" && !bookmarks.length ? (navigator.onLine === false ? OFFLINE : NOT_REACHABLE) : null}
+        // Notes are not kept for offline reading, so without this the saved bookmarks would look gone, also beside one just added.
+        bookmarksMissing={syncState.phase === "offline" ? (navigator.onLine === false ? OFFLINE : NOT_REACHABLE) : null}
         canRestore={removed?.mode === "bookmark"}
         onOpenBookmark={(mark) => void openNotebookSource(mark)
           .then((opened) => { if (!opened) setNotice("That passage is not in this book any more."); }, (error: unknown) => setNotice(unreachable(error) ? (error as Error).message : "That passage could not be opened. Try again."))}
