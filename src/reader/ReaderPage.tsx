@@ -550,8 +550,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
     const giveUp = (said: string) => {
       if (signal.aborted) return;
       setNotice(said);
-      const { returnTo, visiting } = held;
-      navigate(`/book/${bookId}/${returnTo.chapterId}`, { replace: true, state: visiting ? history.state : { place: returnTo } });
+      held.giveUp();
     };
     const known = book.chapters.some((item) => item.id === linkedChapter);
     void (known ? loadChapter(bookId, linkedChapter!, signal) : Promise.resolve(null)).then(

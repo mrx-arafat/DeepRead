@@ -27,7 +27,7 @@ export type ReadingPosition = Position & {
   detourError: string | null;
   /** `replace` takes this page of history instead of adding one. */
   visitPlace: (target: Place, replace?: boolean) => boolean;
-  holdForLink: () => { returnTo: Place; visiting: boolean } | null;
+  holdForLink: () => { giveUp: () => void } | null;
   backFromLink: () => void;
   returnToPlace: () => void;
   cancelReturn: () => void;
@@ -397,7 +397,8 @@ export function useReadingPosition(
     }
     setDetourError(null);
     restored.current = null;
-    const state = { ...history.state, place, readingDetour: { bookId, returnTo } };
+    const { linkHold: _held, ...before } = history.state ?? {};
+    const state = { ...before, place, readingDetour: { bookId, returnTo } };
     navigate(`/book/${bookId}/${place.chapterId}`, { state, replace });
     const element = restorePlace(place);
     if (element) {
@@ -410,21 +411,26 @@ export function useReadingPosition(
   /**
    * A passage address arrived over the open book, on a page of history that knows nothing yet: it is made part of the
    * visit at once, before the page moves to the passage, so where the reader was is neither lost nor saved over.
+   * `linkHold` tells the opening below to leave the page where it is: the reader has not asked to be moved.
    */
   const holdForLink = useCallback(() => {
     const visiting = visit.current !== null;
-    const returnTo = visit.current?.returnTo ?? stood.current ?? placeAtEyeLine();
+    const here = placeAtEyeLine();
+    const returnTo = visit.current?.returnTo ?? stood.current ?? here;
     if (!returnTo) return null;
-    history.replaceState({ place: returnTo, readingDetour: { bookId, returnTo } }, "", location.pathname + location.search);
+    const held = (place: Place, detoured: boolean) => ({ place, linkHold: true, ...(detoured ? { readingDetour: { bookId, returnTo } } : {}) });
+    history.replaceState(held(here ?? returnTo, true), "", location.pathname + location.search);
     linked.current = true;
-    return { returnTo, visiting };
-  }, [bookId]);
+    /** No passage to show: the reader stays where they are, on their visit if they were on one. */
+    const giveUp = () => navigate(location.pathname, { replace: true, state: held(here ?? returnTo, visiting) });
+    return { giveUp };
+  }, [bookId, navigate]);
 
   // Back from a linked passage to a page of this same chapter: nothing reopens it, so the place is restored here.
   const backFromLink = useCallback(() => {
     const place = placeIn(history.state);
     if (!linked.current || !place || detourIn(history.state, bookId)) return;
-    if (finishReturn(place)) linked.current = false;
+    finishReturn(place);
   }, [bookId, finishReturn]);
 
   const returnToPlace = useCallback(() => {
@@ -495,7 +501,7 @@ export function useReadingPosition(
       }
       return;
     }
-    if (!book || !start || (opened.current === start && !detour)) return;
+    if (!book || !start || (opened.current === start && (!detour || history.state?.linkHold))) return;
     opened.current = start;
     const kept = placeIn(history.state);
     // The place kept on this device when the server never got it (the network failed as the reader left) is newer than
