@@ -6,6 +6,7 @@ import { formatBytes } from "../shared/bytes.ts";
 import { LANGUAGES } from "../shared/types.ts";
 import type { BookSummary, BookUpdate, ReadingStatus } from "../shared/types.ts";
 import { api } from "./api.ts";
+import { batchSummary, cancelBatch, dismissBatch, readBatch, startBatch, watchBatch } from "./library/batchUpload.ts";
 import { BookRow } from "./library/BookRow.tsx";
 import { BookTitle } from "./library/BookTitle.tsx";
 import type { Mode } from "./library/BookRow.tsx";
@@ -74,12 +75,21 @@ export function LibraryPage() {
   const [already, setAlready] = useState<{ id: string; title: string } | null>(null);
   const [upload, setUpload] = useState<UploadState | null>(null);
   const stopUpload = useRef<AbortController | null>(null);
+  // Several books at once (batchUpload.ts). Another reader's batch is not shown here.
+  const anyBatch = useSyncExternalStore(watchBatch, readBatch);
+  const batch = anyBatch?.reader === reader ? anyBatch : null;
+  const batchRunning = Boolean(batch?.running);
   const [active, setActive] = useState<Active | null>(null);
   const [pending, setPending] = useState<string | null>(null);
   // Where keyboard focus goes once a removed row is gone: a book's id, or "add". Set for one render.
   const [focusAfterRemoval, setFocusAfterRemoval] = useState<string | null>(null);
   // The book whose row just moved between the Pinned and Your books lists: focus goes to its "More actions" button. Set for one render.
   const [focusMenuOf, setFocusMenuOf] = useState<string | null>(null);
+  const wasBatchRunning = useRef(batchRunning);
+  useEffect(() => {
+    if (wasBatchRunning.current && !batchRunning) setFocusAfterRemoval(ADD_BUTTON);
+    wasBatchRunning.current = batchRunning;
+  }, [batchRunning]);
   // The rows' actions are the same functions on every render, each calling this render's handler, so a row whose own
   // props are unchanged is not drawn again when something else on the page changes (an upload's progress, the storage line).
   const latest = useRef({ show, togglePin, setReadingStatus, save, changeCover, resetCover, remove });
@@ -183,20 +193,27 @@ export function LibraryPage() {
 
   function onDrop(files: FileList) {
     if (inDialog) return;
-    if (uploadingNow.current) {
+    if (uploadingNow.current || readBatch()?.running) {
       setError("A book is still being added. Drop it again when the upload finishes.");
       return;
     }
-    if (files.length !== 1) {
-      setError("Drop one PDF or EPUB at a time.");
-      return;
-    }
-    void add(files[0]);
+    choose(Array.from(files));
+  }
+
+  /** One file is added and opened as ever; several are queued, and none opens by itself. */
+  function choose(files: File[]) {
+    if (uploadingNow.current || readBatch()?.running) return;
+    if (files.length < 2) return void add(files[0]);
+    setError(null);
+    setAlready(null);
+    setUpload(null);
+    void startBatch(reader, files);
   }
 
   async function add(file: File | undefined) {
     if (!file || uploadingNow.current) return;
     uploadingNow.current = true;
+    dismissBatch();
     setError(null);
     setAlready(null);
     const stop = new AbortController();
@@ -379,8 +396,10 @@ export function LibraryPage() {
   );
 
   // A book on its way holds the Add button; the finished card does not, and the next book takes its place.
-  const adding = upload !== null && upload.phase !== "ready";
-  const uploadPanel = upload && (
+  const adding = batchRunning || (upload !== null && upload.phase !== "ready");
+  const uploadPanel = batch?.running ? (
+    <UploadPanel upload={batch.running.upload} batch={batch.running} onCancel={cancelBatch} onOpen={() => {}} onClose={() => {}} />
+  ) : upload && (
     <UploadPanel
       upload={upload}
       onCancel={() => stopUpload.current?.abort()}
@@ -411,12 +430,14 @@ export function LibraryPage() {
             <input
               ref={input}
               type="file"
+              multiple
               accept="application/pdf,.pdf,application/epub+zip,.epub"
               className="visually-hidden"
               tabIndex={-1}
               aria-hidden
               onChange={(event) => {
-                void add(event.target.files?.[0]);
+                // Copied out first: clearing the input empties its list.
+                choose(Array.from(event.target.files ?? []));
                 event.target.value = "";
               }}
             />
@@ -430,7 +451,7 @@ export function LibraryPage() {
               </span>
             )}
             <div className="drop-body">
-              {empty && !upload && (
+              {empty && !upload && !batchRunning && (
                 <>
                   <p className="library-empty">No books yet. Add a PDF to start reading.</p>
                   <p className="library-empty-more">
@@ -439,7 +460,7 @@ export function LibraryPage() {
                 </>
               )}
               {/* An empty shelf has room for the arriving book in its own box; a full one shows it under the header. */}
-              {empty && upload ? (
+              {empty && upload && !batchRunning ? (
                 uploadPanel
               ) : (
                 <div className="drop-actions">
@@ -457,7 +478,7 @@ export function LibraryPage() {
                     <FileUp size={18} aria-hidden /> Add a book
                   </button>
                   <span className="drop-hint">
-                    {dragging ? "Drop one PDF or EPUB to add it" : empty ? "or drop one PDF or EPUB here" : "or drop one PDF or EPUB anywhere"}
+                    {dragging ? "Drop PDF or EPUB files to add them" : empty ? "or drop PDF or EPUB files here" : "or drop PDF or EPUB files anywhere"}
                   </span>
                 </div>
               )}
@@ -467,7 +488,21 @@ export function LibraryPage() {
           {session && <ProfileMenu session={session} />}
         </div>
 
-        {!empty && uploadPanel}
+        {(!empty || batchRunning) && uploadPanel}
+
+        {batch?.result && (
+          <div className="inline-notice batch-summary">
+            <p role="status">{batchSummary(batch.result)}</p>
+            {batch.result.failures.length > 0 && (
+              <ul>
+                {batch.result.failures.map((failure, at) => (
+                  <li key={at} className="inline-error">{failure}</li>
+                ))}
+              </ul>
+            )}
+            <button type="button" className="quiet-button" onClick={() => { dismissBatch(); setFocusAfterRemoval(ADD_BUTTON); }}>Dismiss</button>
+          </div>
+        )}
 
         {error && (
           <p className="inline-error" role="alert">

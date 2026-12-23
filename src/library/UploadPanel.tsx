@@ -65,6 +65,8 @@ interface UploadPanelProps {
   onOpen: (bookId: string) => void;
   /** Put the finished card away, leaving the book on the shelf. */
   onClose: () => void;
+  /** Set when this book is one of several: it is counted, never opened by itself, and can be cancelled while it is read. */
+  batch?: { index: number; total: number; stopping: boolean };
 }
 
 /**
@@ -72,7 +74,7 @@ interface UploadPanelProps {
  * DeepRead reads it, and turns to face the reader in its own cover. Then it waits a few seconds with an Open button
  * before opening by itself, unless the reader chooses to stay, or is pointing at the card or tabbing through it.
  */
-export function UploadPanel({ upload, onCancel, onOpen, onClose }: UploadPanelProps) {
+export function UploadPanel({ upload, onCancel, onOpen, onClose, batch }: UploadPanelProps) {
   const { phase, sent, book } = upload;
   const ready = phase === "ready" && book !== null;
   const [now, setNow] = useState(() => Date.now());
@@ -86,6 +88,11 @@ export function UploadPanel({ upload, onCancel, onOpen, onClose }: UploadPanelPr
   const card = useRef<HTMLElement>(null);
   const openLink = useRef<HTMLAnchorElement>(null);
   const opened = useRef(false);
+  // Said once per book. Put into the live region after it is on the page, so the first one is announced too.
+  const [counted, setCounted] = useState("");
+  const counter = batch ? `Adding book ${batch.index} of ${batch.total}` : null;
+  const sentence = batch?.stopping ? "Stopping after this book." : counter && `${counter}.`;
+  useEffect(() => setCounted(sentence ?? ""), [sentence]);
 
   const left = ready && !stayed && countdown ? countdownLeft(countdown, now) : null;
   const counting = left !== null;
@@ -168,7 +175,7 @@ export function UploadPanel({ upload, onCancel, onOpen, onClose }: UploadPanelPr
       <div className="upload-body">
         <p className="upload-kicker">
           <span className="upload-pulse" aria-hidden />
-          {ready ? "Added to your library" : "Adding to your library"}
+          {counter ?? (ready ? "Added to your library" : "Adding to your library")}
         </p>
         <h2 id="upload-panel-title" className="upload-title">
           <BookTitle title={title} />
@@ -232,11 +239,11 @@ export function UploadPanel({ upload, onCancel, onOpen, onClose }: UploadPanelPr
 
         {/* While the countdown shows beside the buttons, the same news is only said, not shown twice. */}
         <p className={ready && !stayed ? "upload-status visually-hidden" : "upload-status"} role="status">
-          {phaseSentence(phase, readingAt !== null && now - readingAt > SLOW_READ_MS, stayed)}
+          {batch ? counted : phaseSentence(phase, readingAt !== null && now - readingAt > SLOW_READ_MS, stayed)}
         </p>
       </div>
 
-      {phase === "sending" && (
+      {(phase === "sending" || (batch && !batch.stopping)) && (
         <button type="button" className="quiet-button upload-cancel" onClick={onCancel}>
           <X size={16} aria-hidden /> Cancel
         </button>
