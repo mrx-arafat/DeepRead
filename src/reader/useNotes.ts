@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { isHighlight, isQuestion, isReflection, keepAnswerChange, sameQuestion, saveAnswerChange } from "../../shared/notes.ts";
 import type { NoteChange } from "../../shared/notes.ts";
-import type { HighlightNote, LangCode, Note, QuestionNote, ReflectionNote } from "../../shared/types.ts";
+import type { BookmarkNote, HighlightNote, LangCode, Note, QuestionNote, ReflectionNote } from "../../shared/types.ts";
 import { TIER_PARAMS, useDeviceTier } from "../deviceTier.ts";
 import { useSession } from "../profiles/session.tsx";
 import { markFreshNote } from "./freshNote.ts";
@@ -21,6 +21,8 @@ export type Notes = {
   /** Highlights a passage; highlighting the same words again replaces the old highlight, which is how its colour changes. */
   addHighlight: (highlight: Omit<HighlightNote, "id" | "lang" | "mode">) => void;
   saveReflection: (draft: Pick<ReflectionNote, "chapterId" | "blockId" | "quote" | "offset">, text: string, id?: string) => void;
+  /** Bookmarks a passage; bookmarking the same words again keeps one. */
+  addBookmark: (passage: Pick<BookmarkNote, "chapterId" | "blockId" | "quote" | "offset">) => void;
   saveAnswer: (note: QuestionNote, answer: string) => void;
   /** Keeps a finished answer with its card, with no word from the reader: the card then never asks again. */
   keepAnswer: (note: QuestionNote, answer: string) => void;
@@ -121,6 +123,12 @@ export function useNotes(bookId: string, lang: LangCode): Notes {
     [activeSync, change, lang],
   );
 
+  const addBookmark = useCallback(
+    (passage: Pick<BookmarkNote, "chapterId" | "blockId" | "quote" | "offset">) =>
+      change({ kind: "put", note: { ...passage, mode: "bookmark", lang, id: crypto.randomUUID() }, before: null }),
+    [change, lang],
+  );
+
   const saveAnswer = useCallback(
     (note: QuestionNote, savedAnswer: string) => change(saveAnswerChange(activeSync()?.current() ?? [], note, savedAnswer)),
     [activeSync, change],
@@ -158,5 +166,5 @@ export function useNotes(bookId: string, lang: LangCode): Notes {
 
   const forgetRemoved = useCallback(() => setRemoved(null), []);
 
-  return { allNotes: all, notes, highlights, reflections, addNote, addHighlight, saveReflection, saveAnswer, keepAnswer, removeNote, removed: removed?.note ?? null, restoreNote, forgetRemoved, syncState, retryNotes, discardRejectedNotes };
+  return { allNotes: all, notes, highlights, reflections, addNote, addHighlight, saveReflection, addBookmark, saveAnswer, keepAnswer, removeNote, removed: removed?.note ?? null, restoreNote, forgetRemoved, syncState, retryNotes, discardRejectedNotes };
 }

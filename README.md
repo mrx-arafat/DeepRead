@@ -324,6 +324,9 @@ Older question notes remain readable; opening one does not silently regenerate o
 
 <table><tr><td><img src="docs/images/notebook.webp" alt="The Notebook: filters for All, Highlights, Answers and Reflections, entries grouped by chapter as short rows, and a saved explanation open in full beside the list" width="900"></td></tr></table>
 
+**Bookmarks and links.** Select a passage and choose **Bookmark** to keep your place there as well. Bookmarks are listed under their chapters in the chapter list and in the Notebook; opening one is a visit, so your saved place stays until you press **Keep reading here**, and both lists let you remove one and undo.
+**Copy link** gives the paragraph's address (`/book/<id>/<chapter>#<block>`), and **Share** opens your device's share sheet, or copies the link where there is none. The link opens that paragraph, marked for a moment, for anyone who can already read the book on this DeepRead; anyone else is told it is not available. It does not share the book.
+
 ### 6. Before and after a chapter
 
 Each chapter starts with a **Before you read** box: **Get a preview** gives a short preview with the words to watch.
@@ -450,6 +453,7 @@ The rules behind sharing are under [Sharing a book](#sharing-a-book).
 | `Enter` | Looks up the word, or opens the Explain bar for the selection |
 | `Shift` + `←` `→` | Selects a passage word by word |
 | `Esc` | Closes the word card or the Explain bar and returns you to your place; with nothing open, stops listening |
+| `?` | Shows every key, also from the keyboard button in the reader toolbar |
 
 ## Troubleshooting
 

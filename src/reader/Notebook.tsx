@@ -31,6 +31,7 @@ const KINDS: { value: EntryKind | "all"; label: string }[] = [
   { value: "highlight", label: "Highlights" },
   { value: "answer", label: "Answers" },
   { value: "reflection", label: "Reflections" },
+  { value: "bookmark", label: "Bookmarks" },
 ];
 
 /** Wide enough for the list and the open note side by side (the same width as in styles.css). */
@@ -72,7 +73,7 @@ export function Notebook({ book, entries, initialDraft, removed, syncState, acti
     return kept.filter((note) => (!chapterId || note.chapterId === chapterId) && (!term || `${note.quote} ${entryText(note)}`.toLocaleLowerCase().includes(term)));
   }, [kept, chapterId, query]);
   const counts = useMemo(() => {
-    const byKind: Record<EntryKind | "all", number> = { all: matching.length, highlight: 0, answer: 0, reflection: 0 };
+    const byKind: Record<EntryKind | "all", number> = { all: matching.length, highlight: 0, answer: 0, reflection: 0, bookmark: 0 };
     for (const note of matching) byKind[entryKind(note)] += 1;
     return byKind;
   }, [matching]);
@@ -243,7 +244,7 @@ export function Notebook({ book, entries, initialDraft, removed, syncState, acti
       </div>}
       <div className="notebook__panes">
         <section ref={listPane} className="notebook__list" aria-label="Notebook entries" tabIndex={-1}>
-          {kept.length === 0 ? <p className="notebook__empty">No notebook entries yet. Select a passage in the book to highlight it, save an explanation, or add a reflection.</p>
+          {kept.length === 0 ? <p className="notebook__empty">No notebook entries yet. Select a passage in the book to highlight or bookmark it, save an explanation, or add a reflection.</p>
             : visible.length === 0 ? <p className="notebook__empty">No entries match these filters.</p>
             : groups.map((group, index) => (
               <section key={group.chapterId} className="notebook__group" aria-labelledby={`${groupId}-${index}`}>
@@ -280,7 +281,7 @@ export function Notebook({ book, entries, initialDraft, removed, syncState, acti
           ) : (
             <div className="notebook__placeholder">
               <BookOpenText size={28} aria-hidden />
-              <p>{kept.length === 0 ? "Your highlights, saved answers and reflections will be kept here." : "Choose a note to read it here."}</p>
+              <p>{kept.length === 0 ? "Your highlights, bookmarks, saved answers and reflections will be kept here." : "Choose a note to read it here."}</p>
             </div>
           )}
         </section>

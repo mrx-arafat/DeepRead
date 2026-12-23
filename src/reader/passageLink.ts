@@ -77,3 +77,28 @@ export async function openLinkedPassage(
   );
   return { mark, brief: !asked };
 }
+
+/** Puts the address on the clipboard. Where the page may not (plain http on a phone), it is shown to copy by hand. */
+export async function copyLink(url: string): Promise<string | null> {
+  try {
+    await navigator.clipboard.writeText(url);
+    return "Link copied.";
+  } catch {
+    window.prompt("Copy this link:", url);
+    return null;
+  }
+}
+
+/** The system's share sheet where there is one, else Copy link. Resolves to what to tell the reader, if anything. */
+export async function shareLink(url: string, title: string): Promise<string | null> {
+  if (navigator.share) {
+    try {
+      await navigator.share({ title, url });
+      return null;
+    } catch (error) {
+      // Closing the sheet is a choice, not a failure.
+      if (error instanceof DOMException && error.name === "AbortError") return null;
+    }
+  }
+  return copyLink(url);
+}

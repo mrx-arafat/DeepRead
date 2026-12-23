@@ -54,7 +54,7 @@ export type Matcher = (text: string) => { offset: number; length: number }[];
 export function matcher({ include, exclude }: SearchQuery): Matcher {
   const wanted = include.map((term) => new RegExp(source(term), "giu"));
   // Left out by the start of a word, so -art leaves "artist" out but not "heart".
-  const unwanted = exclude.map((term) => new RegExp(`(?<![\\p{L}\\p{N}])${source(term)}`, "iu"));
+  const unwanted = exclude.map((term) => new RegExp(`(?:^|[^\\p{L}\\p{N}])${source(term)}`, "iu"));
   return (text) => {
     const found: { offset: number; length: number }[] = [];
     for (const pattern of wanted) {

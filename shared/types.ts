@@ -377,7 +377,10 @@ export type HighlightNote = NotePassage & {
 };
 
 /** What the reader keeps with a book, one change at a time (shared/notes.ts). */
-export type Note = QuestionNote | HighlightNote | ReflectionNote;
+/** A passage the reader marked to come back to. */
+export type BookmarkNote = NotePassage & { mode: "bookmark"; offset: number };
+
+export type Note = QuestionNote | HighlightNote | ReflectionNote | BookmarkNote;
 
 /** How much room the books take, where they are kept, and the most they may take (null: no limit). */
 export type StorageUsage = {

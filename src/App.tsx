@@ -4,6 +4,7 @@ import { api, NOT_REACHABLE } from "./api.ts";
 import { useFavicon } from "./favicon.ts";
 import { loadedReader, loadReader } from "./loadReader.ts";
 import { usePrefs } from "./prefs.ts";
+import { ShortcutsSheet } from "./ShortcutsSheet.tsx";
 import { ownBookId } from "./reader/passageLink.ts";
 import { SharingPage } from "./library/SharingPage.tsx";
 import { LibraryPage } from "./LibraryPage.tsx";
@@ -48,7 +49,9 @@ export function App() {
 
 function Shelf() {
   return (
-    <Switch>
+    <>
+      <ShortcutsSheet />
+      <Switch>
       <Route path="/" component={LibraryPage} />
       <Route path="/sharing" component={SharingPage} />
       {/* One reader per book: its notes, chapters and position all belong to that book. */}
@@ -58,7 +61,8 @@ function Shelf() {
       <Route>
         <LibraryPage />
       </Route>
-    </Switch>
+      </Switch>
+    </>
   );
 }
 

@@ -1,5 +1,5 @@
 import { autoUpdate, flip, inline, offset, shift, useFloating } from "@floating-ui/react";
-import { ChevronDown, Gift, Headphones, Highlighter, PencilLine } from "lucide-react";
+import { Bookmark, ChevronDown, Gift, Link as LinkIcon, Share2, Headphones, Highlighter, PencilLine } from "lucide-react";
 import { useId, useLayoutEffect, useState, type KeyboardEvent } from "react";
 import { LANGUAGES, type ExplainMode, type LangCode } from "../../shared/types.ts";
 import { useHelperCredit } from "./aiStatusStore.ts";
@@ -20,6 +20,10 @@ type Props = {
   onExplain: (mode: ExplainMode) => void;
   onListen: () => void;
   onReflect?: () => void;
+  /** Absent when the selection's words could not be placed in the book's text. */
+  onBookmark?: () => void;
+  onCopyLink: () => void;
+  onShare: () => void;
   /** Highlighting the selection; absent when its words could not be found in the book's text to paint. */
   highlight?: HighlightChoice;
   /** Handing the selection to an outside chat (Open in ChatGPT); absent when the admin turned it off. */
@@ -42,7 +46,7 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
 }
 
 /** The small bar that appears over selected text: how do you want this explained, or highlighted? */
-export function SelectionBar({ range, compact, lang, autoFocus, touch, onExplain, onListen, onReflect, highlight, handoff, onSent, onChooseHandoff }: Props) {
+export function SelectionBar({ range, compact, lang, autoFocus, touch, onExplain, onListen, onReflect, onBookmark, onCopyLink, onShare, highlight, handoff, onSent, onChooseHandoff }: Props) {
   // For a reader the admin shared an AI with: whose it is, where they choose to use it. Sharing is caring.
   const credit = useHelperCredit();
   const [expanded, setExpanded] = useState(false);
@@ -117,6 +121,9 @@ export function SelectionBar({ range, compact, lang, autoFocus, touch, onExplain
           </button>
         )}
         {onReflect && <button type="button" onClick={onReflect}><PencilLine size={16} aria-hidden /> Reflect</button>}
+        {onBookmark && <button type="button" onClick={onBookmark}><Bookmark size={16} aria-hidden /> Bookmark</button>}
+        <button type="button" onClick={onCopyLink}><LinkIcon size={16} aria-hidden /> Copy link</button>
+        <button type="button" onClick={onShare}><Share2 size={16} aria-hidden /> Share</button>
         {highlight && <HighlightGroup {...highlight} quickAction={!compact} />}
         {credit && (
           <p className="selection-credit">

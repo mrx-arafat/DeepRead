@@ -117,6 +117,11 @@ function readNote(value: unknown): Note | null {
     return placed && typeof text === "string" && text.trim() !== "" && text.length <= MAX_REFLECTION_CHARS && color === undefined && savedAnswer === undefined && answer === undefined
       ? { id, chapterId, blockId, quote, lang, mode, offset, text } : null;
   }
+  if (mode === "bookmark") {
+    const placed = typeof offset === "number" && Number.isInteger(offset) && offset >= 0;
+    return placed && quote.trim() !== "" && color === undefined && text === undefined && savedAnswer === undefined && answer === undefined
+      ? { id, chapterId, blockId, quote, lang, mode, offset } : null;
+  }
   // A highlight is the reader's own mark, never a question for the AI: only it has a colour and a place in its paragraph.
   if (mode === "highlight") {
     const placed = typeof offset === "number" && Number.isInteger(offset) && offset >= 0;

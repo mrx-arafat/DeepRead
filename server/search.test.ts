@@ -7,6 +7,7 @@ import { matcher, parseQuery } from "../shared/search.ts";
 import type { ParsedBook, PublicProfile } from "../shared/types.ts";
 import { createLibrary } from "./library.ts";
 import type { Library } from "./library.ts";
+import { linkBookId, ownBookId } from "../src/reader/passageLink.ts";
 import { searchShelf } from "./routes-search.ts";
 import { createShares, readerShelf, sharedBookId } from "./shares.ts";
 import { createLocalStore, scopedStore } from "./storage.ts";
@@ -71,5 +72,32 @@ describe("search across a shelf", () => {
     await shares.remove("alice", lent, "bob");
     expect((await searchShelf(shelf, "soul", null))?.results.map((result) => result.bookTitle)).toEqual(["Bobs own"]);
     expect(await searchShelf(shelf, "soul", sharedBookId("alice", lent))).toBeNull();
+  });
+});
+
+describe("a linked book", () => {
+  let dir: string;
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "deepread-link-"));
+  });
+  afterEach(() => rm(dir, { recursive: true, force: true }));
+
+  it("should open for those who can read it, and look like no book to anyone else", async () => {
+    const store = createLocalStore(dir);
+    const shares = createShares(store);
+    const of = (id: string) => createLibrary(dir, { store: scopedStore(store, `profiles/${id}/`), tempDir: join(dir, "tmp", id) });
+    const libraries = new Map(["alice", "bob", "eve"].map((id) => [id, of(id)]));
+    const shelf = (id: string) => readerShelf(libraries.get(id)!, id, { store, shares, libraryOf: (owner) => libraries.get(owner) ?? null, profileOf: profile });
+    const uploadPath = await libraries.get("alice")!.newUploadPath("Lent");
+    await writeFile(uploadPath, "%PDF-lent");
+    const { id } = await libraries.get("alice")!.add({ uploadPath, sha256: createHash("sha256").update("lent").digest("hex"), parsed: parsed("Lent"), cover: null });
+    await shares.add("alice", id, "bob");
+
+    const link = linkBookId(id, "alice");
+    expect(await shelf("alice").book(ownBookId(link, "alice")!)).not.toBeNull();
+    expect(await shelf("bob").book(link)).not.toBeNull();
+    expect(await shelf("eve").book(link)).toBeNull();
+    await shares.remove("alice", id, "bob");
+    expect(await shelf("bob").book(link)).toBeNull();
   });
 });
