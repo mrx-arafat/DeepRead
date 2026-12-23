@@ -2,7 +2,7 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Ellipsis, Headphones, Keyboard, L
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { LANGUAGES, type BookDetail, type ExplainMode, type Note, type QuestionNote } from "../../shared/types.ts";
-import { api } from "../api.ts";
+import { api, NOT_REACHABLE, OFFLINE, unreachable } from "../api.ts";
 import { refreshDeviceTier } from "../deviceTier.ts";
 import { APP_NAME, readerTitle, useDocumentTitle } from "../pageTitle.ts";
 import { setPrefs, usePrefs } from "../prefs.ts";
@@ -121,7 +121,9 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   const startAt = flow.chapters.findIndex((chapter) => chapter === flow.start);
   useNoteMarks(notes, highlights, shown);
   const position = useReadingPosition(bookId, chapterId, book, flow.start);
-  const noteNeedsAttention = Boolean(book && syncState.phase !== "saved" && syncState.phase !== "saving");
+  // Read with no network and nothing waiting to be sent, there is nothing to report, and the box would cover the page.
+  const nothingWaiting = syncState.phase === "offline" && syncState.pending === 0 && navigator.onLine === false;
+  const noteNeedsAttention = Boolean(book && syncState.phase !== "saved" && syncState.phase !== "saving" && !nothingWaiting);
   const turning = prefs.layout === "pages";
   const pages = usePages(turning, Boolean(book && flow.start), Boolean(word || selection));
   // Whether the admin lets readers show translations: asked once for the page, for the Aa menu. Null until known.
@@ -175,10 +177,14 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   const arrive = useCallback(
     async (found: BookDetail, signal: AbortSignal) => {
       if (!(found.review && reviewPending(found.review))) {
-        const linked = await openLinkedPassage(found, chapterId, signal);
-        if (linked === "missing") {
+        // A linked chapter this device cannot reach does not stop the book from opening: the reader is told instead.
+        const linked = await openLinkedPassage(found, chapterId, signal).catch((error: unknown) => {
+          if (signal.aborted || !unreachable(error)) throw error;
+          return error as Error;
+        });
+        if (linked === "missing" || linked instanceof Error) {
           navigate(`/book/${found.id}`, { replace: true });
-          setNotice("That passage is not in this book any more.");
+          setNotice(linked === "missing" ? "That passage is not in this book any more." : linked.message);
         } else if (linked) {
           setSourceTarget(linked.mark);
           if (linked.brief) setBriefMark(linked.mark);
@@ -561,7 +567,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
         setSourceTarget(passage);
         setBriefMark(passage);
       },
-      () => giveUp("That passage could not be opened. Try the link again."),
+      (error: unknown) => giveUp(unreachable(error) ? (error as Error).message : "That passage could not be opened. Try the link again."),
     );
   });
   useEffect(() => {
@@ -752,9 +758,11 @@ export function ReaderPage({ bookId, chapterId }: Props) {
 
       {tocOpen && book && <ChapterList book={book} currentId={position.chapterId ?? chapterId} onClose={() => setTocOpen(false)}
         bookmarks={bookmarks}
+        // Notes are not kept for offline reading, so without this the saved bookmarks would look gone, also beside one just added.
+        bookmarksMissing={syncState.phase === "offline" ? (navigator.onLine === false ? OFFLINE : NOT_REACHABLE) : null}
         canRestore={removed?.mode === "bookmark"}
         onOpenBookmark={(mark) => void openNotebookSource(mark)
-          .then((opened) => { if (!opened) setNotice("That passage is not in this book any more."); }, () => setNotice("That passage could not be opened. Try again."))}
+          .then((opened) => { if (!opened) setNotice("That passage is not in this book any more."); }, (error: unknown) => setNotice(unreachable(error) ? (error as Error).message : "That passage could not be opened. Try again."))}
         onRemoveBookmark={removeNote}
         onRestore={restoreNote}
       />}

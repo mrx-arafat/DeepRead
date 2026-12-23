@@ -42,6 +42,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     };
   }, [attempt]);
 
+  // Started offline with the last sign-in: ask again once there is a network, as it may have ended meanwhile.
+  useEffect(() => {
+    const online = () => void api.session().then(setInfo, () => {});
+    window.addEventListener("online", online);
+    return () => window.removeEventListener("online", online);
+  }, []);
+
   // The books a reader opens file their place on that reader's cached shelf, so it must know who is reading.
   useEffect(() => setReader(readerKey(info)), [info]);
 

@@ -466,6 +466,17 @@ The rules behind sharing are under [Sharing a book](#sharing-a-book).
 | `Esc` | Closes the word card or the Explain bar and returns you to your place; with nothing open, stops listening |
 | `?` | Shows every key, also from the keyboard button in the reader toolbar |
 
+## Install it, and read offline
+
+DeepRead can be installed as an app: **Install** in the address bar or menu of Chrome, or **Share → Add to Home Screen** on an iPhone. It then opens without the browser's bars, and the **Continue reading** shortcut opens the book you read last.
+
+- A chapter you have opened opens again with no network, with its pictures, and your place is sent when the network returns. Chapters you have not opened, explanations, word cards and translation need a connection.
+- Offline, **Find in this book** searches the chapters you have opened. Searching all books and showing saved bookmarks need a connection.
+- The offline copies belong to whoever is reading. Signing out or switching profile deletes them from that device.
+- After an update, DeepRead shows **Reload** and changes nothing until you tap it.
+
+Installing and offline reading need the production server (`pnpm build`, then `pnpm start`) on `127.0.0.1` or an `https` address. The development server does neither.
+
 ## Troubleshooting
 
 <details>
@@ -623,6 +634,8 @@ With a developer setup (see [For developers](#for-developers)), run:
 ```bash
 pnpm phone
 ```
+
+`pnpm phone` runs the development server, so a phone reading this way cannot install DeepRead or open it with no network (see [Install it, and read offline](#install-it-and-read-offline)).
 
 This runs DeepRead and shares it through a [Cloudflare quick tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/) (needs `cloudflared`, on macOS `brew install cloudflared`).
 It prints a link to open on your phone.

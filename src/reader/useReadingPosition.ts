@@ -3,6 +3,7 @@ import { useLocation } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
 import type { BookDetail, Chapter, ReadingProgress } from "../../shared/types.ts";
 import { tierParams } from "../deviceTier.ts";
+import { isStoredCopy } from "../offline/bookStore.ts";
 import { bookPercent, chapterMinutesLeft, indexAtLine } from "./book.ts";
 import { inPages, pageFrame } from "./paging.ts";
 import { blockText, rangeWithin } from "./domText.ts";
@@ -503,6 +504,8 @@ export function useReadingPosition(
     }
     if (!book || !start || (opened.current === start && (!detour || history.state?.linkHold))) return;
     opened.current = start;
+    // Another chapter: the place put back in the last one no longer says where the reader is.
+    if (restored.current && restored.current.place.chapterId !== start.id) restored.current = null;
     const kept = placeIn(history.state);
     // The place kept on this device when the server never got it (the network failed as the reader left) is newer than
     // the server's: the book opens there, and the server is sent it again.
@@ -536,7 +539,15 @@ export function useReadingPosition(
       window.scrollBy(0, lineTop(element, place.offset ?? 0) - (inPages() ? lineTop(element, 0) : eyeLine()));
       return true;
     };
-    if (goTo()) return;
+    // Details kept on this device may hold an older place than the server does (the reader read on elsewhere), so opening
+    // the book there is not a place to save: only one the reader then moves to is.
+    const unread = isStoredCopy(book) && !saved.current;
+    const settled = () => {
+      if (!unread) return;
+      saved.current = place ?? placeHere();
+      if (saved.current) restored.current = { place: saved.current, scrollY: window.scrollY };
+    };
+    if (goTo()) return settled();
     // The text is not on the page yet: the chapter's rows say how to mount a block a moment after the page opens, and a
     // block far into a long chapter is only there once its chunk is. Ask again for a second or so. Until it is found
     // nothing is saved: the reader is at the top, not where they left, and saving that would replace the place with the
@@ -548,6 +559,7 @@ export function useReadingPosition(
       if (!awaiting.current) return;
       if (goTo() || ++tries >= WAIT_TRIES) {
         awaiting.current = false;
+        settled();
         return;
       }
       retryWait.current = window.setTimeout(again, WAIT_MS);
@@ -666,7 +678,9 @@ export function useReadingPosition(
     document.addEventListener("visibilitychange", hidden);
     // Scrolled since the last exact line (within a tick of moving): the reader is read once more, exactly, as they leave.
     unmounting.current = () => {
-      if (exactAt !== scrolled) latest = placeHere() ?? latest;
+      const unmoved = protectedPlace();
+      if (unmoved) latest = unmoved;
+      else if (exactAt !== scrolled) latest = placeHere() ?? latest;
     };
     return () => {
       unmounting.current = null;

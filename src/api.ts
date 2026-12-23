@@ -38,6 +38,7 @@ import type {
   TranslationTest,
 } from "../shared/types.ts";
 import { currentReader, progressFiler } from "./library/shelfCache.ts";
+import { bookStore, markStoredCopy, READER_HEADER } from "./offline/bookStore.ts";
 
 export class ApiFailure extends Error {
   readonly code: string;
@@ -52,6 +53,17 @@ export class ApiFailure extends Error {
 }
 
 export const NOT_REACHABLE = "DeepRead is not reachable. Check that it is running, then try again.";
+export const OFFLINE = "You are offline. This needs a connection.";
+
+/** What to say when a request never reached DeepRead: the device's own lack of a network, when it knows of it. */
+const noAnswer = (): ApiFailure => new ApiFailure("unreachable", globalThis.navigator?.onLine === false ? OFFLINE : NOT_REACHABLE, 0);
+
+// The answers of a proxy with no DeepRead behind it, Cloudflare's own (520 to 530) among them; public/sw.js has the same.
+const noServer = (status: number): boolean => [502, 503, 504].includes(status) || (status >= 520 && status <= 530);
+
+/** No DeepRead answered: no network, or a proxy saying so with a page of its own. Only then is a kept copy used. */
+export const unreachable = (error: unknown): boolean =>
+  error instanceof ApiFailure && (error.status === 0 || (noServer(error.status) && error.message === NOT_REACHABLE));
 
 async function failure(res: Response): Promise<ApiFailure> {
   const body = (await res.json().catch(() => null)) as Partial<ApiError> | null;
@@ -66,7 +78,7 @@ async function connect(path: string, init?: RequestInit): Promise<Response> {
   } catch (error) {
     // A request the caller cancelled is not a failure to report.
     if (init?.signal?.aborted) throw error;
-    throw new ApiFailure("unreachable", NOT_REACHABLE, 0);
+    throw noAnswer();
   }
 }
 
@@ -99,7 +111,7 @@ function connectWatched(path: string, body: FormData, { onSent, signal, reader }
     // The last progress event can come before the whole body has gone, so the end of the upload is told on its own.
     xhr.upload.onload = (event) => onSent?.(event.total || event.loaded, event.total || event.loaded);
     xhr.onload = () => resolve(new Response(xhr.status === 204 ? null : (xhr.response as Blob), { status: xhr.status }));
-    xhr.onerror = () => reject(new ApiFailure("unreachable", NOT_REACHABLE, 0));
+    xhr.onerror = () => reject(noAnswer());
     xhr.onabort = () => reject(aborted());
     signal?.addEventListener("abort", () => xhr.abort(), { once: true });
     xhr.send(body);
@@ -111,7 +123,7 @@ async function accepted(res: Response): Promise<Response> {
   if (!res.ok) {
     const error = await failure(res);
     if (error.code === "sign_in_required") {
-      sessionChanging();
+      await sessionChanging();
       window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
     }
     throw error;
@@ -154,7 +166,7 @@ async function uploadAnswer(res: Response, signal?: AbortSignal): Promise<Respon
       if (next.status !== 202) return next;
       missed = 0;
     } catch (error) {
-      if (!(error instanceof ApiFailure) || error.message !== NOT_REACHABLE || ++missed >= UPLOAD_MISSES) throw error;
+      if (!(error instanceof ApiFailure) || (error.message !== NOT_REACHABLE && error.message !== OFFLINE) || ++missed >= UPLOAD_MISSES) throw error;
     }
   }
 }
@@ -164,10 +176,20 @@ async function accept(path: string, init?: RequestInit): Promise<Response> {
   return accepted(await connect(path, init));
 }
 
+/** The JSON of an answer. One cut off on its way, or a page from someone else's network, is no answer from DeepRead. */
+async function readJson<T>(res: Response, signal?: AbortSignal | null): Promise<T> {
+  try {
+    return (await res.json()) as T;
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw noAnswer();
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await accept(path, init);
   if (res.status === 204) return undefined as T;
-  return (await res.json()) as T;
+  return readJson<T>(res, init?.signal);
 }
 
 const json = (method: string, body: unknown): RequestInit => ({
@@ -191,7 +213,143 @@ async function afterSaving(bookId?: string): Promise<void> {
 
 async function bookDetail(id: string): Promise<BookDetail> {
   await afterSaving(id);
-  return request<BookDetail>(`/api/books/${id}`);
+  return keptBook<BookDetail>(`/api/books/${id}`, undefined, (book, reader) => {
+    if (book.hasCover) void keepPicture(`/api/books/${id}/cover`, reader, true);
+    void listOnShelf(id, reader);
+  });
+}
+
+// Asked as the app starts. A first visit's shelf can answer before it, so storing waits to hear who is signed in.
+let sessionAsked: Promise<unknown> = Promise.resolve();
+
+/**
+ * Figures and covers are fetched by <img>, which this module never sees, so they are fetched again to be kept.
+ * `changes`: the picture at this address can be replaced (a cover), so the server is asked each time, past the browser's
+ * own day-old copy; a figure is named after its content.
+ */
+async function keepPicture(path: string, reader: string, changes = false): Promise<void> {
+  if (!changes && (await bookStore.read(reader, path))) return;
+  try {
+    await bookStore.keep(path, await fetch(path, changes ? { cache: "no-cache" } : undefined), false);
+  } catch {
+    // Offline by now: the picture is missing when the book is next read offline.
+  }
+}
+
+/**
+ * A request about the reader's books that is also kept on this device (offline/bookStore.ts): the server is always asked
+ * first, and the kept copy answers only when no DeepRead does. `kept` runs once an answer has been stored.
+ */
+async function keptBook<T>(path: string, init?: RequestInit, kept?: (value: T, reader: string) => void): Promise<T> {
+  // Who asked: an answer that comes after a switch of reader is not read back for the new one.
+  const asked = currentReader();
+  const turn = sessionTurn();
+  try {
+    const res = await accept(path, init);
+    const reader = res.headers?.get(READER_HEADER);
+    const copy = reader ? res.clone() : null;
+    const value = await readJson<T>(res, init?.signal);
+    if (reader && copy) {
+      void sessionAsked
+        .catch(() => {})
+        // Asked before a sign-in or sign-out: it says nothing about who reads now.
+        .then(() => turn === sessionTurn() && bookStore.keep(path, copy, true))
+        .then((done) => done && kept?.(value, reader));
+    }
+    return value;
+  } catch (error) {
+    if (init?.signal?.aborted) throw error;
+    const reader = asked ?? (await bookStore.owner());
+    if (reader && unreachable(error)) {
+      const saved = await bookStore.read(reader, path);
+      const value = saved && ((await saved.json()) as T);
+      // An empty kept shelf has nothing to read, and "No books yet" would be a guess: the failure is told instead.
+      if (value && !(Array.isArray(value) && value.length === 0)) {
+        if (typeof value === "object") markStoredCopy(value);
+        return value;
+      }
+    }
+    const bookId = /^\/api\/books\/([^/]+)/.exec(path)?.[1];
+    if (reader && bookId && error instanceof ApiFailure && error.code === "book_not_found") await bookStore.forgetBook(reader, bookId);
+    throw error;
+  }
+}
+
+/** A book added since the shelf was last asked for is not on the kept one, so offline it could not be found: ask again. */
+async function listOnShelf(id: string, reader: string): Promise<void> {
+  try {
+    const kept = await bookStore.read(reader, "/api/books");
+    if (!kept || !((await kept.json()) as BookSummary[]).some((book) => book.id === id)) await shelfList();
+  } catch {
+    // Offline by now: the shelf is kept the next time it is shown.
+  }
+}
+
+/** The shelf, dropping the kept copies of books that are no longer on it and bringing the others' places up to date. */
+const shelfList = (): Promise<BookSummary[]> =>
+  keptBook<BookSummary[]>("/api/books", undefined, (books, reader) => {
+    void bookStore.keepOnly(reader, books.map((book) => book.id)).then(() => bookStore.freshenPlaces(reader, books));
+  });
+
+// Moves on with every sign-in, sign-out and switch, in any tab: an answer to a question asked before one is out of date.
+const TURN_KEY = "deepread.sessionTurn";
+let turns = 0;
+
+function sessionTurn(): string {
+  try {
+    return `${turns}:${localStorage.getItem(TURN_KEY) ?? ""}`;
+  } catch {
+    return String(turns);
+  }
+}
+
+function nextTurn(): void {
+  turns += 1;
+  try {
+    localStorage.setItem(TURN_KEY, `${Date.now()}.${Math.random()}`);
+  } catch {
+    // Storage refused: other tabs are not told, this one still knows.
+  }
+}
+
+/**
+ * Signs in, out or as someone. The books go before (whether or not the server can be told, they must not stay) and once
+ * more after, as an answer about the last reader may have come meanwhile. After a failure the server is asked who is
+ * signed in: a wrong code changes nothing, but a lost answer may have, and only the server knows.
+ */
+async function sessionChange<T>(path: string, init: RequestInit): Promise<T> {
+  await sessionChanging();
+  try {
+    const answer = await request<T>(path, init);
+    await sessionChanging();
+    return answer;
+  } catch (error) {
+    api.session().catch(() => {});
+    throw error;
+  }
+}
+
+async function signedInBy(path: string, init: RequestInit): Promise<Session> {
+  const session = await sessionChange<Session>(path, init);
+  await bookStore.remember({ mode: "profiles", session });
+  return session;
+}
+
+/** Asks who is signed in, and again when that changed before the answer came: a late one must not bring a reader back. */
+async function askSession(): Promise<SessionInfo> {
+  for (;;) {
+    const turn = sessionTurn();
+    let info: SessionInfo;
+    try {
+      info = await request<SessionInfo>("/api/session");
+      if (turn === sessionTurn()) await bookStore.remember(info);
+    } catch (error) {
+      const kept = unreachable(error) ? await bookStore.session() : null;
+      if (!kept) throw error;
+      info = kept;
+    }
+    if (turn === sessionTurn()) return info;
+  }
 }
 
 // A book's details asked for as the reader opens it from the library, before the reader page has drawn: the page takes
@@ -209,14 +367,17 @@ function changing(id: string): void {
 // out or as someone else drops it, as it is then another reader's; a failure is asked again, never reported from here.
 let startupList: Promise<BookSummary[]> | null = null;
 
-function sessionChanging(): void {
+/** The books kept for offline reading go too: whoever is next must not find them. */
+function sessionChanging(): Promise<void> {
   startupList = null;
+  nextTurn();
+  return bookStore.wipe();
 }
 
 export const api = {
   /** Asks for the shelf now, as the app starts on the library: its first `listBooks` takes the answer. */
   prefetchBooks: (): void => {
-    startupList = request<BookSummary[]>("/api/books");
+    startupList = shelfList();
     startupList.catch(() => {});
   },
   listBooks: async () => {
@@ -230,7 +391,7 @@ export const api = {
       }
     }
     await afterSaving();
-    return request<BookSummary[]>("/api/books");
+    return shelfList();
   },
   getBook: (id: string): Promise<BookDetail> => {
     const asked = early.get(id);
@@ -251,7 +412,10 @@ export const api = {
   },
   deleteBook: (id: string) => {
     changing(id);
-    return request<void>(`/api/books/${id}`, { method: "DELETE" });
+    return request<void>(`/api/books/${id}`, { method: "DELETE" }).then(async () => {
+      const reader = currentReader();
+      if (reader) await bookStore.forgetBook(reader, id);
+    });
   },
   /** Replaces the book's cover with a picture the reader chose (see src/library/coverImage.ts); resolves with the book. */
   setCover: (id: string, picture: Blob) => {
@@ -279,7 +443,9 @@ export const api = {
     return (await request<{ readingStatus: ReadingStatus }>(`/api/books/${id}/reading-status`, json("PUT", { status }))).readingStatus;
   },
   getChapter: (bookId: string, chapterId: string, signal?: AbortSignal) =>
-    request<Chapter>(`/api/books/${bookId}/chapters/${chapterId}`, { signal }),
+    keptBook<Chapter>(`/api/books/${bookId}/chapters/${chapterId}`, { signal }, (chapter, reader) => {
+      for (const { image } of chapter.blocks) if (image) void keepPicture(`/api/books/${encodeURIComponent(bookId)}/${image.src}`, reader);
+    }),
   /** Passages in one book, or with none named in every book the reader can open. */
   search: (query: string, bookId: string | undefined, signal?: AbortSignal) =>
     request<SearchResponse>(`/api/search?${new URLSearchParams({ q: query, ...(bookId ? { book: bookId } : {}) })}`, { signal }),
@@ -303,10 +469,12 @@ export const api = {
   saveProgress: (bookId: string, chapterId: string, blockId: string, offset: number) => {
     changing(bookId);
     const file = progressFiler();
+    const reader = currentReader();
     // `keepalive`: the save made as the page closes is still delivered.
     const done = request<ReadingProgress>(`/api/books/${bookId}/progress`, { ...json("PUT", { chapterId, blockId, offset }), keepalive: true }).then(
       (progress) => {
         file(bookId, progress);
+        if (reader) void bookStore.patchProgress(reader, bookId, progress);
         return progress;
       },
     );
@@ -338,17 +506,16 @@ export const api = {
   unshareBook: (bookId: string, profileId: string) => request<void>(`/api/books/${bookId}/shares/${profileId}`, { method: "DELETE" }),
   sharing: () => request<SharingOverview>("/api/shares"),
 
-  session: () => request<SessionInfo>("/api/session"),
+  /** Who is signed in. With no DeepRead to ask, whoever was when it was last reached, while their sign-in lasts. */
+  session: (): Promise<SessionInfo> => {
+    const answer = askSession();
+    sessionAsked = answer;
+    return answer;
+  },
   profiles: () => request<PublicProfile[]>("/api/profiles"),
   /** Signs in for 30 days. Rejects with code "wrong_code" (401) or "too_many_tries" (429). */
-  signIn: (profileId: string, code: string) => {
-    sessionChanging();
-    return request<Session>("/api/session", json("POST", { profileId, code }));
-  },
-  signOut: () => {
-    sessionChanging();
-    return request<void>("/api/session", { method: "DELETE" });
-  },
+  signIn: (profileId: string, code: string) => signedInBy("/api/session", json("POST", { profileId, code })),
+  signOut: () => sessionChange<void>("/api/session", { method: "DELETE" }),
 
   adminProfiles: () => request<AdminProfile[]>("/api/admin/profiles"),
   createProfile: (profile: NewProfile) => request<AdminProfile>("/api/admin/profiles", json("POST", profile)),
@@ -365,14 +532,8 @@ export const api = {
   /** Signs the profile out on every device it is signed in on. Rejects with 400 for the admin's own profile. */
   signOutProfile: (id: string) => request<void>(`/api/admin/profiles/${id}/sign-out`, { method: "POST" }),
   /** The admin reads as `id` until stopImpersonating. */
-  impersonate: (id: string) => {
-    sessionChanging();
-    return request<Session>(`/api/admin/impersonate/${id}`, { method: "POST" });
-  },
-  stopImpersonating: () => {
-    sessionChanging();
-    return request<Session>("/api/admin/impersonate", { method: "DELETE" });
-  },
+  impersonate: (id: string) => signedInBy(`/api/admin/impersonate/${id}`, { method: "POST" }),
+  stopImpersonating: () => signedInBy("/api/admin/impersonate", { method: "DELETE" }),
   adminShares: () => request<AdminShare[]>("/api/admin/shares"),
   adminStopShare: (share: AdminShare) =>
     request<void>(`/api/admin/shares/${share.owner.id}/${share.bookId}/${share.recipient.id}`, { method: "DELETE" }),

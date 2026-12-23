@@ -2,7 +2,7 @@ import { Search, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import { MAX_SEARCH_QUERY_LENGTH, parseQuery, type SearchResponse, type SearchResult } from "../../shared/search.ts";
 import type { BookDetail } from "../../shared/types.ts";
-import { api, NOT_REACHABLE } from "../api.ts";
+import { api, unreachable } from "../api.ts";
 import { cachedChapter, loadChapter } from "./chapterCache.ts";
 import { searchOffline, type OfflineSearch } from "./offlineSearch.ts";
 
@@ -59,7 +59,7 @@ export function BookSearch({ book, initialQuery = "", onClose, onPick }: Props) 
       const only = where === "book" ? book : undefined;
       const response = await api.search(term, only?.id, next.signal).catch((cause: unknown) => {
         // With no server to ask, one book can still be searched here, in the chapters this device has.
-        if (next.signal.aborted || !only || !(cause instanceof Error) || cause.message !== NOT_REACHABLE) throw cause;
+        if (next.signal.aborted || !only || !unreachable(cause)) throw cause;
         return searchOffline(only, parsed, (id) => cachedChapter(only.id, id), (id) => loadChapter(only.id, id, next.signal));
       });
       if (!next.signal.aborted) setFound(response);

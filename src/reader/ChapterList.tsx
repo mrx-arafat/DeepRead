@@ -15,13 +15,15 @@ type Props = {
   onOpenBookmark: (bookmark: BookmarkNote) => void;
   onRemoveBookmark: (id: string) => void;
   onRestore: () => void;
+  /** Why the saved bookmarks could not be loaded; null when the list is what there is. */
+  bookmarksMissing: string | null;
 };
 
 /**
  * The table of contents, as a modal dialog: the page behind is out of reach until it closes, and closing it puts
  * focus back where it was. A chapter already on the page is scrolled to; any other starts the book from there.
  */
-export function ChapterList({ book, currentId, onClose, bookmarks, canRestore, onOpenBookmark, onRemoveBookmark, onRestore }: Props) {
+export function ChapterList({ book, currentId, onClose, bookmarks, canRestore, onOpenBookmark, onRemoveBookmark, onRestore, bookmarksMissing }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const list = useRef<HTMLOListElement>(null);
 
@@ -72,6 +74,7 @@ export function ChapterList({ book, currentId, onClose, bookmarks, canRestore, o
       {canRestore && (
         <p className="toc-undo" role="status">Bookmark removed. <button type="button" className="link-button" autoFocus onClick={onRestore}><Undo2 size={16} aria-hidden /> Undo</button></p>
       )}
+      {bookmarksMissing && <p className="toc-undo" role="status">Saved bookmarks may be missing. {bookmarksMissing}</p>}
       <ol ref={list}>
         {book.chapters.map((item) => (
           // Front and back matter stay one tap away, but quieter and without a reading time.

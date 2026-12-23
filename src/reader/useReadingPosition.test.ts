@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BookDetail, Chapter } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { refreshDeviceTier } from "../deviceTier.ts";
+import { markStoredCopy } from "../offline/bookStore.ts";
 import { registerWindow } from "./mountRegistry.ts";
 import { resetPlaces } from "./placeStore.ts";
 import { blockAtTop, detourIn, interpolatedOffset, keepingLine, placeIn, useReadingPosition } from "./useReadingPosition.ts";
@@ -285,6 +286,39 @@ describe("useReadingPosition detours", () => {
       expect(window.scrollY).toBe(1984);
       expect(page.storage.has(KEY)).toBe(false);
       expect(sent()).toEqual([]);
+    });
+  });
+
+  describe("a book opened from the copy kept on this device", () => {
+    const sent = () => vi.mocked(api.saveProgress).mock.calls.map((call) => call.slice(1));
+
+    it("saves no place until the reader moves, as the server may have a later one", async () => {
+      const page = reader({});
+      markStoredCopy(page.book);
+      page.render();
+      expect(window.scrollY).toBe(1984);
+      page.scroll(1984);
+      await vi.advanceTimersByTimeAsync(3000);
+      page.hide();
+      page.leave();
+      expect(sent()).toEqual([]);
+      page.show();
+      page.scroll(2050);
+      await vi.advanceTimersByTimeAsync(1300);
+      expect(sent()).toEqual([["c1", "return", 140]]);
+    });
+
+    it("saves nothing when it is closed where it opened, nor when it opened at a chapter with no place in it", async () => {
+      for (const missing of [false, true]) {
+        hooks.refs = []; hooks.states = []; hooks.effects = [];
+        const page = reader({});
+        if (missing) page.book.progress = null;
+        markStoredCopy(page.book);
+        page.render();
+        await vi.advanceTimersByTimeAsync(3000);
+        page.unmount();
+        expect(sent()).toEqual([]);
+      }
     });
   });
 

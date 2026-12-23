@@ -172,6 +172,13 @@ export function LibraryPage() {
     return () => { current = false; clearTimeout(timer); };
   }, [reviewing, reader]);
 
+  // The installed app's "Continue reading" shortcut (public/manifest.webmanifest) lands here: open the book read last.
+  useEffect(() => {
+    if (!books || !new URLSearchParams(location.search).has("continue")) return;
+    const last = latestRead(books);
+    navigate(last ? `/book/${last.id}` : "/", { replace: true });
+  }, [books, navigate]);
+
   const shelfShown = books !== null;
   useEffect(() => {
     if (!shelfShown) return;

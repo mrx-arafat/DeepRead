@@ -1,7 +1,7 @@
 import { AlignJustify, AlignLeft, ArrowLeft, AudioWaveform, BookOpen, ChevronRight, Monitor, ScrollText, Settings, X } from "lucide-react";
-import { memo, useEffect, useState, type FocusEvent, type ReactNode, type ToggleEvent } from "react";
+import { memo, useEffect, useState, type FocusEvent, type ReactNode, type ToggleEvent, useSyncExternalStore } from "react";
 import { LANGUAGES, type AiProviderId, type AiStatus, type LangCode } from "../../shared/types.ts";
-import { api } from "../api.ts";
+import { api, OFFLINE } from "../api.ts";
 import { refreshDeviceTier, useDeviceTier } from "../deviceTier.ts";
 import { FONT_SIZES, setPrefs, type Prefs } from "../prefs.ts";
 import { useSession } from "../profiles/session.tsx";
@@ -364,11 +364,22 @@ function AiHelper({ open, viewer }: { open: boolean; viewer: Viewer }) {
   );
 }
 
+function watchNetwork(onChange: () => void): () => void {
+  window.addEventListener("online", onChange);
+  window.addEventListener("offline", onChange);
+  return () => {
+    window.removeEventListener("online", onChange);
+    window.removeEventListener("offline", onChange);
+  };
+}
+
 /**
  * Each paragraph in the reader's language under the English. The admin may turn it off for readers, and then a reader
  * sees it greyed out, with why. Translations come and go with the paragraph the reader is on held still on screen.
  */
 function TranslationSwitch({ prefs, blocked }: { prefs: Prefs; blocked: boolean }) {
+  // Watched, not just read: the network can drop while the panel stays as it was drawn.
+  const offline = useSyncExternalStore(watchNetwork, () => globalThis.navigator?.onLine === false, () => false);
   return (
     <div className="settings-group settings-switch settings-translation">
       <label className="settings-label" htmlFor={`${PANEL}-translation`}>
@@ -387,7 +398,12 @@ function TranslationSwitch({ prefs, blocked }: { prefs: Prefs; blocked: boolean 
         <span className="switch-track" aria-hidden />
       </button>
       <p id={`${PANEL}-translation-hint`} className="settings-hint">
-        {blocked ? "The admin has turned translation off." : `Show each paragraph in ${LANGUAGES[prefs.lang]} under it.`}
+        {blocked
+          ? "The admin has turned translation off."
+          : // Said here too: the message at the chapter's head is out of sight for a reader part-way down.
+            prefs.translation && offline
+            ? OFFLINE
+            : `Show each paragraph in ${LANGUAGES[prefs.lang]} under it.`}
       </p>
     </div>
   );
