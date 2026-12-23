@@ -37,6 +37,12 @@ class FakeOfflineAudioContext {
   }
 }
 
+/** Speakers that run at another rate than the voice, as most do. */
+class FakeAudioContext {
+  readonly sampleRate = 48000;
+  readonly state = "running";
+}
+
 /** A stand-in for the voice's worker: it keeps what it is asked and answers when the test says so. */
 class FakeWorker {
   static made: FakeWorker[] = [];
@@ -76,6 +82,7 @@ beforeEach(() => {
   server.most = 0;
   server.making = 0;
   vi.stubGlobal("OfflineAudioContext", FakeOfflineAudioContext);
+  vi.stubGlobal("AudioContext", FakeAudioContext);
   FakeWorker.made = [];
   stored = new Map();
   vi.stubGlobal("Worker", FakeWorker);
@@ -174,11 +181,13 @@ describe("the natural voice", () => {
     const worker = FakeWorker.made[0];
     worker?.answer({ type: "ready" });
 
-    const clip = page.synthesize("Call me Ishmael.", 1.25);
+    (await import("./naturalPlayer.ts")).setSpeed(1.25);
+    const clip = page.synthesize("Call me Ishmael.");
     const request = worker?.asked.at(-1);
     expect(request).toEqual({ type: "clip", id: request?.id, text: "Call me Ishmael.", speed: 1.25 });
     worker?.answer({ type: "clip", id: request?.id, audio: new Float32Array(12000), sampleRate: 24000 });
-    expect(await clip).toMatchObject({ sampleRate: 24000, seconds: 0.5 });
+    // Changed to the rate of the speakers before it is played: a browser that does it while playing dulls the voice.
+    expect(await clip).toMatchObject({ sampleRate: 48000, speed: 1.25 });
   });
 
   it("should be ready at once, loading nothing on this device, when the DeepRead server reads the voice", async () => {
@@ -197,9 +206,15 @@ describe("the natural voice", () => {
     page.setNaturalBook("heart-of-darkness-fb9585e9");
     await page.enableNatural();
 
-    const clip = await page.synthesize("The Nellie swung to her anchor.", 1.25);
-    expect(server.asked).toEqual([{ bookId: "heart-of-darkness-fb9585e9", text: "The Nellie swung to her anchor.", speed: 1.25 }]);
-    expect(clip).toMatchObject({ sampleRate: 24000, seconds: 0.5 });
+    const { setSpeed } = await import("./naturalPlayer.ts");
+    setSpeed(1.5);
+    const clip = await page.synthesize("The Nellie swung to her anchor.");
+    expect(server.asked).toEqual([{ bookId: "heart-of-darkness-fb9585e9", text: "The Nellie swung to her anchor.", speed: 1.5 }]);
+    expect(clip).toMatchObject({ sampleRate: 48000, speed: 1.5 });
+    // The same clip does for another speed: it is played at that one, not made again.
+    setSpeed(1.2);
+    expect(await page.synthesize("The Nellie swung to her anchor.")).toBe(clip);
+    expect(server.asked).toHaveLength(1);
   });
 
   it("should make the coming sentences one at a time in their order, after the sentence wanted now", async () => {
@@ -208,8 +223,8 @@ describe("the natural voice", () => {
     page.setNaturalBook("heart-of-darkness-fb9585e9");
     await page.enableNatural();
 
-    const now = page.synthesize("The Nellie swung to her anchor.", 1);
-    page.prepare(["The flood had made.", "The wind was nearly calm.", "The only thing for it was to come to and wait."], 1);
+    const now = page.synthesize("The Nellie swung to her anchor.");
+    page.prepare(["The flood had made.", "The wind was nearly calm.", "The only thing for it was to come to and wait."]);
     await now;
     await vi.waitFor(() => expect(server.asked).toHaveLength(4));
     expect(server.asked.map((ask) => ask.text)).toEqual([
@@ -221,7 +236,7 @@ describe("the natural voice", () => {
     // One at a time: a sentence the reader wants now, after Next say, waits behind one sentence at most.
     expect(server.most).toBe(1);
     // Made already, so reading them asks for nothing more.
-    await page.synthesize("The flood had made.", 1);
+    await page.synthesize("The flood had made.");
     expect(server.asked).toHaveLength(4);
   });
 
@@ -233,7 +248,7 @@ describe("the natural voice", () => {
     const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
 
     server.failing = true;
-    await expect(page.synthesize("The sea-reach of the Thames.", 1)).rejects.toThrow();
+    await expect(page.synthesize("The sea-reach of the Thames.")).rejects.toThrow();
     expect(page.naturalReady()).toBe(false);
     now.mockReturnValue(1_000_000 + 59_000);
     expect(page.naturalReady()).toBe(false);

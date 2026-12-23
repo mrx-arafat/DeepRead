@@ -12,7 +12,8 @@
 // plays it. That is asked once per page (GET /api/voice).
 import { useSyncExternalStore } from "react";
 import { api } from "../api.ts";
-import { wordTimes } from "./naturalTiming.ts";
+import { voiceSpeed } from "../../shared/speech-audio.ts";
+import { readingSpeed, speakers, type Clip } from "./naturalPlayer.ts";
 
 export const NATURAL_DOWNLOAD_MB = 326;
 
@@ -118,8 +119,6 @@ let book: string | null = null;
 let pausedUntil = 0;
 /** How long the device voice reads by itself after the server could not make a sentence. */
 const SERVER_PAUSE_MS = 60_000;
-/** The rate the server's clips are decoded at: the voice's own. */
-const CLIP_RATE = 24000;
 
 /** The book whose sentences the server reads: the one open in the reader, or none. */
 export function setNaturalBook(id: string | null): void {
@@ -266,7 +265,8 @@ function load(): Promise<void> {
         settle({ status: "unsupported", progress: 0, message: "This browser cannot use the graphics card for it. Try Chrome or Edge on a recent computer." }, null);
       } else if (reply.type === "failed") settle({ status: "failed", progress: 0, message: reply.message }, null);
       else if (reply.type === "clip") {
-        asked.get(reply.id)?.resolve({ audio: reply.audio, sampleRate: reply.sampleRate, seconds: reply.audio.length / reply.sampleRate });
+        const request = asked.get(reply.id);
+        request?.resolve(decoded(wavOf(reply.audio, reply.sampleRate), request.speed));
         asked.delete(reply.id);
       } else {
         asked.get(reply.id)?.reject(new Error(reply.message));
@@ -296,44 +296,53 @@ export function disableNatural(): void {
   set(OFF);
 }
 
-export type Clip = { audio: Float32Array<ArrayBuffer>; sampleRate: number; seconds: number };
-
 // A sentence takes the voice a moment to make, so the sentences after the one being read are made ahead of time (see
-// prepare), and the last few are kept in case the reader goes back or pauses (a sentence is spoken again from the word
-// they stopped at).
+// prepare), and the last few are kept in case the reader goes back. A clip is kept for any speed, not only the one it was
+// made at: after a change of speed those already made are played at the new one (naturalPlayer.ts), not made again.
 const clips = new Map<string, Promise<Clip>>();
-const KEPT = 12;
+/** The sentence being read, those made ahead of it (useListen.ts names up to eight), and a few before it. */
+const KEPT = 14;
 /** The clips the worker is making, by the number each was asked under. */
-const asked = new Map<number, { resolve: (clip: Clip) => void; reject: (error: Error) => void }>();
+const asked = new Map<number, { speed: number; resolve: (clip: Clip | Promise<Clip>) => void; reject: (error: Error) => void }>();
 let lastAsked = 0;
-const keyOf = (text: string, speed: number): string => `${speed}|${text}`;
 
 // The sentences to make ahead, in the order they will be read, and whether one of them is being made now. They are made
 // one at a time, and only while no sentence wanted now is being made: the voice (the server's voice box, or the worker)
 // makes one sentence at a time in the order asked, so a sentence the reader wants now, after Next say, must not wait
 // behind several made ahead.
-let ahead: Array<{ text: string; speed: number }> = [];
+let ahead: string[] = [];
 let makingAhead = false;
 let wantedNow = 0;
+/** Whoever waits for a sentence that is to be made ahead, by its text. */
+let awaited: { text: string; made: (clip: Promise<Clip>) => void } | null = null;
 
 /**
  * Makes the sentences about to be read, one after another in their order, so each is ready when its turn comes.
- * Replaces the sentences named before: those not begun yet are no longer made.
+ * Replaces the sentences named before: those not begun yet are no longer made. Returns the first one's clip, which
+ * never comes if other sentences are named before it was begun.
  */
-export function prepare(texts: string[], speed: number): void {
-  ahead = texts.map((text) => ({ text, speed }));
+export function prepare(texts: string[]): Promise<Clip> {
+  ahead = texts;
+  const first = new Promise<Clip>((resolve) => {
+    awaited = texts[0] === undefined ? null : { text: texts[0], made: resolve };
+  });
+  const made = texts[0] === undefined ? undefined : clips.get(texts[0]);
+  if (made) awaited?.made(made);
+  // A sentence that cannot be made is dealt with where it is read.
+  first.catch(() => {});
   makeAhead();
+  return first;
 }
 
 function makeAhead(): void {
   if (makingAhead || wantedNow > 0 || !naturalReady()) return;
-  const next = ahead.find((item) => !clips.has(keyOf(item.text, item.speed)));
-  if (!next) return;
+  const next = ahead.find((text) => !clips.has(text));
+  if (next === undefined) return;
   makingAhead = true;
-  void make(next.text, next.speed)
+  void make(next)
     .catch(() => {
       // Not asked again by itself: reading it is what asks again, or the device voice reads it.
-      ahead = ahead.filter((item) => item !== next);
+      ahead = ahead.filter((text) => text !== next);
     })
     .finally(() => {
       makingAhead = false;
@@ -341,12 +350,12 @@ function makeAhead(): void {
     });
 }
 
-/** The audio for `text` at `speed`, made now or already made. It goes before the sentences being made ahead. */
-export function synthesize(text: string, speed: number): Promise<Clip> {
-  const known = clips.get(keyOf(text, speed));
+/** The audio for `text`, made now or already made. It goes before the sentences being made ahead. */
+export function synthesize(text: string): Promise<Clip> {
+  const known = clips.get(text);
   if (known) return known;
   wantedNow++;
-  const clip = make(text, speed);
+  const clip = make(text);
   void clip
     .catch(() => {})
     .finally(() => {
@@ -356,9 +365,9 @@ export function synthesize(text: string, speed: number): Promise<Clip> {
   return clip;
 }
 
-function make(text: string, speed: number): Promise<Clip> {
-  const key = keyOf(text, speed);
+function make(text: string): Promise<Clip> {
   const voice = worker;
+  const speed = voiceSpeed(readingSpeed());
   const clip = new Promise<Clip>((resolve, reject) => {
     if (fromServer) {
       serverClip(text, speed).then(resolve, reject);
@@ -369,26 +378,24 @@ function make(text: string, speed: number): Promise<Clip> {
       return;
     }
     const id = ++lastAsked;
-    asked.set(id, { resolve, reject });
+    asked.set(id, { speed, resolve, reject });
     voice.postMessage({ type: "clip", id, text, speed } satisfies VoiceRequest);
   });
-  clips.set(key, clip);
+  clips.set(text, clip);
+  if (awaited?.text === text) awaited.made(clip);
   // A failure is not kept, so the next ask tries again.
   clip.catch(() => {
-    if (clips.get(key) === clip) clips.delete(key);
+    if (clips.get(text) === clip) clips.delete(text);
   });
   while (clips.size > KEPT) clips.delete(clips.keys().next().value as string);
   return clip;
 }
 
-/** A sentence of the open book from the server: its MP3, decoded to sound without starting a live audio context. */
+/** A sentence of the open book from the server, as sound. */
 async function serverClip(text: string, speed: number): Promise<Clip> {
   if (!book || Date.now() < pausedUntil) throw new Error("The natural voice is not ready.");
   try {
-    const mp3 = await api.voiceClip(book, text, Math.min(2, Math.max(0.5, speed)));
-    const sound = await new OfflineAudioContext(1, 1, CLIP_RATE).decodeAudioData(mp3);
-    const audio = new Float32Array(sound.getChannelData(0));
-    return { audio, sampleRate: sound.sampleRate, seconds: audio.length / sound.sampleRate };
+    return await decoded(await api.voiceClip(book, text, speed), speed);
   } catch (error) {
     // The server or its voice box could not make it: the device voice reads for a minute, then the server is asked again.
     pausedUntil = Date.now() + SERVER_PAUSE_MS;
@@ -396,49 +403,29 @@ async function serverClip(text: string, speed: number): Promise<Clip> {
   }
 }
 
-let context: AudioContext | null = null;
+/** An MP3 or WAV of a sentence read at `speed`, as sound at the rate the speakers run at: the browser changes the rate well here, and badly as it plays. */
+async function decoded(file: ArrayBuffer, speed: number): Promise<Clip> {
+  const sound = await new OfflineAudioContext(1, 1, speakers().sampleRate).decodeAudioData(file);
+  return { audio: new Float32Array(sound.getChannelData(0)), sampleRate: sound.sampleRate, speed };
+}
 
-export type Playing = { stop(): void };
-
-/** Plays a clip, telling `onWord` where in `text` the voice is as it goes, and `onEnd` when it has finished. */
-export function play(clip: Clip, text: string, handlers: { onWord?: (start: number, length: number) => void; onEnd: () => void }): Playing {
-  context ??= new AudioContext();
-  void context.resume();
-  const buffer = context.createBuffer(1, clip.audio.length, clip.sampleRate);
-  buffer.copyToChannel(clip.audio, 0);
-  const source = context.createBufferSource();
-  source.buffer = buffer;
-  source.connect(context.destination);
-
-  const times = wordTimes(text, clip.seconds);
-  const startsAt = context.currentTime + 0.02;
-  let next = 0;
-  let stopped = false;
-  const follow = () => {
-    const elapsed = (context?.currentTime ?? 0) - startsAt;
-    while (next < times.length && (times[next]?.at ?? Infinity) <= elapsed) {
-      const word = times[next++];
-      if (word) handlers.onWord?.(word.start, word.length);
-    }
-  };
-  // An interval, not animation frames: a page in the background still reads aloud.
-  const timer = setInterval(follow, 40);
-  source.onended = () => {
-    clearInterval(timer);
-    if (!stopped) handlers.onEnd();
-  };
-  source.start(startsAt);
-  return {
-    stop() {
-      if (stopped) return;
-      stopped = true;
-      clearInterval(timer);
-      try {
-        source.stop();
-      } catch {
-        // Already finished.
-      }
-      source.disconnect();
-    },
-  };
+/** The voice's samples as a WAV file, 16 bits each, for `decoded` to read. */
+export function wavOf(audio: Float32Array, sampleRate: number): ArrayBuffer {
+  const HEADER = 44;
+  const file = new DataView(new ArrayBuffer(HEADER + audio.length * 2));
+  const name = (at: number, letters: string) => [...letters].forEach((letter, i) => file.setUint8(at + i, letter.charCodeAt(0)));
+  name(0, "RIFF");
+  file.setUint32(4, file.byteLength - 8, true);
+  name(8, "WAVEfmt ");
+  file.setUint32(16, 16, true);
+  file.setUint16(20, 1, true); // samples as they are
+  file.setUint16(22, 1, true); // one channel
+  file.setUint32(24, sampleRate, true);
+  file.setUint32(28, sampleRate * 2, true);
+  file.setUint16(32, 2, true);
+  file.setUint16(34, 16, true);
+  name(36, "data");
+  file.setUint32(40, audio.length * 2, true);
+  audio.forEach((sample, i) => file.setInt16(HEADER + i * 2, Math.max(-1, Math.min(1, sample)) * 32767, true));
+  return file.buffer;
 }

@@ -4,6 +4,7 @@
 import { HIGHLIGHT_COLORS } from "../../shared/types.ts";
 import type { Block, HighlightColor } from "../../shared/types.ts";
 import { textForListening } from "../../shared/footnotes.ts";
+import { NUMBER_WORD } from "../../shared/speech-audio.ts";
 import { matchQuoteAt } from "./quoteSource.ts";
 import { blockText, offsetInBlock, rangeWithin } from "./domText.ts";
 import { blockElement } from "./mountRegistry.ts";
@@ -120,10 +121,14 @@ const OPENERS = new Set(
   perhaps indeed`.split(/\s+/),
 );
 
-/** The segmenter breaks after "G." in "G. E. Moore" and after "Mr.": whether `next` carries on the sentence `before`. */
+/** The segmenter breaks after "G." in "G. E. Moore", after "Mr.", after "Why?" and in "p. 12.": whether `next` carries on `before`. */
 function continues(text: string, before: Span, next: Span): boolean {
   const last = /\S+$/.exec(text.slice(before.start, before.end))?.[0].replace(/^[("'\u2018\u201c[]+/, "") ?? "";
   if (ABBREVIATIONS.has(last.toLowerCase())) return true;
+  // "see p. 12." and "In Vol. 2 Hume agrees": the word names the number after it, and the voice says "page 12".
+  if (NUMBER_WORD.test(last) && /^\d/.test(text.slice(next.start, next.end))) return true;
+  // "Why?" she asked. The segmenter waits for a capital after a full stop, but never after "?" or "!".
+  if (/[?!]["'\u2019\u201d)\]]*$/.test(last) && /^\p{Ll}/u.test(text.slice(next.start)) && !text.slice(before.end, next.start).includes("\n")) return true;
   // An initial or a dotted acronym ("G.", "U.S."): it ends the sentence only when a sentence opener comes next.
   if (!/^(?:\p{Lu}\.)+$/u.test(last)) return false;
   const after = text.slice(next.start, next.end);

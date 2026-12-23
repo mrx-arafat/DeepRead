@@ -45,6 +45,7 @@ describe("speak", () => {
   });
 
   afterEach(() => {
+    vi.doUnmock("./naturalPlayer.ts");
     vi.unstubAllGlobals();
   });
 
@@ -101,13 +102,14 @@ describe("speak", () => {
   it("should read a sentence with the natural voice once it is chosen and ready, and still say a single word with the device's", async () => {
     const played: string[] = [];
     let finish = () => {};
-    vi.doMock("./natural.ts", () => ({
-      naturalReady: () => true,
-      synthesize: async (text: string) => ({ text }),
-      play: (clip: { text: string }, _text: string, handlers: { onEnd: () => void }) => {
-        played.push(clip.text);
+    vi.doMock("./natural.ts", () => ({ naturalReady: () => true }));
+    vi.doMock("./naturalPlayer.ts", () => ({
+      quiet: () => {},
+      setSpeed: () => {},
+      read: (line: { text: string }, _clip: unknown, handlers: { onEnd: () => void }) => {
+        played.push(line.text);
         finish = handlers.onEnd;
-        return { stop: () => {} };
+        return () => {};
       },
     }));
     const { speak, setNaturalVoiceWanted } = await import("./speech.ts");
@@ -147,26 +149,48 @@ describe("speak", () => {
     let ready = false;
     let finishLoading = () => {};
     const made: string[] = [];
+    let madeAt = 0;
+    const after = (text: string) => ({ text, silence: 450 });
     vi.doMock("./natural.ts", () => ({
       naturalReady: () => ready,
       enableNatural: () => new Promise<void>((resolve) => void (finishLoading = resolve)),
-      prepare: (texts: string[]) => void made.push(...texts),
+      prepare: (texts: string[]) => {
+        made.push(...texts);
+        madeAt = readingSpeed();
+      },
     }));
-    const { prepareSpeech, setNaturalVoiceWanted } = await import("./speech.ts");
+    const { prepareSpeech, setNaturalVoiceWanted, speak } = await import("./speech.ts");
+    const { readingSpeed } = await import("./naturalPlayer.ts");
     setNaturalVoiceWanted(true);
 
     // The device voice reads two sentences while the natural one loads; each names the sentences after it.
-    prepareSpeech(["The second sentence.", "The third sentence."], 1);
-    prepareSpeech(["The third sentence.", "The fourth sentence."], 1);
+    speak("The first sentence.", { rate: 1.5 });
+    prepareSpeech([after("The second sentence."), after("The third sentence.")]);
+    prepareSpeech([after("The third sentence."), after("The fourth sentence.")]);
+    // A word said from its card has a speed of its own, which is not the reader's.
+    speak("difficult", { engine: "device" });
     expect(made).toEqual([]);
     ready = true;
     finishLoading();
     await settle();
     // Only those still to come: the second is already being read.
     expect(made).toEqual(["The third sentence.", "The fourth sentence."]);
+    expect(madeAt).toBe(1.5);
+  });
+
+  it("should ask for the sentence again at a new speed only from the device voice, from the word it is on", async () => {
+    const { changeRate, speak } = await import("./speech.ts");
+    const words: number[] = [];
+    expect(changeRate(1.2)).toBe(true);
+    speak("A whole sentence.", { rate: 1.2, from: 2, onWord: (start) => words.push(start) });
+    engine.queue[0]?.onboundary?.({ name: "word", charIndex: 6, charLength: 9 });
+    expect(engine.queue[0]).toMatchObject({ text: "whole sentence.", rate: 1.2 });
+    expect(words).toEqual([8]);
+    expect(changeRate(1.5)).toBe(false);
   });
 
   it("should read the sentence with the device voice when the natural voice cannot make it, without stopping", async () => {
+    vi.stubGlobal("AudioContext", class { currentTime = 0; state = "running"; });
     vi.doMock("./natural.ts", () => ({
       naturalReady: () => true,
       enableNatural: () => Promise.resolve(),

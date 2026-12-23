@@ -8,25 +8,20 @@ import { readFileSync } from "node:fs";
 import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
 import { createServer } from "node:https";
 import { fileURLToPath } from "node:url";
-import { chunksOf, joinPieces, trimSilence } from "../shared/speech-audio.ts";
+import { makeClip, VOICE_MAKE } from "../shared/speech-audio.ts";
+import type { Speak } from "../shared/speech-audio.ts";
 
-/** Speech for `text` at `speed`: the voice model, or a stand-in in tests. */
-export type Speak = (text: string, speed: number) => Promise<{ audio: Float32Array; sampleRate: number }>;
 /** An MP3 of mono `audio`. */
 export type Encode = (audio: Float32Array, sampleRate: number) => Promise<Buffer>;
 
 /** A sentence, with room for a long one; the same limit as DeepRead's own route. */
 const MAX_TEXT = 1200;
-/** The longest piece the voice is given at once; its limit is about 500 characters. */
-const PIECE = 300;
-/** Silence between the pieces of a long sentence, as a breath. */
-const BREATH_MS = 140;
 const MAX_BODY = 8 * 1024;
 
 const digest = (value: string): Buffer => createHash("sha256").update(value).digest();
 
-function reply(response: ServerResponse, status: number, body: string | Buffer, type = "application/json"): void {
-  response.writeHead(status, { "content-type": type, "content-length": Buffer.byteLength(body) });
+function reply(response: ServerResponse, status: number, body: string | Buffer, headers: Record<string, string> = { "content-type": "application/json" }): void {
+  response.writeHead(status, { ...headers, "content-length": Buffer.byteLength(body) });
   response.end(body);
 }
 
@@ -47,9 +42,11 @@ function readBody(request: IncomingMessage): Promise<string | null> {
 }
 
 /**
- * The box's HTTP side: `POST /clip` with `{"text", "speed"}` and the token answers an MP3 of the sentence; `GET /health`
- * answers when the box is up. One sentence is read at a time, since each already uses every core the box may have,
- * and at most `maxQueue` wait: past that the box says it is busy and the reader's own device voice reads instead.
+ * The box's HTTP side: `POST /clip` with `{"text", "speed"}` and the token answers an MP3 of the sentence, and in
+ * `x-voice-make` how this box makes a clip sound (VOICE_MAKE), so a DeepRead that is newer or older than the box does
+ * not keep its clips as its own; `GET /health` answers when the box is up. One sentence is read at a time, since each
+ * already uses every core the box may have, and at most `maxQueue` wait: past that the box says it is busy and the
+ * reader's own device voice reads instead.
  */
 export function voiceBoxHandler(options: { token: string; speak: Speak; encode: Encode; maxQueue: number }): RequestListener {
   const expected = digest(`Bearer ${options.token}`);
@@ -58,14 +55,8 @@ export function voiceBoxHandler(options: { token: string; speak: Speak; encode: 
   let waiting = 0;
 
   async function clip(text: string, speed: number): Promise<Buffer> {
-    const pieces: Float32Array[] = [];
-    let sampleRate = 24000;
-    for (const piece of chunksOf(text, PIECE)) {
-      const made = await options.speak(piece, speed);
-      sampleRate = made.sampleRate;
-      pieces.push(trimSilence(made.audio, sampleRate));
-    }
-    return options.encode(joinPieces(pieces, sampleRate, BREATH_MS), sampleRate);
+    const made = await makeClip(text, speed, options.speak);
+    return options.encode(made.audio, made.sampleRate);
   }
 
   return async (request, response) => {
@@ -90,7 +81,7 @@ export function voiceBoxHandler(options: { token: string; speak: Speak; encode: 
     const made = line.then(() => clip(text, speed));
     line = made.catch(() => {});
     try {
-      reply(response, 200, await made, "audio/mpeg");
+      reply(response, 200, await made, { "content-type": "audio/mpeg", "x-voice-make": VOICE_MAKE });
     } catch (error) {
       console.error("could not read a sentence:", error);
       reply(response, 500, '{"error":"voice_failed"}');
@@ -120,10 +111,15 @@ async function loadVoice(): Promise<Speak> {
   return speak;
 }
 
-/** ffmpeg turns the samples into a small MP3: mono, 32 kbps, plenty for one voice. */
+/**
+ * ffmpeg turns the samples into an MP3 every browser plays: mono, 48 kbps, about 0.4 MB a minute. At 32 kbps the
+ * encoder throws away everything above 10 kHz, where much of an "s" and an "f" is; at 48 it keeps the whole voice, and
+ * more bits than that take the owner's room for books for a gain nobody has heard. Another bitrate is another sound:
+ * it needs a new VOICE_MAKE (shared/speech-audio.ts), or the clips kept at this one are sent as the new ones.
+ */
 const encodeMp3: Encode = (audio, sampleRate) =>
   new Promise((resolve, reject) => {
-    const ffmpeg = spawn("ffmpeg", ["-v", "error", "-f", "f32le", "-ar", String(sampleRate), "-ac", "1", "-i", "pipe:0", "-codec:a", "libmp3lame", "-b:a", "32k", "-f", "mp3", "pipe:1"]);
+    const ffmpeg = spawn("ffmpeg", ["-v", "error", "-f", "f32le", "-ar", String(sampleRate), "-ac", "1", "-i", "pipe:0", "-codec:a", "libmp3lame", "-b:a", "48k", "-f", "mp3", "pipe:1"]);
     const out: Buffer[] = [];
     let errors = "";
     ffmpeg.stdout.on("data", (chunk: Buffer) => out.push(chunk));

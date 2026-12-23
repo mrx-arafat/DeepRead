@@ -12,6 +12,8 @@ describe("forSpeech", () => {
 
   it("should do the same for a spaced dash and a double hyphen", () => {
     expect(forSpeech("matter \u2014 something").text).toBe("matter, something");
+    // A hyphen typed for a dash, but not the one inside a word or a sum.
+    expect(forSpeech("the sea-reach - it was calm - and 5 - 3").text).toBe("the sea-reach, it was calm, and 5 - 3");
     const text = "nothing real--or at any rate";
     const voiced = forSpeech(text);
     expect(voiced.text).toBe("nothing real, or at any rate");
@@ -30,21 +32,16 @@ describe("pauseBetween", () => {
   const at = (blockId: string, kind: "text" | "heading" | "title" = "text", length = 30) => ({ blockId, kind, length });
 
   it("should leave a breath after a sentence, longer when the sentences are long", () => {
-    expect(pauseBetween(at("b1"), at("b1"), 1)).toBe(300);
-    expect(pauseBetween(at("b1", "text", 120), at("b1"), 1)).toBe(450);
-    expect(pauseBetween(at("b1"), at("b1", "text", 120), 1)).toBe(450);
+    expect(pauseBetween(at("b1"), at("b1"))).toBe(450);
+    expect(pauseBetween(at("b1", "text", 120), at("b1"))).toBe(600);
+    expect(pauseBetween(at("b1"), at("b1", "text", 120))).toBe(600);
   });
 
   it("should leave a longer silence at a new paragraph, and the longest around headings and chapter titles", () => {
-    expect(pauseBetween(at("b1"), at("b2"), 1)).toBe(1000);
-    expect(pauseBetween(at("b2"), at("h1", "heading"), 1)).toBe(1800);
-    expect(pauseBetween(at("h1", "heading"), at("b3"), 1)).toBe(1800);
-    expect(pauseBetween(at("t1", "title"), at("b1"), 1)).toBe(2500);
-  });
-
-  it("should shorten the silences when the reader speeds the voice up, and lengthen them when slowed down", () => {
-    expect(pauseBetween(at("b1"), at("b2"), 1.5)).toBe(667);
-    expect(pauseBetween(at("b1"), at("b1"), 0.6)).toBe(500);
+    expect(pauseBetween(at("b1"), at("b2"))).toBe(1100);
+    expect(pauseBetween(at("b2"), at("h1", "heading"))).toBe(1800);
+    expect(pauseBetween(at("h1", "heading"), at("b3"))).toBe(1800);
+    expect(pauseBetween(at("t1", "title"), at("b1"))).toBe(2500);
   });
 });
 

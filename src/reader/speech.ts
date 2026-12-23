@@ -1,7 +1,7 @@
 // Read-aloud through the browser's built-in voices (works offline, no keys), or through the natural voice (natural.ts)
 // when the reader chose it and it is ready.
-import { enableNatural, naturalReady, play, prepare, synthesize } from "./natural.ts";
-import type { Playing } from "./natural.ts";
+import { enableNatural, naturalReady, prepare, synthesize } from "./natural.ts";
+import { quiet, read, readNext, setSpeed } from "./naturalPlayer.ts";
 import { pickVoice } from "./voicing.ts";
 
 let cachedVoice: SpeechSynthesisVoice | null = null;
@@ -62,6 +62,10 @@ function interruptNatural() {
 
 export type SpeakOptions = {
   rate?: number;
+  /** Silence to leave after the sentence before, in milliseconds at the normal speed (pauseBetween). */
+  silence?: number;
+  /** The place in `text` to begin at: the word the reader stopped at. */
+  from?: number;
   /** `device` speaks with the built-in voice even when the natural one is chosen: a single word should not wait for it. */
   engine?: "device";
   lang?: string;
@@ -73,72 +77,94 @@ export type SpeakOptions = {
   onError?: (message: string) => void;
 };
 
-// The sentences to make once the natural voice has loaded: the newest ones asked for while it was loading.
-let coming: { texts: string[]; rate: number } | null = null;
+/** About what a device voice leaves round an utterance by itself: 65 ms in its sound, and the time it takes to begin. */
+const DEVICE_SILENCE_MS = 150;
 
-/** Gets the voice ready for the sentences about to be read, in their order, so each starts without a wait. */
-export function prepareSpeech(texts: string[], rate: number): void {
-  if (!wantNatural || texts.length === 0) return;
+// The device voice's sentence being read or waited for: it cannot change its speed in the middle.
+let deviceSentence: object | null = null;
+
+/**
+ * Reads at a new speed from here on. False when the voice cannot do that in the middle of a sentence (the one built into
+ * the device): the sentence has to be spoken again from the word it is on.
+ */
+export function changeRate(rate: number): boolean {
+  setSpeed(rate);
+  return owner === null || owner !== deviceSentence;
+}
+
+/** A sentence about to be read, and the silence before it in milliseconds at the normal speed. */
+export type Coming = { text: string; silence: number };
+
+// The sentences to make once the natural voice has loaded: the newest ones asked for while it was loading.
+let coming: string[] | null = null;
+
+/** Gets the voice ready for the sentences about to be read, in their order, so each starts when it should. */
+export function prepareSpeech(sentences: Coming[]): void {
+  const first = sentences[0];
+  if (!wantNatural || !first) return;
+  const texts = sentences.map((sentence) => sentence.text);
   if (naturalReady()) {
-    prepare(texts, rate);
+    const clip = prepare(texts);
+    // Its place after the sentence being read is on the audio clock, not left to the page to keep.
+    if (naturalCurrent) readNext({ text: first.text, silence: first.silence / 1000 }, clip);
     return;
   }
   // Still loading, with the device voice reading meanwhile: the sentences are made the moment the voice is ready, so
   // the natural voice takes over at the next sentence without a silence while its first one is made.
   const waiting = coming !== null;
-  coming = { texts, rate };
+  coming = texts;
   if (waiting) return;
   void enableNatural().then(() => {
     const next = coming;
     coming = null;
-    if (next && wantNatural && naturalReady()) prepare(next.texts, next.rate);
+    if (next && wantNatural && naturalReady()) void prepare(next);
   });
 }
 
 function speakNatural(text: string, options: SpeakOptions): () => void {
   const token = {};
+  const rate = options.rate ?? 1;
   let stopped = false;
-  let playing: Playing | null = null;
   // The device voice reading this sentence instead, when the natural voice could not make it.
   let instead: (() => void) | null = null;
   const holds = () => !stopped && owner === token;
   owner = token;
   // Whatever the device voice was saying is replaced, and its reader told so by its own events.
   if (canSpeak) speechSynthesis.cancel();
+  const stop = read(
+    { text, silence: (options.silence ?? 0) / 1000, from: options.from ?? 0 },
+    () => synthesize(text),
+    {
+      onWord: (start, length) => {
+        if (holds()) options.onWord?.(start, length);
+      },
+      onEnd: () => {
+        if (!holds()) return;
+        naturalCurrent = null;
+        release(token);
+        options.onEnd?.();
+      },
+      onFail: (silence) => {
+        if (!holds()) return;
+        // The natural voice could not make the sentence (its server is busy or unreachable, or its worker stopped): the
+        // device voice reads it, so reading carries on instead of stopping. The reader's events go to that utterance.
+        naturalCurrent = null;
+        instead = speakDevice(text, { ...options, silence: silence * 1000 * rate });
+      },
+    },
+  );
   naturalCurrent = {
     token,
-    stop: () => playing?.stop(),
+    stop,
     interrupted: () => {
       if (!stopped) options.onInterrupted?.();
     },
   };
-  synthesize(text, options.rate ?? 1)
-    .then((clip) => {
-      if (!holds()) return;
-      playing = play(clip, text, {
-        onWord: (start, length) => {
-          if (holds()) options.onWord?.(start, length);
-        },
-        onEnd: () => {
-          if (!holds()) return;
-          naturalCurrent = null;
-          release(token);
-          options.onEnd?.();
-        },
-      });
-    })
-    .catch(() => {
-      if (!holds()) return;
-      // The natural voice could not make the sentence (its server is busy or unreachable, or its worker stopped): the
-      // device voice reads it, so reading carries on instead of stopping. The reader's events go to that utterance.
-      naturalCurrent = null;
-      instead = speakDevice(text, options);
-    });
   return () => {
     if (stopped) return;
     stopped = true;
-    playing?.stop();
-    instead?.();
+    if (instead) instead();
+    else stop();
     if (naturalCurrent?.token === token) naturalCurrent = null;
     if (owner === token) release(token);
   };
@@ -147,6 +173,8 @@ function speakNatural(text: string, options: SpeakOptions): () => void {
 /** Speak `text`, replacing anything already being spoken. Returns a function that stops it. */
 export function speak(text: string, options: SpeakOptions = {}): () => void {
   interruptNatural();
+  // Whichever voice reads this sentence: the natural one may be loading, and makes the next ones at the speed set here.
+  if (options.engine !== "device") setSpeed(options.rate ?? 1);
   if (wantNatural && options.engine !== "device") {
     if (naturalReady()) return speakNatural(text, options);
     // Reading aloud is what asks for the natural voice: it starts now, and the device voice reads until it is ready.
@@ -162,9 +190,11 @@ function speakDevice(text: string, options: SpeakOptions): () => void {
     return () => {};
   }
   const token = {};
+  const rate = options.rate ?? 1;
+  const from = options.from ?? 0;
   let stopped = false;
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.rate = options.rate ?? 1;
+  const utterance = new SpeechSynthesisUtterance(text.slice(from));
+  utterance.rate = rate;
   if (options.lang) {
     utterance.lang = options.lang;
   } else {
@@ -173,7 +203,7 @@ function speakDevice(text: string, options: SpeakOptions): () => void {
     utterance.lang = voice?.lang ?? "en-US";
   }
   utterance.onboundary = (event) => {
-    if (!stopped && owner === token && event.name === "word") options.onWord?.(event.charIndex, event.charLength ?? 0);
+    if (!stopped && owner === token && event.name === "word") options.onWord?.(from + event.charIndex, event.charLength ?? 0);
   };
   utterance.onend = () => {
     if (stopped) return;
@@ -195,11 +225,24 @@ function speakDevice(text: string, options: SpeakOptions): () => void {
     options.onError?.("Reading aloud stopped unexpectedly. Press play to try again.");
   };
   owner = token;
+  if (options.engine !== "device") deviceSentence = token;
+  quiet();
   speechSynthesis.cancel();
-  speechSynthesis.speak(utterance);
+  // The device's voices leave some silence of their own round an utterance, so theirs is made up to the one wanted.
+  const silence = Math.max(0, (options.silence ?? 0) / rate - DEVICE_SILENCE_MS);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const start = () => {
+    timer = undefined;
+    // Something else took the voice during the silence.
+    if (owner !== token) options.onInterrupted?.();
+    else speechSynthesis.speak(utterance);
+  };
+  if (silence > 0) timer = setTimeout(start, silence);
+  else start();
   return () => {
     if (stopped) return;
     stopped = true;
+    clearTimeout(timer);
     if (owner !== token) return;
     // Cancelling empties the engine's queue, so only do it while this utterance still holds the voice.
     speechSynthesis.cancel();

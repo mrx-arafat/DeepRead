@@ -1,10 +1,12 @@
 // Functional test of the natural voice over HTTP: real routes and real disk storage in a temp dir, with the PDF parser
 // and the voice box replaced by fakes (no network, no model).
+import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { VOICE_MAKE } from "../shared/speech-audio.ts";
 import type { ApiError, ParsedBook } from "../shared/types.ts";
 import type { Ai } from "./ai.ts";
 import type { AppEnv } from "./app-env.ts";
@@ -49,11 +51,13 @@ describe("the natural voice from the server", () => {
   let library: Library;
   let asked: Array<{ text: string; speed: number }>;
   let down: boolean;
+  /** How the voice box says it makes a clip sound. */
+  let make: string;
   const voice: Voice = {
     async clip(text, speed) {
       asked.push({ text, speed });
       if (down) throw new VoiceUnavailable("the voice box did not answer");
-      return mp3Of(text, speed);
+      return { mp3: mp3Of(text, speed), make };
     },
   };
   let app: Hono<AppEnv>;
@@ -72,6 +76,7 @@ describe("the natural voice from the server", () => {
     library = createLibrary(dataDir);
     asked = [];
     down = false;
+    make = VOICE_MAKE;
     app = appWith(voice);
   });
 
@@ -105,6 +110,37 @@ describe("the natural voice from the server", () => {
     // Another speed is another clip.
     await speak(id, { ...sentence, speed: 1.5 });
     expect(asked).toEqual([sentence, { ...sentence, speed: 1.5 }]);
+  });
+
+  it("should never send a clip kept before the sound of clips changed as a new one, nor remove it", async () => {
+    const id = await addBook();
+    const text = "The sea-reach of the Thames.";
+    // As the first make of clips was kept (the name it was kept under had the voice, the speed and the text in it).
+    const oldKey = createHash("sha256").update(`kokoro-82m/af_heart/1\n1\n${text}`).digest("hex");
+    await library.writeVoice(id, oldKey, Buffer.from("a clip of the first make"));
+
+    const answer = await speak(id, { text, speed: 1 });
+    expect(Buffer.from(await answer.arrayBuffer())).toEqual(mp3Of(text, 1));
+    expect(asked).toEqual([{ text, speed: 1 }]);
+    expect((await library.readVoice(id, oldKey))?.toString()).toBe("a clip of the first make");
+  });
+
+  it("should read but not keep a clip from a voice box that makes clips another way than this DeepRead", async () => {
+    const id = await addBook();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    make = "1";
+    const kept = vi.fn(library.writeVoice);
+    library = { ...library, writeVoice: kept };
+    app = appWith(voice);
+    const sentence = { text: "The sea-reach of the Thames.", speed: 1 };
+
+    expect(Buffer.from(await (await speak(id, sentence)).arrayBuffer())).toEqual(mp3Of(sentence.text, 1));
+    expect(Buffer.from(await (await speak(id, sentence)).arrayBuffer())).toEqual(mp3Of(sentence.text, 1));
+    // Asked of the box both times: nothing of its make is kept under this DeepRead's name.
+    expect(asked).toEqual([sentence, sentence]);
+    expect(kept).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
 
   it("should answer as soon as the voice box does, without waiting for the clip to be kept", async () => {

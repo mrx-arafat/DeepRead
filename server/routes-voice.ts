@@ -6,6 +6,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { Chapter, ParsedBook } from "../shared/types.ts";
 import { textForListening } from "../shared/footnotes.ts";
+import { VOICE_MAKE } from "../shared/speech-audio.ts";
 import type { AppEnv } from "./app-env.ts";
 import type { Accounts } from "./deps.ts";
 import { apiError, bookNotFound, invalidBody, invalidId, readJsonObject } from "./http.ts";
@@ -14,10 +15,13 @@ import { createRateLimit } from "./rate-limit.ts";
 import type { RateWindow } from "./rate-limit.ts";
 import { isReadableBookId } from "./shares.ts";
 import { VoiceUnavailable } from "./voice.ts";
-import type { Voice } from "./voice.ts";
+import type { Voice, VoiceClip } from "./voice.ts";
 
-/** Named in every clip's key: a new voice or model changes it, and the clips of the old one are made again. */
-const VOICE = "kokoro-82m/af_heart/1";
+/**
+ * Named in every clip's key: a new voice or model, or a new make of clip (how it is trimmed, how loud, how packed),
+ * changes it. The clips kept under the old name stay where they are and are never sent as the new ones.
+ */
+const VOICE = `kokoro-82m/af_heart/${VOICE_MAKE}`;
 /** A sentence, with room for a long one: the reader sends one sentence at a time. */
 const MAX_TEXT = 1200;
 const BODY_HELP = 'send JSON like {"text": "A sentence of the book.", "speed": 1}, with speed from 0.5 to 2.';
@@ -77,7 +81,8 @@ export function voiceRoutes(deps: { voice?: Voice; accounts?: Accounts }): Hono<
   const routes = new Hono<AppEnv>();
   const jsonLimit = bodyLimit({ maxSize: 8 * 1024, onError: (c) => invalidBody(c, "the body is too large.") });
   // By library, then book and clip: two readers reaching the same sentence at once share one making of it.
-  const making = new WeakMap<object, Map<string, Promise<Buffer>>>();
+  const making = new WeakMap<object, Map<string, Promise<VoiceClip>>>();
+  let toldOfOtherMake = false;
 
   routes.get("/voice", (c) => c.json({ server: voice !== undefined }));
 
@@ -104,7 +109,7 @@ export function voiceRoutes(deps: { voice?: Voice; accounts?: Accounts }): Hono<
     const kept = await home.library.readVoice(home.bookId, key);
     if (kept) return send(kept);
 
-    const inLibrary = making.get(home.library) ?? new Map<string, Promise<Buffer>>();
+    const inLibrary = making.get(home.library) ?? new Map<string, Promise<VoiceClip>>();
     making.set(home.library, inLibrary);
     const name = `${home.bookId}\n${key}`;
     let clip = inLibrary.get(name);
@@ -120,13 +125,19 @@ export function voiceRoutes(deps: { voice?: Voice; accounts?: Accounts }): Hono<
       // be far from here (R2), and waiting on it added to every sentence's silence. Until it is kept, an ask for the same
       // sentence gets this one.
       void asked
-        .then((made) => home.library.writeVoice(home.bookId, key, made))
+        .then((made) => {
+          if (made.make === VOICE_MAKE) return home.library.writeVoice(home.bookId, key, made.mp3);
+          // A voice box that is older or newer than this DeepRead makes the clip sound another way: the reader hears
+          // it, but kept under this DeepRead's name it would be sent as one of its own long after the box is updated.
+          if (!toldOfOtherMake) console.warn(`the voice box makes clips as "${made.make}" and this DeepRead as "${VOICE_MAKE}": they are read but not kept. Update the older of the two.`);
+          toldOfOtherMake = true;
+        })
         // A clip the voice box could not make is answered below, and there is nothing to keep.
         .catch(() => {})
         .finally(() => inLibrary.delete(name));
     }
     try {
-      return send(await clip);
+      return send((await clip).mp3);
     } catch (error) {
       if (!(error instanceof VoiceUnavailable)) throw error;
       // Expected now and then: the voice box is another machine. The reader's device voice reads meanwhile; the log says why.

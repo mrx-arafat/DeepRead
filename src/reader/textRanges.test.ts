@@ -135,6 +135,23 @@ describe("sentenceSpans", () => {
     expect(sentencesIn(text)).toEqual(["He met Dr. Smith in St. Paul, e.g. Berkeley, i.e. Locke.", "Pens, etc.", "The end."]);
   });
 
+  it("should keep a page, volume or figure number with the word before it", () => {
+    const text = "For more, see p. 12. In Vol. 2 Hume agrees. It cost a lot. 12 Angry Men was on.";
+    expect(sentencesIn(text)).toEqual(["For more, see p. 12.", "In Vol. 2 Hume agrees.", "It cost a lot.", "12 Angry Men was on."]);
+  });
+
+  it("should keep who said it with a question or a shout, and still split before a new sentence or line", () => {
+    const text = "\u201cWhy?\u201d she asked. \u201cStop!\u201d he cried. \u201cWhy?\u201d She left. O rose!\nthou art sick";
+    expect(sentencesIn(text)).toEqual([
+      "\u201cWhy?\u201d she asked.",
+      "\u201cStop!\u201d he cried.",
+      "\u201cWhy?\u201d",
+      "She left.",
+      "O rose!",
+      "thou art sick",
+    ]);
+  });
+
   it("should still split after a capital letter that ends a sentence", () => {
     const text = "In our case, the data are merely the known cases of coexistence of A and B. There may be other data, which might be taken into account.";
     expect(sentencesIn(text)).toEqual([

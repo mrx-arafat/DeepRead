@@ -385,7 +385,7 @@ Kept translations count towards the books' storage limit, in the book owner's sp
 ### A voice box for the natural voice
 
 Without one, the **Natural** read-aloud voice runs on each reader's own device: it downloads a 326 MB model once per browser and needs a recent computer.
-With a voice box, the voice runs on a machine you choose, every reader gets it at once on any device, and their phone only plays small MP3s, about 0.2 MB a minute.
+With a voice box, the voice runs on a machine you choose, every reader gets it at once on any device, and their phone only plays small MP3s, about 0.4 MB a minute.
 DeepRead keeps each sentence it gets with the book, so a sentence is made once and every reader after that is sent the kept one.
 
 The voice box is [`server/voice-box.ts`](../server/voice-box.ts), run from [`voice-box/Dockerfile`](../voice-box/Dockerfile).

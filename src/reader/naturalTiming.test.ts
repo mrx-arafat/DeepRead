@@ -1,28 +1,47 @@
 import { describe, expect, it } from "vitest";
-import { chunksOf, fastEnough, trimSilence, wordTimes } from "./naturalTiming.ts";
+import { chunksOf, fastEnough, trimSilence, voicedIn, wordTimes } from "./naturalTiming.ts";
+
+/** A clip in which the voice is heard from 0.1 s to `to`, pausing where told. */
+const heard = (to: number, ...pauses: Array<[number, number]>) => ({ from: 0.1, to, pauses: pauses.map(([from, end]) => ({ from, to: end })) });
 
 describe("wordTimes", () => {
-  it("should start each word where it begins in the text, the first at once and every one in order", () => {
+  it("should start each word where it begins in the text, the first with the voice and every one in order", () => {
     const text = "This question is difficult";
-    const times = wordTimes(text, 2);
+    const times = wordTimes(text, heard(2));
     expect(times.map((w) => text.slice(w.start, w.start + w.length))).toEqual(["This", "question", "is", "difficult"]);
-    expect(times[0]?.at).toBe(0);
+    expect(times[0]?.at).toBeCloseTo(0.1);
     expect(times.every((w, i) => i === 0 || w.at > (times[i - 1]?.at ?? 0))).toBe(true);
     expect(times.at(-1)?.at).toBeLessThan(2);
   });
 
-  it("should give longer words more of the time, and hold the voice a little after a comma or a full stop", () => {
-    const plain = wordTimes("alpha beta gamma delta", 4);
-    const punctuated = wordTimes("alpha, beta. gamma delta", 4);
-    // "beta" starts later after "alpha," than after "alpha"; "gamma" later after "beta." than after "beta".
-    expect(punctuated[1]!.at).toBeGreaterThan(plain[1]!.at);
-    expect(punctuated[2]!.at).toBeGreaterThan(plain[2]!.at);
-    const longShort = wordTimes("a extraordinarily", 3);
-    expect(longShort[1]!.at).toBeLessThan(1);
+  it("should start the word after a comma when the voice does, however fast the words before it were read", () => {
+    // The voice hurries through the first part, pauses inside it for a moment no mark accounts for, then at the comma.
+    const times = wordTimes("When you throw a rock into the water, it sinks slowly.", heard(2.6, [0.6, 0.7], [1.5, 1.8]));
+    expect(times[8]?.at).toBeCloseTo(1.8);
+  });
+
+  it("should not take the pause at a comma for one at the full stop of an abbreviation before it", () => {
+    // "Rev." ends nothing, so the voice runs on: its one pause is after "Smith,", a little sooner than an even pace has it.
+    const times = wordTimes("He met the Rev. Smith, who said nothing at all.", heard(3.23, [1.35, 1.55]));
+    expect(times[5]?.at).toBeCloseTo(1.55);
   });
 
   it("should give nothing for text without words", () => {
-    expect(wordTimes("   ", 1)).toEqual([]);
+    expect(wordTimes("   ", heard(1))).toEqual([]);
+  });
+});
+
+describe("voicedIn", () => {
+  it("should find where the voice starts and ends and where it pauses, not the closed lips inside a word", () => {
+    const rate = 1000;
+    const audio = new Float32Array(1000);
+    const speak = (from: number, to: number) => {
+      for (let i = from; i < to; i++) audio[i] = i % 2 === 0 ? 0.3 : -0.3;
+    };
+    speak(100, 300);
+    speak(350, 500);
+    speak(700, 900);
+    expect(voicedIn(audio, rate)).toEqual({ from: 0.1, to: 0.9, pauses: [{ from: 0.5, to: 0.7 }] });
   });
 });
 

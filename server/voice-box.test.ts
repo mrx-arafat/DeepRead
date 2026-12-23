@@ -2,8 +2,9 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
+import { VOICE_MAKE } from "../shared/speech-audio.ts";
+import type { Speak } from "../shared/speech-audio.ts";
 import { voiceBoxHandler } from "./voice-box.ts";
-import type { Speak } from "./voice-box.ts";
 
 const TOKEN = "t".repeat(40);
 const RATE = 1000;
@@ -37,7 +38,7 @@ describe("the voice box", () => {
     return { audio: Float32Array.from([...silence, ...Array.from(text, () => 0.5), ...silence]), sampleRate: RATE };
   };
 
-  it("should read a sentence as one MP3, trimmed of the voice's silence, a long one in pieces with a breath between", async () => {
+  it("should read a sentence as one MP3, a long one in pieces, and say how it makes a clip sound", async () => {
     const asked: string[] = [];
     const box = await start(async (text, speed) => (asked.push(`${speed}:${text}`), fakeVoice(text, speed)));
     const long = `${"A clause that runs on, ".repeat(10)}and ends here. ${"Another clause follows it, ".repeat(10)}and stops.`;
@@ -45,12 +46,13 @@ describe("the voice box", () => {
     const response = await box.clip({ text: long, speed: 1.25 });
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("audio/mpeg");
+    expect(response.headers.get("x-voice-make")).toBe(VOICE_MAKE);
     expect(asked.length).toBeGreaterThan(1);
     expect(asked.every((one) => one.startsWith("1.25:"))).toBe(true);
     expect(asked.map((one) => one.slice(5)).join(" ")).toBe(long);
-    // Each piece keeps 50 ms either side of its sound, and pieces are 140 ms apart.
-    const sound = asked.reduce((sum, one) => sum + one.length - 5, 0);
-    expect(box.encoded[0]?.length).toBe(sound + asked.length * 100 + (asked.length - 1) * 140);
+    // One clip holds the sound of every piece (how they are trimmed and joined: speech-audio.test.ts).
+    expect(box.encoded).toHaveLength(1);
+    expect(box.encoded[0]?.length).toBeGreaterThan(asked.reduce((sum, one) => sum + one.length - 5, 0));
     expect(await response.text()).toBe(`MP3 of ${box.encoded[0]?.length} samples`);
   });
 

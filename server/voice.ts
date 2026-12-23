@@ -8,9 +8,12 @@ import { Agent, request as httpsRequest } from "node:https";
 /** The voice box is busy, down, or answered something that is not a clip. The reader's device voice reads instead. */
 export class VoiceUnavailable extends Error {}
 
+/** A clip from the voice box: its MP3, and how the box that made it makes a clip sound (shared/speech-audio.ts VOICE_MAKE). */
+export type VoiceClip = { mp3: Buffer; make: string };
+
 export type Voice = {
-  /** An MP3 of `text` spoken at `speed` (1 is the voice's own pace). Throws VoiceUnavailable when it cannot be made. */
-  clip(text: string, speed: number): Promise<Buffer>;
+  /** `text` spoken at `speed` (1 is the voice's own pace). Throws VoiceUnavailable when it cannot be made. */
+  clip(text: string, speed: number): Promise<VoiceClip>;
 };
 
 export type VoiceConfig = {
@@ -54,8 +57,8 @@ export function createVoice(config: VoiceConfig): Voice {
   return {
     clip(text, speed) {
       const body = JSON.stringify({ text, speed });
-      const ask = (again: boolean): Promise<Buffer> =>
-        new Promise<Buffer>((resolve, reject) => {
+      const ask = (again: boolean): Promise<VoiceClip> =>
+        new Promise<VoiceClip>((resolve, reject) => {
           const options = {
             method: "POST",
             headers: { authorization: `Bearer ${config.token}`, "content-type": "application/json", "content-length": Buffer.byteLength(body) },
@@ -70,7 +73,9 @@ export function createVoice(config: VoiceConfig): Voice {
             response.on("error", (error) => reject(new VoiceUnavailable(`the voice box stopped answering: ${error.message}`)));
             response.on("end", () => {
               const data = Buffer.concat(chunks);
-              if (response.statusCode === 200 && data.length > 0) resolve(data);
+              // A box from before clips were named by their make says nothing: that was the first.
+              const make = response.headers["x-voice-make"];
+              if (response.statusCode === 200 && data.length > 0) resolve({ mp3: data, make: typeof make === "string" ? make : "1" });
               else reject(new VoiceUnavailable(`the voice box answered ${response.statusCode}: ${data.toString("utf8", 0, 200)}`));
             });
           });

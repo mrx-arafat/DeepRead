@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Block } from "../../shared/types.ts";
 import { scrollBehavior } from "../motion.ts";
 import { inPages, showOnPage } from "./paging.ts";
-import { prepareSpeech, speak, whenVoiceFree } from "./speech.ts";
+import { changeRate, prepareSpeech, speak, whenVoiceFree, type Coming } from "./speech.ts";
 import { placeInView, scrollTopFor, type Place } from "./sentenceView.ts";
 import { rangeInBlock, sentenceIndex, sentencesOf, setHighlight, wordAt, type Sentence, type SentenceAt } from "./textRanges.ts";
 import { isTitleId, titleId } from "./listenBlocks.ts";
@@ -43,11 +43,24 @@ export type Listen = {
 };
 
 /**
- * How many sentences after the one being read the natural voice makes ahead. Measured on a phone with the server's voice:
- * a sentence took 2 to 4.3 s to arrive while a short one is read in 1 to 2 s, so with only the next one made ahead a long
- * sentence after a short one left up to 3 s of silence. Three keep about ten seconds of reading ready.
+ * How much reading after the sentence being read the natural voice makes ahead. Measured on a phone with the server's
+ * voice: a sentence took 2 to 4.3 s to arrive while a short one is read in 1 to 2 s, so a long sentence after a few short
+ * ones was not ready. Counted in seconds as the reader hears them, so a faster speed has more sentences ready.
  */
-const MADE_AHEAD = 3;
+const AHEAD = { seconds: 20, atLeast: 3, atMost: 8 };
+/** About how many letters the voice reads in a second at the normal speed. */
+const LETTERS_PER_SECOND = 15;
+
+/** How many of the sentences from `first` on to make ahead at this speed. */
+export function madeAhead(sentences: ReadonlyArray<{ text: string }>, first: number, rate: number): number {
+  let seconds = 0;
+  let count = 0;
+  while (count < AHEAD.atMost && first + count < sentences.length && (count < AHEAD.atLeast || seconds < AHEAD.seconds)) {
+    seconds += sentences[first + count]!.text.length / LETTERS_PER_SECOND / rate;
+    count++;
+  }
+  return count;
+}
 
 /**
  * Reads the book aloud one sentence at a time, highlighting the sentence and word being spoken.
@@ -89,12 +102,16 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
   const shown = useRef<Range | null>(null);
   // When the player last scrolled the page: a smooth scroll still under way is not the reader leaving.
   const scrolledAt = useRef(-Infinity);
-  // The word the voice is on. Play after a pause, a new speed, or a word said from its card carry on from that word
-  // instead of the sentence's beginning. The engines' own pause and resume are not used: Chrome on Android has no
+  // The word the voice is on, as a place in the sentence as it is voiced (forSpeech). Play after a pause, or a word said
+  // from its card, carry on from there instead of the sentence's beginning: the natural voice in the very same sound, a
+  // device voice from the start of that word. The engines' own pause and resume are not used: Chrome on Android has no
   // pause, and its network voices stall after a resume.
   const resume = useRef<{ place: string; offset: number } | null>(null);
-  // The silence to leave before the next sentence starts, when reading carries on by itself (see voicing.ts).
+  // The silence to leave before the next sentence starts, when reading carries on by itself (see voicing.ts). The voice
+  // keeps it (speech.ts), counted from the last sentence's sound and not from when this page was drawn.
   const gap = useRef(0);
+  // The speed asked for last. Not a reason to read the sentence again: the voice takes a new one as it goes.
+  const speed = useRef(rate);
   const headings = useMemo(() => new Set(blocks.filter((block) => block.type === "heading").map((block) => block.id)), [blocks]);
   const spoken = useCallback(
     (item: { blockId: string; text?: string; start: number; end?: number }): Spoken => ({
@@ -130,9 +147,9 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
     const after = sentences[done + 1];
     if (!ended || !after) return;
     setWaiting(false);
-    gap.current = pauseBetween(spoken(ended), spoken(after), rate);
+    gap.current = pauseBetween(spoken(ended), spoken(after));
     setAt({ blockId: after.blockId, start: after.start });
-  }, [waiting, allSentences, at, rate, spoken]);
+  }, [waiting, allSentences, at, spoken]);
 
   // The sentence is gone from the page (the reader opened another part of the book): close the player.
   useEffect(() => {
@@ -232,62 +249,70 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
     if (!playing || !sentence || !place) return;
     setWaiting(false);
     const from = resume.current?.place === place ? resume.current.offset : 0;
-    const voiced = forSpeech(sentence.text.slice(from));
-    // A pause or a new speed during the silence starts this sentence at once when the reader presses Play again.
+    const voiced = forSpeech(sentence.text);
+    // A pause during the silence starts this sentence at once when the reader presses Play again.
     const silence = gap.current;
     gap.current = 0;
     let unwait = () => {};
-    let cancel = () => {};
-    const start = () => {
-      // The natural voice takes a moment to make a sentence, so the next few are made while this one is read.
-      const sentences = latest.current();
-      const index = sentenceIndex(sentences, sentence);
-      const upcoming = index === -1 ? [] : sentences.slice(index + 1, index + 1 + MADE_AHEAD);
-      cancel = speak(voiced.text, {
-        rate,
-        onWord: (offset) => {
-          const word = wordAt(sentence.text, from + voiced.original(offset));
-          if (word) resume.current = { place, offset: word.start };
-          const span = word && { start: sentence.start + word.start, end: sentence.start + word.end };
-          setHighlight("dr-spoken", span ? rangeInBlock(sentence.blockId, span) : null);
-        },
-        onEnd: () => {
-          resume.current = null;
-          const list = latest.current();
-          const done = sentenceIndex(list, sentence);
-          const after = done === -1 ? undefined : list[done + 1];
-          if (after) {
-            gap.current = pauseBetween(spoken(sentence), spoken(after), rate);
-            setAt({ blockId: after.blockId, start: after.start });
-          } else if (following.current.coming) {
-            // The next chapter is not on the page yet: ask for it (the reader may be far from where it loads
-            // by itself) and carry on when it arrives.
-            setWaiting(true);
-            following.current.open();
-          } else {
-            setPlaying(false);
-          }
-        },
-        // Something else took the voice (a word said from its card): carry on with this sentence once it is done.
-        onInterrupted: () => {
-          unwait = whenVoiceFree(() => setAgain((count) => count + 1));
-        },
-        onError: (message) => {
+    const cancel = speak(voiced.text, {
+      rate: speed.current,
+      silence,
+      from,
+      onWord: (offset) => {
+        const word = wordAt(sentence.text, voiced.original(offset));
+        if (word) resume.current = { place, offset };
+        const span = word && { start: sentence.start + word.start, end: sentence.start + word.end };
+        setHighlight("dr-spoken", span ? rangeInBlock(sentence.blockId, span) : null);
+      },
+      onEnd: () => {
+        resume.current = null;
+        const list = latest.current();
+        const done = sentenceIndex(list, sentence);
+        const after = done === -1 ? undefined : list[done + 1];
+        if (after) {
+          gap.current = pauseBetween(spoken(sentence), spoken(after));
+          setAt({ blockId: after.blockId, start: after.start });
+        } else if (following.current.coming) {
+          // The next chapter is not on the page yet: ask for it (the reader may be far from where it loads
+          // by itself) and carry on when it arrives.
+          setWaiting(true);
+          following.current.open();
+        } else {
           setPlaying(false);
-          setError(message);
-        },
-      });
-      prepareSpeech(upcoming.map((item) => forSpeech(item.text).text), rate);
-    };
-    const timer = silence > 0 ? window.setTimeout(start, silence) : undefined;
-    if (!timer) start();
+        }
+      },
+      // Something else took the voice (a word said from its card): carry on with this sentence once it is done.
+      onInterrupted: () => {
+        unwait = whenVoiceFree(() => setAgain((count) => count + 1));
+      },
+      onError: (message) => {
+        setPlaying(false);
+        setError(message);
+      },
+    });
+    // The natural voice takes a moment to make a sentence, so the next few are made while this one is read.
+    const sentences = latest.current();
+    const next = sentenceIndex(sentences, sentence) + 1;
+    const coming: Coming[] = [];
+    let before = sentence;
+    for (const item of next === 0 ? [] : sentences.slice(next, next + madeAhead(sentences, next, speed.current))) {
+      coming.push({ text: forSpeech(item.text).text, silence: pauseBetween(spoken(before), spoken(item)) });
+      before = item;
+    }
+    prepareSpeech(coming);
     return () => {
-      window.clearTimeout(timer);
       unwait();
       cancel();
       setHighlight("dr-spoken", null);
     };
-  }, [playing, place, rate, again]);
+  }, [playing, place, again]);
+
+  // A new speed is heard in the middle of the word. Only a device voice has to say its sentence again from that word.
+  useEffect(() => {
+    if (speed.current === rate) return;
+    speed.current = rate;
+    if (!changeRate(rate) && playing) setAgain((count) => count + 1);
+  }, [rate, playing]);
 
   const move = useCallback(
     (step: number) => {
