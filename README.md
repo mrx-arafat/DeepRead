@@ -196,9 +196,20 @@ The steps below are the same for every profile.
 
 ### 1. Add a book
 
-Click **Add a book**, or drop a PDF anywhere on the page. The library header's **Appearance** menu offers Light, Sepia, and Dark themes beside your profile menu. On phones, the labeled **Theme** control sits beside the full-width Add a book button below your profile.
+Click **Add a book**, or drop PDF or EPUB files anywhere on the page. The library header's **Appearance** menu offers Light, Sepia, and Dark themes beside your profile menu. On phones, the labeled **Theme** control sits beside the full-width Add a book button below your profile.
+You can choose or drop several files at once. DeepRead adds them one after another, puts each on the shelf as it arrives, and opens none of them by itself.
+At the end it says how many were added, how many you already had, and why any file failed. **Cancel** adds no more files; a book DeepRead is already reading still arrives.
 DeepRead works with PDFs whose text you can select (most e-books and Project Gutenberg books).
 Scanned books, where each page is a photo, are recognized locally when the server has Tesseract installed (see [PDF import](docs/pdf-import.md)).
+
+#### Free classics
+
+No book at hand? Click **Free classics** next to **Add a book** and choose one of 14 public-domain volumes, from short modern stories to the Apostolic Fathers.
+Each shows its author, translator, length, licence and source, and each collection runs from easier to harder English.
+DeepRead fetches only the book you choose, from [Project Gutenberg](https://www.gutenberg.org/), and adds it like an upload.
+Their licence line says public domain in the USA; check the rule where you live.
+
+For any EPUB added from now on, **...** then **Edition and sources** shows the translator, source and licence the file names.
 
 <table><tr><td><img src="docs/images/library-empty.webp" alt="The first screen: a welcome box with an empty shelf and the Add a book button" width="900"></td></tr></table>
 

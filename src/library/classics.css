@@ -1,0 +1,92 @@
+/* The free classics list (ClassicsDialog.tsx) and a book's edition page (EditionPage.tsx). */
+.classics-dialog {
+  width: min(40rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem - var(--safe-top) - var(--safe-bottom));
+  overflow: auto;
+}
+
+.classics-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.classics-dialog h3 {
+  margin: 1.5rem 0 0;
+  font-size: 1rem;
+}
+
+.classics-dialog ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.classics-dialog li {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.classics-dialog li > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.classics-dialog li > .quiet-button {
+  min-height: 2.75rem;
+}
+
+.classics-dialog h4 {
+  margin: 0;
+  font-family: var(--font-book);
+  font-size: 1.0625rem;
+}
+
+.classics-dialog li p {
+  margin: 0.125rem 0 0;
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+}
+
+.classics-dialog a,
+.edition a {
+  color: var(--pen);
+}
+
+.edition {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 2rem 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.edition dt {
+  margin-top: 1.25rem;
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+}
+
+.edition dd {
+  margin: 0.25rem 0 0;
+}
+
+.classics-button {
+  min-height: 2.75rem;
+}
+
+.classics-button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: progress;
+}
+
+/* Under the full-width Add a book on a phone, so as wide as it. */
+@media (max-width: 40rem) {
+  .library .library-top:not([data-empty]) .drop .classics-button {
+    width: 100%;
+    justify-content: center;
+  }
+}

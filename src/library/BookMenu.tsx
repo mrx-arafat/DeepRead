@@ -1,6 +1,7 @@
-import { BookMinus, Download, Ellipsis, Pencil, Pin, PinOff, Share2, Trash2 } from "lucide-react";
+import { BookMinus, Download, Ellipsis, Info, Pencil, Pin, PinOff, Share2, Trash2 } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { FocusEvent, KeyboardEvent, RefObject } from "react";
+import { Link } from "wouter";
 
 type Props = {
   bookId: string;
@@ -19,6 +20,8 @@ type Props = {
   onRemove: () => void;
   /** A book someone shared with the reader, which Remove only takes off their shelf. */
   shared?: boolean;
+  /** An EPUB says who translated it, where it came from and on what terms: a page of its own shows that. */
+  edition?: boolean;
 };
 
 /** Place the panel on the side with room for both actions when it cannot fit below the trigger. */
@@ -32,7 +35,7 @@ export function menuOpensAbove(triggerTop: number, triggerBottom: number, panelH
  * button in tab order, and Escape, a click elsewhere or tabbing away folds them back in. The panel is laid over the shelf by the
  * stylesheet, across the width of the book it belongs to.
  */
-export function BookMenu({ bookId, title, disabled, triggerRef, pinned, onPin, onEdit, onShare, onRemove, shared = false }: Props) {
+export function BookMenu({ bookId, title, disabled, triggerRef, pinned, onPin, onEdit, onShare, onRemove, shared = false, edition = false }: Props) {
   const panelId = useId();
   const root = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -116,6 +119,11 @@ export function BookMenu({ bookId, title, disabled, triggerRef, pinned, onPin, o
             <button type="button" aria-label={`Share ${title}`} onClick={() => choose(onShare)}>
               <Share2 size={18} aria-hidden /> Share
             </button>
+          )}
+          {edition && (
+            <Link href={`/edition/${encodeURIComponent(bookId)}`} aria-label={`Edition and sources of ${title}`}>
+              <Info size={18} aria-hidden /> Edition and sources
+            </Link>
           )}
           {!shared && (
             <a href={`/api/books/${encodeURIComponent(bookId)}/export.epub`} download onClick={() => {
