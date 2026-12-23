@@ -2,7 +2,7 @@
 // applying it with this same function, so what the reader sees is what is kept. Changes go one at a time, never as
 // a whole list, so notes added on another device in the meantime stay.
 import { isHighlightColor } from "./types.ts";
-import type { ExplainMode, HighlightNote, Note, QuestionNote, ReflectionNote } from "./types.ts";
+import type { BookmarkNote, ExplainMode, HighlightNote, Note, QuestionNote, ReflectionNote } from "./types.ts";
 
 export type NoteChange =
   /**
@@ -40,6 +40,10 @@ export function isHighlight(note: Note): note is HighlightNote {
 /** A reader-authored reflection, distinct even when another uses the same passage. */
 export function isReflection(note: Note): note is ReflectionNote {
   return note.mode === "reflection" && Number.isInteger(note.offset) && typeof note.text === "string";
+}
+
+export function isBookmark(note: Note): note is BookmarkNote {
+  return note.mode === "bookmark" && Number.isInteger(note.offset);
 }
 
 export function applyNoteChange(notes: Note[], change: NoteChange): Note[] {

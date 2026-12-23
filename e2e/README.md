@@ -106,7 +106,7 @@ playwright-cli -s=deepread-detour-check run-code --filename e2e/reading-detour.j
 `reading-detour.js` checks source navigation, unchanged server progress during a visit, Return after viewport resizing in Scroll and Pages, and preservation after reload or leaving the visit. Point it at a Vite instance backed by a local test API and the uploaded Gutenberg fixture; replace the example port with that instance's actual port.
 To exercise a failed cross-chapter return and its Back to passage recovery on the same isolated instance, run `playwright-cli -s=deepread-detour-error-check open http://127.0.0.1:5184` followed by `playwright-cli -s=deepread-detour-error-check run-code --filename e2e/reading-detour-error.js`. That script routes the return chapter to a temporary 503 and then removes the route. Both detour scripts write fixture progress, so run them only with scratch test data.
 
-`in-book-search.js` searches a repeated term from a saved chapter, selects its second exact occurrence in another chapter, verifies the text mark, and returns without changing server progress in Scroll and Pages. It also checks no-results, Escape dismissal, a mocked chapter-fetch failure, and retry. Run it only on the isolated Gutenberg fixture instance; it resets that fixture's saved place:
+`in-book-search.js` searches a repeated term from a saved chapter, selects its second exact occurrence in another chapter, verifies the text mark, and returns without changing server progress in Scroll and Pages. It also checks no-results, Escape dismissal, a mocked search failure, and retry. Run it only on the isolated Gutenberg fixture instance; it resets that fixture's saved place:
 
 ```bash
 playwright-cli -s=deepread-search-check open http://127.0.0.1:5184

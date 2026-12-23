@@ -2,13 +2,13 @@ import { LANGUAGES, type BookDetail, type Note } from "../../shared/types.ts";
 import { parseSections } from "./RichText.tsx";
 
 /** What an entry in the Notebook is: a passage marked, an AI answer kept, or the reader's own words. */
-export type EntryKind = "highlight" | "answer" | "reflection";
+export type EntryKind = "highlight" | "answer" | "reflection" | "bookmark";
 
 export type ChapterGroup = { chapterId: string; title: string; entries: Note[] };
 
-/** Highlights, reflections, and the AI answers the reader saved. An answer only looked at is not theirs to keep. */
+/** Highlights, bookmarks, reflections, and the AI answers the reader saved. An answer only looked at is not theirs to keep. */
 function kept(note: Note): boolean {
-  return note.mode === "highlight" || note.mode === "reflection" || Boolean(note.savedAnswer?.trim());
+  return note.mode === "highlight" || note.mode === "reflection" || note.mode === "bookmark" || Boolean(note.savedAnswer?.trim());
 }
 
 /** Where a paragraph comes in its chapter: block ids end in their number ("c2-b10"), which a plain sort puts before b2. */
@@ -41,12 +41,12 @@ export function groupByChapter(entries: readonly Note[], chapters: BookDetail["c
 }
 
 export function entryKind(note: Note): EntryKind {
-  return note.mode === "highlight" || note.mode === "reflection" ? note.mode : "answer";
+  return note.mode === "highlight" || note.mode === "reflection" || note.mode === "bookmark" ? note.mode : "answer";
 }
 
 /** The entry as a word in a sentence, for buttons that act on it: "Remove saved answer". */
 export function entryNoun(note: Note): string {
-  return { highlight: "highlight", reflection: "reflection", answer: "saved answer" }[entryKind(note)];
+  return { highlight: "highlight", reflection: "reflection", bookmark: "bookmark", answer: "saved answer" }[entryKind(note)];
 }
 
 /** The entry's name, as its card in the margin was called: "Example", "In Bangla", "Reflection". */
@@ -56,6 +56,8 @@ export function entryLabel(note: Note): string {
       return "Highlight";
     case "reflection":
       return "Reflection";
+    case "bookmark":
+      return "Bookmark";
     case "example":
       return "Example";
     case "native":
@@ -71,7 +73,7 @@ export function entryLabel(note: Note): string {
 
 /** The entry's own words, as written: a reflection's text or a saved answer. A highlight has none. */
 export function entryText(note: Note): string {
-  return note.mode === "reflection" ? note.text : note.mode === "highlight" ? "" : (note.savedAnswer ?? "");
+  return note.mode === "reflection" ? note.text : note.mode === "highlight" || note.mode === "bookmark" ? "" : (note.savedAnswer ?? "");
 }
 
 /** Bold and italic marks the AI types (**word**, *word*, _word_), without the words they wrap. */

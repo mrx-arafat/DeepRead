@@ -330,10 +330,10 @@ export function readerShelf(own: Library, readerId: string, deps: ShelfDeps): Li
       return from && detail ? { ...detail, ...(await shelved(id, detail, from.owner, from.share, await own.pins())) } : null;
     },
 
-    async book(id) {
-      if (isBookId(id)) return own.book(id);
+    async book(id, passing) {
+      if (isBookId(id)) return own.book(id, passing);
       const from = await source(id);
-      return from ? from.library.book(from.bookId) : null;
+      return from ? from.library.book(from.bookId, passing) : null;
     },
 
     async pdf(id) {
