@@ -7,17 +7,8 @@ const svg = await readFile(new URL("../public/favicon.svg", import.meta.url));
 // iOS rounds the corners of a home-screen icon itself, so that one is a full square.
 const square = Buffer.from(svg.toString().replace(' rx="6.5"', ""));
 
-// A launcher crops a maskable icon to its own shape, so the drawing sits inside the middle four fifths of a full square
-// of cloth, with the spine and the ribbon run on to the edges.
-const maskable = Buffer.from(
-  square
-    .toString()
-    .replace('<g clip-path="url(#tile)">', '<rect width="32" height="32" fill="#7a2e2b"/><g transform="translate(3.2 3.2) scale(0.8)">')
-    .replace('<rect class="cloth" width="32" height="32" fill="#7a2e2b"/>', "")
-    .replace('<rect width="7" height="32"', '<rect x="-4" y="-4" width="11" height="40"')
-    .replace('width="1.4" height="32"', 'y="-4" width="1.4" height="40"')
-    .replace("M18 0h7.5v17.5", "M18 -4h7.5v21.5"),
-);
+// A launcher crops a maskable icon to its own shape, so the mark sits inside the middle four fifths of a full square of ground.
+const maskable = Buffer.from(square.toString().replace('<g transform="', '<g transform="translate(3.2 3.2) scale(0.8) '));
 
 async function draw(source, size, name) {
   // Sized before it is read: an SVG with only a viewBox is drawn at 32px and then stretched, which blurs a big icon.

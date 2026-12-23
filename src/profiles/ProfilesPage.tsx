@@ -10,6 +10,7 @@ import { badgeRepeatsName } from "./badgeText.ts";
 import { useSession } from "./session.tsx";
 import { Unreachable } from "./Startup.tsx";
 import { wrongCodeLine } from "./wrongCode.ts";
+import { Mark } from "../Mark.tsx";
 
 /** The "Who's reading?" page: everyone's picture and name, and the code that opens the one picked. */
 export function ProfilesPage() {
@@ -60,6 +61,9 @@ export function ProfilesPage() {
 
   return (
     <main className="profiles-page" onKeyDown={handleKeyDown}>
+      <p className="profiles-brand">
+        <Mark size={44} /> DeepRead
+      </p>
       <h1 className="profiles-heading">Who's reading?</h1>
       {chosen ? (
         <CodeEntry key={chosen.id} profile={chosen} onBack={() => setChosen(null)} />

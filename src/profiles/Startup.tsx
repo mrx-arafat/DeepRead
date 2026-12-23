@@ -1,3 +1,4 @@
+import { Mark } from "../Mark.tsx";
 /** The sentence DeepRead could not be reached with, and the way to ask again. */
 export function Unreachable({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
@@ -19,6 +20,7 @@ export function Startup({ error, onRetry }: { error: string | null; onRetry: () 
     return (
       <main className="profiles-page">
         <p className="startup-note" role="status">
+          <Mark size={88} live />
           Opening DeepRead
         </p>
       </main>
@@ -26,7 +28,9 @@ export function Startup({ error, onRetry }: { error: string | null; onRetry: () 
   }
   return (
     <main className="profiles-page">
-      <h1 className="profiles-heading">DeepRead</h1>
+      <h1 className="profiles-heading">
+        <Mark size={44} /> DeepRead
+      </h1>
       <Unreachable message={error} onRetry={onRetry} />
     </main>
   );

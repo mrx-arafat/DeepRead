@@ -18,7 +18,9 @@ steps:
   - click: Back to your books
   - checkPageContains: Your books
   - checkPageContains: Continue reading
-  - assert: A Continue reading card shows the book with the chapter where the reader stopped, a percentage, the time left and a Continue button, and the book's cover on the shelf shows a progress line with a percentage
-  - click: Continue button
+  - assert: A Continue reading card shows the book with the chapter where the reader stopped, a percentage and the time left
+  - click: List layout button
+  - assert: The book's row in the list shows how far it has been read as a percentage
+  - click: The book title in the Continue reading card
   - waitForUrl: /book/
   - assertVisually: The reader has opened for The Problems of Philosophy

@@ -26,6 +26,8 @@ type Props = {
   focusMenu: boolean;
   /** Who is reading, with profiles on: they may share their own books with the others. Null without profiles. */
   readerId: string | null;
+  /** The book read last wears a ribbon. */
+  current?: boolean;
   // The book comes with each call, so one function serves every row and a row is drawn again only when its own props change.
   onMode: (id: string, mode: Mode) => void;
   onPin: (book: BookSummary) => void;
@@ -37,7 +39,7 @@ type Props = {
 };
 
 /** One book on the shelf: its cover (a link to the book), how far the reader is, and what else can be done to it. */
-export const BookRow = memo(function BookRow({ book, mode, pending, deleteError, focusLink, focusMenu, readerId, onMode, onPin, onStatus, onSave, onCoverChange, onCoverReset, onRemove }: Props) {
+export const BookRow = memo(function BookRow({ book, mode, pending, deleteError, focusLink, focusMenu, readerId, current, onMode, onPin, onStatus, onSave, onCoverChange, onCoverReset, onRemove }: Props) {
   const questionId = useId();
   const link = useRef<HTMLAnchorElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -80,7 +82,7 @@ export const BookRow = memo(function BookRow({ book, mode, pending, deleteError,
   const improving = book.review && reviewPending(book.review) ? reviewMessage(book.review) : null;
   const { sharedBy } = book;
   return (
-    <li className="shelf-item" data-state={note.state} data-new={(book.progress === null && book.readingStatus === "reading") || undefined} onKeyDown={handleKeyDown}>
+    <li className="shelf-item" data-state={note.state} data-current={current || undefined} data-improving={improving ? true : undefined} data-new={(book.progress === null && book.readingStatus === "reading") || undefined} onKeyDown={handleKeyDown}>
       {/* The tooltip carries the whole title: a long one is cut short on the cover. The cover opens the book for a
           pointer only: the title under it is the book's one link for the keyboard and for a screen reader, which
           would otherwise meet the same link twice in a row, under the same name. */}

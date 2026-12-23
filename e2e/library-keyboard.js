@@ -31,7 +31,14 @@ async (page) => {
   await page.keyboard.press('Tab');
   assert(await focusIs(filter('Finished')), 'Tab must move through the final status filter');
   await page.keyboard.press('Tab');
-  assert(await focusIs(page.getByRole('searchbox', { name: 'Find a book' })), 'Tab must move from filters to book search');
+  // The Continue reading card, when a book has been started, sits under the filters in the side panel.
+  for (const stop of [page.locator('.now-reading-title a'), page.locator('.now-reading-context')]) {
+    if (await stop.count()) {
+      assert(await focusIs(stop), 'Tab must move from filters through the Continue reading card');
+      await page.keyboard.press('Tab');
+    }
+  }
+  assert(await focusIs(page.getByRole('searchbox', { name: 'Find a book' })), 'Tab must move on to book search');
 
   await more.focus();
   await page.keyboard.press('Enter');

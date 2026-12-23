@@ -24,14 +24,14 @@ steps:
           const size = (name, sel) => { const el = document.querySelector(sel); if (!el) return; const r = el.getBoundingClientRect(); out.sizes[name] = `${Math.round(r.width)}x${Math.round(r.height)}`; };
           text("intro", ".library-head p"); text("dropHint", ".drop-hint"); text("addLabel", ".drop .button"); text("sectionHeading", ".library-section");
           text("bookTitle", ".shelf-item .cover-title"); text("bookAuthor", ".shelf-item .cover-author"); text("bookMeta", ".shelf-meta"); text("bookLead", ".shelf-meta-lead");
-          text("continueTitle", ".continue-title"); text("continueLeft", ".continue-left"); text("continueButton", ".continue-action"); text("continueChapter", ".continue-chapter");
+          text("continueTitle", ".now-reading-title a"); text("continueLeft", ".now-reading-progress"); text("continueButton", ".now-reading-context"); text("continueChapter", ".now-reading-where");
           text("emptyState", ".library-empty"); text("emptyMore", ".library-empty-more"); text("error", ".inline-error");
           text("editLabel", ".shelf-field label"); text("cancelLabel", ".shelf-edit-actions .quiet-button"); text("keepLink", ".shelf-confirm .link-button:not(.danger)");
           text("removeLink", ".shelf-confirm .link-button.danger"); text("rowIcon", ".icon-button");
           // The drop box has an edge only on a first visit (dashed); with books on the shelf the add button carries its own.
           if (document.querySelector(".library-top[data-empty]")) border("dropBox", ".drop"); else border("addButton", ".drop .button");
           border("textField", ".shelf-field input"); border("cancelButton", ".shelf-edit-actions .quiet-button");
-          size("dropBox", ".drop"); size("addButton", ".drop .button"); size("continueButton", ".continue-action"); size("rowIcon", ".icon-button"); size("removeLink", ".shelf-confirm .link-button.danger"); size("keepLink", ".shelf-confirm .link-button:not(.danger)"); size("rowLink", ".shelf-link");
+          size("dropBox", ".drop"); size("addButton", ".drop .button"); size("continueButton", ".now-reading-context"); size("rowIcon", ".icon-button"); size("removeLink", ".shelf-confirm .link-button.danger"); size("keepLink", ".shelf-confirm .link-button:not(.danger)"); size("rowLink", ".shelf-link");
           out.overflowX = document.documentElement.scrollWidth - innerWidth;
           // Where the first book sits on the page (not on the screen), to tell whether it moved between two states.
           // The link, not the cover: the cover lifts 3px while the pointer is over it, which is not a layout move.
@@ -41,7 +41,7 @@ steps:
         };
         return document.documentElement.dataset.theme;
       saveAs: T_THEME
-  - assertVisually: The library page has a bold serif DeepRead title, a short grey intro, and a dashed welcome box. In the box stand a few faded books on a shelf board, the sentence No books yet. Add a PDF to start reading., a line saying each book gets a cover, and a blue Add a book button (on a wide screen also the hint "or drop a PDF here"; a phone leaves it out, since a phone cannot drop files). Text is readable against the background, spacing is even and nothing is cut off
+  - assertVisually: The library page has the DeepRead mark (a D inside a D) beside the name in serif, a short grey intro, and a dashed welcome box. In the box are a large copy of the mark, the sentence No books yet. Add a PDF to start reading., a line saying each book gets a cover, and a filled Add a book button (on a wide screen also the hint "or drop a PDF here"; a phone leaves it out, since a phone cannot drop files). Text is readable against the background, spacing is even and nothing is cut off
   - javascript:
       environment: browser
       code: return window.__measure();
@@ -74,7 +74,7 @@ steps:
   - click: Back to your books
   - checkPageContains: Your books
   # The book was only opened, not scrolled, so its progress reads "Just started"; a percentage appears once the reader has moved.
-  - assertVisually: Under a Continue reading heading a card shows the book cover, the title in serif, the chapter, a progress line with its label (the words Just started, or a percentage) and the time left, and a blue Continue button at the right (a phone puts the button below, full width). Under the Your books heading there is one cloth-coloured book cover with the title stamped in cream serif, a thin progress line, a smaller line of grey text, a Reading status selector and a three-dot button. Contrast is comfortable and nothing overlaps
+  - assertVisually: A Continue reading card (at the foot of the side panel, or near the top on a phone) shows a small book cover, the title in serif, the chapter, a line with the words Just started or a percentage and the time left, a chevron, and a Where I left off button below. Under the All books heading there is one cloth-coloured book cover with the title stamped in cream serif and the title under it; on a phone a three-dot button sits on the cover and a Reading status selector below. Contrast is comfortable and nothing overlaps
   - javascript:
       environment: browser
       code: return window.__measure();
@@ -95,7 +95,7 @@ steps:
       into: Author input
   - click: Save button
   - checkPageContains: Illustrated Annotated Edition
-  - assertVisually: The Continue reading card shows the very long title wrapped over several lines (cut with an ellipsis after four lines on a phone) and the long author line over up to two lines. The book's cover on the shelf stamps the long title in a small size and cuts the long author line after two lines with an ellipsis. Nothing overlaps, or runs past the screen edge
+  - assertVisually: The Continue reading card cuts the very long title with an ellipsis after two lines. The book's cover on the shelf stamps the long title in a small size and cuts the long author line after two lines with an ellipsis. Nothing overlaps, or runs past the screen edge
   - javascript:
       environment: browser
       code: return window.__measure();
@@ -128,7 +128,7 @@ steps:
         document.querySelector(".drop").dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
         await new Promise((r) => setTimeout(r, 200));
         return { dragging: document.querySelector(".drop").dataset.dragging ?? null, measure: window.__measure() };
-  - assertVisually: A blue frame runs round the whole window, and the area with the Add a book button has a light blue tint inside a blue ring; its text (on a wide screen "Drop the PDF to add it") and button are still easy to read
+  - assertVisually: A coloured frame runs round the whole window, and the area with the Add a book button has a light tint inside a ring; its text (on a wide screen "Drop the PDF to add it") and button are still easy to read
   - javascript:
       code: |-
         const states = { empty: env.T_EMPTY, error: env.T_ERROR, list: env.T_LIST, edit: env.T_EDIT, long: env.T_LONG, confirm: env.T_CONFIRM, drag: env.T_DRAG.measure };

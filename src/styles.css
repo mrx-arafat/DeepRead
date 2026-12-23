@@ -622,70 +622,6 @@ select {
   }
 }
 
-/* An empty shelf: faded books, each in one of the cloths the covers will have, standing on a board, one leaning. */
-.drop-shelf {
-  display: flex;
-  flex: none;
-  align-items: flex-end;
-  gap: 0.375rem;
-  height: 9rem;
-  padding: 0 0.75rem;
-  border-bottom: 3px solid var(--ink-faint);
-}
-
-.drop-shelf span {
-  --cloth: var(--cloth-1);
-
-  width: 1.75rem;
-  height: 7rem;
-  border: 1px solid color-mix(in srgb, var(--cloth) 55%, var(--paper));
-  border-bottom: 0;
-  border-radius: 2px 3px 0 0;
-  background: color-mix(in srgb, var(--cloth) 16%, var(--paper));
-  box-shadow: inset 5px 0 0 color-mix(in srgb, var(--cloth) 28%, var(--paper));
-}
-
-/* A tint of dark cloth on a dark page all but vanishes, so the dark theme takes more of the cloth. */
-:root[data-theme="dark"] .drop-shelf span {
-  border-color: color-mix(in srgb, var(--cloth) 85%, var(--paper));
-  background: color-mix(in srgb, var(--cloth) 40%, var(--paper));
-  box-shadow: inset 5px 0 0 color-mix(in srgb, var(--cloth) 60%, var(--paper));
-}
-
-.drop-shelf span:nth-child(1) {
-  --cloth: var(--cloth-3);
-}
-
-.drop-shelf span:nth-child(2) {
-  --cloth: var(--cloth-1);
-
-  width: 1.5rem;
-  height: 8.25rem;
-}
-
-.drop-shelf span:nth-child(3) {
-  --cloth: var(--cloth-6);
-
-  width: 2rem;
-  height: 6.25rem;
-}
-
-.drop-shelf span:nth-child(4) {
-  --cloth: var(--cloth-4);
-
-  width: 1.625rem;
-  height: 7.75rem;
-}
-
-.drop-shelf span:nth-child(5) {
-  --cloth: var(--cloth-2);
-
-  height: 6.75rem;
-  margin-left: 0.5rem;
-  transform: rotate(9deg);
-  transform-origin: bottom left;
-}
-
 .inline-notice {
   font-size: 0.9375rem;
 }
@@ -696,8 +632,8 @@ select {
   text-underline-offset: 0.15em;
 }
 
-.library > .inline-error,
-.library > .inline-notice {
+.library-body > .inline-error,
+.library-body > .inline-notice {
   margin-top: 1rem;
 }
 
@@ -1104,217 +1040,10 @@ select {
   font-size: 0.875rem;
 }
 
-/* The book read last, with a way straight back in. */
-.continue-card {
-  position: relative;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-areas: "cover body action";
-  align-items: center;
-  gap: 1.25rem 1.75rem;
-  margin-top: 1.25rem;
-  padding: 1.5rem;
-  border: 1px solid var(--rule);
-  border-radius: 1rem;
-  background: linear-gradient(115deg, var(--raised), color-mix(in srgb, var(--pen) 4%, var(--paper)));
-}
-
-.continue-card:focus-within {
-  outline: 2px solid var(--pen);
-  outline-offset: 3px;
-}
-
-.continue-cover {
-  grid-area: cover;
-  width: 8.5rem;
-}
-
-.continue-body {
-  grid-area: body;
-  min-width: 0;
-  max-width: 36rem;
-}
-
-/* A long title or author is cut after a few lines (the link carries the whole title as its tooltip), so the card never outgrows a phone's screen. */
-.continue-title {
-  display: -webkit-box;
-  overflow: hidden;
-  font-family: var(--font-book);
-  font-size: 1.5rem;
-  font-weight: 600;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
-}
-
-.continue-card:hover .continue-title {
-  color: var(--pen);
-}
-
-.continue-author {
-  display: -webkit-box;
-  overflow: hidden;
-  margin-top: 0.25rem;
-  color: var(--ink-soft);
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.continue-chapter {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.5rem;
-  margin-top: 1rem;
-  color: var(--ink-soft);
-  overflow-wrap: anywhere;
-}
-
-.continue-chapter svg {
-  flex: none;
-  margin-top: 0.1875rem;
-  color: var(--pen);
-}
-
-.continue-progress {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  max-width: 26rem;
-  margin-top: 1rem;
-}
-
-.continue-progress .read-bar {
-  flex: 1;
-  height: 4px;
-  margin-top: 0;
-}
-
-.continue-percent {
-  flex: none;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.continue-left {
-  margin-top: 0.25rem;
-  color: var(--ink-soft);
-  font-size: 0.9375rem;
-}
-
-.continue-actions {
-  grid-area: action;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  min-width: 0;
-}
-
-/* The link's box is the whole card, so a click anywhere on it carries on reading. */
-.continue-card .continue-action::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-}
-
-/* Lighter on hover by colour, never by .button's filter: a filter makes the link the box its ::after is placed in, so the
-   card-wide box shrank to the button, the pointer left the link, the filter went, the box grew back, and the cursor
-   blinked between a hand and a text cursor, every frame, over the title. */
-.continue-card .continue-action:hover {
-  filter: none;
-  background: color-mix(in srgb, var(--pen), white 12%);
-}
-
-.continue-context {
-  position: relative;
-  z-index: 1;
-  white-space: normal;
-}
-
-.continue-single .continue-chapter {
-  margin: 0.75rem 0;
-}
-
-.continue-single .continue-actions {
-  flex-direction: row;
-  flex-wrap: wrap;
-}
-
-/* Search and status are one browsing surface, with stable space for result feedback. */
-.library-toolbar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(15rem, 20rem);
-  gap: 1rem 1.5rem;
-  align-items: center;
-  margin-top: 2.5rem;
-  padding-bottom: 1.25rem;
-  border-bottom: 1px solid var(--rule);
-}
-
-.library-toolbar-heading {
-  display: flex;
-  align-items: baseline;
-  gap: 0.75rem;
-}
-
-.library-toolbar-heading h2 {
-  font-size: 1.125rem;
-  letter-spacing: -0.02em;
-}
-
-.library-toolbar-heading > span {
-  color: var(--ink-soft);
-  font-size: 0.875rem;
-}
-
-.library-toolbar .library-search {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  margin: 0;
-}
-
-.library-toolbar .library-status-filters {
-  margin: 0;
-  gap: 0.375rem;
-}
-
-.library-toolbar .library-status-filters button {
-  border-color: transparent;
-  border-radius: 0.625rem;
-  padding-inline: 0.625rem;
-  font-size: 0.875rem;
-}
-
-.library-toolbar .library-status-filters button:hover {
-  background: var(--wash);
-}
-
-.library-toolbar .library-status-filters button[aria-pressed="true"] {
-  border-color: var(--pen);
-  background: var(--pen-wash);
-  color: var(--pen);
-  font-weight: 600;
-}
-
-.library-toolbar .library-status-filters button span {
-  display: inline-block;
-  min-width: 1.25rem;
-  font-size: 0.8125rem;
-}
-
 .library-search {
   margin-top: 2rem;
 }
 
-.library-status-filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.375rem;
-  margin-top: 1.75rem;
-}
-
-.library-status-filters button,
 .notebook__kinds button {
   min-height: 2.75rem;
   padding: 0.5rem 0.75rem;
@@ -1326,21 +1055,15 @@ select {
   cursor: pointer;
 }
 
-.library-status-filters button[aria-pressed="true"],
 .notebook__kinds button[aria-pressed="true"] {
   border-color: var(--pen);
   background: var(--pen-wash);
   color: var(--pen);
 }
 
-.library-status-filters button span,
 .notebook__kinds button span {
   margin-left: 0.25rem;
   font-variant-numeric: tabular-nums;
-}
-
-.library-status-filters + .library-search {
-  margin-top: 1rem;
 }
 
 .library-search label {
@@ -1383,40 +1106,6 @@ select {
 .library-no-results {
   margin-top: 1rem;
   color: var(--ink-soft);
-}
-
-@media (max-width: 40rem) {
-  .continue-card {
-    grid-template-columns: auto minmax(0, 1fr);
-    grid-template-areas:
-      "cover body"
-      "action action";
-    align-items: start;
-    gap: 1rem;
-    padding: 1rem;
-  }
-
-  .continue-cover {
-    width: 5.75rem;
-  }
-
-  .continue-title {
-    font-size: 1.25rem;
-  }
-
-  .continue-chapter {
-    margin-top: 0.75rem;
-    font-size: 0.9375rem;
-  }
-
-  .continue-progress {
-    margin-top: 0.75rem;
-  }
-
-  .continue-action {
-    justify-self: stretch;
-    justify-content: center;
-  }
 }
 
 /* A modal dialog, so the books around the one being corrected stay where they are. */
@@ -6594,30 +6283,6 @@ p[data-block] + .block-translation:is(:lang(ar), :lang(ur)) {
   cursor: default;
 }
 
-/* Compact library browsing and a reader toolbar with room for both context and touch targets. */
-@media (max-width: 48rem) {
-  .library-toolbar {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.875rem;
-  }
-
-  .library-toolbar .library-search {
-    grid-column: 1;
-    grid-row: 2;
-  }
-
-  .library-toolbar .library-status-filters {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    padding: 0.25rem;
-    margin: -0.25rem;
-  }
-
-  .library-toolbar .library-status-filters button {
-    flex: none;
-  }
-}
-
 @media (max-width: 40rem) {
   .library {
     padding-inline: 1rem;
@@ -6631,10 +6296,6 @@ p[data-block] + .block-translation:is(:lang(ar), :lang(ur)) {
     flex-direction: row;
     align-items: center;
     gap: 0.5rem 0.75rem;
-  }
-
-  .library-toolbar {
-    margin-top: 1.75rem;
   }
 
   .settings {

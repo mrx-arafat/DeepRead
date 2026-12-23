@@ -3,6 +3,7 @@ import "@fontsource-variable/literata/wght-italic.css";
 import "@fontsource-variable/atkinson-hyperlegible-next";
 import "@fontsource-variable/noto-sans-bengali";
 import "./styles.css";
+import "./library/display-font.css";
 import "./library/dashboard.css";
 import "./library/book-title.css";
 import "./library/upload-panel.css";

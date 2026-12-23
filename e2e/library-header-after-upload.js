@@ -48,7 +48,7 @@ async (page) => {
     assert(Math.abs(add.y - theme.y) < 1 && Math.abs(add.height - theme.height) < 1, 'Mobile actions must have matching height and alignment');
     assert(theme.x - (add.x + add.width) <= 16, 'Mobile action row must not contain a large empty gap');
     assert(add.height >= 48 && theme.height >= 48, 'Mobile actions need comfortable touch targets');
-    assert(await appearance.getByText('Theme', { exact: true }).isVisible(), 'Mobile theme control needs a visible label');
+    assert(await appearance.getAttribute('title') === 'Appearance', 'Mobile theme control is an icon that must keep its name');
     await appearance.click();
     await page.getByRole('radio', { name: 'Dark', exact: true }).check();
     await page.locator('.library').ariaSnapshot();

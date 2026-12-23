@@ -1,5 +1,5 @@
 import { reviewPending } from "../shared/pdf-review.ts";
-import { ArrowRight, Bookmark, FileUp, LibraryBig, X } from "lucide-react";
+import { ArrowUpDown, FileUp, LayoutGrid, LibraryBig, List, Plus, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Link, useLocation } from "wouter";
 import { formatBytes } from "../shared/bytes.ts";
@@ -9,15 +9,15 @@ import { api } from "./api.ts";
 import { batchSummary, cancelBatch, dismissBatch, readBatch, startBatch, watchBatch } from "./library/batchUpload.ts";
 import { ClassicsDialog } from "./library/ClassicsDialog.tsx";
 import type { Classic } from "../shared/catalog.ts";
+import { Mark } from "./Mark.tsx";
 import { BookRow } from "./library/BookRow.tsx";
-import { BookTitle } from "./library/BookTitle.tsx";
 import type { Mode } from "./library/BookRow.tsx";
 import { addFailure, filterBooks, latestRead, shortTitle, splitPinned } from "./library/bookText.ts";
 import type { StartedBook } from "./library/bookText.ts";
 import { LibrarySearch } from "./library/LibrarySearch.tsx";
+import { LibrarySidebar } from "./library/LibrarySidebar.tsx";
 import { startOpening } from "./library/openBook.ts";
 import { loadReader } from "./loadReader.ts";
-import { Cover } from "./library/Cover.tsx";
 import { ContinueCard } from "./library/ContinueCard.tsx";
 import { ResumeContext } from "./library/ResumeContext.tsx";
 import { addBook, dropBook, patchBook, readerKey, readShelf, rememberBooks, rememberStorage, watchShelves } from "./library/shelfCache.ts";
@@ -35,8 +35,10 @@ import { flushPlaces } from "./reader/placeStore.ts";
 
 const ADD_BUTTON = "add";
 const READER_AFTER_MS = 500;
+/** Where this device remembers whether the shelf is drawn as covers or as a list. */
+const VIEW_KEY = "deepread.libraryView";
 const STATUS_FILTERS: { value: ReadingStatus | "all"; label: string }[] = [
-  { value: "all", label: "All" },
+  { value: "all", label: "All books" },
   { value: "reading", label: "Reading" },
   { value: "saved", label: "Saved for later" },
   { value: "finished", label: "Finished" },
@@ -59,6 +61,11 @@ export function LibraryPage() {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<"recent" | "title" | "progress">("recent");
   const [statusFilter, setStatusFilter] = useState<ReadingStatus | "all">("all");
+  const [view, setView] = useState<"grid" | "list">(() => (localStorage.getItem(VIEW_KEY) === "list" ? "list" : "grid"));
+  const chooseView = (next: "grid" | "list") => {
+    setView(next);
+    localStorage.setItem(VIEW_KEY, next);
+  };
   const [focusFilterAfterStatus, setFocusFilterAfterStatus] = useState(false);
   const [context, setContext] = useState<{ book: StartedBook; reader: string } | null>(null);
   const searchedBooks = useMemo(() => filterBooks(books ?? [], query), [books, query]);
@@ -400,8 +407,8 @@ export function LibraryPage() {
 
   const empty = books?.length === 0;
   const resume = books && latestRead(books);
-  const upNext = books?.find((book) => book.readingStatus === "saved" && book.id !== resume?.id);
-  const finishedCount = books?.filter((book) => book.readingStatus === "finished").length ?? 0;
+  // A shelf with books on it gets the sidebar; a first visit keeps the welcome.
+  const shelf = Boolean(books && books.length > 0);
 
   function row(book: BookSummary) {
     const mine = active?.id === book.id ? active : null;
@@ -415,6 +422,7 @@ export function LibraryPage() {
         focusLink={focusAfterRemoval === book.id}
         focusMenu={focusMenuOf === book.id}
         readerId={session?.profile.id ?? null}
+        current={resume?.id === book.id}
         {...rowActions}
       />
     );
@@ -447,12 +455,32 @@ export function LibraryPage() {
   return (
     <>
       {session?.impersonatedBy && <ReadingAs session={session} admin={session.impersonatedBy} />}
-      <main className="library" data-dragging={dragging || undefined}>
+      <main className="library" data-shelf={shelf || undefined} data-dragging={dragging || undefined}>
+        {shelf && (
+          <LibrarySidebar
+            filters={STATUS_FILTERS}
+            selected={statusFilter}
+            selectedRef={selectedFilter}
+            onSelect={setStatusFilter}
+            count={(value) => (value === "all" ? searchedBooks.length : searchedBooks.filter((book) => book.readingStatus === value).length)}
+          >
+            {resume && !query.trim() && (statusFilter === "all" || statusFilter === "reading") && (
+              <ContinueCard book={resume} onContext={() => setContext({ book: resume, reader })} />
+            )}
+          </LibrarySidebar>
+        )}
+        <div className="library-body" data-view={view}>
         {/* Held back until the list has loaded: a first visit turns this into the welcome below, and showing the add button first would make it jump. */}
         <div className="library-top" data-empty={empty || undefined} data-waiting={(books === null && !loadError) || undefined}>
-          <header className="library-head">
-            <h1>DeepRead</h1>
-          </header>
+          {books && books.length > 0 ? (
+            <LibrarySearch query={query} onQuery={setQuery} count={visibleBooks.length} />
+          ) : (
+            <header className="library-head">
+              <h1>
+                <Mark size={44} /> DeepRead
+              </h1>
+            </header>
+          )}
           {empty && (
             <div className="library-intro">
               <p>Read a book in English. Tap any word, select any passage, and get it explained right there.</p>
@@ -475,12 +503,8 @@ export function LibraryPage() {
               }}
             />
             {empty && (
-              <span className="drop-shelf" aria-hidden>
-                <span />
-                <span />
-                <span />
-                <span />
-                <span />
+              <span className="drop-mark">
+                <Mark size={152} />
               </span>
             )}
             <div className="drop-body">
@@ -488,7 +512,7 @@ export function LibraryPage() {
                 <>
                   <p className="library-empty">No books yet. Add a PDF to start reading.</p>
                   <p className="library-empty-more">
-                    Each book gets a cover here, and the one you read last waits at the top so you can pick up where you stopped.
+                    Each book gets a cover here, and the one you read last waits under Continue reading, so you can pick up where you stopped.
                   </p>
                 </>
               )}
@@ -508,7 +532,7 @@ export function LibraryPage() {
                       if (!adding) input.current?.click();
                     }}
                   >
-                    <FileUp size={18} aria-hidden /> Add a book
+                    {shelf ? <Plus size={18} aria-hidden /> : <FileUp size={18} aria-hidden />} Add a book
                   </button>
                   <button
                     type="button"
@@ -571,59 +595,27 @@ export function LibraryPage() {
           </div>
         )}
 
-        {books && books.length > 0 && <LibrarySearch query={query} onQuery={setQuery} count={visibleBooks.length} />}
-
-        {books && !empty && !query.trim() && (statusFilter === "all" || statusFilter === "reading") && (
-          <section className="library-discover" aria-labelledby="library-welcome">
-            <div className="library-welcome">
-              <div>
-                <h2 id="library-welcome">Your library</h2>
-                <p>Continue reading or open a book from your collection.</p>
-              </div>
-              <p className="library-tally"><strong>{books.length}</strong> {books.length === 1 ? "book" : "books"} on your shelf<span>{finishedCount} finished</span></p>
-            </div>
-            <div className="library-spotlight" data-paired={Boolean(resume && upNext && statusFilter === "all") || undefined}>
-              {resume && <ContinueCard book={resume} onContext={() => setContext({ book: resume, reader })} />}
-              {upNext && statusFilter === "all" && (
-                <section className="library-up-next" aria-labelledby="up-next-heading">
-                  <p className="library-eyebrow"><Bookmark size={15} aria-hidden /> SAVED FOR LATER</p>
-                  <h3 id="up-next-heading">Up next</h3>
-                  <div className="up-next-book">
-                    <div className="up-next-cover" aria-hidden><Cover book={upNext} /></div>
-                    <div><h4><BookTitle title={upNext.title} /></h4>{upNext.author && <p>{upNext.author}</p>}</div>
-                  </div>
-                  <Link className="up-next-link" href={`/book/${upNext.id}`} aria-label={`Open ${upNext.title}`} onClick={() => startOpening(upNext.id, reviewPending(upNext.review) ? undefined : upNext.progress?.chapterId ?? upNext.openingChapterId)}>Open book <ArrowRight size={18} aria-hidden /></Link>
-                </section>
-              )}
-            </div>
-          </section>
-        )}
-
-        {books && books.length > 1 && (
-          <section className="library-toolbar" aria-label="Browse your library">
-            <div className="library-toolbar-heading"><h2>Your collection</h2><span>{books.length} books</span></div>
-            <div className="library-status-filters" role="group" aria-label="Filter by reading status">
-              {STATUS_FILTERS.map(({ value, label }) => (
-                <button
-                  key={value}
-                  ref={statusFilter === value ? selectedFilter : undefined}
-                  type="button"
-                  aria-pressed={statusFilter === value}
-                  onClick={() => setStatusFilter(value)}
-                >
-                  {label} <span>{value === "all" ? searchedBooks.length : searchedBooks.filter((book) => book.readingStatus === value).length}</span>
-                </button>
-              ))}
-            </div>
+        {shelf && (
+          <div className="library-heading">
+            <h2>{query.trim() ? "Results" : STATUS_FILTERS.find((item) => item.value === statusFilter)?.label}</h2>
             <div className="library-sort">
-              <label htmlFor="library-sort">Sort by</label>
+              <ArrowUpDown size={16} aria-hidden />
+              <label htmlFor="library-sort" className="visually-hidden">Sort by</label>
               <select id="library-sort" value={sort} onChange={(event) => setSort(event.target.value as typeof sort)}>
                 <option value="recent">Recently added</option>
                 <option value="title">Title A–Z</option>
                 <option value="progress">Reading progress</option>
               </select>
             </div>
-          </section>
+            <div className="library-views" role="group" aria-label="Layout">
+              <button type="button" className="icon-button" aria-pressed={view === "grid"} aria-label="Grid" title="Grid" onClick={() => chooseView("grid")}>
+                <LayoutGrid size={18} aria-hidden />
+              </button>
+              <button type="button" className="icon-button" aria-pressed={view === "list"} aria-label="List" title="List" onClick={() => chooseView("list")}>
+                <List size={18} aria-hidden />
+              </button>
+            </div>
+          </div>
         )}
 
         {books && books.length > 0 && visibleBooks.length === 0 && (
@@ -643,13 +635,14 @@ export function LibraryPage() {
 
         {rest.length > 0 && (
           <section aria-label="Your books">
-            <h2 className="library-section">Your books</h2>
+            <h2 className={pinned.length > 0 ? "library-section" : "visually-hidden"}>Your books</h2>
             <ul className="shelf">{rest.map(row)}</ul>
-            {storageLine}
+        {storageLine}
           </section>
         )}
         {choosingClassic && <ClassicsDialog onAdd={addClassic} onClose={() => setChoosingClassic(false)} />}
         {showingContext && context && <ResumeContext key={`${reader}:${context.book.id}`} book={context.book} onClose={() => setContext(null)} />}
+        </div>
       </main>
     </>
   );

@@ -196,7 +196,7 @@ The steps below are the same for every profile.
 
 ### 1. Add a book
 
-Click **Add a book**, or drop PDF or EPUB files anywhere on the page. The library header's **Appearance** menu offers Light, Sepia, and Dark themes beside your profile menu. On phones, the labeled **Theme** control sits beside the full-width Add a book button below your profile.
+Click **Add a book**, or drop PDF or EPUB files anywhere on the page. The library header's **Appearance** menu offers Light, Sepia, and Dark themes beside your profile menu. On phones, Add a book, Appearance and your profile picture are three buttons beside the name, and the shelf filters are a bar along the bottom.
 You can choose or drop several files at once. DeepRead adds them one after another, puts each on the shelf as it arrives, and opens none of them by itself.
 At the end it says how many were added, how many you already had, and why any file failed. **Cancel** adds no more files; a book DeepRead is already reading still arrives.
 A file cut off while it was being sent may have got there all the same, so the summary names it for you to check.
@@ -205,32 +205,32 @@ Scanned books, where each page is a photo, are recognized locally when the serve
 
 #### Free classics
 
-No book at hand? Click **Free classics** next to **Add a book** and choose one of 14 public-domain volumes, from short modern stories to the Apostolic Fathers.
+No book at hand? Click **Free classics** next to **Add a book** (on a phone it sits under the search box) and choose one of 14 public-domain volumes, from short modern stories to the Apostolic Fathers.
 Each shows its author, translator, length, licence and source, and each collection runs from easier to harder English.
 DeepRead fetches only the book you choose, from [Project Gutenberg](https://www.gutenberg.org/), and adds it like an upload.
 Their licence line says public domain in the USA; check the rule where you live.
 
 For any EPUB added from now on, **...** then **Edition and sources** shows the translator, source and licence the file names.
 
-<table><tr><td><img src="docs/images/library-empty.webp" alt="The first screen: a welcome box with an empty shelf and the Add a book button" width="900"></td></tr></table>
+<table><tr><td><img src="docs/images/library-empty.webp" alt="The first screen: a welcome box with the DeepRead mark, the Add a book button and Free classics" width="900"></td></tr></table>
 
 ### 2. Your library
 
 Your books stand on a shelf with their own covers when the PDF has a cover on its first page.
 Otherwise DeepRead makes a cloth cover from the title, and shows it too when a cover image is slow or broken.
 To use a picture of your own, open **...** then **Edit**, and choose **Choose a picture** (a PNG, JPEG or WebP up to 5 MB, saved at once; large photos are made smaller first). **Use the book's own cover** puts back the PDF's first page, or the made cover. A book shared with you keeps its owner's cover.
-The book you read last waits at the top under **Continue reading**, with the chapter you stopped in.
-With several books, its card also shows how much of the book is left; with one book, the resume controls sit above its cover without a second card.
-Click **Continue** to open it right there.
+The shelf has your books by status on one side (**All books**, **Reading**, **Saved for later**, **Finished**; a bar at the bottom of the screen on a phone), and a choice of a grid of covers or a list.
+The book you read last waits under **Continue reading** (at the foot of the side panel, or at the top on a phone), with the chapter you stopped in and how much is left, and wears a ribbon on its cover.
+Click it to open it right there.
 **Where I left off** opens an optional dialog over the shelf with a short passage before your saved position and the nearest saved highlight before that position in the same chapter, when one exists.
 It uses the book's own text and makes no AI request. Close it to stay on the shelf, or press **Continue** to read without a detour.
 When it shows a highlight, **View highlight in book** opens that exact passage. **Return to your place** brings back your saved line, even after changing screen size or reading layout. DeepRead holds your saved progress during the visit; **Keep reading here** deliberately adopts the new location instead.
 At the beginning of a chapter there may be no preceding passage yet; if the saved passage is missing, DeepRead says so.
-Under each cover a thin line shows how far you are, with the time left, or **New** and the time it takes to read for a book you have not opened.
+The list shows how far you are in each book, with the time left, or **New** and the time it takes to read for a book you have not opened.
 
-Each book also has a **Reading status** menu below its cover: **Reading**, **Saved for later**, or **Finished**. New books start in Reading; you can change the status at any time, including for a book shared with you. It belongs to your profile and survives reloads. The progress line remains your last place, not a judgement that you finished; even reaching the end never changes the status for you. On a larger shelf, the status filters show each group. Moving a book out of Reading removes it from **Continue reading** until you put it back.
+Each book also has a **Reading status** menu (on its cover when you point at it, under its author on a phone, and in its row in the list): **Reading**, **Saved for later**, or **Finished**. New books start in Reading; you can change the status at any time, including for a book shared with you. It belongs to your profile and survives reloads. The progress line remains your last place, not a judgement that you finished; even reaching the end never changes the status for you. Choose a status at the side to see only those books. Moving a book out of Reading removes it from **Continue reading** until you put it back.
 
-With more than one book, **Find a book** filters the shelf by title or author as you type, keeping the matching books in their existing order.
+With more than one book, the **Search books and authors** box filters the shelf by title or author as you type, keeping the matching books in their existing order.
 Clear the search to show the whole shelf again.
 
 **Where you stopped.**
@@ -241,12 +241,12 @@ Contents, notes and index pages do not count.
 Jumping ahead from the chapter list moves your place, and the percentage with it: it says where you are in the book, not how much you have read.
 
 **More actions.**
-The **...** button under a cover lets you pin the book to the top, edit its title and author or choose a different cover picture, share it with other profiles (see [Share a book](#11-share-a-book)), or remove it.
+The **...** button on a cover lets you pin the book to the top, edit its title and author or choose a different cover picture, share it with other profiles (see [Share a book](#11-share-a-book)), or remove it.
 **Pin to top** moves a book into a **Pinned** row above **Your books**, the one you pinned last first, and **Unpin** puts it back.
 Pins are yours alone, even on a book someone shared with you, and they follow you to any device that opens this DeepRead.
 A book someone shared with you shows their picture in a small circle at the top corner of its cover (point at it to see their name), and only lets you take it off your shelf.
 
-<table><tr><td><img src="docs/images/library.webp" alt="The library: a Continue reading strip with Continue and Where I left off, and the book on the shelf with how far it is read and a Reading status menu under it" width="900"></td></tr></table>
+<table><tr><td><img src="docs/images/library.webp" alt="The library: status filters and the Continue reading card with Where I left off in the side panel, and a grid of book covers under All books with search, sort and grid or list above it" width="900"></td></tr></table>
 
 ### 3. Read
 
@@ -1241,7 +1241,7 @@ To work against the data folder instead, put `DEEPREAD_STORAGE=local` in front, 
 | `src/library/` | The shelf: covers, the book menu, the Share dialog and the Sharing page; `ResumeContext.tsx` and `resumeText.ts` show a read-only reminder before the saved position; `bookText.ts` filters titles and authors; `shelfCache.ts` keeps each reader's last shelf in memory, so coming back to the library shows it at once while it is brought up to date |
 | `src/reader/speech.ts`, `natural*.ts`, `voicing.ts` | Reading aloud: the device voice, the natural voice, and where the pauses fall |
 | `public/`, `scripts/make-icons.mjs` | The icon: `favicon.svg` is the source, and the script draws the PNG sizes from it |
-| `src/favicon.ts` | The tab icon in the colour of the reader's theme (the cover's cloth in light, sepia or dark), swapped in while the app runs |
+| `src/favicon.ts`, `src/Mark.tsx` | DeepRead's mark, a D that goes inward level by level: the tab icon on the ground of the reader's theme, swapped in while the app runs, and the same mark in the pages |
 | `src/profiles/`, `src/admin/` | The **Who's reading?** page, the profile menu and the pictures; the `/admin` page where the admin adds, edits, deletes and reads as profiles |
 | `scripts/install.sh`, `scripts/deepread.mjs` | The one-line installer and the `deepread` command |
 | `e2e/` | End-to-end browser tests of reader journeys |

@@ -1,21 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
   <title>DeepRead</title>
-  <defs>
-    <clipPath id="tile"><rect width="32" height="32" rx="6.5"/></clipPath>
-    <!-- The page swaps in its own theme's colour once it loads; until then the browser's own scheme decides. -->
-    <style>
-      .cloth { fill: #7a2e2b; }
-      @media (prefers-color-scheme: dark) { .cloth { fill: #a03c39; } }
-    </style>
-  </defs>
-  <g clip-path="url(#tile)">
-    <!-- The cloth of the library's first cover, and the shade its spine lies in. -->
-    <rect class="cloth" width="32" height="32" fill="#7a2e2b"/>
-    <rect width="7" height="32" fill="#000" opacity="0.24"/>
-    <!-- The hinge: a thread of cream where the cover bends. -->
-    <rect x="7" width="1.4" height="32" fill="#fbf5e6" opacity="0.4"/>
-    <!-- A ribbon marking the place, and two lines of the text it is in. -->
-    <path d="M18 0h7.5v17.5l-3.75-3.2-3.75 3.2z" fill="#fbf5e6"/>
-    <path d="M12.5 23h13M12.5 27.5h8" fill="none" stroke="#fbf5e6" stroke-width="2.4" stroke-linecap="round"/>
+  <rect width="32" height="32" rx="6.5" fill="#17130e"/>
+  <g transform="translate(2.7 3.2) scale(.256)" fill="none" stroke="#ece6da" stroke-linejoin="round">
+    <path d="M14 10H46C72 10 90 27 90 50S72 90 46 90H14Z" stroke-width="8"/>
+    <path d="M30 26H46C62 26 73 36 73 50S62 74 46 74H30Z" stroke-width="6.5" stroke-opacity=".62"/>
+    <path d="M42 40H47C55 40 60 44 60 50S55 60 47 60H42Z" fill="#e0a95a" stroke="none"/>
   </g>
 </svg>

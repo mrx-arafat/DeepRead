@@ -7,7 +7,7 @@ async (page) => {
   assert(books.length === 1, 'Use a fresh isolated library with the Gutenberg fixture');
   const book = books[0];
   assert((await page.request.put(`${origin}/api/books/${book.id}/progress`, { data: { chapterId: 'c3', blockId: 'c3-b3', offset: 120 } })).ok(), 'Could not prepare a reading place');
-  // The full Continue card, with its title, shows only beside other books: one more on the shelf, from the response alone.
+  // One more on the shelf, from the response alone, so the card is read beside other books.
   const shelf = async (route) => {
     const response = await route.fetch();
     const listed = await response.json();
@@ -17,7 +17,7 @@ async (page) => {
   await page.route('**/api/books', shelf);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(origin);
-  const title = page.locator('.continue-card .continue-title');
+  const title = page.locator('.now-reading .now-reading-title');
   await title.waitFor();
 
   // Rest the pointer on the title. The whole card is the Continue link, so the link must stay under it, frame after frame:
@@ -25,7 +25,7 @@ async (page) => {
   const box = await title.boundingBox();
   await page.mouse.move(box.x + 40, box.y + box.height / 2);
   const still = await page.evaluate(async ({ x, y }) => {
-    const link = document.querySelector('.continue-card .continue-action');
+    const link = document.querySelector('.now-reading-title a');
     let changes = 0;
     const count = () => { changes += 1; };
     document.addEventListener('mouseover', count, true);
@@ -43,7 +43,7 @@ async (page) => {
   // The card-wide link must not swallow the card's other action.
   const context = page.getByRole('button', { name: 'Where I left off' });
   const contextBox = await context.boundingBox();
-  const contextOnTop = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('.continue-context') !== null,
+  const contextOnTop = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('.now-reading-context') !== null,
     { x: contextBox.x + contextBox.width / 2, y: contextBox.y + contextBox.height / 2 });
   assert(contextOnTop, 'Where I left off must stay clickable above the card-wide link');
 

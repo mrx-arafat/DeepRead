@@ -22,8 +22,8 @@ steps:
         text("bookTitle", ".shelf-item .cover-title");
         text("bookAuthor", ".shelf-item .cover-author");
         text("bookMeta", ".shelf-meta");
-        text("continueTitle", ".continue-title");
-        text("continueButton", ".continue-action");
+        text("continueTitle", ".now-reading-title a");
+        text("continueButton", ".now-reading-context");
         text("emptyState", ".library-empty");
         text("error", ".inline-error");
         text("editLabel", ".shelf-field label");
