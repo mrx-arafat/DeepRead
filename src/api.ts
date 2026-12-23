@@ -198,6 +198,7 @@ async function bookDetail(id: string): Promise<BookDetail> {
   await afterSaving(id);
   return keptBook<BookDetail>(`/api/books/${id}`, undefined, (book, reader) => {
     if (book.hasCover) void keepPicture(`/api/books/${id}/cover`, reader);
+    void listOnShelf(id, reader);
   });
 }
 
@@ -243,6 +244,16 @@ async function keptBook<T>(path: string, init?: RequestInit, kept?: (value: T, r
     const bookId = /^\/api\/books\/([^/]+)/.exec(path)?.[1];
     if (reader && bookId && error instanceof ApiFailure && error.code === "book_not_found") await bookStore.forgetBook(reader, bookId);
     throw error;
+  }
+}
+
+/** A book added since the shelf was last asked for is not on the kept one, so offline it could not be found: ask again. */
+async function listOnShelf(id: string, reader: string): Promise<void> {
+  try {
+    const kept = await bookStore.read(reader, "/api/books");
+    if (!kept || !((await kept.json()) as BookSummary[]).some((book) => book.id === id)) await shelfList();
+  } catch {
+    // Offline by now: the shelf is kept the next time it is shown.
   }
 }
 
