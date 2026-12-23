@@ -239,7 +239,9 @@ async function keptBook<T>(path: string, init?: RequestInit, kept?: (value: T, r
     const reader = asked ?? (await bookStore.owner());
     if (reader && unreachable(error)) {
       const saved = await bookStore.read(reader, path);
-      if (saved) return (await saved.json()) as T;
+      const value = saved && ((await saved.json()) as T);
+      // An empty kept shelf has nothing to read, and "No books yet" would be a guess: the failure is told instead.
+      if (value && !(Array.isArray(value) && value.length === 0)) return value;
     }
     const bookId = /^\/api\/books\/([^/]+)/.exec(path)?.[1];
     if (reader && bookId && error instanceof ApiFailure && error.code === "book_not_found") await bookStore.forgetBook(reader, bookId);
