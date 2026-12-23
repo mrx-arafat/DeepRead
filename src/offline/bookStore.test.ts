@@ -80,6 +80,7 @@ describe("books kept for offline reading", () => {
     expect(await store.session()).toEqual(signedIn("ana"));
     await store.remember(signedIn("ana", "2000-01-01T00:00:00Z"));
     expect(await store.session()).toBeNull();
+    expect(kept()).toEqual([]);
   });
 
   it("should drop a book that is no longer on the shelf", async () => {

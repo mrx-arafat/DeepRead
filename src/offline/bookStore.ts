@@ -36,15 +36,20 @@ export function createBookStore(storage: () => CacheStorage | undefined = () => 
     return kept ? ((await kept.json()) as SessionInfo) : null;
   }
 
-  async function ownerOf(caches: CacheStorage): Promise<string | null> {
-    const info = await marked(caches);
-    return info ? readerKey(info) : null;
-  }
-
   /** The marker goes first, so nothing is readable or storable while the books are being deleted. */
   async function drop(caches: CacheStorage): Promise<void> {
     await caches.delete(MARKER_CACHE);
     for (const name of await caches.keys()) if (name.startsWith(PREFIX)) await caches.delete(name);
+  }
+
+  /** Whose books are here. A sign-in that has run out deletes them, the first time anything looks. */
+  async function ownerOf(caches: CacheStorage): Promise<string | null> {
+    const info = await marked(caches);
+    if (info?.mode === "profiles" && !(Date.parse(info.session?.expiresAt ?? "") > now())) {
+      await drop(caches);
+      return null;
+    }
+    return info ? readerKey(info) : null;
   }
 
   /** `reader`'s cache, when the books here are theirs; null for anyone else. */
@@ -88,11 +93,7 @@ export function createBookStore(storage: () => CacheStorage | undefined = () => 
 
     /** Who was signed in when DeepRead was last reached, for starting with no network; null once their sign-in has run out. */
     session: (): Promise<SessionInfo | null> =>
-      attempt(null, async (caches) => {
-        const info = await marked(caches);
-        if (info?.mode === "profiles" && !(Date.parse(info.session?.expiresAt ?? "") > now())) return null;
-        return info;
-      }),
+      attempt(null, async (caches) => ((await ownerOf(caches)) === null ? null : marked(caches))),
 
     owner: (): Promise<string | null> => attempt(null, ownerOf),
 

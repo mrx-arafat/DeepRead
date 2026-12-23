@@ -20,7 +20,8 @@ const maskable = Buffer.from(
 );
 
 async function draw(source, size, name) {
-  const image = await loadImage(source);
+  // Sized before it is read: an SVG with only a viewBox is drawn at 32px and then stretched, which blurs a big icon.
+  const image = await loadImage(Buffer.from(source.toString().replace("<svg ", `<svg width="${size}" height="${size}" `)));
   const canvas = createCanvas(size, size);
   canvas.getContext("2d").drawImage(image, 0, 0, size, size);
   await writeFile(new URL(`../public/${name}`, import.meta.url), await canvas.encode("png"));

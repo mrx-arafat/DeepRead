@@ -616,6 +616,8 @@ With a developer setup (see [For developers](#for-developers)), run:
 pnpm phone
 ```
 
+`pnpm phone` runs the development server, so a phone reading this way cannot install DeepRead or open it with no network (see [Install it, and read offline](#install-it-and-read-offline)).
+
 This runs DeepRead and shares it through a [Cloudflare quick tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/) (needs `cloudflared`, on macOS `brew install cloudflared`).
 It prints a link to open on your phone.
 The link carries a secret key, kept in `data/remote-key`, that unlocks DeepRead on that device.

@@ -36,7 +36,8 @@ async function keptPicture(url) {
   const marker = await (await caches.open("deepread-books")).match("/offline/session");
   if (!marker) return undefined;
   const info = await marker.json();
-  const reader = info.mode === "single" ? "single" : info.session?.profile.id;
+  // A sign-in that has run out shows nothing; the page deletes the books when it next looks.
+  const reader = info.mode === "single" ? "single" : Date.parse(info.session?.expiresAt) > Date.now() ? info.session.profile.id : null;
   if (!reader) return undefined;
   return (await caches.open("deepread-books:" + reader)).match(url.pathname, { ignoreSearch: true, ignoreVary: true });
 }
