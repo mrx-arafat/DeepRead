@@ -425,6 +425,8 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
   }
 
   async function readMeta(id: string): Promise<BookMeta | null> {
+    // A link copied under profiles names a shared book `owner--book`: no book here, not a fault.
+    if (!isBookId(id)) return null;
     await ready();
     const key = keyOf(id, "meta.json");
     const known = metas.get(id);
@@ -464,6 +466,7 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
     changeMeta(meta.id, meta, () => store.write(keyOf(meta.id, "meta.json"), JSON.stringify(meta)));
 
   async function exists(id: string): Promise<boolean> {
+    if (!isBookId(id)) return false;
     await ready();
     const key = keyOf(id, "meta.json");
     return ids ? ids.has(id) : metas.has(id) || (await store.size(key)) !== null;

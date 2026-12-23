@@ -758,7 +758,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
         onRemoveBookmark={removeNote}
         onRestore={restoreNote}
       />}
-      {searchOpen && book && <BookSearch bookId={book.id} onClose={() => setSearchOpen(false)} onPick={openSearchResult} />}
+      {searchOpen && book && <BookSearch book={book} onClose={() => setSearchOpen(false)} onPick={openSearchResult} />}
       {notebookOpen && book && <Notebook
         book={book}
         entries={allNotes}

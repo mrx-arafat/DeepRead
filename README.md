@@ -257,7 +257,7 @@ Your place is saved as you go.
 Use the magnifying glass in the reader toolbar to **Find in this book**, or switch to **All books** to search every book you can open, your own and those shared with you. On the library page the same search is **Search inside all books**.
 Several words find the paragraphs that hold all of them, `"an exact phrase"` finds it as written, and `-word` leaves out paragraphs with a word starting that way.
 Results show the book, the chapter and a short excerpt; choosing one marks the match in the text. **Return to your place** restores the line you were reading in that book without replacing saved progress, or **Keep reading here** makes the found passage your new place.
-A search shows at most 100 passages (20 from one book across all books) and stops after a few seconds, saying so. It is a plain scan of the book text, not an AI answer.
+A search shows at most 100 passages (20 from one book across all books) and stops after a few seconds, saying so. It is a plain scan of the book text, not an AI answer. If DeepRead's server cannot be reached, **Find in this book** still searches the chapters this device has, and says how many that was.
 
 <table><tr><td><img src="docs/images/reader.webp" alt="The reading view in the sepia theme at the start of a chapter: a centred chapter title, a Before you read box and the book text in one column" width="900"></td></tr></table>
 

@@ -201,6 +201,14 @@ describe("DeepRead API", () => {
     form.set("file", new File([bytes], name, { type: "application/pdf" }));
     return app.request("/api/books", { method: "POST", body: form });
   };
+  it("should answer a shared book's id as not available when there are no profiles", async () => {
+    const id = "nobody--some-book-12345678";
+    for (const path of ["", "/chapters/c1", "/notes", "/cover"]) {
+      expect((await app.request(`/api/books/${id}${path}`)).status, path).toBe(404);
+    }
+    expect((await app.request(`/api/search?q=words&book=${id}`)).status).toBe(404);
+  });
+
   describe("a book that takes long to read", () => {
     const slowApp = (read: Promise<void>) =>
       createApp({

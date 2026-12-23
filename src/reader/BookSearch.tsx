@@ -1,11 +1,14 @@
 import { Search, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import { MAX_SEARCH_QUERY_LENGTH, parseQuery, type SearchResponse, type SearchResult } from "../../shared/search.ts";
-import { api } from "../api.ts";
+import type { BookDetail } from "../../shared/types.ts";
+import { api, NOT_REACHABLE } from "../api.ts";
+import { cachedChapter, loadChapter } from "./chapterCache.ts";
+import { searchOffline, type OfflineSearch } from "./offlineSearch.ts";
 
 type Props = {
   /** The book being read; absent from the library, where every book is searched. */
-  bookId?: string;
+  book?: BookDetail;
   initialQuery?: string;
   onClose: () => void;
   onPick: (result: SearchResult) => boolean;
@@ -14,13 +17,13 @@ type Props = {
 type Scope = "book" | "all";
 
 /** Search the text of the books the reader can open, without changing their saved place. */
-export function BookSearch({ bookId, initialQuery = "", onClose, onPick }: Props) {
+export function BookSearch({ book, initialQuery = "", onClose, onPick }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const controller = useRef<AbortController | null>(null);
   const [query, setQuery] = useState(initialQuery);
-  const [scope, setScope] = useState<Scope>(bookId ? "book" : "all");
-  const [found, setFound] = useState<SearchResponse | null>(null);
+  const [scope, setScope] = useState<Scope>(book ? "book" : "all");
+  const [found, setFound] = useState<SearchResponse | OfflineSearch | null>(null);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pickError, setPickError] = useState<string | null>(null);
@@ -49,10 +52,16 @@ export function BookSearch({ bookId, initialQuery = "", onClose, onPick }: Props
     setError(null);
     setPickError(null);
     setSearching(false);
-    if (!parseQuery(term)) return;
+    const parsed = parseQuery(term);
+    if (!parsed) return;
     setSearching(true);
     try {
-      const response = await api.search(term, where === "book" ? bookId : undefined, next.signal);
+      const only = where === "book" ? book : undefined;
+      const response = await api.search(term, only?.id, next.signal).catch((cause: unknown) => {
+        // With no server to ask, one book can still be searched here, in the chapters this device has.
+        if (next.signal.aborted || !only || !(cause instanceof Error) || cause.message !== NOT_REACHABLE) throw cause;
+        return searchOffline(only, parsed, (id) => cachedChapter(only.id, id), (id) => loadChapter(only.id, id, next.signal));
+      });
       if (!next.signal.aborted) setFound(response);
     } catch (cause) {
       if (!next.signal.aborted) setError(cause instanceof Error ? cause.message : "Search could not finish.");
@@ -89,17 +98,20 @@ export function BookSearch({ bookId, initialQuery = "", onClose, onPick }: Props
 
   const results = found?.results ?? [];
   const count = results.length;
+  const matches = `${count} ${count === 1 ? "match" : "matches"}`;
   const status = searching
     ? "Searching..."
     : error
       ? "Search stopped."
       : !found
         ? ""
-        : found.stopped === "limit"
-          ? `Showing ${count} matches. There are more: add a word to narrow the search.`
-          : found.stopped === "time"
-            ? `${count} ${count === 1 ? "match" : "matches"} in ${found.searched} of ${found.books} books. The search ran out of time.`
-            : `${count} ${count === 1 ? "match" : "matches"}`;
+        : "chapters" in found
+          ? `Offline: ${found.stopped ? `showing the first ${count} matches` : matches} in ${found.chapters.searched} of ${found.chapters.total} chapters on this device.`
+          : found.stopped === "limit"
+            ? `Showing ${count} matches. There are more: add a word to narrow the search.`
+            : found.stopped === "time"
+              ? `${matches} in ${found.searched} of ${found.books} books. The search ran out of time.`
+              : matches;
   return (
     <dialog ref={dialog} className="book-search" aria-labelledby="book-search-title" onClose={onClose} onClick={closeOnBackdrop}>
       <header className="book-search__head">
@@ -113,7 +125,7 @@ export function BookSearch({ bookId, initialQuery = "", onClose, onPick }: Props
           <button type="submit" className="button" disabled={searching || !parseQuery(query)}><Search size={18} aria-hidden /> Search</button>
         </div>
         <p id="book-search-help" className="book-search__help">All words in one paragraph. Use "quotes" for a phrase and -word to leave one out.</p>
-        {bookId && (
+        {book && (
           <fieldset className="book-search__scope">
             <legend className="visually-hidden">Where to search</legend>
             <label><input type="radio" name="search-scope" checked={scope === "book"} onChange={() => changeScope("book")} /> This book</label>
