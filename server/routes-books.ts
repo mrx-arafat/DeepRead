@@ -8,6 +8,7 @@ import { constants, gzip } from "node:zlib";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { findClassic } from "../shared/catalog.ts";
 import { isHighlightColor, MAX_REFLECTION_CHARS, MAX_SAVED_ANSWER_CHARS } from "../shared/types.ts";
 import type { BookUpdate, Chapter, Note, ParsedBook, ReadingProgress, ResumeContextResponse } from "../shared/types.ts";
 import { resumeText } from "../shared/resumeText.ts";
@@ -30,6 +31,8 @@ import {
 import { LibraryClosedError, slugify, StorageFullError } from "./library.ts";
 import type { StoredPdf } from "./library.ts";
 import { epubStream } from "./epub-export.ts";
+import { epubAddress, fetchBook as fetchFromSource } from "./catalog-fetch.ts";
+import type { FetchBook } from "./catalog-fetch.ts";
 import { isPhotoFile, MAX_PHOTO_BYTES } from "./avatar.ts";
 import { chosenCover } from "./cover-image.ts";
 import { ParseError } from "./parser/errors.ts";
@@ -278,13 +281,13 @@ export async function sendJsonBody(c: Context, body: JsonBody): Promise<Response
 }
 
 /** The books of whoever is reading: every route works on c.var.library. */
-export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; renderCover: RenderCover; variant?: FigureVariants; reviewJobs?: ReviewJobs; uploadAnswerMs?: number }): Hono<AppEnv> {
+export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; renderCover: RenderCover; variant?: FigureVariants; reviewJobs?: ReviewJobs; uploadAnswerMs?: number; fetchBook?: FetchBook }): Hono<AppEnv> {
   const variant = deps.variant ?? createFigureVariants();
   // Shared by every reader of this server: uploads are taken in one at a time (parse-gate.ts).
   const parseGate = createParseGate();
   const uploads = createUploadJobs(deps.uploadAnswerMs);
   const exportGate = createParseGate({ slots: 2, maxWaiting: 0, waitMs: 0 });
-  const { parsePdf, parseEpub = readEpub, renderCover } = deps;
+  const { parsePdf, parseEpub = readEpub, renderCover, fetchBook = fetchFromSource } = deps;
   const routes = new Hono<AppEnv>();
 
   routes.get("/", async (c) => c.json(await c.var.library.list()));
@@ -296,6 +299,11 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
       onError: (c) => apiError(c, 413, "too_large", "This book is larger than 300 MB. Try a smaller PDF or EPUB file."),
     }),
     async (c) => {
+      // A batch names its reader: another tab may have signed someone else in while it was running.
+      const meant = c.req.header("x-deepread-reader");
+      if (meant && meant !== (c.var.session?.profile.id ?? "single")) {
+        return apiError(c, 409, "reader_changed", "Someone else is signed in now, so this book was not added.");
+      }
       // Before the body is read: an upload waiting its turn is not held in memory, and one turned away never is.
       const release = await parseGate.enter();
       if (!release) {
@@ -319,6 +327,49 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
       }
     },
   );
+
+  // A free classic: only its number comes from the browser. It takes its turn and answers exactly as an upload does.
+  routes.post("/catalog/:classicId", async (c) => {
+    const classic = findClassic(c.req.param("classicId"));
+    if (!classic) return apiError(c, 404, "unknown_classic", "That book is not in the free classics list.");
+    const { library } = c.var;
+    // Asked first, so a book already on the shelf costs its source nothing.
+    const existingId = await library.findByCatalogId(classic.id);
+    const existing = existingId ? await library.detail(existingId) : null;
+    if (existing) return c.json(existing, 200);
+    const release = await parseGate.enter();
+    if (!release) {
+      c.header("Retry-After", "60");
+      return apiError(c, 503, "busy", "DeepRead is busy reading other books just now. Try again in a minute.");
+    }
+    const work = (async () => {
+      // Asked again now it is this request's turn: the same book may have arrived while it waited.
+      const nowId = await library.findByCatalogId(classic.id);
+      const already = nowId ? await library.detail(nowId) : null;
+      if (already) return c.json(already, 200);
+      let bytes: Awaited<ReturnType<FetchBook>>;
+      try {
+        bytes = await fetchBook(epubAddress(classic.id));
+      } catch (error) {
+        console.warn(`could not fetch classic ${classic.id}:`, error);
+        return apiError(c, 502, "source_unreachable", "DeepRead could not get this book from Project Gutenberg. Check the internet connection and try again.");
+      }
+      return keepBook(c, new File([bytes], `${classic.title}.epub`), "epub", () => {}, classic.id);
+    })();
+    // An EPUB brings its own cover, so there is no drawer to wait for.
+    void work.then(release, release);
+    return answerUpload(c, work);
+  });
+
+  /** The work's own answer when it is quick; otherwise 202 and the id to ask for it with. */
+  async function answerUpload(c: Context<AppEnv>, work: Promise<Response>): Promise<Response> {
+    const answer = await uploads.run(c.var.session?.profile.id ?? "", work, () =>
+      apiError(c, 500, "upload_failed", "DeepRead could not finish adding this book. Try again."),
+    );
+    if (typeof answer !== "string") return answer;
+    c.header("Cache-Control", "no-store");
+    return c.json({ uploadId: answer }, 202);
+  }
 
   async function addUpload(
     c: Context<AppEnv>,
@@ -351,12 +402,7 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
     // The body is in by now, so from here the answer may wait: the book is read whether or not this request is still open.
     const work = keepBook(c, file, sourceFormat, drawn);
     started(work);
-    const answer = await uploads.run(c.var.session?.profile.id ?? "", work, () =>
-      apiError(c, 500, "upload_failed", "DeepRead could not finish adding this book. Try again."),
-    );
-    if (typeof answer !== "string") return answer;
-    c.header("Cache-Control", "no-store");
-    return c.json({ uploadId: answer }, 202);
+    return answerUpload(c, work);
   }
 
   /** Read a checked upload and put the book on the shelf; the answer is what the reader is told. */
@@ -365,6 +411,7 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
     file: File,
     sourceFormat: "pdf" | "epub",
     drawn: (cover: Promise<unknown>) => void,
+    catalogId?: string,
   ): Promise<Response> {
     const { library } = c.var;
     const uploadPath = await library.newUploadPath(titleFromFileName(file.name), sourceFormat);
@@ -402,7 +449,7 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
 
       const owner = c.var.session?.profile.id ?? "";
       const reviewPlan = sourceFormat === "pdf" ? deps.reviewJobs?.plan(owner) : undefined;
-      const { id, created } = await library.add({ uploadPath, sha256, parsed, sourceFormat, cover, reviewPlan });
+      const { id, created } = await library.add({ uploadPath, sha256, parsed, sourceFormat, cover, reviewPlan, catalogId });
       if (created && reviewPlan) deps.reviewJobs?.enqueue(owner, library, id, reviewPlan);
       const detail = await library.detail(id);
       if (!detail) throw new Error(`book ${id} vanished right after it was added`);

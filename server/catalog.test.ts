@@ -1,0 +1,63 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { BookDetail, ParsedBook } from "../shared/types.ts";
+import { createApp } from "./app.ts";
+import { allowedAddress, fetchBook } from "./catalog-fetch.ts";
+import type { AppDeps } from "./deps.ts";
+import { createLibrary } from "./library.ts";
+
+describe("free classics", () => {
+  let dataDir = "";
+  afterEach(() => rm(dataDir, { recursive: true, force: true }));
+
+  it("should go only to the allowed hosts over https", () => {
+    expect(allowedAddress(new URL("https://www.gutenberg.org/ebooks/375.epub3.images"))).toBe(true);
+    for (const address of [
+      "http://www.gutenberg.org/a",
+      "https://www.gutenberg.org.evil.test/a",
+      "https://evilgutenberg.org/a",
+      "https://www.gutenberg.org@evil.test/a",
+      "https://www.gutenberg.org:8443/a",
+      "https://127.0.0.1/a",
+    ]) {
+      expect(allowedAddress(new URL(address)), address).toBe(false);
+    }
+  });
+
+  it("should not follow a redirect that leads elsewhere", async () => {
+    const request = vi.fn(async () => new Response(null, { status: 302, headers: { location: "https://evil.test/book.epub" } }));
+    await expect(fetchBook("https://www.gutenberg.org/ebooks/375.epub3.images", request)).rejects.toThrow("refused address");
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it("should put a classic on the shelf as an upload would, once", async () => {
+    dataDir = await mkdtemp(join(tmpdir(), "deepread-classics-"));
+    const parsed: ParsedBook = {
+      title: "The Willows",
+      author: "Algernon Blackwood",
+      pageCount: 1,
+      chapters: [{ id: "c1", title: "One", startPage: 1, endPage: 1, blocks: [{ id: "c1-b1", type: "paragraph", text: "River.", page: 1 }] }],
+      warnings: [],
+    };
+    const fetched = vi.fn(async () => new Uint8Array(Buffer.from(`PK\u0003\u0004\n${JSON.stringify(parsed)}`)));
+    const app = createApp({
+      library: createLibrary(dataDir),
+      parsePdf: async () => { throw new Error("not a PDF"); },
+      parseEpub: async (path) => ({ ...(JSON.parse((await readFile(path, "utf8")).split("\n")[1]!) as ParsedBook), epubCover: null }),
+      renderCover: async () => null,
+      fetchBook: fetched,
+    } as Partial<AppDeps> as AppDeps);
+    const add = () => app.request("/api/books/catalog/11438", { method: "POST" });
+
+    const first = await add();
+    expect(first.status).toBe(201);
+    expect(((await first.json()) as BookDetail).title).toBe("The Willows");
+    expect((await add()).status).toBe(200);
+    expect(fetched).toHaveBeenCalledExactlyOnceWith("https://www.gutenberg.org/ebooks/11438.epub3.images");
+    expect((await app.request("/api/books/catalog/1", { method: "POST" })).status).toBe(404);
+    const other = await app.request("/api/books", { method: "POST", headers: { "x-deepread-reader": "someone-else" } });
+    expect(other.status).toBe(409);
+  });
+});

@@ -2,6 +2,7 @@ import type { Ai } from "./ai.ts";
 import type { Translation } from "./chapter-translation.ts";
 import type { CoverImage } from "./cover.ts";
 import type { HandoffSettingsStore } from "./handoff-settings.ts";
+import type { FetchBook } from "./catalog-fetch.ts";
 import type { Library, NewBook } from "./library.ts";
 import type { OpenRouter } from "./openrouter.ts";
 import type { EpubParsedBook } from "./parser/parseEpub.mjs";
@@ -34,6 +35,8 @@ type SharedDeps = {
   uploadAnswerMs?: number;
   /** Optional in test wiring; the production server always supplies it. */
   parseEpub?: ParseEpub;
+  /** Fetches a free classic; left out, the real one (catalog-fetch.ts). Tests never reach the network. */
+  fetchBook?: FetchBook;
   renderCover: RenderCover;
   /** The AI helper that answers, and which ones can. */
   llm: Ai;

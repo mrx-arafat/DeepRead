@@ -46,7 +46,16 @@ export type Chapter = {
   blocks: Block[];
 };
 
+/** Who made this edition and on what terms, as the EPUB itself says. */
+export type Edition = {
+  translators: string[];
+  sources: string[];
+  rights: string | null;
+};
+
 export type ParsedBook = {
+  /** EPUB only, and absent when the file says none of it. */
+  edition?: Edition;
   title: string;
   author: string | null;
   /** The publication's BCP 47 language when the source supplies one. */
@@ -140,6 +149,7 @@ export type BookDetail = BookSummary & {
   chapters: ChapterSummary[];
   warnings: string[];
   language?: string;
+  edition?: Edition;
   /** Printed labels by 1-based physical PDF page, for example "47" or "xii". */
   pageLabels?: Record<string, string>;
 };

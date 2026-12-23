@@ -570,6 +570,21 @@ describe("DeepRead with profiles", () => {
     expect((await call("PATCH", `/api/admin/profiles/${mina.id}`, minaCookie, { badge: "Boss" })).status).toBe(403);
   });
 
+  it("should take a batch's upload for the reader the session names, signed in or read as", async () => {
+    const adminCookie = await signIn(admin, PASSKEY);
+    const mina = await addProfile(adminCookie, "Mina", "246810");
+    const viewing = cookieFrom(await call("POST", `/api/admin/impersonate/${mina.id}`, adminCookie));
+    for (const [at, cookie] of [await signIn(mina.id, "246810"), viewing].entries()) {
+      // The id the browser sends is the one /api/session gives it.
+      const info = await json<SessionInfo>(call("GET", "/api/session", cookie));
+      const reader = info.mode === "profiles" ? info.session!.profile.id : "single";
+      const form = new FormData();
+      form.set("file", new File([pdfBytes(`Batch ${at}`)], `batch-${at}.pdf`, { type: "application/pdf" }));
+      expect((await call("POST", "/api/books", cookie, form, { "x-deepread-reader": reader })).status).toBe(201);
+    }
+    expect((await call("POST", "/api/books", adminCookie, undefined, { "x-deepread-reader": mina.id })).status).toBe(409);
+  });
+
   it("should let the admin sign a profile out everywhere, but not the admin's own profile", async () => {
     const adminCookie = await signIn(admin, PASSKEY);
     const mina = await addProfile(adminCookie, "Mina", "246810");

@@ -88,7 +88,8 @@ export function dropBook(reader: string, id: string): void {
 
 /** The newest book goes first, which is where the server lists it. */
 export function addBook(reader: string, book: BookSummary): void {
-  changeBooks(reader, (books) => [book, ...books]);
+  // The list may already hold it: it can be fetched after the server stored a book and before its answer arrived.
+  changeBooks(reader, (books) => [book, ...books.filter((each) => each.id !== book.id)]);
 }
 
 /**
