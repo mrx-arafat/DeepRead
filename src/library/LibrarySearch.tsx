@@ -1,10 +1,15 @@
 import { Search, X } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useLocation } from "wouter";
+import { BookSearch } from "../reader/BookSearch.tsx";
+import { passageHref } from "../reader/passageLink.ts";
 import { overlayOpen } from "../overlayOpen.ts";
 
 /** Search stays above changing results so typing never moves the field away. */
 export function LibrarySearch({ query, onQuery, count }: { query: string; onQuery: (query: string) => void; count: number }) {
   const input = useRef<HTMLInputElement>(null);
+  const [inside, setInside] = useState(false);
+  const [, navigate] = useLocation();
   useEffect(() => {
     function focusSearch(event: KeyboardEvent) {
       if (event.defaultPrevented || event.altKey || overlayOpen()) return;
@@ -30,8 +35,19 @@ export function LibrarySearch({ query, onQuery, count }: { query: string; onQuer
       </div>
       <div className="library-search-meta">
         <p id="library-search-help">Search by title or author</p>
+        <button type="button" className="link-button" onClick={() => setInside(true)}>Search inside all books</button>
         <p className="library-search-count" role="status">{query.trim() ? `${count} ${count === 1 ? "book" : "books"} found` : `${count} ${count === 1 ? "book" : "books"}`}</p>
       </div>
+      {inside && (
+        <BookSearch
+          initialQuery={query}
+          onClose={() => setInside(false)}
+          onPick={(result) => {
+            navigate(passageHref(result.bookId, result.chapterId, result.blockId), { state: { passageMark: { offset: result.offset, matchLength: result.matchLength } } });
+            return true;
+          }}
+        />
+      )}
     </section>
   );
 }

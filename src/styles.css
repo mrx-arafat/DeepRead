@@ -2330,6 +2330,27 @@ li:not(.toc-matter) + .toc-matter {
   gap: 0.375rem;
 }
 
+.book-search__help {
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+}
+
+.book-search__scope {
+  display: flex;
+  gap: 1.25rem;
+  border: 0;
+  padding: 0;
+  font-size: 0.875rem;
+}
+
+.book-search__scope label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2rem;
+  font-weight: 400;
+}
+
 .book-search__body {
   min-height: 0;
   flex: 1;

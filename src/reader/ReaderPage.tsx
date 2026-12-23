@@ -1,6 +1,6 @@
 import { ArrowLeft, ChevronLeft, ChevronRight, Ellipsis, Headphones, List, NotebookPen, Search, SlidersHorizontal } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "wouter";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { Link, useLocation } from "wouter";
 import { LANGUAGES, type BookDetail, type ExplainMode, type Note, type QuestionNote } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { refreshDeviceTier } from "../deviceTier.ts";
@@ -8,7 +8,8 @@ import { APP_NAME, readerTitle, useDocumentTitle } from "../pageTitle.ts";
 import { setPrefs, usePrefs } from "../prefs.ts";
 import { readableBlocks } from "./book.ts";
 import { BookSearch } from "./BookSearch.tsx";
-import type { BookSearchResult } from "./bookSearch.ts";
+import type { SearchResult } from "../../shared/search.ts";
+import { blockInHash, openLinkedPassage, passageHref, resolvePassage } from "./passageLink.ts";
 import { reviewPending } from "../../shared/pdf-review.ts";
 import { ReviewWait } from "./ReviewWait.tsx";
 import { forgetBookChapters, loadChapter } from "./chapterCache.ts";
@@ -94,6 +95,9 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   const [notebookOpen, setNotebookOpen] = useState(false);
   const [notebookDraft, setNotebookDraft] = useState<NotebookDraft | null>(null);
   const [sourceTarget, setSourceTarget] = useState<NotebookSource | null>(null);
+  // A linked paragraph is marked only for a moment.
+  const [briefMark, setBriefMark] = useState<NotebookSource | null>(null);
+  const [, navigate] = useLocation();
   const [word, setWord] = useState<Lookup | null>(null);
   const [selection, setSelection] = useState<Lookup | null>(null);
   // Until the reader has looked something up, a tip beside the first chapter shows how.
@@ -159,16 +163,33 @@ export function ReaderPage({ bookId, chapterId }: Props) {
     setPrefs({ translation: false });
   }, []);
 
+  /** A book whose address names a passage is opened as a visit to it, before any of its text is on the page. */
+  const arrive = useCallback(
+    async (found: BookDetail, signal: AbortSignal) => {
+      if (!(found.review && reviewPending(found.review))) {
+        const linked = await openLinkedPassage(found, chapterId, signal);
+        if (linked === "missing") {
+          navigate(`/book/${found.id}`, { replace: true });
+          setNotice("That passage is not in this book any more.");
+        } else if (linked) {
+          setSourceTarget(linked.mark);
+          if (linked.brief) setBriefMark(linked.mark);
+        }
+      }
+      openDetail(found);
+    },
+    // The chapter only counts as the page opens.
+    [openDetail, navigate],
+  );
+
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
     api
       .getBook(bookId)
-      .then((detail) => !cancelled && openDetail(detail))
-      .catch((err: Error) => !cancelled && setError(err.message));
-    return () => {
-      cancelled = true;
-    };
-  }, [bookId, openDetail]);
+      .then((found) => (controller.signal.aborted ? undefined : arrive(found, controller.signal)))
+      .catch((err: Error) => !controller.signal.aborted && setError(err.message));
+    return () => controller.abort();
+  }, [bookId, arrive]);
 
   // Everything read aloud, in reading order: listening carries on from one chapter's end into the next one's title.
   const blocks = useMemo(() => listenBlocks(flow.chapters), [flow.chapters]);
@@ -480,9 +501,38 @@ export function ReaderPage({ bookId, chapterId }: Props) {
     listen.startAtLine(start, eyeLine());
   }
 
-  function openSearchResult(result: BookSearchResult): boolean {
+  // Painted as long as the visit, but a linked paragraph fades from the page's attention after a few seconds.
+  useEffect(() => {
+    if (!briefMark || sourceTarget !== briefMark || !flow.start) return;
+    const timer = window.setTimeout(() => setSourceTarget(null), 5_000);
+    return () => window.clearTimeout(timer);
+  }, [briefMark, sourceTarget, flow.start]);
+
+  // A passage address typed or pasted over this book's own: only the part after # changes, so the page does not reload.
+  const visitLinked = useEffectEvent(async () => {
+    const blockId = blockInHash(location.hash);
+    const linkedChapter = location.pathname.split("/")[3];
+    if (!blockId || !book) return;
+    const chapter = book.chapters.some((item) => item.id === linkedChapter) ? await loadChapter(bookId, linkedChapter!) : null;
+    const passage = chapter && resolvePassage(chapter, blockId);
+    if (passage && position.visitPlace(passage)) {
+      setSourceTarget(passage);
+      setBriefMark(passage);
+    } else if (!passage) setNotice("That passage is not in this book any more.");
+  });
+  useEffect(() => {
+    const changed = () => void visitLinked().catch(() => setNotice("That passage could not be opened. Try the link again."));
+    window.addEventListener("hashchange", changed);
+    return () => window.removeEventListener("hashchange", changed);
+  }, []);
+
+  function openSearchResult(result: SearchResult): boolean {
+    if (result.bookId !== bookId) {
+      navigate(passageHref(result.bookId, result.chapterId, result.blockId), { state: { passageMark: { offset: result.offset, matchLength: result.matchLength } } });
+      return true;
+    }
     const opened = position.visitPlace({ chapterId: result.chapterId, blockId: result.blockId, offset: result.offset });
-    if (opened) setSourceTarget(result);
+    if (opened) setSourceTarget({ chapterId: result.chapterId, blockId: result.blockId, offset: result.offset, matchLength: result.matchLength });
     return opened;
   }
 
@@ -506,7 +556,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   useDocumentTitle(documentTitle);
 
   if (detail && waiting) {
-    return <ReviewWait bookId={bookId} title={detail.title} review={waiting} shared={Boolean(detail.sharedBy)} onReady={openDetail} />;
+    return <ReviewWait bookId={bookId} title={detail.title} review={waiting} shared={Boolean(detail.sharedBy)} onReady={(found) => void arrive(found, new AbortController().signal).catch((err: Error) => setError(err.message))} />;
   }
 
   if (pageError) {
@@ -645,7 +695,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
       {listen.active && <ListenBar listen={listen} rate={prefs.rate} playRef={playButton} onStop={stopListening} />}
 
       {tocOpen && book && <ChapterList book={book} currentId={position.chapterId ?? chapterId} onClose={() => setTocOpen(false)} />}
-      {searchOpen && book && <BookSearch book={book} onClose={() => setSearchOpen(false)} onPick={openSearchResult} />}
+      {searchOpen && book && <BookSearch bookId={book.id} onClose={() => setSearchOpen(false)} onPick={openSearchResult} />}
       {notebookOpen && book && <Notebook
         book={book}
         entries={allNotes}

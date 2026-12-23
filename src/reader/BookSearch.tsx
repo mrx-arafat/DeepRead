@@ -1,30 +1,29 @@
 import { Search, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
-import type { BookDetail } from "../../shared/types.ts";
-import { MAX_SEARCH_QUERY_LENGTH, searchChapter, type BookSearchResult } from "./bookSearch.ts";
-import { loadChapter } from "./chapterCache.ts";
-
-const RESULT_LIMIT = 40;
+import { MAX_SEARCH_QUERY_LENGTH, parseQuery, type SearchResponse, type SearchResult } from "../../shared/search.ts";
+import { api } from "../api.ts";
 
 type Props = {
-  book: BookDetail;
+  /** The book being read; absent from the library, where every book is searched. */
+  bookId?: string;
+  initialQuery?: string;
   onClose: () => void;
-  onPick: (result: BookSearchResult) => boolean;
+  onPick: (result: SearchResult) => boolean;
 };
 
-/** Search a book's authorized chapter text without changing the reader's saved place. */
-export function BookSearch({ book, onClose, onPick }: Props) {
+type Scope = "book" | "all";
+
+/** Search the text of the books the reader can open, without changing their saved place. */
+export function BookSearch({ bookId, initialQuery = "", onClose, onPick }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const controller = useRef<AbortController | null>(null);
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState<BookSearchResult[]>([]);
-  const [searched, setSearched] = useState(false);
-  const [scanned, setScanned] = useState(0);
+  const [query, setQuery] = useState(initialQuery);
+  const [scope, setScope] = useState<Scope>(bookId ? "book" : "all");
+  const [found, setFound] = useState<SearchResponse | null>(null);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pickError, setPickError] = useState<string | null>(null);
-  const [limited, setLimited] = useState(false);
 
   useEffect(() => {
     const box = dialog.current;
@@ -42,36 +41,19 @@ export function BookSearch({ book, onClose, onPick }: Props) {
     if (event.target === event.currentTarget && outside) dialog.current?.close();
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const term = query.trim();
-    if (term.length < 2) return;
+  async function search(term: string, where: Scope) {
     controller.current?.abort();
     const next = new AbortController();
     controller.current = next;
-    setResults([]);
+    setFound(null);
     setError(null);
     setPickError(null);
-    setScanned(0);
-    setLimited(false);
-    setSearched(true);
+    setSearching(false);
+    if (!parseQuery(term)) return;
     setSearching(true);
-
-    const found: BookSearchResult[] = [];
     try {
-      // Through the page's chapter cache: chapters the reader has been through are not asked for again, and the
-      // cache, not this dialog, decides how much of the book stays in memory.
-      for (const summary of book.chapters) {
-        const chapter = await loadChapter(book.id, summary.id, next.signal);
-        if (next.signal.aborted) return;
-        found.push(...searchChapter(chapter, term, RESULT_LIMIT - found.length));
-        setResults([...found]);
-        setScanned((count) => count + 1);
-        if (found.length >= RESULT_LIMIT) {
-          setLimited(true);
-          break;
-        }
-      }
+      const response = await api.search(term, where === "book" ? bookId : undefined, next.signal);
+      if (!next.signal.aborted) setFound(response);
     } catch (cause) {
       if (!next.signal.aborted) setError(cause instanceof Error ? cause.message : "Search could not finish.");
     } finally {
@@ -79,49 +61,77 @@ export function BookSearch({ book, onClose, onPick }: Props) {
     }
   }
 
-  function pick(result: BookSearchResult) {
-    setPickError(null);
-    if (onPick(result)) dialog.current?.close();
-    else setPickError("Could not capture your current place. Close search and try again from the book text.");
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void search(query, scope);
   }
 
   function changeQuery(value: string) {
     controller.current?.abort();
     setQuery(value);
     setSearching(false);
-    setSearched(false);
-    setResults([]);
+    setFound(null);
     setError(null);
     setPickError(null);
-    setLimited(false);
   }
 
+  function changeScope(next: Scope) {
+    setScope(next);
+    // What is on screen answered the other scope: ask again, or clear it.
+    if (found || searching || error) void search(query, next);
+  }
+
+  function pick(result: SearchResult) {
+    setPickError(null);
+    if (onPick(result)) dialog.current?.close();
+    else setPickError("Could not capture your current place. Close search and try again from the book text.");
+  }
+
+  const results = found?.results ?? [];
+  const count = results.length;
+  const status = searching
+    ? "Searching..."
+    : error
+      ? "Search stopped."
+      : !found
+        ? ""
+        : found.stopped === "limit"
+          ? `Showing ${count} matches. There are more: add a word to narrow the search.`
+          : found.stopped === "time"
+            ? `${count} ${count === 1 ? "match" : "matches"} in ${found.searched} of ${found.books} books. The search ran out of time.`
+            : `${count} ${count === 1 ? "match" : "matches"}`;
   return (
     <dialog ref={dialog} className="book-search" aria-labelledby="book-search-title" onClose={onClose} onClick={closeOnBackdrop}>
       <header className="book-search__head">
-        <h2 id="book-search-title">Find in this book</h2>
+        <h2 id="book-search-title">{scope === "book" ? "Find in this book" : "Search all books"}</h2>
         <button type="button" className="icon-button" aria-label="Close search" onClick={() => dialog.current?.close()}><X size={20} aria-hidden /></button>
       </header>
       <form className="book-search__form" onSubmit={submit}>
         <label htmlFor="book-search-query">Search text</label>
         <div className="book-search__input-row">
-          <input ref={input} id="book-search-query" type="search" value={query} minLength={2} maxLength={MAX_SEARCH_QUERY_LENGTH} required onChange={(event) => changeQuery(event.target.value)} />
-          <button type="submit" className="button" disabled={searching || query.trim().length < 2}><Search size={18} aria-hidden /> Search</button>
+          <input ref={input} id="book-search-query" type="search" value={query} maxLength={MAX_SEARCH_QUERY_LENGTH} required aria-describedby="book-search-help" onChange={(event) => changeQuery(event.target.value)} />
+          <button type="submit" className="button" disabled={searching || !parseQuery(query)}><Search size={18} aria-hidden /> Search</button>
         </div>
+        <p id="book-search-help" className="book-search__help">All words in one paragraph. Use "quotes" for a phrase and -word to leave one out.</p>
+        {bookId && (
+          <fieldset className="book-search__scope">
+            <legend className="visually-hidden">Where to search</legend>
+            <label><input type="radio" name="search-scope" checked={scope === "book"} onChange={() => changeScope("book")} /> This book</label>
+            <label><input type="radio" name="search-scope" checked={scope === "all"} onChange={() => changeScope("all")} /> All books</label>
+          </fieldset>
+        )}
       </form>
       <div className="book-search__body">
-        <p className="book-search__status" role="status">
-          {searching ? `Searching chapters ${scanned} of ${book.chapters.length}...` : error ? "Search stopped." : searched ? limited ? `Showing first ${results.length} matches` : `${results.length} ${results.length === 1 ? "match" : "matches"}` : ""}
-        </p>
-        {error && <p className="inline-error" role="alert">{error} <button type="button" className="link-button" onClick={() => dialog.current?.querySelector("form")?.requestSubmit()}>Try again</button></p>}
+        <p className="book-search__status" role="status">{status}</p>
+        {error && <p className="inline-error" role="alert">{error} <button type="button" className="link-button" onClick={() => void search(query, scope)}>Try again</button></p>}
         {pickError && <p className="inline-error" role="alert">{pickError}</p>}
-        {searched && !searching && !error && results.length === 0 && <p className="book-search__empty">No passages found.</p>}
-        {results.length > 0 && (
+        {found && count === 0 && <p className="book-search__empty">No passages found.</p>}
+        {count > 0 && (
           <ol className="book-search__results">
             {results.map((result) => (
-              <li key={`${result.chapterId}:${result.blockId}:${result.offset}`}>
+              <li key={`${result.bookId}:${result.chapterId}:${result.blockId}:${result.offset}`}>
                 <button type="button" className="book-search__result" onClick={() => pick(result)}>
-                  <span className="book-search__chapter">{result.chapterTitle}</span>
+                  <span className="book-search__chapter">{scope === "all" ? `${result.bookTitle} · ${result.chapterTitle}` : result.chapterTitle}</span>
                   <span className="book-search__excerpt">
                     {result.excerpt.slice(0, result.matchStart)}
                     <mark>{result.excerpt.slice(result.matchStart, result.matchStart + result.matchLength)}</mark>

@@ -155,7 +155,8 @@ function CodeEntry({ profile, onBack }: { profile: PublicProfile; onBack: () => 
     try {
       const session = await api.signIn(profile.id, code);
       // The shelf, not the page the last session was left on: that book belonged to someone else.
-      navigate("/");
+      // A link to a passage opened while signed out is followed once the reader is in.
+        if (!(location.pathname.startsWith("/book/") && location.hash)) navigate("/");
       setSession(session);
     } catch (err) {
       if (err instanceof ApiFailure && err.code === "wrong_code") {

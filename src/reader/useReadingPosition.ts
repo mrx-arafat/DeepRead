@@ -7,6 +7,7 @@ import { bookPercent, chapterMinutesLeft, indexAtLine } from "./book.ts";
 import { inPages, pageFrame } from "./paging.ts";
 import { blockText, rangeWithin } from "./domText.ts";
 import { blockElement, ensureMounted } from "./mountRegistry.ts";
+import { BOOK_START } from "./passageLink.ts";
 import { forgetPlace, resumeAt, retryPlace, savePlace } from "./placeStore.ts";
 
 type Position = {
@@ -294,6 +295,11 @@ export function detourIn(state: unknown, bookId: string): ReadingDetour | null {
 
 /** Resolves the logical text anchor against the current viewport, in either reading layout. */
 function restorePlace(place: Place): HTMLElement | null {
+  if (place.blockId === BOOK_START) {
+    const section = document.querySelector<HTMLElement>(`[data-chapter="${CSS.escape(place.chapterId)}"]`);
+    section?.scrollIntoView({ block: "start", behavior: "instant" });
+    return section;
+  }
   ensureMounted(place.chapterId, place.blockId);
   const element = blockElement(place.blockId);
   if (!element || element.closest<HTMLElement>("[data-chapter]")?.dataset.chapter !== place.chapterId) return null;
@@ -362,10 +368,12 @@ export function useReadingPosition(
   const finishReturn = useCallback((target: Place): boolean => {
     const element = restorePlace(target);
     if (!element) return false;
-    saved.current = target;
-    restored.current = { place: target, scrollY: window.scrollY };
+    // A reader with no saved place returns to the top of the book: where that is counts as read only once they move.
+    const place = target.blockId === BOOK_START ? (placeAtEyeLine() ?? target) : target;
+    saved.current = place;
+    restored.current = { place, scrollY: window.scrollY };
     const { readingDetour: _detour, ...state } = history.state ?? {};
-    changingHistory(() => history.replaceState({ ...state, place: target }, ""));
+    changingHistory(() => history.replaceState({ ...state, place }, ""));
     element.focus({ preventScroll: true });
     setDetourError(null);
     return true;

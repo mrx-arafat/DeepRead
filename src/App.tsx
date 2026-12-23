@@ -1,9 +1,10 @@
 import { lazy, Suspense, useState } from "react";
-import { Route, Switch } from "wouter";
+import { Redirect, Route, Switch } from "wouter";
 import { api, NOT_REACHABLE } from "./api.ts";
 import { useFavicon } from "./favicon.ts";
 import { loadedReader, loadReader } from "./loadReader.ts";
 import { usePrefs } from "./prefs.ts";
+import { ownBookId } from "./reader/passageLink.ts";
 import { SharingPage } from "./library/SharingPage.tsx";
 import { LibraryPage } from "./LibraryPage.tsx";
 import { ProfilesPage } from "./profiles/ProfilesPage.tsx";
@@ -52,13 +53,21 @@ function Shelf() {
       <Route path="/sharing" component={SharingPage} />
       {/* One reader per book: its notes, chapters and position all belong to that book. */}
       <Route path="/book/:bookId/:chapterId?">
-        {(params) => <Reader key={params.bookId} bookId={params.bookId} chapterId={params.chapterId ?? null} />}
+        {(params) => <BookRoute bookId={params.bookId} chapterId={params.chapterId ?? null} />}
       </Route>
       <Route>
         <LibraryPage />
       </Route>
     </Switch>
   );
+}
+
+/** A copied link names a shared book by its owner; the owner opens it as their own. */
+function BookRoute({ bookId, chapterId }: { bookId: string; chapterId: string | null }) {
+  const { info } = useSession();
+  const own = ownBookId(bookId, info?.mode === "profiles" ? (info.session?.profile.id ?? null) : null);
+  if (own) return <Redirect to={`/book/${own}${chapterId ? `/${chapterId}` : ""}${location.hash}`} replace />;
+  return <Reader key={bookId} bookId={bookId} chapterId={chapterId} />;
 }
 
 /** Its code could not be fetched (DeepRead stopped, or was updated since this page loaded): loading the page again fixes both. */

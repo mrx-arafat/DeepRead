@@ -1,3 +1,4 @@
+import type { SearchResponse } from "../shared/search.ts";
 import type { BookReview, ReviewSettingsPatch, ReviewSettingsView, ReviewTest } from "../shared/pdf-review.ts";
 import type { NoteChange } from "../shared/notes.ts";
 import type {
@@ -276,6 +277,9 @@ export const api = {
   },
   getChapter: (bookId: string, chapterId: string, signal?: AbortSignal) =>
     request<Chapter>(`/api/books/${bookId}/chapters/${chapterId}`, { signal }),
+  /** Passages in one book, or with none named in every book the reader can open. */
+  search: (query: string, bookId: string | undefined, signal?: AbortSignal) =>
+    request<SearchResponse>(`/api/search?${new URLSearchParams({ q: query, ...(bookId ? { book: bookId } : {}) })}`, { signal }),
   getResumeContext: (bookId: string, progress: ReadingProgress, signal?: AbortSignal) => {
     const query = new URLSearchParams({ chapterId: progress.chapterId, blockId: progress.blockId, offset: String(progress.offset ?? 0) });
     return request<ResumeContextResponse>(`/api/books/${bookId}/resume?${query}`, { signal });
