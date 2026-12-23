@@ -81,6 +81,11 @@ export function LibraryPage() {
   const anyBatch = useSyncExternalStore(watchBatch, readBatch);
   const batch = anyBatch?.reader === reader ? anyBatch : null;
   const batchRunning = Boolean(batch?.running);
+  // Someone else's batch does not go on once another reader is here.
+  const othersBatch = anyBatch?.running != null && anyBatch.reader !== reader;
+  useEffect(() => {
+    if (othersBatch) cancelBatch(true);
+  }, [othersBatch]);
   const [active, setActive] = useState<Active | null>(null);
   const [pending, setPending] = useState<string | null>(null);
   // Where keyboard focus goes once a removed row is gone: a book's id, or "add". Set for one render.
@@ -205,7 +210,7 @@ export function LibraryPage() {
 
   /** One file is added and opened as ever; several are queued, and none opens by itself. */
   function choose(files: File[]) {
-    if (uploadingNow.current || readBatch()?.running) return;
+    if (uploadingNow.current || readBatch()?.running) return setError("A book is still being added. Try again when it finishes.");
     if (files.length < 2) return void add(files[0]);
     setError(null);
     setAlready(null);
@@ -227,7 +232,7 @@ export function LibraryPage() {
 
   /** A free classic arrives as an upload does, except that the server fetches it, so there is nothing to send or cancel. */
   function addClassic(classic: Classic) {
-    if (readBatch()?.running) return;
+    if (readBatch()?.running) return setError("A book is still being added. Try again when it finishes.");
     void arrive({ fileName: `${classic.title}.epub`, size: 0, sent: 1, phase: "reading", classic: true }, () => api.addClassic(classic.id));
   }
 
@@ -238,7 +243,7 @@ export function LibraryPage() {
   ) {
     if (uploadingNow.current) return;
     uploadingNow.current = true;
-    dismissBatch();
+    dismissBatch(reader);
     setError(null);
     setAlready(null);
     const stop = new AbortController();
@@ -419,7 +424,7 @@ export function LibraryPage() {
   // A book on its way holds the Add button; the finished card does not, and the next book takes its place.
   const adding = batchRunning || (upload !== null && upload.phase !== "ready");
   const uploadPanel = batch?.running ? (
-    <UploadPanel upload={batch.running.upload} batch={batch.running} onCancel={cancelBatch} onOpen={() => {}} onClose={() => {}} />
+    <UploadPanel upload={batch.running.upload} batch={batch.running} onCancel={() => cancelBatch()} onOpen={() => {}} onClose={() => {}} />
   ) : upload && (
     <UploadPanel
       upload={upload}
@@ -524,14 +529,14 @@ export function LibraryPage() {
         {batch?.result && (
           <div className="inline-notice batch-summary">
             <p role="status">{batchSummary(batch.result)}</p>
-            {batch.result.failures.length > 0 && (
+            {batch.result.failures.length + batch.result.unsure.length > 0 && (
               <ul>
-                {batch.result.failures.map((failure, at) => (
+                {[...batch.result.unsure, ...batch.result.failures].map((failure, at) => (
                   <li key={at} className="inline-error">{failure}</li>
                 ))}
               </ul>
             )}
-            <button type="button" className="quiet-button" onClick={() => { dismissBatch(); setFocusAfterRemoval(ADD_BUTTON); }}>Dismiss</button>
+            <button type="button" className="quiet-button" onClick={() => { dismissBatch(reader); setFocusAfterRemoval(ADD_BUTTON); }}>Dismiss</button>
           </div>
         )}
 

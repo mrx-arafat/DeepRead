@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { BookDetail } from "../../shared/types.ts";
+import { ApiFailure } from "../api.ts";
 import type { api } from "../api.ts";
 import { batchSummary, cancelBatch, dismissBatch, readBatch, startBatch } from "./batchUpload.ts";
 
@@ -8,7 +9,7 @@ const answer = (alreadyHad = false) => ({ book: { id: "b" } as BookDetail, alrea
 type Send = typeof api.uploadBook;
 
 describe("adding several books", () => {
-  afterEach(dismissBatch);
+  afterEach(() => dismissBatch("single"));
 
   it("should count added, already there and failed books, and list each failure", async () => {
     const send: Send = async (file) => {
@@ -17,9 +18,9 @@ describe("adding several books", () => {
     };
     await startBatch("single", files("a.epub", "again.epub", "notes.txt", "b.epub"), send);
     const result = readBatch()!.result!;
-    expect(result).toEqual({ added: 2, already: 1, failures: ["notes.txt could not be added. Not a book."], unsent: 0 });
+    expect(result).toEqual({ added: 2, already: 1, failures: ["notes.txt could not be added. Not a book."], unsure: [], unsent: 0 });
     expect(batchSummary(result)).toBe("Added 2 books. 1 was already in your library. 1 file could not be added:");
-    expect(batchSummary({ added: 0, already: 2, failures: [], unsent: 0 })).toBe("No new books were added. 2 were already in your library.");
+    expect(batchSummary({ added: 0, already: 2, failures: [], unsure: [], unsent: 0 })).toBe("No new books were added. 2 were already in your library.");
   });
 
   it("should count the book DeepRead is already reading when cancelled, and send no more", async () => {
@@ -36,6 +37,24 @@ describe("adding several books", () => {
     expect(batchSummary(readBatch()!.result!)).toBe("Added 1 book. You cancelled, so 2 files were not added.");
   });
 
+  it("should offer a file again while the server is busy", async () => {
+    let tries = 0;
+    await startBatch("single", files("a.epub", "b.epub"), async () => {
+      if (++tries === 1) throw new ApiFailure("busy", "Busy.", 503);
+      return answer();
+    }, 0);
+    expect(tries).toBe(3);
+    expect(readBatch()!.result).toMatchObject({ added: 2, failures: [] });
+  });
+
+  it("should not call a book failed when contact is lost while DeepRead reads it", async () => {
+    await startBatch("single", files("a.epub", "b.epub"), async (_file, watch) => {
+      watch!.onSent!(1, 1);
+      throw new ApiFailure("sign_in_required", "Sign in.", 401);
+    });
+    expect(batchSummary(readBatch()!.result!)).toBe("No new books were added. The reader changed, so 1 file was not added. 1 file may still arrive. Check your shelf.");
+  });
+
   it("should cut off a file still being sent", async () => {
     await startBatch("single", files("a.epub", "b.epub"), async (_file, watch) => {
       watch!.onSent!(1, 2);
@@ -43,6 +62,6 @@ describe("adding several books", () => {
       watch!.signal!.throwIfAborted();
       return answer();
     });
-    expect(readBatch()!.result).toEqual({ added: 0, already: 0, failures: [], unsent: 2 });
+    expect(readBatch()!.result).toEqual({ added: 0, already: 0, failures: [], unsure: [], unsent: 2 });
   });
 });

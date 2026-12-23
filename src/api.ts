@@ -76,18 +76,21 @@ export const SIGNED_OUT_EVENT = "deepread:signed-out";
 export interface UploadWatch {
   onSent?: (sent: number, total: number) => void;
   signal?: AbortSignal;
+  /** Who the file is meant for (readerKey): the server refuses it when someone else is signed in by now. */
+  reader?: string;
 }
 
 /**
  * `connect` for a body worth watching: XMLHttpRequest reports the bytes it has sent, which fetch cannot. The answer comes
  * back as a Response, so it is read the same way as any other. An abort rejects with the same AbortError fetch gives.
  */
-function connectWatched(path: string, body: FormData, { onSent, signal }: UploadWatch): Promise<Response> {
+function connectWatched(path: string, body: FormData, { onSent, signal, reader }: UploadWatch): Promise<Response> {
   return new Promise((resolve, reject) => {
     const aborted = () => new DOMException("The upload was cancelled.", "AbortError");
     if (signal?.aborted) return reject(aborted());
     const xhr = new XMLHttpRequest();
     xhr.open("POST", path);
+    if (reader) xhr.setRequestHeader("x-deepread-reader", reader);
     xhr.responseType = "blob";
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable) onSent?.(event.loaded, event.total);

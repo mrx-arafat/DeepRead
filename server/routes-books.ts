@@ -294,6 +294,11 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
       onError: (c) => apiError(c, 413, "too_large", "This book is larger than 300 MB. Try a smaller PDF or EPUB file."),
     }),
     async (c) => {
+      // A batch names its reader: another tab may have signed someone else in while it was running.
+      const meant = c.req.header("x-deepread-reader");
+      if (meant && meant !== (c.var.session?.profile.id ?? "single")) {
+        return apiError(c, 409, "reader_changed", "Someone else is signed in now, so this book was not added.");
+      }
       // Before the body is read: an upload waiting its turn is not held in memory, and one turned away never is.
       const release = await parseGate.enter();
       if (!release) {
@@ -333,6 +338,10 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
       return apiError(c, 503, "busy", "DeepRead is busy reading other books just now. Try again in a minute.");
     }
     const work = (async () => {
+      // Asked again now it is this request's turn: the same book may have arrived while it waited.
+      const nowId = await library.findByCatalogId(classic.id);
+      const already = nowId ? await library.detail(nowId) : null;
+      if (already) return c.json(already, 200);
       let bytes: Awaited<ReturnType<FetchBook>>;
       try {
         bytes = await fetchBook(epubAddress(classic.id));
