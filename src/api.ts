@@ -115,6 +115,46 @@ async function accepted(res: Response): Promise<Response> {
   return res;
 }
 
+/** How often the shelf asks whether a long read has ended, and how many unanswered asks in a row it sits through. */
+const UPLOAD_ASK_MS = 3_000;
+const UPLOAD_MISSES = 40;
+
+/** A pause that a cancelled upload cuts short, with the AbortError fetch gives. */
+const pause = (ms: number, signal?: AbortSignal): Promise<void> =>
+  new Promise((resolve, reject) => {
+    const abort = (): void => {
+      clearTimeout(timer);
+      reject(new DOMException("The upload was cancelled.", "AbortError"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", abort);
+      resolve();
+    }, ms);
+    if (signal?.aborted) abort();
+    else signal?.addEventListener("abort", abort, { once: true });
+  });
+
+/**
+ * The answer about an upload, once there is one. A large book is read for longer than a proxy waits, so DeepRead answers
+ * 202 with an id and the answer is asked for. An ask that DeepRead did not answer is asked again: a sleeping laptop or a
+ * proxy's own error page says nothing about the book.
+ */
+async function uploadAnswer(res: Response, signal?: AbortSignal): Promise<Response> {
+  if (res.status !== 202) return res;
+  const { uploadId } = (await res.json()) as { uploadId: string };
+  let missed = 0;
+  for (;;) {
+    await pause(UPLOAD_ASK_MS, signal);
+    try {
+      const next = await accept(`/api/books/uploads/${uploadId}`, { signal });
+      if (next.status !== 202) return next;
+      missed = 0;
+    } catch (error) {
+      if (!(error instanceof ApiFailure) || error.message !== NOT_REACHABLE || ++missed >= UPLOAD_MISSES) throw error;
+    }
+  }
+}
+
 /** The response of a request DeepRead answered with success; anything else throws an ApiFailure. */
 async function accept(path: string, init?: RequestInit): Promise<Response> {
   return accepted(await connect(path, init));
@@ -243,7 +283,8 @@ export const api = {
   uploadBook: async (file: File, watch: UploadWatch = {}): Promise<{ book: BookDetail; alreadyHad: boolean }> => {
     const form = new FormData();
     form.append("file", file);
-    const res = await accepted(await connectWatched("/api/books", form, watch));
+    const first = await accepted(await connectWatched("/api/books", form, watch));
+    const res = await uploadAnswer(first, watch.signal);
     // 201 is a new book; 200 means this exact file is already in the library and nothing was added.
     return { book: (await res.json()) as BookDetail, alreadyHad: res.status === 200 };
   },

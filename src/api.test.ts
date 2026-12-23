@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, onTestFinished } from "vitest";
 import { api, streamText } from "./api.ts";
 
 afterEach(() => {
@@ -105,6 +105,27 @@ describe("api.uploadBook", () => {
     vi.stubGlobal("XMLHttpRequest", fakeXhr("network-error"));
 
     await expect(api.uploadBook(file)).rejects.toMatchObject({ code: "unreachable" });
+  });
+
+  it("should keep asking until a long read ends, past an answer that was not DeepRead's", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    vi.stubGlobal("XMLHttpRequest", fakeXhr({ status: 202, body: '{"uploadId":"u1"}' }));
+    const asked = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('{"uploadId":"u1"}', { status: 202 }))
+      .mockResolvedValueOnce(new Response("<html>bad gateway</html>", { status: 502 }))
+      .mockResolvedValueOnce(new Response(bookJson, { status: 201 }));
+    vi.stubGlobal("fetch", asked);
+
+    const upload = api.uploadBook(file);
+    await vi.waitFor(async () => {
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(asked).toHaveBeenCalledTimes(3);
+    });
+
+    await expect(upload).resolves.toMatchObject({ book: { id: "book-12345678" }, alreadyHad: false });
+    expect(asked.mock.calls.map(([path]) => path)).toEqual(Array(3).fill("/api/books/uploads/u1"));
   });
 
   it("should stop with an AbortError when the reader cancels the upload", async () => {

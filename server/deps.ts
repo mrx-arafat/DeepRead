@@ -30,6 +30,8 @@ export type Accounts = {
 type SharedDeps = {
   pdfReview?: { jobs: ReviewJobs; settings?: ReviewSettings };
   parsePdf: ParsePdf;
+  /** How long an upload's request waits for its book before answering with an id (upload-jobs.ts). */
+  uploadAnswerMs?: number;
   /** Optional in test wiring; the production server always supplies it. */
   parseEpub?: ParseEpub;
   renderCover: RenderCover;

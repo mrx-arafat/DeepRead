@@ -201,6 +201,45 @@ describe("DeepRead API", () => {
     form.set("file", new File([bytes], name, { type: "application/pdf" }));
     return app.request("/api/books", { method: "POST", body: form });
   };
+  describe("a book that takes long to read", () => {
+    const slowApp = (read: Promise<void>) =>
+      createApp({
+        library,
+        parsePdf: async (path) => (await read, fakeParsePdf(path)),
+        renderCover: fakeRenderCover,
+        llm: llm.llm,
+        quickTranslate: async (text) => text,
+        uploadAnswerMs: 10,
+      });
+    const send = (to: Hono<AppEnv>) => {
+      const form = new FormData();
+      form.set("file", new File([pdfBytes("SCANNED")], "book.pdf", { type: "application/pdf" }));
+      return to.request("/api/books", { method: "POST", body: form });
+    };
+
+    it("should answer with an id before the reading ends, then give the reading's own answer", async () => {
+      let finish = (): void => {};
+      const slow = slowApp(new Promise<void>((resolve) => (finish = resolve)));
+      const first = await send(slow);
+      expect(first.status).toBe(202);
+      const { uploadId } = (await first.json()) as { uploadId: string };
+      expect((await slow.request(`/api/books/uploads/${uploadId}`)).status).toBe(202);
+
+      finish();
+      // The fake reader finds this file scanned: a failure comes through the id as it would have come at once.
+      await vi.waitFor(async () => {
+        const answer = await slow.request(`/api/books/uploads/${uploadId}`);
+        expect(answer.status).toBe(422);
+      });
+    });
+
+    it("should say so when it no longer knows the upload, as after a restart", async () => {
+      const answer = await app.request("/api/books/uploads/0f0f0f0f-0000-4000-8000-000000000000");
+      expect(answer.status).toBe(404);
+      expect(await answer.json()).toMatchObject({ error: "upload_unknown" });
+    });
+  });
+
   const uploadEpub = (content: ParsedBook | "DRM", name = "book.epub") => {
     const form = new FormData();
     form.set("file", new File([epubBytes(content)], name, { type: "application/epub+zip" }));

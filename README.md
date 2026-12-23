@@ -999,6 +999,8 @@ That listing is then kept in memory, with each `meta.json` once read, so later v
 An upload is written to `tmp` in the data folder on this computer and parsed there, whatever the store, because the parser reads a file.
 It is then stored, with `meta.json` last.
 Adding books runs one at a time, so two uploads cannot both fit in the room left for one.
+A book that takes more than 20 seconds to read is answered with `202` and an upload id, and the browser asks `GET /api/books/uploads/<id>` until the book is there, so a proxy that gives up on slow answers does not turn a working upload into an error.
+An upload waits up to 60 seconds for its turn before it is told that DeepRead is busy.
 Each add also runs in its own book's queue, so it never meets a removal of the same book that is still clearing files.
 
 Usage is the sum of the sizes of the objects under `books/`.

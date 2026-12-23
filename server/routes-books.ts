@@ -35,6 +35,7 @@ import { chosenCover } from "./cover-image.ts";
 import { ParseError } from "./parser/errors.ts";
 import { parseEpub as readEpub } from "./parser/index.ts";
 import { createParseGate, releaseWhenDone } from "./parse-gate.ts";
+import { createUploadJobs } from "./upload-jobs.ts";
 import { isReadableBookId, parseSharedBookId } from "./shares.ts";
 import type { ReviewJobs } from "./pdf-review/jobs.ts";
 import { titleFromFileName } from "./upload-name.ts";
@@ -272,10 +273,11 @@ export async function sendJsonBody(c: Context, body: JsonBody): Promise<Response
 }
 
 /** The books of whoever is reading: every route works on c.var.library. */
-export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; renderCover: RenderCover; variant?: FigureVariants; reviewJobs?: ReviewJobs }): Hono<AppEnv> {
+export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; renderCover: RenderCover; variant?: FigureVariants; reviewJobs?: ReviewJobs; uploadAnswerMs?: number }): Hono<AppEnv> {
   const variant = deps.variant ?? createFigureVariants();
   // Shared by every reader of this server: uploads are taken in one at a time (parse-gate.ts).
   const parseGate = createParseGate();
+  const uploads = createUploadJobs(deps.uploadAnswerMs);
   const exportGate = createParseGate({ slots: 2, maxWaiting: 0, waitMs: 0 });
   const { parsePdf, parseEpub = readEpub, renderCover } = deps;
   const routes = new Hono<AppEnv>();
@@ -297,16 +299,27 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
       }
       // The cover drawer may outlive a parse that failed: the turn is given back once both are done.
       let drawing: Promise<unknown> = Promise.resolve();
+      let reading: Promise<unknown> = Promise.resolve();
       try {
-        return await addUpload(c, (cover) => (drawing = cover));
+        return await addUpload(
+          c,
+          (work) => (reading = work),
+          (cover) => (drawing = cover),
+        );
       } finally {
+        // The turn is held until the book is read, which may be well after this request has been answered.
         // renderCover never rejects; a cover that never finishes still gives the turn back after a while.
-        releaseWhenDone(drawing, release);
+        const done = (): void => releaseWhenDone(drawing, release);
+        void reading.then(done, done);
       }
     },
   );
 
-  async function addUpload(c: Context<AppEnv>, drawn: (cover: Promise<unknown>) => void): Promise<Response> {
+  async function addUpload(
+    c: Context<AppEnv>,
+    started: (work: Promise<unknown>) => void,
+    drawn: (cover: Promise<unknown>) => void,
+  ): Promise<Response> {
     const { library } = c.var;
     // SHORTCUT: Hono parses the multipart body in memory (bounded by the 300 MB cap, and by parse-gate.ts to one upload
     // at a time); move to a streaming parser if uploads that large become routine.
@@ -330,6 +343,25 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
       return apiError(c, 415, "not_pdf", "That file is not a PDF or EPUB DeepRead can read. Choose a .pdf or .epub file.");
     }
 
+    // The body is in by now, so from here the answer may wait: the book is read whether or not this request is still open.
+    const work = keepBook(c, file, sourceFormat, drawn);
+    started(work);
+    const answer = await uploads.run(c.var.session?.profile.id ?? "", work, () =>
+      apiError(c, 500, "upload_failed", "DeepRead could not finish adding this book. Try again."),
+    );
+    if (typeof answer !== "string") return answer;
+    c.header("Cache-Control", "no-store");
+    return c.json({ uploadId: answer }, 202);
+  }
+
+  /** Read a checked upload and put the book on the shelf; the answer is what the reader is told. */
+  async function keepBook(
+    c: Context<AppEnv>,
+    file: File,
+    sourceFormat: "pdf" | "epub",
+    drawn: (cover: Promise<unknown>) => void,
+  ): Promise<Response> {
+    const { library } = c.var;
     const uploadPath = await library.newUploadPath(titleFromFileName(file.name), sourceFormat);
     try {
       const sha256 = await saveUpload(file, uploadPath);
@@ -378,6 +410,18 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
       await library.discardUpload(uploadPath);
     }
   }
+
+  routes.get("/uploads/:uploadId", (c) => {
+    const uploadId = c.req.param("uploadId");
+    const answer = uploads.answer(c.var.session?.profile.id ?? "", uploadId);
+    if (answer === undefined) {
+      const message = "DeepRead restarted while it was reading this book. Reload the page, and add it again if it is not on your shelf.";
+      return apiError(c, 404, "upload_unknown", message);
+    }
+    if (answer) return answer;
+    c.header("Cache-Control", "no-store");
+    return c.json({ uploadId }, 202);
+  });
 
   routes.get("/:id", async (c) => {
     const { library } = c.var;

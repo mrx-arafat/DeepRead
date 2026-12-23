@@ -18,7 +18,7 @@ export type ParseGateOptions = {
 };
 
 /** One at a time: a long book's parse takes a minute, and memory, not speed, is what a small server runs out of. */
-export const PARSE_GATE: ParseGateOptions = { slots: 1, maxWaiting: 4, waitMs: 120_000 };
+export const PARSE_GATE: ParseGateOptions = { slots: 1, maxWaiting: 4, waitMs: 60_000 };
 
 export function createParseGate({ slots, maxWaiting, waitMs }: ParseGateOptions = PARSE_GATE): ParseGate {
   let busy = 0;
