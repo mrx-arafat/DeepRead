@@ -88,7 +88,10 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   const prefs = usePrefs();
   const compact = useCompactReader();
   const [detail, setDetail] = useState<BookDetail | null>(null);
+  // Ends with the page, and with it whatever a linked passage was still waiting for.
+  const opening = useRef(new AbortController());
   const openDetail = useCallback((found: BookDetail) => {
+    setError(null);
     if (found.review?.state === "done") forgetBookChapters(found.id);
     setDetail(found);
   }, []);
@@ -189,6 +192,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
 
   useEffect(() => {
     const controller = new AbortController();
+    opening.current = controller;
     api
       .getBook(bookId)
       .then((found) => (controller.signal.aborted ? undefined : arrive(found, controller.signal)))
@@ -535,21 +539,37 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   }, [briefMark, sourceTarget, flow.start]);
 
   // A passage address typed or pasted over this book's own: only the part after # changes, so the page does not reload.
-  const visitLinked = useEffectEvent(async () => {
+  const visitLinked = useEffectEvent(() => {
     const blockId = blockInHash(location.hash);
     const linkedChapter = location.pathname.split("/")[3];
-    if (!blockId || !book) return;
-    const chapter = book.chapters.some((item) => item.id === linkedChapter) ? await loadChapter(bookId, linkedChapter!) : null;
-    const passage = chapter && resolvePassage(chapter, blockId);
-    if (passage && position.visitPlace(passage)) {
-      setSourceTarget(passage);
-      setBriefMark(passage);
-    } else if (!passage) setNotice("That passage is not in this book any more.");
+    // Back and Forward come here too: those pages of history have their state, and no address keeps its #.
+    if (!blockId || !book || history.state !== null) return;
+    const held = position.holdForLink();
+    if (!held) return;
+    const signal = opening.current.signal;
+    const giveUp = (said: string) => {
+      if (signal.aborted) return;
+      setNotice(said);
+      const { returnTo, visiting } = held;
+      navigate(`/book/${bookId}/${returnTo.chapterId}`, { replace: true, state: visiting ? history.state : { place: returnTo } });
+    };
+    const known = book.chapters.some((item) => item.id === linkedChapter);
+    void (known ? loadChapter(bookId, linkedChapter!, signal) : Promise.resolve(null)).then(
+      (chapter) => {
+        if (signal.aborted) return;
+        const passage = chapter && resolvePassage(chapter, blockId);
+        if (!passage || !position.visitPlace(passage, true)) return giveUp("That passage is not in this book any more.");
+        setSourceTarget(passage);
+        setBriefMark(passage);
+      },
+      () => giveUp("That passage could not be opened. Try the link again."),
+    );
   });
   useEffect(() => {
-    const changed = () => void visitLinked().catch(() => setNotice("That passage could not be opened. Try the link again."));
-    window.addEventListener("hashchange", changed);
-    return () => window.removeEventListener("hashchange", changed);
+    const changed = () => visitLinked();
+    // popstate comes before the browser scrolls to the passage, and capturing hears it before the router does.
+    window.addEventListener("popstate", changed, true);
+    return () => window.removeEventListener("popstate", changed, true);
   }, []);
 
   function openSearchResult(result: SearchResult): boolean {
@@ -582,7 +602,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   useDocumentTitle(documentTitle);
 
   if (detail && waiting) {
-    return <ReviewWait bookId={bookId} title={detail.title} review={waiting} shared={Boolean(detail.sharedBy)} onReady={(found) => void arrive(found, new AbortController().signal).catch((err: Error) => setError(err.message))} />;
+    return <ReviewWait bookId={bookId} title={detail.title} review={waiting} shared={Boolean(detail.sharedBy)} onReady={(found) => void arrive(found, opening.current.signal).catch((err: Error) => !opening.current.signal.aborted && setError(err.message))} />;
   }
 
   if (pageError) {

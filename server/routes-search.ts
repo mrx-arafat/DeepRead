@@ -20,7 +20,7 @@ const BATCH = 6;
  * A plain scan of the stored text of the books on this reader's shelf, their own and those shared with them: the shelf
  * itself says which those are, so a search sees exactly what the reader can open. No index.
  */
-export async function searchShelf(library: Library, query: string, bookId: string | null, timeLimit = TIME_LIMIT_MS): Promise<SearchResponse | null> {
+export async function searchShelf(library: Library, query: string, bookId: string | null, signal?: AbortSignal, timeLimit = TIME_LIMIT_MS): Promise<SearchResponse | null> {
   const parsed = parseQuery(query);
   const books = bookId === null ? await library.list() : [await library.detail(bookId)].filter((book) => book !== null);
   if (bookId !== null && books.length === 0) return null;
@@ -31,19 +31,21 @@ export async function searchShelf(library: Library, query: string, bookId: strin
   const deadline = performance.now() + timeLimit;
   let stopped: SearchResponse["stopped"] = null;
   let searched = 0;
-  for (let at = 0; at < books.length; at += BATCH) {
+  // Out of time, or nobody is waiting for the answer any more. The first book is searched whatever the clock says.
+  const over = () => signal?.aborted || (searched > 0 && performance.now() >= deadline);
+  for (let at = 0; at < books.length && stopped !== "time"; at += BATCH) {
     if (results.length >= MAX_RESULTS) {
       stopped = "limit";
       break;
     }
-    if (at > 0 && performance.now() >= deadline) {
+    if (over()) {
       stopped = "time";
       break;
     }
     const batch = books.slice(at, at + BATCH);
     const texts = await Promise.all(
       batch.map((summary) =>
-        library.book(summary.id).catch((error: unknown) => {
+        library.book(summary.id, true).catch((error: unknown) => {
           if (error instanceof LibraryClosedError) throw error;
           // One damaged book does not stop the search of the others.
           console.warn(`search could not read ${summary.id}:`, error);
@@ -55,6 +57,10 @@ export async function searchShelf(library: Library, query: string, bookId: strin
       const summary = batch[index]!;
       // A book still being checked after its upload is not open to reading yet.
       if (!book || reviewPending(summary.review)) continue;
+      if (over()) {
+        stopped = "time";
+        break;
+      }
       searched += 1;
       const found: SearchResult[] = [];
       const limit = Math.min(perBook, MAX_RESULTS - results.length);
@@ -65,9 +71,9 @@ export async function searchShelf(library: Library, query: string, bookId: strin
         }
       }
       results.push(...found);
+      // Other readers' requests are answered between books.
+      await yieldNow();
     }
-    // Other readers' requests are answered between batches.
-    await yieldNow();
   }
   return { results, stopped, searched, books: books.length };
 }
@@ -79,7 +85,7 @@ export function searchRoutes(): Hono<AppEnv> {
     const bookId = c.req.query("book") ?? null;
     if (bookId !== null && !isReadableBookId(bookId)) return invalidId(c);
     if (!parseQuery(query)) return apiError(c, 400, "invalid_query", "Type at least two characters to look for.");
-    const found = await searchShelf(c.var.library, query, bookId);
+    const found = await searchShelf(c.var.library, query, bookId, c.req.raw.signal);
     c.header("Cache-Control", "private, no-store");
     return found ? c.json(found) : bookNotFound(c);
   });

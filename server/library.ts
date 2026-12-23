@@ -244,7 +244,8 @@ export type Library = {
   add(book: NewBook): Promise<{ id: string; created: boolean }>;
   detail(id: string): Promise<BookDetail | null>;
   /** The parsed book as the reader sees it: with the title and author the reader last set. */
-  book(id: string): Promise<ParsedBook | null>;
+  /** `passing` (a search) reads it without keeping it in memory. */
+  book(id: string, passing?: boolean): Promise<ParsedBook | null>;
   /** Import evidence for an owned book. Older books have none. */
   diagnostics(id: string): Promise<BookDiagnostics | null>;
   pdf(id: string): Promise<StoredPdf | null>;
@@ -597,7 +598,8 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
     return [...listed];
   }
 
-  async function loadBook(meta: BookMeta): Promise<ParsedBook | null> {
+  /** `passing`: read once on the way past (a search), so it does not push out the books being read. */
+  async function loadBook(meta: BookMeta, passing = false): Promise<ParsedBook | null> {
     const id = meta.id;
     const cached = parsedBooks.get(id);
     if (cached) {
@@ -609,6 +611,10 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
     const loading = loadingBooks.get(id);
     if (loading) return loading;
     const filename = meta.reviewedText ? "review/book.json" : "book.json";
+    if (passing) {
+      const data = await store.read(keyOf(id, filename));
+      return data && (JSON.parse(data.toString("utf8")) as ParsedBook);
+    }
     const run = store.read(keyOf(id, filename)).then((data) => {
       const book = data && (JSON.parse(data.toString("utf8")) as ParsedBook);
       // Removal invalidates this read, including when the same book was imported again meanwhile.
@@ -893,9 +899,9 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
       };
     },
 
-    async book(id) {
+    async book(id, passing) {
       const meta = await readMeta(id);
-      const parsed = meta && (await loadBook(meta));
+      const parsed = meta && (await loadBook(meta, passing));
       // meta.json owns the title and author, so an edit never has to rewrite the (large) parsed book.
       return meta && parsed ? { ...parsed, title: meta.title, author: meta.author } : null;
     },
