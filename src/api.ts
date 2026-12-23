@@ -88,18 +88,21 @@ export const SIGNED_OUT_EVENT = "deepread:signed-out";
 export interface UploadWatch {
   onSent?: (sent: number, total: number) => void;
   signal?: AbortSignal;
+  /** Who the file is meant for (readerKey): the server refuses it when someone else is signed in by now. */
+  reader?: string;
 }
 
 /**
  * `connect` for a body worth watching: XMLHttpRequest reports the bytes it has sent, which fetch cannot. The answer comes
  * back as a Response, so it is read the same way as any other. An abort rejects with the same AbortError fetch gives.
  */
-function connectWatched(path: string, body: FormData, { onSent, signal }: UploadWatch): Promise<Response> {
+function connectWatched(path: string, body: FormData, { onSent, signal, reader }: UploadWatch): Promise<Response> {
   return new Promise((resolve, reject) => {
     const aborted = () => new DOMException("The upload was cancelled.", "AbortError");
     if (signal?.aborted) return reject(aborted());
     const xhr = new XMLHttpRequest();
     xhr.open("POST", path);
+    if (reader) xhr.setRequestHeader("x-deepread-reader", reader);
     xhr.responseType = "blob";
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable) onSent?.(event.loaded, event.total);
@@ -452,6 +455,11 @@ export const api = {
     const first = await accepted(await connectWatched("/api/books", form, watch));
     const res = await uploadAnswer(first, watch.signal);
     // 201 is a new book; 200 means this exact file is already in the library and nothing was added.
+    return { book: (await res.json()) as BookDetail, alreadyHad: res.status === 200 };
+  },
+  /** The server fetches the book from its source and adds it as an upload: same answers, the 202 included. */
+  addClassic: async (classicId: string): Promise<{ book: BookDetail; alreadyHad: boolean }> => {
+    const res = await uploadAnswer(await accept(`/api/books/catalog/${classicId}`, { method: "POST" }));
     return { book: (await res.json()) as BookDetail, alreadyHad: res.status === 200 };
   },
   saveProgress: (bookId: string, chapterId: string, blockId: string, offset: number) => {

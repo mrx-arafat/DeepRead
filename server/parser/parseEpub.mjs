@@ -15,6 +15,8 @@ const MAX_IMAGE_PIXELS = 25_000_000;
 const MAX_FIGURE_BYTES = 8 * 1024 * 1024;
 const MAX_BOOK_FIGURE_BYTES = 64 * 1024 * 1024;
 const MAX_XML_DEPTH = 256;
+const MAX_EDITION_ENTRIES = 10;
+const MAX_EDITION_CHARS = 500;
 const TINY_CHAPTER_CHARS = 160;
 const DEFAULTS = { totalTimeoutMs: 240_000, hardTimeoutMs: 300_000, maxHeapMb: 512 };
 const FONT_OBFUSCATION = new Set(["http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC"]);
@@ -207,6 +209,11 @@ function parsePackage(xml) {
   const metadata = { title: "", creators: [], language: "", coverId: null, fixed: false };
   const items = new Map();
   const spine = [];
+  // Who is who is said on the element (EPUB 2, and ids like "translator-1") or by a later <meta refines> (EPUB 3).
+  const people = [];
+  const translatorIds = new Set();
+  const sources = [];
+  let rights = "";
   const guide = [];
   const frames = [];
   let tocId = null;
@@ -217,7 +224,8 @@ function parsePackage(xml) {
         throw invalid("The file does not contain an EPUB 2 or 3 package.");
       }
       const parent = frames.at(-1)?.local;
-      frames.push({ local, uri: node.uri, property: attribute(node, "property"), text: "" });
+      const role = attribute(node, "opf:role");
+      frames.push({ local, uri: node.uri, property: attribute(node, "property"), id: attribute(node, "id"), role, refines: attribute(node, "refines"), text: "" });
       if (node.uri !== OPF) return;
       if (local === "item" && parent === "manifest") {
         const id = attribute(node, "id");
@@ -253,8 +261,14 @@ function parsePackage(xml) {
       const frame = frames.pop();
       if (!frame) return;
       const text = frame.text.replace(/\s+/g, " ").trim();
+      if (frame.uri === DC && (frame.local === "creator" || frame.local === "contributor") && text) {
+        people.push({ id: frame.id, role: frame.role, name: text.slice(0, MAX_EDITION_CHARS) });
+      }
       if (frame.uri === DC && frame.local === "title" && !metadata.title && text) metadata.title = text;
       else if (frame.uri === DC && frame.local === "creator" && text) metadata.creators.push(text);
+      else if (frame.uri === DC && frame.local === "source" && text && sources.length < MAX_EDITION_ENTRIES) sources.push(text.slice(0, MAX_EDITION_CHARS));
+      else if (frame.uri === DC && frame.local === "rights" && text && !rights) rights = text.slice(0, MAX_EDITION_CHARS);
+      else if (frame.uri === OPF && frame.local === "meta" && frame.property === "role" && text === "trl") translatorIds.add(frame.refines?.replace(/^#/, ""));
       else if (frame.uri === DC && frame.local === "language" && !metadata.language && text) metadata.language = text;
       else if (frame.uri === OPF && frame.local === "meta" && frame.property === "rendition:layout" && text.toLowerCase() === "pre-paginated") {
         metadata.fixed = true;
@@ -264,6 +278,11 @@ function parsePackage(xml) {
   if ([...items.values()].some((item) => item.properties.includes("rendition:layout-pre-paginated"))) metadata.fixed = true;
   if (metadata.fixed) throw fixedLayout();
   if (spine.length === 0) throw new EpubParseError("empty", "This EPUB has no reading order or readable text.");
+  const translators = people
+    .filter(({ id, role }) => role === "trl" || (id && (translatorIds.has(id) || /^translator(-\d+)?$/.test(id))))
+    .map(({ name }) => name)
+    .slice(0, MAX_EDITION_ENTRIES);
+  if (translators.length || sources.length || rights) metadata.edition = { translators, sources, rights: rights || null };
   return { metadata, items, spine, guide, tocId };
 }
 
@@ -985,6 +1004,7 @@ async function parseBook(filePath, options) {
       title: (opf.metadata.title || basename(filePath).replace(/\.epub$/i, "") || "Untitled book").slice(0, 200),
       author: opf.metadata.creators.length ? opf.metadata.creators.join(", ") : null,
       ...(opf.metadata.language ? { language: opf.metadata.language } : {}),
+      ...(opf.metadata.edition ? { edition: opf.metadata.edition } : {}),
       pageCount: chapters.length,
       chapters,
       warnings: [...warnings],

@@ -4,6 +4,7 @@ import { api, NOT_REACHABLE } from "./api.ts";
 import { useFavicon } from "./favicon.ts";
 import { loadedReader, loadReader } from "./loadReader.ts";
 import { usePrefs } from "./prefs.ts";
+import { EditionPage } from "./library/EditionPage.tsx";
 import { SharingPage } from "./library/SharingPage.tsx";
 import { LibraryPage } from "./LibraryPage.tsx";
 import { ProfilesPage } from "./profiles/ProfilesPage.tsx";
@@ -50,6 +51,7 @@ function Shelf() {
     <Switch>
       <Route path="/" component={LibraryPage} />
       <Route path="/sharing" component={SharingPage} />
+      <Route path="/edition/:bookId">{(params) => <EditionPage bookId={params.bookId} />}</Route>
       {/* One reader per book: its notes, chapters and position all belong to that book. */}
       <Route path="/book/:bookId/:chapterId?">
         {(params) => <Reader key={params.bookId} bookId={params.bookId} chapterId={params.chapterId ?? null} />}

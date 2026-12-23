@@ -595,3 +595,14 @@
     transition: none;
   }
 }
+
+/* What became of several books added at once. */
+.batch-summary {
+  margin-top: 1.5rem;
+}
+
+.batch-summary ul {
+  margin: 0.5rem 0;
+  padding-left: 1.25rem;
+  overflow-wrap: anywhere;
+}
