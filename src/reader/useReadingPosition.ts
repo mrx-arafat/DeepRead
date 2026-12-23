@@ -7,6 +7,7 @@ import { bookPercent, chapterMinutesLeft, indexAtLine } from "./book.ts";
 import { inPages, pageFrame } from "./paging.ts";
 import { blockText, rangeWithin } from "./domText.ts";
 import { blockElement, ensureMounted } from "./mountRegistry.ts";
+import { BOOK_START } from "./passageLink.ts";
 import { forgetPlace, resumeAt, retryPlace, savePlace } from "./placeStore.ts";
 
 type Position = {
@@ -24,7 +25,10 @@ export type ReadingPosition = Position & {
   detour: ReadingDetour | null;
   returning: boolean;
   detourError: string | null;
-  visitPlace: (target: Place) => boolean;
+  /** `replace` takes this page of history instead of adding one. */
+  visitPlace: (target: Place, replace?: boolean) => boolean;
+  holdForLink: () => { giveUp: () => void } | null;
+  backFromLink: () => void;
   returnToPlace: () => void;
   cancelReturn: () => void;
   stayHere: () => void;
@@ -294,6 +298,11 @@ export function detourIn(state: unknown, bookId: string): ReadingDetour | null {
 
 /** Resolves the logical text anchor against the current viewport, in either reading layout. */
 function restorePlace(place: Place): HTMLElement | null {
+  if (place.blockId === BOOK_START) {
+    const section = document.querySelector<HTMLElement>(`[data-chapter="${CSS.escape(place.chapterId)}"]`);
+    section?.scrollIntoView({ block: "start", behavior: "instant" });
+    return section;
+  }
   ensureMounted(place.chapterId, place.blockId);
   const element = blockElement(place.blockId);
   if (!element || element.closest<HTMLElement>("[data-chapter]")?.dataset.chapter !== place.chapterId) return null;
@@ -343,6 +352,12 @@ export function useReadingPosition(
   const saved = useRef<Place | null>(null);
   const opened = useRef<Chapter | null>(null);
   const inUrl = useRef(chapterId);
+  // Where the reader last stood still outside a visit, and the visit under way: a new page of history knows neither.
+  const stood = useRef<Place | null>(null);
+  const visit = useRef(detour);
+  // A new page of history renders before anyone can give it its state: the visit under way is not over because of that.
+  if (historyState !== null) visit.current = detour;
+  const linked = useRef(false);
   const restored = useRef<{ place: Place; scrollY: number } | null>(null);
   // The book is opening at a place whose text is not on the page yet: nothing is saved until it is (or the reader moves).
   const awaiting = useRef(false);
@@ -362,16 +377,18 @@ export function useReadingPosition(
   const finishReturn = useCallback((target: Place): boolean => {
     const element = restorePlace(target);
     if (!element) return false;
-    saved.current = target;
-    restored.current = { place: target, scrollY: window.scrollY };
+    // A reader with no saved place returns to the top of the book: where that is counts as read only once they move.
+    const place = target.blockId === BOOK_START ? (placeAtEyeLine() ?? target) : target;
+    saved.current = place;
+    restored.current = { place, scrollY: window.scrollY };
     const { readingDetour: _detour, ...state } = history.state ?? {};
-    changingHistory(() => history.replaceState({ ...state, place: target }, ""));
+    changingHistory(() => history.replaceState({ ...state, place }, ""));
     element.focus({ preventScroll: true });
     setDetourError(null);
     return true;
   }, []);
 
-  const visitPlace = useCallback((target: Place): boolean => {
+  const visitPlace = useCallback((target: Place, replace = false): boolean => {
     const place = placeIn({ place: target });
     const returnTo = detourIn(history.state, bookId)?.returnTo ?? placeAtEyeLine();
     if (!place || !book?.chapters.some((chapter) => chapter.id === place.chapterId) || !returnTo) {
@@ -380,8 +397,9 @@ export function useReadingPosition(
     }
     setDetourError(null);
     restored.current = null;
-    const state = { ...history.state, place, readingDetour: { bookId, returnTo } };
-    navigate(`/book/${bookId}/${place.chapterId}`, { state });
+    const { linkHold: _held, ...before } = history.state ?? {};
+    const state = { ...before, place, readingDetour: { bookId, returnTo } };
+    navigate(`/book/${bookId}/${place.chapterId}`, { state, replace });
     const element = restorePlace(place);
     if (element) {
       restored.current = { place, scrollY: window.scrollY };
@@ -389,6 +407,31 @@ export function useReadingPosition(
     }
     return true;
   }, [bookId, book, navigate]);
+
+  /**
+   * A passage address arrived over the open book, on a page of history that knows nothing yet: it is made part of the
+   * visit at once, before the page moves to the passage, so where the reader was is neither lost nor saved over.
+   * `linkHold` tells the opening below to leave the page where it is: the reader has not asked to be moved.
+   */
+  const holdForLink = useCallback(() => {
+    const visiting = visit.current !== null;
+    const here = placeAtEyeLine();
+    const returnTo = visit.current?.returnTo ?? stood.current ?? here;
+    if (!returnTo) return null;
+    const held = (place: Place, detoured: boolean) => ({ place, linkHold: true, ...(detoured ? { readingDetour: { bookId, returnTo } } : {}) });
+    history.replaceState(held(here ?? returnTo, true), "", location.pathname + location.search);
+    linked.current = true;
+    /** No passage to show: the reader stays where they are, on their visit if they were on one. */
+    const giveUp = () => navigate(location.pathname, { replace: true, state: held(here ?? returnTo, visiting) });
+    return { giveUp };
+  }, [bookId, navigate]);
+
+  // Back from a linked passage to a page of this same chapter: nothing reopens it, so the place is restored here.
+  const backFromLink = useCallback(() => {
+    const place = placeIn(history.state);
+    if (!linked.current || !place || detourIn(history.state, bookId)) return;
+    finishReturn(place);
+  }, [bookId, finishReturn]);
 
   const returnToPlace = useCallback(() => {
     const active = detourIn(history.state, bookId);
@@ -458,7 +501,7 @@ export function useReadingPosition(
       }
       return;
     }
-    if (!book || !start || (opened.current === start && !detour)) return;
+    if (!book || !start || (opened.current === start && (!detour || history.state?.linkHold))) return;
     opened.current = start;
     const kept = placeIn(history.state);
     // The place kept on this device when the server never got it (the network failed as the reader left) is newer than
@@ -562,6 +605,7 @@ export function useReadingPosition(
     const keep = () => {
       if (awaiting.current || detourIn(history.state, bookId)?.returning) return;
       const place = protectedPlace() ?? placeHere();
+      if (place && !detourIn(history.state, bookId)) stood.current = place;
       if (place) changingHistory(() => history.replaceState({ ...history.state, place }, ""));
     };
 
@@ -641,5 +685,5 @@ export function useReadingPosition(
 
   // The first render with the book comes before any effect has measured or named the chapter: it shows the opening too.
   const shown = position.chapterId === null && book ? openingPosition(book, chapterId, true) : position;
-  return { ...shown, detour, returning: detour?.returning === true && detourError === null, detourError, visitPlace, returnToPlace, cancelReturn, stayHere };
+  return { ...shown, detour, returning: detour?.returning === true && detourError === null, detourError, visitPlace, holdForLink, backFromLink, returnToPlace, cancelReturn, stayHere };
 }

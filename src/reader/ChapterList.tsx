@@ -1,20 +1,27 @@
-import { X } from "lucide-react";
+import { Bookmark, Trash2, Undo2, X } from "lucide-react";
 import { useLayoutEffect, useRef, type MouseEvent } from "react";
 import { Link } from "wouter";
-import type { BookDetail } from "../../shared/types.ts";
+import type { BookDetail, BookmarkNote } from "../../shared/types.ts";
 import { kindOf, minutes } from "./book.ts";
 
 type Props = {
   book: BookDetail;
   currentId: string | null;
   onClose: () => void;
+  /** In the order their passages come in the book. */
+  bookmarks: BookmarkNote[];
+  /** A bookmark was just removed and can be put back: the page's own Undo is out of reach behind this dialog. */
+  canRestore: boolean;
+  onOpenBookmark: (bookmark: BookmarkNote) => void;
+  onRemoveBookmark: (id: string) => void;
+  onRestore: () => void;
 };
 
 /**
  * The table of contents, as a modal dialog: the page behind is out of reach until it closes, and closing it puts
  * focus back where it was. A chapter already on the page is scrolled to; any other starts the book from there.
  */
-export function ChapterList({ book, currentId, onClose }: Props) {
+export function ChapterList({ book, currentId, onClose, bookmarks, canRestore, onOpenBookmark, onRemoveBookmark, onRestore }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const list = useRef<HTMLOListElement>(null);
 
@@ -62,6 +69,9 @@ export function ChapterList({ book, currentId, onClose }: Props) {
           <X size={20} aria-hidden />
         </button>
       </header>
+      {canRestore && (
+        <p className="toc-undo" role="status">Bookmark removed. <button type="button" className="link-button" autoFocus onClick={onRestore}><Undo2 size={16} aria-hidden /> Undo</button></p>
+      )}
       <ol ref={list}>
         {book.chapters.map((item) => (
           // Front and back matter stay one tap away, but quieter and without a reading time.
@@ -75,6 +85,18 @@ export function ChapterList({ book, currentId, onClose }: Props) {
               <span>{item.title}</span>
               {kindOf(item) === "body" && <span className="toc-time">{minutes(item.wordCount)} min</span>}
             </Link>
+            {bookmarks.filter((mark) => mark.chapterId === item.id).map((mark) => (
+              <div key={mark.id} className="toc-bookmark">
+                <button type="button" className="toc-bookmark__open" onClick={() => { close(); onOpenBookmark(mark); }}>
+                  <Bookmark size={14} aria-hidden />
+                  <span className="visually-hidden">Bookmark: </span>
+                  <span className="toc-bookmark__quote">{mark.quote}</span>
+                </button>
+                <button type="button" className="icon-button" aria-label={`Remove bookmark: ${mark.quote.slice(0, 40)}`} title="Remove bookmark" onClick={() => onRemoveBookmark(mark.id)}>
+                  <Trash2 size={16} aria-hidden />
+                </button>
+              </div>
+            ))}
           </li>
         ))}
       </ol>

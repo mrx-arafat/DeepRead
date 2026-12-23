@@ -1,10 +1,10 @@
-import { ArrowLeft, Highlighter, Lightbulb, MapPin, Pencil, PencilLine, Trash2 } from "lucide-react";
+import { ArrowLeft, Bookmark, Highlighter, Lightbulb, MapPin, Pencil, PencilLine, Trash2 } from "lucide-react";
 import { useId, type ReactNode } from "react";
 import type { Note, ReflectionNote } from "../../shared/types.ts";
 import { entryKind, entryLabel, entryNoun, type EntryKind } from "./notebookEntries.ts";
 import { RichText } from "./RichText.tsx";
 
-const ICONS: Record<EntryKind, typeof Highlighter> = { highlight: Highlighter, answer: Lightbulb, reflection: PencilLine };
+const ICONS: Record<EntryKind, typeof Highlighter> = { highlight: Highlighter, answer: Lightbulb, reflection: PencilLine, bookmark: Bookmark };
 
 /** The entry's kind as a small icon and its name, as the list and the open note both show it. */
 export function EntryTag({ note }: { note: Note }) {
@@ -48,7 +48,7 @@ export function NotebookNote({ note, chapterTitle, onBack, onOpenSource, onEdit,
         <div className="notebook-note__words notebook-note__reflection">
           {note.text.split(/\n{2,}/).map((part, index) => <p key={index}>{part}</p>)}
         </div>
-      ) : note.mode !== "highlight" && note.savedAnswer ? (
+      ) : note.mode !== "highlight" && note.mode !== "bookmark" && note.savedAnswer ? (
         <div className="notebook-note__words"><RichText text={note.savedAnswer} /></div>
       ) : null}
       {error}

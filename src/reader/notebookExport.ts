@@ -37,7 +37,7 @@ export function exportNotebookMarkdown({ book, entries, selectedIds }: ExportInp
 
   for (const entry of entries) {
     if (!selectedIds.has(entry.id)) continue;
-    if (entry.mode !== "highlight" && entry.mode !== "reflection" && !entry.savedAnswer?.trim()) continue;
+    if (entry.mode !== "highlight" && entry.mode !== "reflection" && entry.mode !== "bookmark" && !entry.savedAnswer?.trim()) continue;
 
     if (entry.chapterId !== lastChapter) {
       lines.push(`## ${singleLine(chapters.get(entry.chapterId) ?? entry.chapterId)}`, "");
@@ -48,6 +48,8 @@ export function exportNotebookMarkdown({ book, entries, selectedIds }: ExportInp
     const location = `Source: chapter: ${singleLine(entry.chapterId)}; block: ${singleLine(entry.blockId)}; offset: ${offset}`;
     if (entry.mode === "highlight") {
       lines.push("### Highlight", "", "Book quote:", quote(entry.quote), "", location, "");
+    } else if (entry.mode === "bookmark") {
+      lines.push("### Bookmark", "", "Book quote:", quote(entry.quote), "", location, "");
     } else if (entry.mode === "reflection") {
       lines.push("### Reader reflection", "", "Book quote:", quote(entry.quote), "", "Reader's words:", body(entry.text), "", location, "");
     } else {

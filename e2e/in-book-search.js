@@ -56,12 +56,12 @@ async (page) => {
   await page.keyboard.press('Escape');
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
 
-  await page.route('**/chapters/c3', route => route.fulfill({ status: 503, body: 'Search fixture unavailable' }));
+  await page.route('**/api/search?*', route => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'unavailable', message: 'Search fixture unavailable' }) }));
   await page.getByRole('button', { name: 'Find in this book' }).click();
   await page.getByRole('searchbox', { name: 'Search text' }).fill('knowledge');
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await page.getByRole('button', { name: 'Try again' }).waitFor();
-  await page.unroute('**/chapters/c3');
+  await page.unroute('**/api/search?*');
   await page.getByRole('button', { name: 'Try again' }).click();
   await page.getByRole('status').filter({ hasText: /matches/ }).waitFor();
   await page.getByRole('button', { name: 'Close search' }).click();
