@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Chapter } from "../../shared/types.ts";
-import { trimKnown } from "./useChapterFlow.ts";
+import { firstInView, trimKnown } from "./useChapterFlow.ts";
 
 const chapters = (...ids: string[]): Chapter[] => ids.map((id) => ({ id, title: id, startPage: 1, endPage: 1, blocks: [] }));
 const ids = (list: Chapter[]): string[] => list.map((chapter) => chapter.id);
@@ -21,5 +21,14 @@ describe("trimKnown", () => {
     expect(ids(trimKnown(list, 3, new Set(["c2"]), "start"))).toEqual(["c2", "c3", "c4", "c5", "c6"]);
     expect(ids(trimKnown(list, 3, new Set(["c5"]), "end"))).toEqual(["c1", "c2", "c3", "c4", "c5"]);
     expect(trimKnown(list, 3, new Set(["c1"]), "start")).toBe(list);
+  });
+});
+
+describe("firstInView", () => {
+  it("should hold the text on screen still, not the chapter's first paragraph far above it", () => {
+    const block = (bottom: number) => ({ getBoundingClientRect: () => ({ bottom }) }) as Element;
+    const [above, onScreen, below] = [block(-9000), block(240), block(900)];
+    expect(firstInView([above, onScreen, below])).toBe(onScreen);
+    expect(firstInView([above])).toBeUndefined();
   });
 });

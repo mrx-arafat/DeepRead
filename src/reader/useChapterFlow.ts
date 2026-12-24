@@ -41,14 +41,20 @@ const LOOK_BEHIND = "1500px 0px 0px 0px";
 const TRIM_CLEARANCE = 3000;
 
 /**
+ * The first text not wholly above the window: what a reader sees stay still or jump. A chapter's first paragraph will
+ * not do in its place, as the text between the two is measured again while chapters come and go.
+ */
+export const firstInView = (blocks: Iterable<Element>): Element | undefined => [...blocks].find((block) => block.getBoundingClientRect().bottom > 0);
+
+/**
  * Runs `change`, which puts a chapter above the one with `chapterId`, and scrolls by the height it added, so the text
  * on screen does not move. Synchronous, so the reader never sees a jump. The browser's own scroll anchoring is off
  * meanwhile: it does not act at the very top of the page, and where it does, it would move the text a second time.
  */
 function keepInPlace(chapterId: string, change: () => void): void {
-  // Its text, not its top edge: the space above that edge changes along with the chapters above.
+  // Text, not the chapter's top edge: the space above that edge changes along with the chapters above.
   const section = document.querySelector(`[data-chapter="${CSS.escape(chapterId)}"]`);
-  const anchor = section?.querySelector("[data-block]") ?? section;
+  const anchor = firstInView(document.querySelectorAll("[data-chapter] [data-block]")) ?? section?.querySelector("[data-block]") ?? section;
   const root = document.documentElement;
   const before = anchor?.getBoundingClientRect().top;
   root.style.overflowAnchor = "none";
