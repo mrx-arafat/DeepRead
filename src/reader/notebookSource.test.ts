@@ -88,4 +88,18 @@ describe("notebookSource", () => {
     expect(notebookSource(note, source)).toEqual({ chapterId: "c2", blockId: "c2-b1", offset: 7, matchLength: 7 });
     expect(notebookSource(note, { ...source, blocks: [...source.blocks.slice(0, 3), { ...source.blocks[3]!, text: "an altered beginning" }] })).toBeNull();
   });
+
+  it("should open a line under an answer, and take a question about the chapter to the chapter's end", () => {
+    const book: Chapter = { ...chapter, blocks: [
+      chapter.blocks[0]!,
+      { id: "c2-b2", type: "paragraph", text: "The last words.", page: 3 },
+      { id: "figure", type: "image", text: "", page: 3 },
+      { id: "running-foot", type: "paragraph", text: "Page 3", page: 3, hidden: true },
+    ] };
+    // A source has no id, language or kind: only where its line is.
+    expect(notebookSource({ chapterId: "c2", blockId: "c2-b1", offset: 11, quote: "Echo again." }, book)).toEqual({ chapterId: "c2", blockId: "c2-b1", offset: 11, matchLength: 11 });
+    expect(notebookSource({ chapterId: "c2", blockId: "c2-b1", offset: 11, quote: "Echo twice." }, book)).toBeNull();
+    // The block it was kept at may be gone: the end of the chapter is where its text ends now.
+    expect(notebookSource({ chapterId: "c2", blockId: "gone", quote: "" }, book)).toEqual({ chapterId: "c2", blockId: "c2-b2", offset: 15, matchLength: 0 });
+  });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BookDetail, Note } from "../../shared/types.ts";
-import { entryKind, entryLabel, entryPreview, groupByChapter, keptEntries } from "./notebookEntries.ts";
+import { entryKind, entryLabel, entryNoun, entryPreview, entryText, groupByChapter, keptEntries } from "./notebookEntries.ts";
 
 const chapters: BookDetail["chapters"] = [
   { id: "c1", title: "Preface", startPage: 1, endPage: 1, wordCount: 10 },
@@ -40,5 +40,20 @@ describe("notebook entries", () => {
 
   it("should name a saved Deep dive after its card", () => {
     expect(entryLabel({ id: "deep", chapterId: "c2", blockId: "c2-b3", quote: "Third paragraph", lang: "bn", mode: "deep", savedAnswer: "**What it says:** A table." })).toBe("Deep dive");
+  });
+
+  it("should list an ask only once the reader saved it, as a question known by its first question", () => {
+    const turns = [
+      { question: "Why does he doubt the table?", scope: "read" as const, answer: "Because it looks **different** from each side [[1]].", sources: [{ chapterId: "c2", blockId: "c2-b2", offset: 0, quote: "Second paragraph", before: "", after: "", part: 0.5 }] },
+      { question: "And the colour?", scope: "book" as const, answer: "It changes with the light.", sources: [] },
+    ];
+    const saved: Note = { id: "ask", chapterId: "c2", blockId: "c2-b3", quote: "Third paragraph", lang: "bn", mode: "ask", offset: 0, turns, saved: true };
+    const unsaved: Note = { ...saved, id: "ask-unsaved", saved: undefined };
+    const chapterAsk: Note = { ...saved, id: "ask-chapter", quote: "", blockId: "c2-b10", offset: undefined };
+    expect(keptEntries([...notes, saved, unsaved, chapterAsk], chapters).map((note) => note.id)).toEqual(["preface", "early", "answer", "ask", "late", "ask-chapter"]);
+    expect([entryKind(saved), entryLabel(saved), entryNoun(saved)]).toEqual(["answer", "Question", "saved question"]);
+    expect(entryPreview(saved)).toBe("Why does he doubt the table?");
+    // What a search looks through: every question and answer, without the marks of the sources.
+    expect(entryText(saved)).toBe("Why does he doubt the table?\nBecause it looks different from each side.\nAnd the colour?\nIt changes with the light.");
   });
 });

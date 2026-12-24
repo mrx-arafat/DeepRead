@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Block, BookDetail, Chapter } from "../../shared/types.ts";
+import type { AskNote, Block, BookDetail, Chapter } from "../../shared/types.ts";
 import { refreshDeviceTier } from "../deviceTier.ts";
+import type { AskActions } from "./ask/useAsks.ts";
 import { ChapterSection } from "./ChapterSection.tsx";
 import { ChapterText, type TextActions } from "./ChapterText.tsx";
 
@@ -227,5 +228,38 @@ describe("chunk window", () => {
 
   it.each(["https://example.com/tracker.png", "../source.pdf", "figures/../../secret.png", "data:image/svg+xml,<svg/>", "javascript:alert(1)"])("refuses untrusted figure source %s", (src) => {
     expect(render([{ ...figure, image: { ...figure.image!, src } }])).not.toContain("<img");
+  });
+});
+
+describe("the reader's own questions beside the text", () => {
+  afterEach(() => {
+    refreshDeviceTier({ override: "auto" });
+  });
+  const askActions: AskActions = { onAsk: () => {}, onTurns: () => {}, onSave: () => {}, onRemove: () => {}, onOpenSource: () => {}, onBusy: () => {}, titleOf: () => undefined, pages: [] };
+  const rows: Block[] = Array.from({ length: 100 }, (_, at) => ({ id: `b${at}`, type: "paragraph", page: 1, text: `Source ${at}` }));
+  const draft: AskNote = { id: "a1", chapterId: "c1", blockId: "b90", quote: "Source 90", offset: 0, lang: "bn", mode: "ask", turns: [] };
+  const answered: AskNote = { ...draft, turns: [{ question: "Why?", scope: "read", answer: "Because.", sources: [] }] };
+  const show = (asks: AskNote[]) => renderToStaticMarkup(<ChapterText blocks={rows} notes={[]} asks={asks} askActions={askActions} bookId="shared-book" chapterId="c1" actions={actions} />);
+
+  it("should show a draft and the note it becomes as one card, in the row of its passage", () => {
+    const [before, after] = [show([draft]), show([answered])];
+    // Everything up to the card is the same, so the kept note's card stands where the draft's stood.
+    const upToCard = (html: string) => html.slice(0, html.indexOf('data-note="a1"'));
+    expect(upToCard(before)).toMatch(/<div class="row"><aside class="note ask" $/);
+    expect(upToCard(after)).toBe(upToCard(before));
+    for (const html of [before, after]) {
+      expect(html.match(/data-note="a1"/g)).toHaveLength(1);
+      expect(html.slice(html.indexOf('data-note="a1"'))).toMatch(/^[^]*?<\/aside><p data-block="b90"/);
+    }
+  });
+
+  it("should keep the text of a draft on a phone, and leave a question about the whole chapter out of the rows", () => {
+    refreshDeviceTier({ override: "on" });
+    expect(show([])).toContain('data-chunk="b72" data-window="" data-placeholder=""');
+    const html = show([draft, { ...answered, id: "whole", quote: "", blockId: "b99", offset: undefined }, { ...draft, id: "elsewhere", chapterId: "c2" }]);
+    expect(html).toContain('data-chunk="b72" data-window=""><div class="row">');
+    expect(html).toContain('data-note="a1"');
+    expect(html).not.toContain('data-note="whole"');
+    expect(html).not.toContain('data-note="elsewhere"');
   });
 });

@@ -60,6 +60,15 @@ describe("panelMax", () => {
     expect(log.filter((entry) => entry.startsWith("write"))).toEqual(["write --panel-max=298px"]);
   });
 
+  it("ends a card above the strip that hides a page's cut line", () => {
+    const at = (top: number) => ({ getBoundingClientRect: () => ({ top }) });
+    vi.stubGlobal("document", { documentElement: {}, querySelectorAll: (selector: string) => (selector.includes(".page-mask-bottom") ? [at(760), at(700)] : [at(760)]) });
+    stops.push(trackPanel(panel(500).element, true));
+    runFrame();
+    // 700 less the 12px gap, and not the footer's 760.
+    expect(log).toContain("write --panel-max=188px");
+  });
+
   it("follows the scroll only for cards that ask to, and lets go of the window when the last card goes", () => {
     const light = trackPanel(panel(100).element, false);
     expect(listeners).toEqual(["+resize"]);

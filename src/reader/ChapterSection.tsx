@@ -1,5 +1,7 @@
 import { memo, useMemo, useState } from "react";
-import { LANGUAGES, type BookDetail, type Chapter, type HighlightNote, type LangCode, type QuestionNote } from "../../shared/types.ts";
+import { LANGUAGES, type AskNote, type BookDetail, type Chapter, type HighlightNote, type LangCode, type QuestionNote } from "../../shared/types.ts";
+import { ChapterAsk } from "./ask/ChapterAsk.tsx";
+import { askHere, type AskActions } from "./ask/useAsks.ts";
 import { chapterPosition, kindOf, minutes, readableBlocks, repeatedChapterTitle } from "./book.ts";
 import { ChapterAid } from "./ChapterAid.tsx";
 import { ChapterClosing } from "./ChapterClosing.tsx";
@@ -8,6 +10,7 @@ import { ChapterFootnotes } from "./Footnotes.tsx";
 import type { SentPassage } from "./HandoffCard.tsx";
 import { titleId } from "./listenBlocks.ts";
 import { LookupTip } from "./LookupTip.tsx";
+import { lastTextBlock } from "./notebookSource.ts";
 import { OriginalPage } from "./OriginalPage.tsx";
 import { resumeAt } from "./placeStore.ts";
 import { useChapterTranslation } from "./useChapterTranslation.ts";
@@ -21,6 +24,10 @@ type Props = {
   highlights: HighlightNote[];
   lang: LangCode;
   actions: TextActions;
+  /** The reader's own questions for the whole book, drafts too. As `notes`: the same array until a note or a draft changes. */
+  asks?: AskNote[];
+  /** What their cards can do, the same for every chapter. Without it the chapter offers no questions. */
+  askActions?: AskActions;
   /** Shows the how-to-look-things-up tip above the text; closing it calls this. */
   onDismissTip?: () => void;
   /** Each paragraph in `lang` under the English (the reader's switch). */
@@ -38,12 +45,14 @@ type Props = {
 // Below this (about three minutes), a section is read faster than a preview of it, and a box before and after it
 // would take more room than its text.
 const AID_MIN_WORDS = 500;
+/** Fewer words are a title page or a dedication ("by Ambrose Bierce"): there is nothing to ask about. */
+const ASK_MIN_WORDS = 50;
 
 /**
  * One chapter as the book flows past: where it sits, its title, a preview, the text, a recap and a closing line.
  * Memoized: scrolling and popovers re-render the reader, and a long book must not re-render every chapter with it.
  */
-export const ChapterSection = memo(function ChapterSection({ chapter, book, notes, highlights, lang, actions, onDismissTip, translate, translateNow = false, onTranslationRefused, ahead, sent = null }: Props) {
+export const ChapterSection = memo(function ChapterSection({ chapter, book, notes, highlights, lang, actions, asks, askActions, onDismissTip, translate, translateNow = false, onTranslationRefused, ahead, sent = null }: Props) {
   const blocks = useMemo(() => readableBlocks(chapter), [chapter]);
   const translationEligibility = useChapterTranslationEligibility(book.id, chapter.id, lang, translate, translateNow);
   const translation = useChapterTranslation(book.id, chapter.id, lang, translationEligibility.eligible && blocks.length > 0, onTranslationRefused);
@@ -63,6 +72,9 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
     const readable = blocks.filter((block) => block.type !== "image");
     return { chars: readable.reduce((sum, block) => sum + block.text.length, 0), last: readable.at(-1)?.id };
   }, [blocks]);
+  // A question about the chapter as a whole is kept at the last block with words, and shown in the box after the text.
+  const askAt = useMemo(() => lastTextBlock(chapter)?.id, [chapter]);
+  const chapterAsks = useMemo(() => (asks ?? []).filter((ask) => ask.chapterId === chapter.id && !ask.quote), [asks, chapter.id]);
   // The reader's saved place in this chapter, so its rows are on the page before the opening scroll looks for them.
   // Once, as the chapter opens: the place kept on this device when the server never got it, else the server's.
   const [openAt] = useState(() => {
@@ -124,8 +136,10 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
         hasSourcePages={book.sourceFormat !== "epub"}
         blocks={blocks}
         pageLabels={book.pageLabels}
-        footnoteBlocks={chapter.blocks}
+        allBlocks={chapter.blocks}
         notes={notes}
+        asks={asks}
+        askActions={askActions}
         bookId={book.id}
         chapterId={chapter.id}
         actions={actions}
@@ -135,6 +149,12 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
         sent={sent}
       />
       {aids && <ChapterAid kind="recap" bookId={book.id} chapterId={chapter.id} lang={lang} />}
+      {/* Every chapter with some text to ask about, also one too short for a preview and a summary; and any that has questions already. */}
+      {askActions && askAt && ((summary?.wordCount ?? 0) >= ASK_MIN_WORDS || chapterAsks.length > 0) && (
+        <ChapterAsk bookId={book.id} chapterId={chapter.id} anchor={askAt} asks={chapterAsks} actions={askActions}
+          // A question about the chapter itself may use the chapter whole: the ribbon of its cards stands at the chapter's end.
+          here={askHere(askActions.pages, chapter.blocks, blocks, { chapterId: chapter.id, blockId: askAt, quote: "" })} />
+      )}
       {aids && (
         <ChapterClosing
           bookId={book.id}

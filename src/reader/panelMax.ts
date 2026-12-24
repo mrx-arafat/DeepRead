@@ -2,18 +2,19 @@
 // above the footer (styles.css: max-height: min(28rem, var(--panel-max))). Every open card follows the scroll, and a
 // book can have dozens of them, so they share one listener and one pass per frame: every read comes before any write
 // (a write between two reads makes the second lay the whole page out again), the footer is looked up once, and a card
-// is written only when its value changes. Above 28rem the card's own cap rules and the value no longer matters, so it
-// is clamped there: only the few cards near the bottom of the window change as the page moves.
+// is written only when its value changes. Above its cap the stylesheet rules and the value no longer matters, so it is
+// clamped there: only the few cards near the bottom of the window change as the page moves.
 import { footTop } from "./paging.ts";
 
-/** The tallest cap any card has (the answer cards' 28rem; the chapter companions' is 26rem), in rem. */
+/** The tallest cap of an answer's card (28rem) and of a chapter's companions (26rem), in rem. A thread of questions has its own. */
 const CAP_REM = 28;
 /** Keeps a card from collapsing to nothing at the foot of the window. */
 const MIN_PX = 48;
 /** The gap left above the footer, in px. */
 const MARGIN_PX = 12;
 
-const panels = new Set<HTMLElement>();
+/** Each open card with its cap, in rem. */
+const panels = new Map<HTMLElement, number>();
 const followers = new Set<HTMLElement>();
 const written = new WeakMap<HTMLElement, number>();
 let frame: number | undefined;
@@ -27,11 +28,10 @@ export function updatePanels(): void {
   }
   if (panels.size === 0) return;
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-  const cap = Math.ceil(CAP_REM * rem);
-  const bottom = footTop() - MARGIN_PX;
+  const bottom = footTop(true) - MARGIN_PX;
   const changed: Array<[HTMLElement, number]> = [];
-  for (const panel of panels) {
-    const value = Math.min(cap, Math.max(MIN_PX, bottom - panel.getBoundingClientRect().top));
+  for (const [panel, cap] of panels) {
+    const value = Math.min(Math.ceil(cap * rem), Math.max(MIN_PX, bottom - panel.getBoundingClientRect().top));
     if (written.get(panel) !== value) changed.push([panel, value]);
   }
   for (const [panel, value] of changed) {
@@ -74,8 +74,8 @@ function unlisten(): void {
  * the commit that mounted it, together with the other cards of that commit), when the window resizes and, with
  * `followScroll`, as the page scrolls. The light tier does not follow the scroll: its cards change with the window alone.
  */
-export function trackPanel(panel: HTMLElement, followScroll: boolean): () => void {
-  panels.add(panel);
+export function trackPanel(panel: HTMLElement, followScroll: boolean, capRem = CAP_REM): () => void {
+  panels.set(panel, capRem);
   if (followScroll) followers.add(panel);
   listen();
   schedule();

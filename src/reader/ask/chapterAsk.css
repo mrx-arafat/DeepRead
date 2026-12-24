@@ -1,0 +1,94 @@
+/*
+ * A chapter's own questions (ChapterAsk): one slim line after the text, as a summary not asked for yet is, that opens a
+ * box with the cards. The cards are the card worker's (.note.ask in ask.css); what is here is the line, the box, and
+ * how a card sits in the box.
+ */
+
+.chapter-ask {
+  margin-top: 1.5rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--paper);
+  font-family: var(--font-ui);
+}
+
+/* A short chapter has no summary between its text and this line. */
+.chapter-text + .chapter-ask {
+  margin-top: 3.5rem;
+}
+
+/* As high as a summary's slim line, by the same means: the same room (0.375rem) around the app's own button
+   (.quiet-button, a finger's height on a touch screen), so the two lines stay alike on every screen. */
+.chapter-ask-title {
+  display: flex;
+  padding: 0.375rem;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+/* The whole line is the button. Its words start where a summary's title starts, and never run under the count or the arrow. */
+.chapter-ask-title .quiet-button {
+  flex: 1;
+  justify-content: flex-start;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0 0.75rem 0 0.5625rem;
+  border-color: transparent;
+  font-weight: inherit;
+  text-align: start;
+}
+
+.chapter-ask-title svg {
+  flex: none;
+  color: var(--pen);
+}
+
+.chapter-ask-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chapter-ask-count {
+  flex: none;
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.chapter-ask-title [aria-expanded="true"] .chapter-ask-chevron {
+  transform: rotate(180deg);
+}
+
+/* The same room on every side, and between two cards: no card brings a margin of its own, so none is left after the
+   last. */
+.chapter-ask-box {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  padding: 1rem;
+}
+
+.chapter-ask-box[hidden] {
+  display: none;
+}
+
+/* In the box a card is part of the page at every width: it never goes to the margin, as a card about a passage does.
+   Only its place is set here; how it looks in the box is the card's own (ask.css, [data-boxed]). */
+.chapter-ask .chapter-ask-box > .note {
+  float: none;
+  width: auto;
+  margin: 0;
+  shape-outside: none;
+}
+
+.chapter-ask-new {
+  justify-self: start;
+  color: var(--pen);
+  font-weight: 600;
+}
+
+/* A phone's column is narrow: the box gives its cards more of it. */
+.reader[data-compact] .chapter-ask-box {
+  padding: 0.75rem;
+}

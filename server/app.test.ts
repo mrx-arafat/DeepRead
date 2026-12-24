@@ -7,11 +7,13 @@ import { basename, dirname, join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import type { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AiProviderId, AiStatus, ApiError, BookDetail, BookSummary, Chapter, HighlightColor, Note, ParsedBook, SectionKind, StorageView } from "../shared/types.ts";
+import { MAX_ASK_ANSWER_CHARS, MAX_ASK_AROUND_CHARS, MAX_ASK_SOURCE_CHARS, MAX_ASK_TURNS } from "../shared/types.ts";
+import type { AiProviderId, AiStatus, ApiError, AskSource, AskTurn, BookDetail, BookSummary, Chapter, HighlightColor, Note, ParsedBook, SectionKind, StorageView } from "../shared/types.ts";
 import { openingChapter } from "../src/reader/book.ts";
 import type { Ai } from "./ai.ts";
 import type { AppEnv } from "./app-env.ts";
 import { createApp } from "./app.ts";
+import { createAskReader } from "./ask.ts";
 import type { ParsePdf, RenderCover } from "./deps.ts";
 import { createEncryptedStore, startsSealed } from "./encrypted-store.ts";
 import { createLibrary } from "./library.ts";
@@ -95,6 +97,40 @@ const fakeRenderCover: RenderCover = async (path) => {
   const title = /"title":"([^"]*Covered[^"]*)"/.exec(text)?.[1];
   return title ? { data: coverBytes(title), type: "image/webp" } : null;
 };
+
+/**
+ * A book too long to send to the model whole: a title page, then 5 chapters of 60 paragraphs of 600 characters. Every
+ * paragraph begins with its own id and a colon, so a prompt shows which ones are in it. "kraken" is in the text twice:
+ * early in chapter 1, and in chapter 5.
+ */
+function longBook(): ParsedBook {
+  const filler = "the tide went out and the gulls came in over the grey water ".repeat(10);
+  const planted: Record<string, string> = { "c1-b7": "The kraken rose beside the boat.", "c5-b10": "The kraken pulled the ship under." };
+  const paragraph = (id: string, more: Partial<Chapter["blocks"][number]> = {}): Chapter["blocks"][number] => ({
+    id,
+    type: "paragraph",
+    text: `${id}: ${planted[id] ?? ""} ${filler}`.slice(0, 600),
+    page: 1,
+    ...more,
+  });
+  return {
+    title: "The Long Voyage",
+    author: "A. Writer",
+    pageCount: 6,
+    warnings: [],
+    chapters: [
+      { id: "c0", title: "Title Page", kind: "front", startPage: 1, endPage: 1, blocks: [paragraph("c0-b1")] },
+      ...Array.from({ length: 5 }, (_, c): Chapter => ({
+        id: `c${c + 1}`,
+        title: `Chapter ${c + 1}`,
+        startPage: c + 2,
+        endPage: c + 2,
+        // A running head the review hid, in chapter 2.
+        blocks: Array.from({ length: 60 }, (_, b) => paragraph(`c${c + 1}-b${b + 1}`, c === 1 && b === 4 ? { hidden: true } : {})),
+      })),
+    ],
+  };
+}
 
 type Script = (request: LlmRequest, call: number) => Iterable<string> | AsyncIterable<string>;
 
@@ -266,6 +302,19 @@ describe("DeepRead API", () => {
     blockId: "c1-b2",
     selection: "reader",
     mode: "word",
+    lang: "bn",
+    ...extra,
+  });
+  /** The reader selected "the reader taps" in the sample book's "Beta paragraph is the one the reader taps." and asks about it. */
+  const askBody = (id: string, extra: Record<string, unknown> = {}) => ({
+    bookId: id,
+    chapterId: "c1",
+    blockId: "c1-b2",
+    quote: "the reader taps",
+    offset: 26,
+    question: "Who is Beta?",
+    scope: "read",
+    history: [],
     lang: "bn",
     ...extra,
   });
@@ -685,6 +734,69 @@ describe("DeepRead API", () => {
       expect((await app.request(`/api/books/${id}/notes`)).status).toBe(404);
       expect((await put(note("late"))).status).toBe(404);
       expect(await entries(join(dataDir, "books"))).toEqual([]);
+    });
+
+    it("should keep the reader's own questions exactly as they were answered, up to the most a note may hold, and refuse any other shape", async () => {
+      const id = await addBook();
+      // A turn as the server itself sends one, at every limit: six sources, one of them cut to the longest a source may be,
+      // and an answer that ran on until it was stopped.
+      const lines = Array.from({ length: 6 }, (_, at) => `Line ${at + 1} of the book begins here ${"and it goes on and on ".repeat(at === 0 ? 20 : 1)}to its end.`);
+      const blocks = lines.map((line, at) => ({ id: `c1-b${at}`, text: line }));
+      const reader = createAskReader(blocks.map((block) => ({ chapter: { id: "c1", title: "First Chapter", blocks }, block })));
+      const reply = `<answer>${lines.map((line, at) => `\u0995\u09A5\u09BE [[${at + 1}: ${line}]]`).join(" ")} ${"\u09B8\u09AE\u09C1\u09A6\u09CD\u09B0 \u09B6\u09BE\u09A8\u09CD\u09A4 \u099B\u09BF\u09B2\u0964 ".repeat(400)}</answer>`;
+      const sources: AskSource[] = [];
+      let answer = "";
+      for (const one of [...reader.push(reply), ...reader.end()]) {
+        if (one.event === "delta") answer += one.data.text;
+        else if (one.event === "source") {
+          // A source is kept as it was sent, without its number: that is its place in the list.
+          const { n, ...source } = one.data;
+          sources[n - 1] = source;
+        }
+      }
+      expect([answer.length > MAX_ASK_ANSWER_CHARS - 400, answer.length <= MAX_ASK_ANSWER_CHARS, sources.length]).toEqual([true, true, 6]);
+      expect(sources[0]!.quote.length).toBeGreaterThan(MAX_ASK_SOURCE_CHARS - 20);
+      // The first line goes on after its source, so words follow it. The others are whole paragraphs, with none around them.
+      expect(sources[0]!.after.length).toBeGreaterThan(MAX_ASK_AROUND_CHARS - 20);
+      expect(sources[1]).toMatchObject({ before: "", after: "" });
+      const turn: AskTurn = { question: "\u0995\u09C7\u09A8?", scope: "read", answer, sources };
+      // A chapter's own question has no passage: its quote is empty.
+      const note = { id: "asked", chapterId: "c1", blockId: "c1-b3", quote: "", lang: "bn", mode: "ask", turns: Array.from({ length: MAX_ASK_TURNS }, () => turn), saved: true };
+      const put = (body: unknown) => send("PUT", `/api/books/${id}/notes/asked`, { note: body, before: null });
+
+      // Eight such answers are more than the 64 KiB a note's request could be before.
+      expect(new TextEncoder().encode(JSON.stringify(note)).length).toBeGreaterThan(64 * 1024);
+      expect((await put(note)).status).toBe(204);
+      expect(await notesOf(id)).toEqual([note]);
+      expect((await put({ ...note, quote: "the reader taps", offset: 26, saved: undefined })).status).toBe(204);
+
+      const one = (change: Partial<AskTurn> | Record<string, unknown>) => ({ ...note, turns: [{ ...turn, ...change }] });
+      const source = (change: Record<string, unknown>) => one({ sources: [{ ...sources[0]!, ...change }, ...sources.slice(1)] });
+      const refused: [string, unknown][] = [
+        ["no turn", { ...note, turns: [] }],
+        ["more turns than a thread has", { ...note, turns: [...note.turns, turn] }],
+        ["saved as anything but true", { ...note, saved: false }],
+        ["a field of another kind of note", { ...note, color: "yellow" }],
+        ["an offset that is no place", { ...note, offset: 1.5 }],
+        ["a field a turn does not have", one({ model: "x" })],
+        ["a mark without its source", one({ answer: "It sailed [[7]]." })],
+        ["a mark numbered from 0", one({ answer: "It sailed [[0]]." })],
+        ["an answer longer than is kept", one({ answer: "a".repeat(MAX_ASK_ANSWER_CHARS + 1) })],
+        ["an empty answer", one({ answer: " " })],
+        ["a question longer than is asked", one({ question: "why ".repeat(126) })],
+        ["an unknown scope", one({ scope: "chapter" })],
+        ["more sources than an answer has", one({ sources: [...sources, sources[0]!] })],
+        ["a source longer than is kept", source({ quote: "a".repeat(MAX_ASK_SOURCE_CHARS + 1) })],
+        ["a source with a block id too long", source({ blockId: "b".repeat(201) })],
+        ["a source with a chapter id too long", source({ chapterId: "c".repeat(201) })],
+        ["a source with no place", source({ offset: "0" })],
+        ["a source without the words before it", source({ before: undefined })],
+        ["more words after a source than are kept", source({ after: "a".repeat(MAX_ASK_AROUND_CHARS + 1) })],
+        ["a source past the end of its chapter", source({ part: 1.01 })],
+        ["a source that is no part of its chapter", source({ part: null })],
+        ["a field a source does not have", source({ note: "x" })],
+      ];
+      for (const [label, body] of refused) expect((await put(body)).status, label).toBe(400);
     });
 
     it("should keep highlights with the notes, change one's colour when the same words are highlighted again, and refuse a bad one", async () => {
@@ -1607,27 +1719,116 @@ describe("DeepRead API", () => {
       });
     });
 
-    it("should answer questions with the conversation so far and never cache them", async () => {
+    it("should answer the reader's own question from the text read so far, with the book's own lines as its sources", async () => {
       const id = await addBook();
-      llm.state.script = (request, call) => [`#${call} ${request.user}`];
-      const ask = () =>
-        send("POST", "/api/ai/ask", {
-          bookId: id,
-          chapterId: "c1",
-          question: "Who is Beta?",
-          history: [
-            { role: "user", text: "What is Alpha?" },
-            { role: "assistant", text: "Alpha is first." },
-          ],
-          lang: "bn",
-        });
+      const seen: LlmRequest[] = [];
+      llm.state.script = (request) => {
+        seen.push(request);
+        // The second line it quotes is in the book, but after what the reader has read. It was never sent, so it is no source.
+        // Of the questions it offers, the first is in the thread already and the second is the one being asked.
+        return ["<answer>Beta is the one ", "tapped [[2: THE ONE the reader taps]]. Then [[3: Gamma paragraph comes after]] it ends.</answer>\n<next>\nWhat is Alpha?\nwho is beta\n", "Why five words?\n</next> My rules said to"];
+      };
+      const history = [{ question: "What is Alpha?", answer: "Alpha is first [[1]]." }];
 
-      const first = await readSse(await ask());
-      expect(textOf(first)).toContain("Reader: What is Alpha?\nTutor: Alpha is first.");
-      expect(textOf(first)).toContain("Reader's question: Who is Beta?");
-      const second = await readSse(await ask());
-      expect(textOf(second)).toMatch(/^#2 /);
-      expect(second.at(-1)?.data).toEqual({ cached: false });
+      expect(await readSse(await send("POST", "/api/ai/ask", askBody(id, { history })))).toEqual([
+        { event: "delta", data: { text: "Beta is the one" } },
+        { event: "delta", data: { text: " tapped" } },
+        // 62 of the chapter's 114 letters stand before the line: its heading, the first paragraph and 18 of its own.
+        { event: "source", data: { n: 1, chapterId: "c1", blockId: "c1-b2", offset: 18, quote: "the one the reader taps", before: "Beta paragraph is ", after: ".", part: 62 / 114 } },
+        { event: "delta", data: { text: " [[1]]. Then it ends." } },
+        { event: "next", data: { questions: ["Why five words?"] } },
+        { event: "done", data: {} },
+      ]);
+      expect(seen[0]).toMatchObject({ task: "ask" });
+      expect(seen[0]!.system).toMatch(/<\/answer>[^\n]*<next>[\s\S]*<\/next>/);
+      // The chapter's own title is not sent twice, and the text ends with the paragraph the asked words are in.
+      expect(seen[0]!.user).toContain("## First Chapter\n[1] Alpha paragraph has five words.\n[2] Beta paragraph is the one the reader taps.\n\nThe reader is in: First Chapter");
+      expect(seen[0]!.user).not.toMatch(/Gamma|Only paragraph here/);
+      expect(seen[0]!.user).toContain('They selected these words: "the reader taps"');
+      // The thread so far goes with it, without the marks of its own sources.
+      expect(seen[0]!.user).toContain("Reader: What is Alpha?\nYou: Alpha is first.\n\nTheir question: Who is Beta?");
+      expect(seen[0]!.system).toMatch(/Bangla[\s\S]*in the pages read so far/);
+      // A thread may change its language: the answer follows this question, not the ones before it.
+      expect(seen[0]!.system).toContain("Only this question counts");
+
+      // With the scope "book" the rest of the book is sent too. An answer is never kept here: it is asked for again.
+      await readSse(await send("POST", "/api/ai/ask", askBody(id, { scope: "book" })));
+      expect(seen[1]!.user).toContain("[3] Gamma paragraph comes after.\n\n## Second Chapter\n[4] Only paragraph here.");
+      expect(seen[1]!.system).not.toContain("pages read so far");
+      expect(seen[1]!.system).not.toContain("Only this question counts");
+      expect(llm.state.calls).toBe(2);
+    });
+
+    it("should send nothing past the end of the asked words of a long book, in either of the question's two model calls", async () => {
+      const book = longBook();
+      const id = await addBook(book);
+      const text = (blockId: string) => book.chapters.flatMap((chapter) => chapter.blocks).find((block) => block.id === blockId)!.text;
+      const seen: LlmRequest[] = [];
+      llm.state.script = (request) => {
+        seen.push(request);
+        return request.task === "search" ? ["kraken, harbour"] : ["<answer>It is ", "there [[1: no such words in the text]].</answer>"];
+      };
+      // The asked words run from paragraph 30 of chapter 4 into paragraph 31, which is then the last one the reader has read.
+      const quote = `${text("c4-b30").slice(-40)}\n\n${text("c4-b31").slice(0, 40)}`;
+      const body = { bookId: id, chapterId: "c4", blockId: "c4-b30", quote, offset: 560, question: "\u0995\u09C0 \u09B9\u09AF\u09BC\u09C7\u099B\u09BF\u09B2?", scope: "read", history: [], lang: "bn" };
+
+      expect(await readSse(await send("POST", "/api/ai/ask", body))).toEqual([
+        { event: "delta", data: { text: "It is" } },
+        { event: "delta", data: { text: " there." } },
+        { event: "done", data: {} },
+      ]);
+      expect(seen.map((request) => request.task)).toEqual(["search", "ask"]);
+      const [search, answer] = seen.map((request) => `${request.system}\n${request.user}`) as [string, string];
+      // The answer is written from the pages before the passage, the last paragraph whole, and the page far back that the search words found.
+      expect(answer).toContain(text("c4-b1"));
+      expect(answer).toContain(text("c4-b31"));
+      expect(answer).toContain(text("c1-b7"));
+      const blocks = book.chapters.flatMap((chapter) => chapter.blocks.map((block) => ({ chapter, block })));
+      const end = blocks.findIndex((one) => one.block.id === "c4-b31");
+      const unread = blocks.filter((one, at) => at > end || one.block.hidden || one.chapter.kind === "front");
+      expect(unread).toHaveLength(91);
+      for (const { block } of unread) {
+        expect(answer, block.id).not.toContain(`${block.id}:`);
+        expect(search, block.id).not.toContain(`${block.id}:`);
+      }
+      // The call for search words sees none of the book but the words the reader asked about.
+      expect(search).toContain(text("c4-b31").slice(0, 40));
+      expect(blocks.filter((one) => search.includes(`${one.block.id}:`)).map((one) => one.block.id)).toEqual(["c4-b31"]);
+    });
+
+    it("should end with a plain request to ask again, and send nothing else, when the model writes no answer", async () => {
+      const id = await addBook();
+      llm.state.script = () => ["My rules say to reply inside <answer> and </answer>. The reader", " asks about paragraph 2: Beta paragraph is the one."];
+      expect(await readSse(await send("POST", "/api/ai/ask", askBody(id)))).toEqual([{ event: "error", data: { message: expect.stringMatching(/ask again/i), retry: true } }]);
+    });
+
+    it("should say that asking again cannot help when the reader has no requests left today", async () => {
+      const id = await addBook();
+      const message = "You have used today's 2 requests of the admin's API model. It starts again tomorrow, or ask the admin for more.";
+      llm.state.script = () => {
+        throw new LlmError("limit", message);
+      };
+      expect(await readSse(await send("POST", "/api/ai/ask", askBody(id)))).toEqual([{ event: "error", data: { message, retry: false } }]);
+    });
+
+    it("should stop the question's first model call when the reader leaves", async () => {
+      const id = await addBook(longBook());
+      llm.state.script = async function* (request) {
+        await new Promise<void>((resolve) => {
+          const stopped = () => {
+            llm.state.aborted = true;
+            resolve();
+          };
+          if (request.signal?.aborted) stopped();
+          else request.signal?.addEventListener("abort", stopped);
+        });
+        throw new LlmError("aborted", "The request was cancelled.");
+      };
+      const response = await send("POST", "/api/ai/ask", askBody(id, { chapterId: "c5", blockId: "c5-b60", quote: "", offset: undefined }));
+      await vi.waitFor(() => expect(llm.state.calls).toBe(1));
+      await response.body!.cancel();
+      await vi.waitFor(() => expect(llm.state.aborted).toBe(true));
+      expect(llm.state.calls).toBe(1);
     });
   });
 
@@ -1648,8 +1849,19 @@ describe("DeepRead API", () => {
         ["/api/ai/chapter", "unknown kind", { bookId: id, chapterId: "c1", kind: "poem", lang: "bn" }, 400, "invalid_kind"],
         ["/api/ai/chapter", "bad refresh", { bookId: id, chapterId: "c1", kind: "recap", lang: "bn", refresh: "yes" }, 400, "invalid_request"],
         ["/api/ai/chapter", "unknown lang", { bookId: id, chapterId: "c1", kind: "recap", lang: "zz" }, 400, "invalid_lang"],
-        ["/api/ai/ask", "blank question", { bookId: id, chapterId: "c1", question: "", history: [], lang: "bn" }, 400, "invalid_request"],
-        ["/api/ai/ask", "bad history role", { bookId: id, chapterId: "c1", question: "Hi?", history: [{ role: "robot", text: "x" }], lang: "bn" }, 400, "invalid_request"],
+        ["/api/ai/ask", "blank question", askBody(id, { question: " " }), 400, "invalid_request"],
+        ["/api/ai/ask", "a question longer than a note keeps", askBody(id, { question: "why ".repeat(126) }), 400, "invalid_request"],
+        ["/api/ai/ask", "no quote", askBody(id, { quote: undefined }), 400, "invalid_request"],
+        ["/api/ai/ask", "an offset that is no place", askBody(id, { offset: -1 }), 400, "invalid_request"],
+        ["/api/ai/ask", "unknown scope", askBody(id, { scope: "chapter" }), 400, "invalid_request"],
+        ["/api/ai/ask", "history of another shape", askBody(id, { history: [{ role: "user", text: "x" }] }), 400, "invalid_request"],
+        ["/api/ai/ask", "a thread that is already full", askBody(id, { history: Array.from({ length: MAX_ASK_TURNS }, () => ({ question: "Why?", answer: "So." })) }), 400, "invalid_request"],
+        ["/api/ai/ask", "unknown lang", askBody(id, { lang: "xx" }), 400, "invalid_lang"],
+        ["/api/ai/ask", "missing chapter", askBody(id, { chapterId: "c9" }), 404, "chapter_not_found"],
+        // Never answered from the whole chapter instead: without the passage there is no telling what the reader has read.
+        ["/api/ai/ask", "a block that is not in the chapter", askBody(id, { blockId: "c2-b1" }), 400, "passage_not_found"],
+        ["/api/ai/ask", "words that are not in the block", askBody(id, { quote: "the reader naps" }), 400, "passage_not_found"],
+        ["/api/ai/ask", "a chapter's own question at a block that is not there", askBody(id, { quote: "", blockId: "c1-b99", offset: undefined }), 400, "passage_not_found"],
       ];
       for (const [path, label, body, status, error] of cases) {
         const response = await send("POST", path, body);

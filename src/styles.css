@@ -2151,6 +2151,10 @@ li:not(.toc-matter) + .toc-matter {
 .notebook-note__quote[data-color] { padding: 0.625rem 0.875rem; border-left: 0; border-radius: var(--radius); background: var(--hl-yellow); color: var(--ink); font-style: normal; }
 .notebook-note__words { font-size: 0.9375rem; line-height: 1.65; overflow-wrap: anywhere; }
 .notebook-note__reflection { display: grid; gap: 0.75rem; white-space: pre-wrap; }
+/* A saved ask: each question with its answer, as in its card (ask.css), a rule between two. Under an answer, the lines
+   of the book it stands on: each on its slip (.ask-slip, ask.css), one under the other in the order of their marks. */
+.notebook-note__asks { display: grid; gap: 1rem; }
+.notebook-note__lines { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; margin: 0.25rem 0 0; padding: 0; list-style: none; }
 .notebook-note__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding-top: 0.75rem; border-top: 1px solid var(--rule); }
 .notebook-note__actions .quiet-button, .notebook-note__actions .icon-button { min-height: 2.75rem; }
 .notebook-note__actions .icon-button { width: 2.75rem; margin-left: auto; }
@@ -2862,7 +2866,8 @@ h5[data-block] {
 
 /* An explanation reads like a teacher's note pinned beside the passage: what was asked, then the answer in parts. */
 .note {
-  --part-rule: color-mix(in srgb, var(--pen) 22%, transparent);
+  /* Plain first, for Safari 15: the softer line and the window's true height come under this rule, where they are known. */
+  --part-rule: var(--rule);
 
   position: relative;
   display: grid;
@@ -2874,9 +2879,21 @@ h5[data-block] {
   font-family: var(--font-ui);
   font-size: 0.9375rem;
   line-height: 1.6;
-  max-height: min(28rem, var(--panel-max, calc(100dvh - var(--topbar) - 4rem)));
+  max-height: min(28rem, var(--panel-max, calc(100vh - var(--topbar) - 4rem)));
   /* As the companion box: the note holds still and its body scrolls, so the fade stays at the bottom edge. */
   overflow: hidden;
+}
+
+@supports (color: color-mix(in srgb, red, blue)) {
+  .note {
+    --part-rule: color-mix(in srgb, var(--pen) 22%, transparent);
+  }
+}
+
+@supports (height: 100dvh) {
+  .note {
+    max-height: min(28rem, var(--panel-max, calc(100dvh - var(--topbar) - 4rem)));
+  }
 }
 
 .note-head {
@@ -3010,7 +3027,8 @@ h5[data-block] {
     transition: margin-left 0.25s ease-out;
   }
 
-  .reader:has(.note, .tip, .listen-bar, .toast) :is(.chapter, .flow-back, .flow-end, .reading-footer-line) {
+  /* A card in a chapter's Ask box is in the text, not the margin, so it asks for no room there. */
+  .reader:has(.note:not(.chapter-ask .note), .tip, .listen-bar, .toast) :is(.chapter, .flow-back, .flow-end, .reading-footer-line) {
     margin-left: min((100% - var(--text-width)) / 2, 100% - var(--text-width) - var(--gutter) - var(--margin-note));
   }
 

@@ -2,12 +2,12 @@
 // applying it with this same function, so what the reader sees is what is kept. Changes go one at a time, never as
 // a whole list, so notes added on another device in the meantime stay.
 import { isHighlightColor } from "./types.ts";
-import type { BookmarkNote, ExplainMode, HighlightNote, Note, QuestionNote, ReflectionNote } from "./types.ts";
+import type { AskNote, BookmarkNote, ExplainMode, HighlightNote, Note, QuestionNote, ReflectionNote } from "./types.ts";
 
 export type NoteChange =
   /**
    * Adds `note`, or puts a removed one back, before the note `before` (at the end when that is not there).
-   * It replaces a note with the same id. Questions/highlights also replace a matching mark; reflections stay distinct.
+   * It replaces a note with the same id. Questions/highlights also replace a matching mark; reflections and asks stay distinct.
    */
   | { kind: "put"; note: Note; before: string | null }
   | { kind: "remove"; id: string };
@@ -17,10 +17,11 @@ type NoteKey = Pick<Note, "blockId" | "quote" | "mode"> & { offset?: number };
 
 /**
  * Whether two questions ask the same thing or two highlights mark the same words. Legacy questions have no offset, so
- * their passage matches an anchored version; two anchored occurrences stay distinct. Reflections match only by id.
+ * their passage matches an anchored version; two anchored occurrences stay distinct. Reflections match only by id, and so
+ * do the reader's own questions: two about one passage are two threads.
  */
 export function sameQuestion(a: NoteKey, b: NoteKey): boolean {
-  return a.mode !== "reflection" && b.mode !== "reflection" && a.blockId === b.blockId && a.quote === b.quote && a.mode === b.mode &&
+  return a.mode !== "reflection" && a.mode !== "ask" && a.blockId === b.blockId && a.quote === b.quote && a.mode === b.mode &&
     (a.offset === b.offset || (a.mode !== "highlight" && (a.offset === undefined || b.offset === undefined)));
 }
 
@@ -46,9 +47,17 @@ export function isBookmark(note: Note): note is BookmarkNote {
   return note.mode === "bookmark" && Number.isInteger(note.offset);
 }
 
+/** The reader's own questions about a passage, with their answers. */
+export function isAsk(note: Note): note is AskNote {
+  return note.mode === "ask" && Array.isArray(note.turns) && note.turns.length > 0;
+}
+
 export function applyNoteChange(notes: Note[], change: NoteChange): Note[] {
   if (change.kind === "remove") return notes.filter((note) => note.id !== change.id);
-  const { note, before } = change;
+  const { note: sent, before } = change;
+  const kept = notes.find((old) => old.id === sent.id);
+  // A thread only grows: one sent from a device that has not seen the newest answers does not take them away.
+  const note = isAsk(sent) && kept && isAsk(kept) && kept.turns.length > sent.turns.length ? { ...sent, turns: kept.turns } : sent;
   // An answer kept as it finished (keepAnswerChange) is the least the reader chose: when it arrives after the same
   // question's saved answer (from another device, which had not seen it yet), the saved answer stays and nothing changes.
   if (isQuestion(note) && note.answer !== undefined && note.savedAnswer === undefined &&

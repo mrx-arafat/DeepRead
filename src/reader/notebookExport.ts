@@ -1,4 +1,6 @@
 import type { BookDetail, Note } from "../../shared/types.ts";
+import { plainAnswer } from "./ask/askText.ts";
+import { kept } from "./notebookEntries.ts";
 
 type ExportInput = {
   book: Pick<BookDetail, "title" | "author" | "chapters">;
@@ -37,7 +39,7 @@ export function exportNotebookMarkdown({ book, entries, selectedIds }: ExportInp
 
   for (const entry of entries) {
     if (!selectedIds.has(entry.id)) continue;
-    if (entry.mode !== "highlight" && entry.mode !== "reflection" && entry.mode !== "bookmark" && !entry.savedAnswer?.trim()) continue;
+    if (!kept(entry)) continue;
 
     if (entry.chapterId !== lastChapter) {
       lines.push(`## ${singleLine(chapters.get(entry.chapterId) ?? entry.chapterId)}`, "");
@@ -52,6 +54,17 @@ export function exportNotebookMarkdown({ book, entries, selectedIds }: ExportInp
       lines.push("### Bookmark", "", "Book quote:", quote(entry.quote), "", location, "");
     } else if (entry.mode === "reflection") {
       lines.push("### Reader reflection", "", "Book quote:", quote(entry.quote), "", "Reader's words:", body(entry.text), "", location, "");
+    } else if (entry.mode === "ask") {
+      // A question about the chapter as a whole has no passage to quote.
+      lines.push("### Saved question", "", ...(entry.quote ? ["Book quote:", quote(entry.quote), ""] : []));
+      for (const turn of entry.turns) {
+        lines.push("Reader's question:", body(turn.question), "", "AI answer:", body(plainAnswer(turn.answer)), "");
+        // The lines the answer stands on are the book's own words, each with where it is.
+        for (const source of turn.sources) {
+          lines.push(`Book quote (chapter: ${singleLine(source.chapterId)}; block: ${singleLine(source.blockId)}; offset: ${source.offset}):`, quote(source.quote), "");
+        }
+      }
+      lines.push(location, "");
     } else {
       lines.push("### Saved AI answer", "", "Book quote:", quote(entry.quote), "", "AI answer:", body(entry.savedAnswer!), "", location, "");
     }

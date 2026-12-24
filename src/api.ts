@@ -2,6 +2,7 @@ import type { BookPlaces, ShelfPlaces } from "../shared/search.ts";
 import type { BookReview, ReviewSettingsPatch, ReviewSettingsView, ReviewTest } from "../shared/pdf-review.ts";
 import type { NoteChange } from "../shared/notes.ts";
 import type { CollectionsSource, SourceEntry, SourcePage, SourceShelf } from "../shared/collections.ts";
+import { MAX_ASK_NEXT } from "../shared/types.ts";
 import type {
   AdminProfile,
   AdminShare,
@@ -9,6 +10,9 @@ import type {
   AiRequest,
   AiStatus,
   ApiError,
+  AskRequest,
+  AskSource,
+  AskTurn,
   BookDetail,
   BookShare,
   BookSummary,
@@ -621,22 +625,16 @@ export const api = {
 const CUT_OFF = "The answer stopped before it was finished.";
 
 /**
- * POST to a streaming AI route and report the text as it grows.
- * Resolves with the full text once the server says it is done; rejects if the server reports an error
- * mid-stream, or if the stream ends or breaks without that word, so a half answer never passes for a whole one.
+ * POST to a streaming AI route and hand over its events as they come, each with its data as it was sent.
+ * Resolves once the server says it is done; rejects if the server reports an error mid-stream, or if the stream ends
+ * or breaks without that word, so a half answer never passes for a whole one.
  */
-export async function streamText(
-  path: string,
-  body: unknown,
-  onText: (textSoFar: string) => void,
-  signal?: AbortSignal,
-): Promise<string> {
+async function streamEvents(path: string, body: unknown, onEvent: (event: string, data: string) => void, signal?: AbortSignal): Promise<void> {
   const res = await accept(path, { ...json("POST", body), signal });
   if (!res.body) throw new ApiFailure("no_stream", "The server sent an empty answer.", 502);
 
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
-  let text = "";
   for (;;) {
     const { value, done } = await reader.read().catch((error: unknown) => {
       // A lost connection (the server stopped, the network dropped) reads as the browser's bare "network error".
@@ -655,14 +653,58 @@ export async function streamText(
         if (line.startsWith("event:")) event = line.slice(6).trim();
         else if (line.startsWith("data:")) data += line.slice(5).replace(/^ /, "");
       }
-      if (event === "delta") {
-        text += (JSON.parse(data) as { text: string }).text;
-        onText(text);
-      } else if (event === "error") {
-        throw new ApiFailure("ai_failed", (JSON.parse(data) as { message: string }).message, 502);
-      } else if (event === "done") {
-        return text;
+      if (event === "error") {
+        const { message, retry } = JSON.parse(data) as { message: string; retry?: boolean };
+        // `retry: false`: a second try cannot help (the day's limit is used up, there is no helper). It fails as a
+        // refusal made before the stream does, with a 4xx; anything else is a passing failure.
+        throw retry === false ? new ApiFailure("ai_refused", message, 409) : new ApiFailure("ai_failed", message, 502);
       }
+      if (event === "done") return;
+      onEvent(event, data);
     }
   }
+}
+
+/** POST to a streaming AI route and report the text as it grows. Resolves with the full text; rejects as `streamEvents` does. */
+export async function streamText(
+  path: string,
+  body: unknown,
+  onText: (textSoFar: string) => void,
+  signal?: AbortSignal,
+): Promise<string> {
+  let text = "";
+  await streamEvents(path, body, (event, data) => {
+    if (event !== "delta") return;
+    text += (JSON.parse(data) as { text: string }).text;
+    onText(text);
+  }, signal);
+  return text;
+}
+
+/** What has come of an answer about the book: its text, with "[[1]]" where source 1 stands, and its sources in that order. */
+export type AskAnswered = Pick<AskTurn, "answer" | "sources">;
+
+/**
+ * Asks the book a question and reports the answer as it grows. A source always comes before the mark that names it.
+ * Resolves with the whole answer and the questions it leads on to (`next`, none when the server sends none); rejects as
+ * `streamEvents` does.
+ */
+export async function streamAsk(body: AskRequest, onAnswer: (soFar: AskAnswered) => void, signal?: AbortSignal): Promise<AskAnswered & { next: string[] }> {
+  let answer = "";
+  const sources: AskSource[] = [];
+  let next: string[] = [];
+  await streamEvents("/api/ai/ask", body, (event, data) => {
+    if (event === "source") {
+      const { n, chapterId, blockId, offset, quote, before, after, part } = JSON.parse(data) as AskSource & { n: number };
+      // Source 1 is the first of the list: one that would leave a gap before it has no place, and no mark will show.
+      if (Number.isInteger(n) && n >= 1 && n <= sources.length + 1) sources[n - 1] = { chapterId, blockId, offset, quote, before, after, part };
+    } else if (event === "delta") {
+      answer += (JSON.parse(data) as { text: string }).text;
+      onAnswer({ answer, sources: [...sources] });
+    } else if (event === "next") {
+      const { questions } = JSON.parse(data) as { questions?: unknown };
+      if (Array.isArray(questions)) next = questions.filter((question): question is string => typeof question === "string" && question.trim() !== "").slice(0, MAX_ASK_NEXT);
+    }
+  }, signal);
+  return { answer, sources, next };
 }

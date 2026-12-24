@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   chapterStarts,
   linesIn,
@@ -10,6 +10,7 @@ import {
   snapShift,
   type Box,
 } from "./paging.ts";
+import { updatePanels } from "./panelMax.ts";
 import { scrollBehavior } from "../motion.ts";
 import { overlayOpen } from "../overlayOpen.ts";
 
@@ -99,6 +100,8 @@ export function usePages(on: boolean, ready: boolean, paused: boolean): Pages {
   // Each forward turn, from where to where, so turning back shows those very pages again. Only while the window is
   // still where that turn left it: a reflow, a chapter loading above or a jump moves it, and the turns no longer hold.
   const turned = useRef<{ from: number; to: number }[]>([]);
+  // The strip has moved, and the cards beside the text end above it.
+  useLayoutEffect(updatePanels, [end]);
   const pausedNow = useRef(paused);
   pausedNow.current = paused;
 
@@ -128,7 +131,12 @@ export function usePages(on: boolean, ready: boolean, paused: boolean): Pages {
       return;
     }
     const kept = until.current;
-    if (kept && Math.abs(kept.scroll - window.scrollY) < 1) at = Math.min(at, kept.end - window.scrollY);
+    if (kept && Math.abs(kept.scroll - window.scrollY) < 1) {
+      const was = kept.end - window.scrollY;
+      // A card opened on this page has moved the text since: the old end would cut a line, so it no longer holds.
+      if (snapShift(lines, was) === 0) at = Math.min(at, was);
+      else until.current = null;
+    }
     shownAt.current = { scroll: window.scrollY, end: at };
     setEnd(at);
     setShownEnd(at);

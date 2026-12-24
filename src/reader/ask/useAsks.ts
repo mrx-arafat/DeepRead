@@ -1,0 +1,168 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { bookMap, partOfChapter, placeInBook, type BookMap } from "../../../shared/bookPlace.ts";
+import { isAsk } from "../../../shared/notes.ts";
+import type { NoteChange } from "../../../shared/notes.ts";
+import type { AskNote, AskSource, AskTurn, Block, BookDetail, LangCode, Note } from "../../../shared/types.ts";
+import { chapterName } from "../book.ts";
+import { markFreshNote } from "../freshNote.ts";
+import { blockElement, pin } from "../mountRegistry.ts";
+import { quoteSpans } from "../textRanges.ts";
+import type { AskCardProps } from "./AskCard.tsx";
+
+/** Where a question is asked: a passage, or, with an empty quote, the end of a chapter. */
+export type AskPassage = Pick<AskNote, "chapterId" | "blockId" | "quote" | "offset">;
+
+/** What an ask's card can do, and how a new one is opened. One object for every chapter on the page, so it stays the same. */
+export type AskActions = Pick<AskCardProps, "onTurns" | "onSave" | "onRemove" | "onOpenSource" | "onBusy"> & {
+  /** Opens a card to ask about a passage, or goes to the one already open there. */
+  onAsk: (passage: AskPassage) => void;
+  /** A chapter's name, for the line of a source. */
+  titleOf: (chapterId: string) => string | undefined;
+  /** Where each chapter stands in the book, for the page edge every card draws. */
+  pages: BookMap;
+};
+
+/**
+ * Where the text an answer may use ends, as a place in the book from 0 to 1: the ribbon on a card's page edge. It is the
+ * end of the block the asked words end in, which the server lets an answer use whole, and the chapter's end for a
+ * question about the chapter itself. `all` are the chapter's own blocks, every one, as the server counts a source's
+ * place over them; `shown` are those the reader sees, in which the words are found the way their mark is
+ * (markRanges.ts). Words that are not found end with the block they were asked in.
+ */
+export function askHere(pages: BookMap, all: readonly Block[], shown: Block[], ask: Pick<AskNote, "chapterId" | "blockId" | "quote" | "offset">): number {
+  const last = ask.quote ? (quoteSpans(shown, ask.blockId, ask.quote, ask.offset).at(-1)?.blockId ?? ask.blockId) : null;
+  // Past a block's end is its end (partOfChapter).
+  const part = last === null ? 1 : partOfChapter(all, last, Infinity);
+  return placeInBook(pages, ask.chapterId, part) ?? 0;
+}
+
+/**
+ * Every ask to show: the kept ones in the order of the notes, then the drafts not kept yet. One list, and a kept note
+ * wins over the draft it came from, so the card of a draft stays the same card when its first answer is kept.
+ */
+export function shownAsks(notes: readonly Note[], drafts: readonly AskNote[]): AskNote[] {
+  const kept = notes.filter(isAsk);
+  return drafts.length === 0 ? kept : [...kept, ...drafts.filter((draft) => !kept.some((note) => note.id === draft.id))];
+}
+
+/**
+ * The change that keeps a thread's answers. The first one adds the draft as a note; a later one puts the note again in
+ * its own place. Null for a thread that was removed while its answer came: a late answer must not bring it back.
+ */
+export function askTurnsChange(notes: readonly Note[], draft: AskNote | undefined, id: string, turns: AskTurn[]): NoteChange | null {
+  if (turns.length === 0) return null;
+  const at = notes.findIndex((note) => note.id === id);
+  const current = notes[at];
+  if (current) return current.mode === "ask" ? { kind: "put", note: { ...current, turns }, before: notes[at + 1]?.id ?? null } : null;
+  return draft ? { kind: "put", note: { ...draft, turns }, before: null } : null;
+}
+
+/** The change that puts a kept ask in the notebook, or takes it out, without moving it. Null for a draft. */
+export function askSavedChange(notes: readonly Note[], id: string, saved: boolean): NoteChange | null {
+  const at = notes.findIndex((note) => note.id === id);
+  const current = notes[at];
+  if (!current || current.mode !== "ask") return null;
+  const note: AskNote = { ...current };
+  if (saved) note.saved = true;
+  else delete note.saved;
+  return { kind: "put", note, before: notes[at + 1]?.id ?? null };
+}
+
+/** Gives the keyboard to the question box of a card that is already open, and so brings it into view. */
+function focusCard(id: string): void {
+  document.querySelector<HTMLElement>(`[data-note="${id}"] textarea`)?.focus();
+}
+
+type Held = { bookId: string; drafts: AskNote[]; busy: string[] };
+
+type Options = {
+  bookId: string;
+  /** New questions are asked in this language. */
+  lang: LangCode;
+  /** The reader's notes for the book. */
+  notes: readonly Note[];
+  /** Makes a change from the notes as they are now (useNotes). */
+  changeWith: (make: (notes: Note[]) => NoteChange | null) => void;
+  /** For the chapters' names; null until the book's details are in. */
+  book: Pick<BookDetail, "title" | "chapters"> | null;
+  /** Removes a kept ask the way every card goes, so the reader can undo it. */
+  onRemoveKept: (id: string, byKeyboard: boolean) => void;
+  onOpenSource: (source: AskSource) => void;
+};
+
+/**
+ * The reader's own questions about the book: the kept ones, and the drafts, which live only in this page's memory until
+ * their first answer has finished. A draft's id is the note's id, so its card is the same card before and after.
+ */
+export function useAsks({ bookId, lang, notes, changeWith, book, onRemoveKept, onOpenSource }: Options): { asks: AskNote[]; actions: AskActions } {
+  // Read by the cards' actions, which must not change as drafts come and go. Written only when the reader does something.
+  const [shown, setShown] = useState<Held>({ bookId, drafts: [], busy: [] });
+  const held = useRef(shown);
+  const update = useCallback(
+    (change: (held: Held) => Held) => {
+      // Another book's drafts are not this book's: its chapters may carry the same ids.
+      held.current = change(held.current.bookId === bookId ? held.current : { bookId, drafts: [], busy: [] });
+      setShown(held.current);
+    },
+    [bookId],
+  );
+  const { drafts, busy } = shown.bookId === bookId ? shown : NOTHING;
+  const asks = useMemo(() => shownAsks(notes, drafts), [notes, drafts]);
+
+  // A draft leaves the memory once its note is among the notes, not before: a render with neither would remount its card.
+  useEffect(() => {
+    if (drafts.some((draft) => notes.some((note) => note.id === draft.id))) update((now) => ({ ...now, drafts: now.drafts.filter((draft) => !notes.some((note) => note.id === draft.id)) }));
+  }, [notes, drafts, update]);
+
+  // A draft's card holds what the reader has typed, and a card whose answer is coming holds the answer so far: their
+  // text stays on the page, and the flow does not trim their chapters.
+  useEffect(() => {
+    pin("asks", asks.filter((ask) => ask.turns.length === 0 || busy.includes(ask.id)).map((ask) => ({ chapterId: ask.chapterId, blockId: ask.blockId })));
+  }, [asks, busy]);
+  useEffect(() => () => pin("asks", []), []);
+
+  const openSource = useRef(onOpenSource);
+  useEffect(() => {
+    openSource.current = onOpenSource;
+  });
+
+  const actions = useMemo<AskActions>(
+    () => ({
+      onAsk: (passage) => {
+        const open = held.current.bookId === bookId && held.current.drafts.find((draft) => draft.chapterId === passage.chapterId && draft.blockId === passage.blockId && draft.quote === passage.quote && draft.offset === passage.offset);
+        if (open) return focusCard(open.id);
+        const id = crypto.randomUUID();
+        // Its card takes the keyboard and brings itself into view when it appears: the reader pressed Ask to write.
+        markFreshNote(id);
+        update((now) => ({ ...now, drafts: [...now.drafts, { ...passage, id, lang, mode: "ask", turns: [] }] }));
+      },
+      onTurns: (note, turns) => {
+        const draft = held.current.drafts.find((item) => item.id === note.id);
+        changeWith((now) => askTurnsChange(now, draft, note.id, turns));
+      },
+      onSave: (note, saved) => changeWith((now) => askSavedChange(now, note.id, saved)),
+      onRemove: (note) => {
+        const byKeyboard = document.activeElement?.matches(":focus-visible") ?? false;
+        const draft = held.current.drafts.some((item) => item.id === note.id);
+        // A draft has nothing to put back, so no Undo takes the keyboard: it goes to where the card was opened from.
+        if (draft && byKeyboard) {
+          (note.quote ? blockElement(note.blockId) : document.querySelector<HTMLElement>(`[data-chapter-ask="${CSS.escape(note.chapterId)}"] button`))?.focus({ preventScroll: true });
+        }
+        if (draft || held.current.busy.includes(note.id)) update((now) => ({ ...now, drafts: now.drafts.filter((item) => item.id !== note.id), busy: now.busy.filter((id) => id !== note.id) }));
+        // Nothing happens for an id that is not among the notes, which is a draft with no answer yet.
+        onRemoveKept(note.id, byKeyboard);
+      },
+      onOpenSource: (source) => openSource.current(source),
+      onBusy: (id, isBusy) => {
+        if (held.current.busy.includes(id) !== isBusy) update((now) => ({ ...now, busy: isBusy ? [...now.busy, id] : now.busy.filter((item) => item !== id) }));
+      },
+      titleOf: (chapterId) => (book ? chapterName(book, chapterId) : undefined),
+      pages: bookMap(book?.chapters ?? []),
+    }),
+    [bookId, lang, update, changeWith, onRemoveKept, book],
+  );
+
+  return { asks, actions };
+}
+
+const NOTHING: Pick<Held, "drafts" | "busy"> = { drafts: [], busy: [] };

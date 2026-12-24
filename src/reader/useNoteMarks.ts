@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { HIGHLIGHT_COLORS } from "../../shared/types.ts";
-import type { Chapter, HighlightNote, Note, QuestionNote } from "../../shared/types.ts";
+import type { AskNote, Chapter, HighlightNote, Note, QuestionNote } from "../../shared/types.ts";
 import { createRangeCache, paintMark, rangesOfNote } from "./markRanges.ts";
 import { subscribeMounts } from "./mountRegistry.ts";
 import { highlightMark } from "./textRanges.ts";
+
+const NO_ASKS: AskNote[] = [];
 
 /** The note a pointer or focus event is about: the card it happened in, if any. */
 function noteOf(target: EventTarget | null): string | null {
@@ -18,7 +20,7 @@ function noteOf(target: EventTarget | null): string | null {
  * Chunks of text come and go as the reader scrolls, and the marks on them are painted again as they do. That is done
  * straight from the mount signal, not through React state: a chunk coming or going must not render the reader page.
  */
-export function useNoteMarks(notes: QuestionNote[], highlights: HighlightNote[], chapters: Chapter[]): void {
+export function useNoteMarks(notes: QuestionNote[], highlights: HighlightNote[], chapters: Chapter[], asks: AskNote[] = NO_ASKS): void {
   const [noteRanges] = useState(createRangeCache);
   const [highlightRanges] = useState(createRangeCache);
   const [hovered, setHovered] = useState<string | null>(null);
@@ -43,8 +45,11 @@ export function useNoteMarks(notes: QuestionNote[], highlights: HighlightNote[],
 
   useEffect(() => {
     const active = hovered ?? focused;
+    // The reader's own questions about a passage are marked as the other cards' passages are, from the moment their
+    // card opens. One about a chapter as a whole has no passage.
+    const marked = [...notes, ...asks.filter((ask) => ask.quote !== "")];
     const paint = () => {
-      const marks = notes.map((note) => ({ id: note.id, ranges: rangesOfNote(note, chapters, noteRanges) }));
+      const marks = marked.map((note) => ({ id: note.id, ranges: rangesOfNote(note, chapters, noteRanges) }));
       noteRanges.sweep();
       paintMark("dr-note", marks.flatMap((mark) => mark.ranges));
       paintMark("dr-note-active", marks.find((mark) => mark.id === active)?.ranges ?? null);
@@ -56,7 +61,7 @@ export function useNoteMarks(notes: QuestionNote[], highlights: HighlightNote[],
       paintMark("dr-note", null);
       paintMark("dr-note-active", null);
     };
-  }, [notes, chapters, hovered, focused, noteRanges]);
+  }, [notes, asks, chapters, hovered, focused, noteRanges]);
 
   // Apart from the note marks, so pointing at a card does not paint every highlight again. Painted again whenever a
   // chapter or chunk comes onto the page or goes, so a highlight in it shows.

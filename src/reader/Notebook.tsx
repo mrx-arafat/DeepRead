@@ -5,6 +5,7 @@ import { chapterName } from "./book.ts";
 import { exportNotebookMarkdown } from "./notebookExport.ts";
 import { entryKind, entryNoun, entryPreview, entryText, groupByChapter, keptEntries, type EntryKind } from "./notebookEntries.ts";
 import { EntryTag, NotebookNote } from "./NotebookNote.tsx";
+import { PASSAGE_GONE, type Passage } from "./notebookSource.ts";
 import { NoteSyncStatus } from "./NoteSyncStatus.tsx";
 import type { NoteSyncState } from "./noteSync.ts";
 
@@ -20,7 +21,8 @@ type Props = {
     saveReflection: (draft: NotebookDraft, text: string, id?: string) => void;
     remove: (id: string) => void;
     restore: () => void;
-    openSource: (note: Note) => Promise<boolean>;
+    /** Takes the reader to an entry's passage, or to a line of the book under a saved answer. False when it is gone. */
+    openSource: (passage: Passage) => Promise<boolean>;
     retry: () => void;
     discard: () => void;
   };
@@ -201,11 +203,11 @@ export function Notebook({ book, entries, initialDraft, removed, syncState, acti
     cancelDraft();
   }
 
-  async function openSource(note: Note) {
+  async function openSource(passage: Passage) {
     setSourceError(null);
     try {
-      if (await actions.openSource(note)) dialog.current?.close();
-      else setSourceError("This passage is no longer available in the book.");
+      if (await actions.openSource(passage)) dialog.current?.close();
+      else setSourceError(PASSAGE_GONE);
     } catch {
       setSourceError("Could not open this passage. Try again.");
     }
@@ -263,7 +265,8 @@ export function Notebook({ book, entries, initialDraft, removed, syncState, acti
                         {choosing && <label className="notebook__select"><input type="checkbox" checked={selectedIds.has(note.id)} onChange={() => toggle(note.id)} aria-label={`Select ${entryNoun(note)} from ${group.title}`} /></label>}
                         <button type="button" className="notebook__row" aria-current={note.id === openId ? "true" : undefined} onClick={() => openEntry(note.id)}>
                           <EntryTag note={note} />
-                          <span className="notebook__quote">{note.quote}</span>
+                          {/* A question about a chapter as a whole has no passage. */}
+                          {note.quote && <span className="notebook__quote">{note.quote}</span>}
                           {preview && <span className="notebook__preview">{preview}</span>}
                         </button>
                       </li>
@@ -280,6 +283,8 @@ export function Notebook({ book, entries, initialDraft, removed, syncState, acti
               chapterTitle={chapters.get(open.chapterId) ?? open.chapterId}
               onBack={backToList}
               onOpenSource={() => void openSource(open)}
+              onOpenLine={(source) => void openSource(source)}
+              titleOf={(id) => chapters.get(id)}
               onEdit={startEdit}
               onRemove={() => remove(open)}
               error={sourceError && <p className="inline-error notebook__error" role="alert">{sourceError}</p>}

@@ -38,10 +38,11 @@ The explanation appears beside the paragraph you are reading, and you keep going
 | --- | --- |
 | Know a word | A card in your language with a simple English meaning and an example, chosen for the sentence you are in ([Tap a word](#4-tap-a-word)) |
 | Understand a passage | The passage in simple words, in context, with its deeper meaning and hard words, pinned beside the paragraph like a teacher's note ([Explain a passage](#5-explain-a-passage)) |
-| Listen instead of read | The book read aloud with the sentence and word marked, in your browser's voice or an optional natural voice that works offline ([Listen](#7-listen), [A more natural voice](#8-a-more-natural-voice)) |
+| Ask what you really want to know | An answer to your own question, in your language, with the lines of the book it comes from one tap away, and nothing from the pages you have not read ([Ask the book](#6-ask-the-book)) |
+| Listen instead of read | The book read aloud with the sentence and word marked, in your browser's voice or an optional natural voice that works offline ([Listen](#8-listen), [A more natural voice](#9-a-more-natural-voice)) |
 | Never lose your place | Every book opens on the line you stopped at, on any device, and the shelf shows how far you are ([Your library](#2-your-library)) |
 | Read with other people | A profile for each reader, and books you can share with them, read only, each with their own place and notes ([Read together](#read-together-profiles-and-sharing)) |
-| Read the way you like | Light, sepia or dark, two fonts, text size, margins, and scrolling or pages ([Make it yours](#10-make-it-yours)) |
+| Read the way you like | Light, sepia or dark, two fonts, text size, margins, and scrolling or pages ([Make it yours](#11-make-it-yours)) |
 | Keep it your own | Your books on your computer or in your own Cloudflare R2 bucket, and AI help from your own Claude Code or Codex, or an API key ([AI helpers](#ai-helpers), [Cloudflare R2](#keep-your-books-in-cloudflare-r2)) |
 
 It suits one person on one computer.
@@ -254,7 +255,7 @@ Contents, notes and index pages do not count.
 Jumping ahead from the chapter list moves your place, and the percentage with it: it says where you are in the book, not how much you have read.
 
 **More actions.**
-The **...** button on a cover lets you pin the book to the top, edit its title and author or choose a different cover picture, share it with other profiles (see [Share a book](#11-share-a-book)), or remove it.
+The **...** button on a cover lets you pin the book to the top, edit its title and author or choose a different cover picture, share it with other profiles (see [Share a book](#12-share-a-book)), or remove it.
 **Pin to top** moves a book into a **Pinned** row above **Your books**, the one you pinned last first, and **Unpin** puts it back.
 Pins are yours alone, even on a book someone shared with you, and they follow you to any device that opens this DeepRead.
 A book someone shared with you shows their picture in a small circle at the top corner of its cover (point at it to see their name), and only lets you take it off your shelf.
@@ -304,6 +305,7 @@ Select a sentence or a paragraph, then choose what you want:
 | Button | You get |
 | --- | --- |
 | **Explain** | The passage in simple words, in context (who is speaking, what just happened), its deeper meaning, and its hard words |
+| **Ask** | A box for your own question about the passage ([Ask the book](#6-ask-the-book)) |
 | **Example** | The idea retold as an everyday situation |
 | **In Bangla** (named after your language) | A translation that reads like a published edition of the book (the meaning in context, natural everyday Bangla, and the right আপনি, তুমি or তুই for who is speaking to whom), then a short explanation |
 | **Listen** | Reading aloud from that passage |
@@ -346,7 +348,7 @@ Highlights are kept with the book like your notes, so they show on your other de
 They never become cards in the margin and never ask the AI anything.
 The word card has the same Highlight row as the selection bar, so a single word or a short term can be highlighted too.
 
-Open **Notebook** in the reader toolbar to find your highlights, saved explanations, and reflections together.
+Open **Notebook** in the reader toolbar to find your highlights, saved explanations, saved questions, and reflections together.
 They are listed by chapter, in the order they come in the book, each as one short row: what it is, the passage, and the first line of what you kept.
 Show only **Highlights**, **Answers** or **Reflections**, search, or pick a chapter to narrow the list.
 Choose a row to read that entry in full: a saved answer is laid out as it was in the margin, beside the list on a wide screen and in its place on a phone.
@@ -360,17 +362,46 @@ Older question notes remain readable; opening one does not silently regenerate o
 **Bookmarks and links.** Select a passage and choose **Bookmark** to keep your place there as well. Bookmarks are listed under their chapters in the chapter list and in the Notebook; opening one is a visit, so your saved place stays until you press **Read from here**, and both lists let you remove one and undo.
 **Copy link** gives the paragraph's address (`/book/<id>/<chapter>#<block>`), and **Share** opens your device's share sheet, or copies the link where there is none. The link opens that paragraph, marked for a moment, for anyone who can already read the book on this DeepRead; anyone else is told it is not available. It does not share the book.
 
-### 6. Before and after a chapter
+### 6. Ask the book
+
+Select a passage and choose **Ask**, or open **Ask about this chapter** at the end of a chapter.
+Tap one of the ready questions, or write your own.
+Ask in English, in Bangla, or in any language: the answer comes in the language you asked in.
+
+**It shows where it got it.**
+Under the answer lies the book itself, closed and seen from its side.
+Small numbers in the answer stand for lines of the book, and each has a paper tab at the place in the book where its line is.
+Tap a number or a tab to read the line with the words around it, then **Read it there** to see it on its page, marked.
+**Back to my page** returns you to where you were.
+The app looks every line up in the book, word for word, before it shows it.
+A line the AI helper made up is not there, so it is dropped.
+
+**It does not tell you what comes later.**
+The red ribbon on the closed book is your place, and the pages after it are shut: the helper is given the book's text up to the passage you asked about, or up to the end of the chapter, and nothing after it.
+Press **Open the rest** to ask about all of it, for example when you read a book for the second time.
+Every new card starts with those pages shut again.
+
+**It says when the book does not say.**
+If those pages do not answer your question, you are told so in one sentence, not given a guess.
+What a word means or a fact about the time may still come from general knowledge, and then it stands in a frame of its own named **Outside the book**.
+
+Ask again in the same card to go on, in your own words or with one of the next questions offered under the answer: the helper remembers the questions before it, up to 8 in one card.
+**Stop** ends an answer that is coming, and a question that failed stays in the box so you can send it again.
+A finished answer stays with the book like your notes: on your other devices, readable without a connection, and yours alone on a shared book.
+**Save to notebook** also puts the questions and answers in your Notebook and in what you export from it.
+
+### 7. Before and after a chapter
 
 Each chapter starts with a **Before you read** box: **Get a preview** gives a short preview with the words to watch.
 It ends with a **What you just read** box: **Get a summary** gives the key ideas in simple words.
-Under it, a short note in softer ink says one thing from the chapter you can now explain or notice, and the question the next chapter takes up.
+**Ask about this chapter** opens a box for your own questions about it ([Ask the book](#6-ask-the-book)).
+Under them, a short note in softer ink says one thing from the chapter you can now explain or notice, and the question the next chapter takes up.
 It never praises you, scores you or counts a streak: it only points at something true in the book.
 Your AI helper writes it as you near the end of the chapter, so it is there when you arrive, and the server keeps it for next time.
 Without an AI helper, or if one is not available, it says what the book and your own marks show instead: the passage you highlighted, that this was the longest chapter, that half the book is behind you, or that the next chapter is a short one.
 Turn it off under **Aa → Reader preferences** with **End-of-chapter notes**.
 
-### 7. Listen
+### 8. Listen
 
 Press **Listen** in the top bar, or at the foot of the screen on a phone.
 DeepRead reads from the line you are looking at, chapter titles included, and marks the sentence in green and the word being spoken in a stronger green.
@@ -382,7 +413,7 @@ If you scroll away, the page stays where you put it, and the player offers a way
 Listening uses the voices built into your browser and computer, so it works without an AI helper.
 DeepRead pauses where a person would: a little after each sentence, longer between paragraphs, and longest after a chapter title.
 
-### 8. A more natural voice
+### 9. A more natural voice
 
 By default DeepRead reads with the voice built into your browser and computer.
 For a more human one, open **Aa → Reader preferences → Voice settings** and choose **Natural** under **Read-aloud voice**.
@@ -399,7 +430,7 @@ Choosing **This device** again lets go of the natural voice and its memory.
 The code for it (kokoro-js, pinned to one version) comes from jsDelivr and the voice model from Hugging Face, and only that download uses the network.
 The book text is never sent anywhere to be read aloud, except to your own DeepRead server's voice box when it has one.
 
-### 9. Jump to a chapter
+### 10. Jump to a chapter
 
 The list button at the top left (**Chapters**, at the foot of the screen on a phone) shows every chapter with its reading time.
 A chapter whose title is only a number sits under the heading it belongs to, and is named with it: "I. A Scandal in Bohemia · II."
@@ -408,11 +439,11 @@ After a jump, the browser's Back button returns you to the paragraph you were re
 
 <table><tr><td><img src="docs/images/chapters.webp" alt="The chapter list" width="900"></td></tr></table>
 
-### 10. Make it yours
+### 11. Make it yours
 
 Open **Aa** at the top right (**Display**, at the foot of the screen on a phone) to set the page the way an e-reader does: a light, sepia or dark theme, the book's font (Literata or Atkinson), text size, line spacing, margins and justified text.
 **Reader preferences** at the bottom opens a separate panel for your language (used for word meanings, explanations and translations), end-of-chapter notes and your AI helper.
-Its **Voice settings** button opens the read-aloud voice choices (see [A more natural voice](#8-a-more-natural-voice)).
+Its **Voice settings** button opens the read-aloud voice choices (see [A more natural voice](#9-a-more-natural-voice)).
 Opening one panel closes the previous one. Escape closes it, returning focus to **Aa** after settings navigation, or to the player's **Voice settings** button when opened there.
 
 **Light reading for slower phones** is also in **Reader preferences**, with three choices: **Auto**, **On** and **Off**.
@@ -464,7 +495,7 @@ Here it is in the dark theme:
 
 <table><tr><td><img src="docs/images/phone-dark.webp" alt="DeepRead on a phone in the dark theme, with a word card at the foot of the screen, clear of the word" width="320"></td></tr></table>
 
-### 11. Share a book
+### 12. Share a book
 
 With profiles on (see [Read together](#read-together-profiles-and-sharing)), you can lend a book to the people you read with.
 Open the **...** menu under its cover, choose **Share**, and turn on the switch beside each person.
@@ -485,7 +516,7 @@ The **Sharing** page, in the profile menu, lists the books you share and with wh
 
 The rules behind sharing are under [Sharing a book](#sharing-a-book).
 
-### 12. By keyboard
+### 13. By keyboard
 
 | Key | Does |
 | --- | --- |
@@ -817,7 +848,7 @@ Two things to know before you turn it on:
 By default DeepRead has one library and no sign-in.
 That suits one person on one computer, and it stays that way until you turn profiles on.
 If several people read on the same DeepRead, such as a family, a class or a book club, you can give each of them a profile, like "Who's watching?" on a streaming service.
-Everyone picks their own picture, types their own code, and reads in their own library, and anyone can [share a book](#11-share-a-book) with the others.
+Everyone picks their own picture, types their own code, and reads in their own library, and anyone can [share a book](#12-share-a-book) with the others.
 
 ### Turn profiles on
 
@@ -880,7 +911,7 @@ A profile can carry a small badge beside its name, such as **Editor** or **Kid**
 
 ### Sharing a book
 
-How to share a book is in [Share a book](#11-share-a-book).
+How to share a book is in [Share a book](#12-share-a-book).
 These are the rules behind it:
 
 - Only a book's owner can change it, rename it or share it.
@@ -1148,6 +1179,16 @@ The note at the end of a chapter is `POST /api/ai/chapter` with `kind: "closing"
 The prompt gets the chapter, the next chapter's title and opening words, and one of five sentence frames chosen by the chapter's place in the book, so two chapters in a row never open the same way.
 `checkClosing` in [`server/prompts.ts`](server/prompts.ts) refuses a reply with praise words, an exclamation mark, emoji, markdown, no "you", more than two sentences or more than 55 words; a refused reply is asked for once more, then the server answers 502 `closing_invalid` and the page shows its own note from [`src/reader/closingPresets.ts`](src/reader/closingPresets.ts).
 
+A reader's own question is `POST /api/ai/ask`, answered by [`server/ask.ts`](server/ask.ts), and nothing in it is trusted because the model said so.
+The server cuts the book at the end of the asked passage before anything is sent, so while the rest of the book is shut the model never sees what comes after it.
+Text of up to 120,000 characters is sent whole.
+Of a longer text it sends the 30,000 characters nearest the passage and up to 60,000 found by a word search of the rest; the model names the words to search for in a short call of its own first, because a question in Bangla shares no words with an English book.
+Both calls count as one request towards a reader's daily limit.
+The model is told to follow each statement with the words it stands on, copied from a numbered paragraph.
+The server looks for those words in that paragraph, then in the others it sent, as the reply streams, sends the reader the exact place with the words around it (`source` {n, chapterId, blockId, offset, quote, before, after, part}) and then the mark that uses it, and drops a quote it cannot find.
+Only what stands between the reply's `<answer>` tags is passed on, so a model that thinks aloud does not do it in front of the reader.
+The thread is kept as a note with `mode: "ask"` ([`shared/types.ts`](shared/types.ts)), so it is saved, synced, removed and undone as every other note is; it is made when the first answer is finished, and an answer that was cut off is never kept.
+
 Claude Code and Codex are run headless, one process per answer, in an empty folder, with their tools switched off ([`server/llm.ts`](server/llm.ts)).
 The API Model ([`server/openrouter.ts`](server/openrouter.ts)) is one streamed chat-completion request per answer, with no tools, asked not to think first (measured: the first word in 0.6 s instead of 4 s, for the same answer at half the cost).
 It retries a briefly busy provider before any of the answer has arrived, counts each reader's requests against their day, and keeps the admin's key and model in `data/openrouter.json` (mode 0600) or `.env`.
@@ -1204,6 +1245,8 @@ Each sentence is made while the one before it is read, the silence the voice lea
   The admin can see everything, by choosing **Read as** your profile.
 - The natural voice, if you choose it, downloads its code from jsDelivr and its model from Hugging Face once.
   The book text is never sent to either.
+- A question of your own ([Ask the book](#6-ask-the-book)) sends the helper more of the book than an explanation does: up to about 120,000 characters of it for each question, with your question and the earlier ones in that card.
+  Until you press **Open the rest**, that is only text you have already passed.
 - The text you ask about goes to Anthropic (Claude Code) or OpenAI (Codex) through the sign-in of whoever runs DeepRead, the same as any session they start themselves.
   With the API Model it goes to OpenRouter and the company that runs the model, on the admin's API key, under OpenRouter's terms and the settings of the admin's account there.
   Only readers the admin gave a helper to can use it, and the admin's key is never sent to a browser.
@@ -1252,6 +1295,7 @@ To work against the data folder instead, put `DEEPREAD_STORAGE=local` in front, 
 | `shared/types.ts` | The contract between the server and the web app |
 | `shared/notes.ts`, `src/reader/noteSync.ts`, `src/reader/useNotes.ts`, `src/reader/NoteSyncStatus.tsx` | A note change and the one function that applies it, used by the server and the browser; profile-scoped pending operations, save status and recovery controls; the React hook around them |
 | `src/reader/highlights.ts`, `HighlightGroup.tsx`, `useHighlightChoice.ts` | Highlights: deciding whether a selection lies inside one, the colour row shared by the selection bar and the word card, and the choice and last colour behind it |
+| `server/ask.ts`, `src/reader/ask/` | Ask the book: which text is sent, checking the quoted lines and the reply as it streams; and the card, the chapter's box, the thread and its drafts |
 | `src/reader/ChapterClosing.tsx`, `closingPresets.ts` | The note after a chapter: asked for near the end, shown only once the reader gets there and never swapped after, and the note built from the book's shape and the reader's marks when no AI writes one |
 | `shared/bytes.ts` | Sizes as text, such as `1.2 GB`, the same in server messages and on the library page |
 | `server/parser/` | PDF to chapters and paragraphs |
@@ -1290,6 +1334,9 @@ To work against the data folder instead, put `DEEPREAD_STORAGE=local` in front, 
 - On phones, the browser's own find searches only the text near the reader.
   Use **Find in this book** in the reader toolbar to search the whole book.
 - An answer takes a few seconds to start, even for a single word, because accuracy was chosen over speed.
+- **Ask** checks that every line it shows is in the book, not that the answer reads it rightly: tap the line when it matters.
+  While the rest of the book is shut the helper is not given the later pages and is told not to hint at them, but it may know a famous book from its training, so DeepRead cannot promise that nothing ever slips out.
+  In a long book it reads the pages near you and those a word search finds, not every page, so it can miss a detail told once in other words.
 - Run one DeepRead server for each folder of a bucket.
   When it starts, it removes any book folder that has no `meta.json`, which could be a book another server is adding at that moment.
   It also keeps the list of books in memory, so a change made to the store by anything else shows only after a restart.

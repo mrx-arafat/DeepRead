@@ -395,7 +395,45 @@ export type HighlightNote = NotePassage & {
 /** A passage the reader marked to come back to. */
 export type BookmarkNote = NotePassage & { mode: "bookmark"; offset: number };
 
-export type Note = QuestionNote | HighlightNote | ReflectionNote | BookmarkNote;
+/** What an answer may draw on: the text up to the passage asked about, or the whole book. */
+export type AskScope = "read" | "book";
+
+/**
+ * A line of the book under an answer. DeepRead found it there: `quote` is the book's own text, `offset` into the block.
+ * `before` and `after` are the words around it in the same block, cut at a word with "…" where the block goes on.
+ * `part` is how far into its chapter the line stands, 0 to 1 (partOfChapter in shared/bookPlace.ts).
+ */
+export type AskSource = { chapterId: string; blockId: string; offset: number; quote: string; before: string; after: string; part: number };
+
+/** One question and its finished answer. "[[1]]" in `answer` is where source 1 stands, and every mark has its source. */
+export type AskTurn = { question: string; scope: AskScope; answer: string; sources: AskSource[] };
+
+export const MAX_ASK_QUESTION_CHARS = 500;
+export const MAX_ASK_ANSWER_CHARS = 4_000;
+export const MAX_ASK_SOURCES = 6;
+export const MAX_ASK_SOURCE_CHARS = 300;
+/** The most of the book kept on each side of a source's line, its "…" with it. */
+export const MAX_ASK_AROUND_CHARS = 60;
+/** Questions an answer leads on to, offered under it. They are never kept with the note. */
+export const MAX_ASK_NEXT = 2;
+export const MAX_ASK_NEXT_CHARS = 80;
+/** Questions in one thread. Past it the reader starts a new one. */
+export const MAX_ASK_TURNS = 8;
+
+/**
+ * The reader's own questions about a passage, with their answers. It is kept once its first answer has finished, so there
+ * is always a turn, and opening the book again never asks again. A chapter's own Ask box has no passage: its `quote` is
+ * empty, and `blockId` is the chapter's last readable block.
+ */
+export type AskNote = NotePassage & {
+  mode: "ask";
+  offset?: number;
+  turns: AskTurn[];
+  /** The reader put it in their notebook. Until then it only stays with its passage. */
+  saved?: true;
+};
+
+export type Note = QuestionNote | HighlightNote | ReflectionNote | BookmarkNote | AskNote;
 
 /** How much room the books take, where they are kept, and the most they may take (null: no limit). */
 export type StorageUsage = {
@@ -528,11 +566,17 @@ export type ChapterAid =
   /** The quiet line at the end of a main chapter: plain text, one or two sentences, always English. */
   | { kind: "closing"; text: string };
 
+/** `chapterId`, `blockId`, `quote` and `offset` are the note's: with the scope "read" they are where the text sent ends. */
 export type AskRequest = {
   bookId: string;
   chapterId: string;
+  blockId: string;
+  quote: string;
+  offset?: number;
   question: string;
-  history: { role: "user" | "assistant"; text: string }[];
+  scope: AskScope;
+  /** The thread so far, oldest first, as it is kept. */
+  history: { question: string; answer: string }[];
   lang: LangCode;
 };
 

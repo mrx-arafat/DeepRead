@@ -255,7 +255,7 @@ The first release should combine reading comfort with returning to a book; the n
 - [x] UX-03: Where I left off.
 - [x] UX-04: Library organization and finding passages.
 - [x] UX-05: My edition notebook and personal reflections.
-- [ ] UX-06: Passage-grounded questions.
+- [x] UX-06: Passage-grounded questions.
 - [ ] UX-07: Seamless reading and listening.
 - [ ] UX-08: Optional reflection and saved vocabulary.
 - [ ] UX-09: Connections between ideas, subject to reader evidence.
@@ -271,6 +271,7 @@ Implemented in the repository and checked in local previews; not yet production-
 | UX-03 | Optional library dialog with bounded real preceding text and a resolved preceding highlight; exact highlight source link; one-action Return or deliberate Keep reading here; direct Continue retained. Progress stays at the saved place throughout a source visit, including reload and tab exit. A shared-profile browser journey passed reader-private context, revoked access, and state restoration after reshare | None for the UX-03 acceptance scope; physical-device and production validation remain separate release checks |
 | UX-04 | Compact single-book Continue controls without a duplicate cover; title/author and status filtering; manual Reading, Saved for later, and Finished states persisted per reader, including shared copies; bounded literal in-book search with chapter/excerpt results, exact repeated-match marking, and a progress-safe return path. Empty, one-book, three-book, pinned, shared, and keyboard shelf journeys passed in isolated headless browsers | None for the UX-04 acceptance scope; physical-device and production validation remain separate release checks |
 | UX-05 | A per-book Notebook holds highlights, reflections, and explicitly saved AI explanations. Reflections use exact offsets and the existing profile-scoped note queue; chapter/search filters, source visits, remove/undo, and selected Markdown export passed headless journeys. A saved answer remained readable and exportable with the provider failing; unshare/reshare respected recipient privacy | Production and physical-device validation remain separate release checks; do not treat this as UX-06 question-conversation delivery |
+| UX-06 | **Ask** in the selection bar and **Ask about this chapter** after each chapter: a thread of up to 8 questions in the reader's language. Every line an answer shows is looked up in the book word for word, sits as a tab on the closed book's page edge, opens at its exact place, and leads back. Text past the asked passage is never sent until the reader opens the rest. Threads sync as notes with `mode: "ask"`; saving puts them in the Notebook and its export. Checked in Chrome at 320 to 1440 widths, Scroll and Pages, three themes, with real answers in English and Bangla, and with a missing helper, a cut connection and no network | A physical phone, and VoiceOver or TalkBack on one. |
 
 Fresh verification: 525 tests across 56 files, typecheck, and production build passed during the status slice. Headless Playwright CLI previously checked appearance/preferences/player interactions, three themes, 390/768/1440 widths, Scroll/Pages navigation, context open/dismiss/retry/Continue, shelf filtering, and a failed highlight save followed by explicit retry and server acknowledgement. Source visits additionally passed exact Return after resize in Scroll and Pages, no progress writes during a visit, reload/exit preservation, Keep reading here adoption, and recovery from a mocked failed cross-chapter return. In-book search passed repeated-result selection and exact text marking, cross-chapter Return with unchanged server progress in Scroll and Pages, no-results, a mocked failed chapter fetch, retry, and Escape dismissal. The status slice passed a two-book browser journey for manual status changes, filter transitions, reload persistence, rollback after a mocked failed write, unchanged progress, and More actions. A separate shared-profile browser journey passed recipient persistence through reload and unshare/reshare while preserving the owner's status; its follow-up also checked recipient actions and pin/unpin. The shelf matrix passed empty upload, one-book Continue/actions, two-book filters, three-book actions, pin/unpin, and reload. A separate keyboard browser journey passed Tab, Enter, Escape, status changes, and focus recovery. Independent checks also covered short 390x600 panels. Retry/error tests deliberately mock failed requests. These are not production deployment or physical-device claims. Repeatable scripts and fixture requirements are in `e2e/README.md`; the updated Momentic journeys were not executed in this pass.
 
@@ -280,7 +281,7 @@ Follow-up isolated browsers also passed a shared-profile UX-03 context/privacy a
 
 An additional headless regression preserved the existing More actions/Edit/Cancel behavior (metadata unchanged and focus restored), chapter navigation back through the shelf and Continue, and theme/font/text-size persistence after reload. Automatic chapter-line generation was blocked for that final navigation rerun; live AI-provider behavior was not re-certified.
 
-Next developer: finish UX-01 on a physical phone, including keyboard and selection handles, before closing its box. UX-02 and UX-05 are implemented and headless-browser verified for their acceptance scope. Keep UX-06 through UX-09 separate; a saved explanation snapshot is not a passage-grounded question conversation. Do not treat this local checkpoint as a production deployment.
+Next developer: finish UX-01 on a physical phone, including keyboard and selection handles, before closing its box. UX-02 and UX-05 are implemented and headless-browser verified for their acceptance scope. UX-06 is implemented (see its row above); keep UX-07 through UX-09 separate. Do not treat this local checkpoint as a production deployment.
 
 Independent browser review also reproduced an existing Pages-mode mouse edge case in `usePages.ts`: entering the top margin reveals the toolbar on pointer move, then clicking that same margin can immediately toggle it away. Moving the pointer to the top again recovers it. Investigate with a reproducing pointer sequence before changing the shared page-turn handlers; this pass does not alter them.
 
@@ -529,16 +530,17 @@ Scope:
 - Save conversations or selected answers only through an explicit persistence contract, with reader control over retention/removal.
 - Handle unavailable helpers, access requests, limits, interrupted streaming, cancellation, and retry without blocking the book.
 
-Implementation starting points: `server/routes-ai.ts`, `server/prompts.ts`, `shared/types.ts`, `src/reader/useAiStream.ts`, and the existing helper-access UI.
-Citation structure, source validation, spoiler boundaries, and persistence are additional work; exposing the endpoint alone does not complete this feature.
+Where it lives: `server/ask.ts` (which text is sent, and checking each quoted line as the reply streams), `src/reader/ask/` (the card, the page edge, the chapter's box and the thread), and `shared/bookPlace.ts` (places as a part of the book).
+The design and its reasons are in `docs/plans/2026-12-24-ask-the-book.md`.
+Known limits: a famous book may be in the model's own training, so a hint of what comes later cannot be ruled out; and in a book of more than 120,000 characters only the pages near the reader and those a word search finds are sent.
 
 Acceptance:
 
-- [ ] A reader can ask, follow up, open supporting text, and return without losing either the conversation or reading position.
-- [ ] References point to real authorized passages; invalid references are rejected or shown as unavailable.
-- [ ] Default context does not include unread text beyond the chosen boundary; any broader scope is an explicit reader choice.
-- [ ] Partial or failed answers are distinguishable from completed answers and can be retried locally.
-- [ ] AI failure or lack of access does not disable ordinary reading, highlights, or personal notes.
+- [x] A reader can ask, follow up, open supporting text, and return without losing either the conversation or reading position.
+- [x] References point to real authorized passages; invalid references are rejected or shown as unavailable.
+- [x] Default context does not include unread text beyond the chosen boundary; any broader scope is an explicit reader choice.
+- [x] Partial or failed answers are distinguishable from completed answers and can be retried locally.
+- [x] AI failure or lack of access does not disable ordinary reading, highlights, or personal notes.
 
 ### UX-07: Seamless reading and listening
 

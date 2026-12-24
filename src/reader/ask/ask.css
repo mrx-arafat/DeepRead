@@ -1,0 +1,860 @@
+/*
+ * Ask the book: the reader's own questions about a passage, each with its answer and the lines of the book it stands on.
+ * The card is a margin note like the others (.note in styles.css): the same paper-blue, the same head and quote. What is
+ * its own is here: a thread that scrolls, the book's page edge with a tab at each line's place, the picked line on a
+ * slip, and a box for the next question. An answer (.ask-answer) and a slip (.ask-slip) also stand alone in the
+ * notebook, on plain paper: their rules use only the app's own colours.
+ */
+
+/* The card */
+
+.note.ask {
+  /* The page edge's own colours. The ribbon's red is also the colour of the word "ribbon": 4.5:1 or more on the card
+     and on paper in each theme. A shut page keeps this much of a page's colour. */
+  --ask-ribbon: #a3312c;
+  --ask-cloth: #2a4468;
+  --ask-pages: #7d8088;
+  --ask-shut: 0.28;
+  /* Beside the text: about how tall everything but the thread is (head, edge, box and the card's own room), and what
+     the slip and the one-tap questions add when they are there. The thread gets the rest. */
+  --ask-fixed: 15.25rem;
+  --ask-slip-room: 0rem;
+  --ask-more-room: 0rem;
+
+  display: flex;
+  flex-direction: column;
+  /* The card is as tall as its parts. Only the thread is held (below), so the edge, the slip and the box are never cut. */
+  max-height: none;
+  /* On a touch screen the card itself holds the keyboard's place as it opens (AskCard): nothing to press, so no ring. */
+  outline: none;
+}
+
+:root[data-theme="sepia"] .note.ask {
+  --ask-ribbon: #9a2f24;
+  --ask-cloth: #5b3a22;
+  --ask-pages: #8a7553;
+  --ask-shut: 0.3;
+}
+
+:root[data-theme="dark"] .note.ask {
+  --ask-ribbon: #e0716a;
+  --ask-cloth: #4f78b5;
+  --ask-pages: #80838a;
+  --ask-shut: 0.32;
+}
+
+.note.ask[data-slip] {
+  --ask-slip-room: 8.25rem;
+}
+
+.note.ask[data-more] {
+  --ask-more-room: 3.25rem;
+}
+
+.ask .note-head-actions {
+  align-items: center;
+}
+
+/* Save, beside the fold button: as low as the buttons it stands with. */
+.ask .note-head .note-save {
+  min-height: 2rem;
+  margin-inline-end: 0.25rem;
+  padding: 0 0.625rem;
+}
+
+.ask .note-collapse[aria-expanded="true"] svg {
+  rotate: 180deg;
+}
+
+/* A draft's passage: one line is enough to see what is being asked about. */
+.ask .ask-quote {
+  flex: none;
+  margin-bottom: 0;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+
+/* A folded thread is its first question. */
+.ask-summary {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The one part that scrolls. It starts under the head, not over it: the head's buttons must stay the ones pressed. The
+   little room on the left is for the focus ring of a mark at the start of a line. Beside the text it may be as tall as
+   the window leaves the card (panelMax.ts) less the parts under it, and never under 8rem while it has that much to show. */
+.note.ask .ask-thread {
+  position: relative;
+  display: grid;
+  flex: 0 1 auto;
+  align-content: start;
+  gap: 1.625rem;
+  max-height: max(8rem, calc(max(30rem, min(42rem, var(--panel-max, calc(100vh - var(--topbar) - 4rem)))) - var(--ask-fixed) - var(--ask-slip-room) - var(--ask-more-room)));
+  margin-top: 0;
+  margin-left: -0.25rem;
+  /* The room at the foot is the fade's: the last line of the thread comes clear of it. */
+  padding: 0.5rem 1.5rem 1.25rem 0.25rem;
+  mask-image: linear-gradient(to bottom, transparent, #000 0.5rem, #000 calc(100% - 1.25rem), transparent);
+}
+
+/* That room is also the air between the thread and the page edge. */
+.note.ask:not([data-inline]) .ask-thread + .ask-edge {
+  margin-top: 0;
+}
+
+@supports (height: 100dvh) {
+  .note.ask .ask-thread {
+    max-height: max(8rem, calc(max(30rem, min(42rem, var(--panel-max, calc(100dvh - var(--topbar) - 4rem)))) - var(--ask-fixed) - var(--ask-slip-room) - var(--ask-more-room)));
+  }
+}
+
+.ask-turn {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+/* The reader's own words, in the book's face: a question put to the book. */
+.ask-question {
+  font-family: var(--font-book);
+  font-size: 1.3125rem;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.ask-wait {
+  color: var(--ink-soft);
+}
+
+.ask .ask-error {
+  overflow-wrap: anywhere;
+}
+
+/* One answer */
+
+.ask-answer {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ask-text {
+  display: grid;
+  gap: 0.625rem;
+}
+
+.ask-text ul {
+  display: grid;
+  gap: 0.375rem;
+  padding-inline-start: 1.125rem;
+  list-style: disc;
+}
+
+.ask-text strong {
+  font-weight: 700;
+}
+
+/* Bangla, Hindi and Arabic letters need more room than Latin ones, as in an answer in the reader's own language. */
+.ask-answer[data-roomy] .ask-text {
+  font-size: 1rem;
+  line-height: 1.8;
+}
+
+/* The last word before a mark, and the mark: never parted by the end of a line. */
+.ask-held {
+  white-space: nowrap;
+}
+
+/* A mark: the number of a line of the book, small in the line it belongs to. */
+.ask-mark {
+  position: relative;
+  display: inline-block;
+  min-width: 1.5em;
+  margin: 0 0.125em;
+  padding: 0 0.25em;
+  border: 1px solid var(--pen);
+  border-radius: 3px;
+  background: var(--paper);
+  color: var(--pen);
+  font-family: var(--font-ui);
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  text-align: center;
+  vertical-align: 0.1em;
+  cursor: pointer;
+}
+
+/* The picked line's mark is filled, as its tab on the page edge is. */
+.ask-mark:hover,
+.ask-mark[aria-pressed="true"] {
+  border-color: var(--pen);
+  background: var(--pen);
+  color: var(--pen-ink);
+}
+
+/* What the answer drew on. */
+.ask-drew-on {
+  margin-top: 0.5rem;
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+/* What the helper knows from elsewhere is not the book's word: in a dashed frame of its own, named, in softer ink. */
+.ask-outside {
+  padding: 0.5rem 0.75rem 0.625rem;
+  border: 1px dashed var(--ink-faint);
+  border-radius: var(--radius);
+  color: var(--ink-soft);
+}
+
+.ask-outside-label {
+  display: block;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.6;
+}
+
+/* The page edge: the closed book from its side (PageEdge.tsx). Its picture is counted in px, as the tabs' places are. */
+
+.ask-edge {
+  flex: none;
+  min-width: 0;
+  margin-top: 0.75rem;
+}
+
+/* The tabs' row on top, 27px with the air under it, then the pages, 48px with the ribbon's end. */
+.ask-edge-picture {
+  position: relative;
+  height: 75px;
+}
+
+/* Never in the way of a press: a tab is pressed over its stem too. */
+.ask-pages {
+  position: absolute;
+  inset: 27px 7px 0;
+  pointer-events: none;
+}
+
+/* The cloth covers, one at each end. */
+.ask-pages::before,
+.ask-pages::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 4px;
+  height: 36px;
+  border-radius: 1.5px;
+  background: var(--ask-cloth);
+}
+
+.ask-pages::before {
+  left: -7px;
+}
+
+.ask-pages::after {
+  right: -7px;
+}
+
+/* A leaf: two page lines. Each is a little shorter or longer than the next (--ask-lift), as cut paper is. */
+.ask-pages i {
+  position: absolute;
+  top: calc(5px + var(--ask-lift));
+  width: var(--ask-leaf);
+  height: calc(27px - var(--ask-lift) * 1.5);
+  background: linear-gradient(to right, var(--ask-pages) 1px, transparent 1px) 0 0 / 50% 100%;
+}
+
+/* Where a chapter starts the pages stand a little higher. */
+.ask-pages i[data-start] {
+  top: calc(2px + var(--ask-lift));
+  height: calc(30px - var(--ask-lift) * 1.5);
+}
+
+/* Pages the answer may not use are shut: paler and lower. */
+.ask-pages i[data-shut] {
+  opacity: var(--ask-shut);
+  transform: translateY(5px);
+}
+
+/* The ribbon hangs from the reader's place, a little below the pages, with a notch cut in its end. */
+.ask-ribbon {
+  position: absolute;
+  top: -3px;
+  width: 7px;
+  height: 50px;
+  margin-left: -3px;
+  background: var(--ask-ribbon);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 4.5px), 0 100%);
+}
+
+/* From each tab a stem down to its line's place in the pages. */
+.ask-stems {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.ask-stems path {
+  fill: none;
+  stroke: var(--pen);
+  stroke-width: 1.5;
+}
+
+.ask-tab {
+  position: absolute;
+  top: 0;
+  width: 22px;
+  height: 20px;
+  margin-left: -11px;
+  padding: 0;
+  border: 1.5px solid var(--pen);
+  border-radius: 4px 4px 2px 2px;
+  background: var(--paper);
+  color: var(--pen);
+  font-family: var(--font-ui);
+  font-size: 0.78125rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* The tab is pressed over its stem too, and up to the next tab. */
+.ask-tab::after {
+  content: "";
+  position: absolute;
+  inset: -8px -3.5px -28px;
+}
+
+.ask-tab:hover,
+.ask-tab[aria-pressed="true"] {
+  background: var(--pen);
+  color: var(--pen-ink);
+}
+
+/* The same in words, and the way to open or shut the pages after the ribbon: with the questions it is about, under the slip. */
+.ask-say {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 0.875rem;
+  min-height: 2rem;
+  margin-top: 0.375rem;
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.ask-say b {
+  color: var(--ask-ribbon);
+  font-weight: 700;
+}
+
+.ask-say .link-button {
+  min-height: 2rem;
+  white-space: nowrap;
+}
+
+/* The slip: one line of the book on paper, the way to where it stands (AskSlip.tsx). */
+
+.ask-slip {
+  min-width: 0;
+  border-radius: var(--radius);
+  background: var(--raised);
+  box-shadow: 0 0 0 1px var(--rule), 0 2px 8px #0000000f;
+}
+
+.ask-slip button {
+  display: grid;
+  gap: 0.375rem;
+  width: 100%;
+  padding: 0.75rem 0.875rem 0.625rem;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+/* The words around the line are fainter than the line itself. */
+.ask-slip-line {
+  color: var(--ink-faint);
+  font-family: var(--font-book);
+  font-size: 1rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.ask-slip-line mark {
+  border-radius: 2px;
+  background: var(--found);
+  color: var(--ink);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.ask-slip-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-width: 0;
+  color: var(--ink-soft);
+  font-family: var(--font-ui);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.ask-slip-chapter {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ask-slip-go {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--pen);
+  font-weight: 600;
+}
+
+.ask-slip button:hover .ask-slip-go {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+/* In the text, an older answer's slip lies under that answer. */
+.ask-turn > .ask-slip {
+  margin-top: 0.25rem;
+}
+
+/* Under the edge, with a little point that aims at the line's tab (--ask-at, from PageEdge). */
+.ask-slip-at {
+  position: relative;
+  margin-top: 0.5rem;
+}
+
+.ask-edge[data-aimed] .ask-slip-at::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: -6px;
+  left: clamp(16px, var(--ask-at), calc(100% - 16px));
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  border: solid var(--rule);
+  border-width: 1px 0 0 1px;
+  background: var(--raised);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+/* In the text a slip shows up to six lines. */
+.note.ask .ask-slip-line {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  line-clamp: 6;
+}
+
+/* Beside the text it is always three lines tall, so nothing jumps as the reader points from mark to mark. */
+.note.ask:not([data-inline]) .ask-slip-line {
+  height: 4.8em;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+/* One-tap questions: before the first question in rows, after an answer in one row that scrolls sideways */
+
+.ask-more {
+  display: flex;
+  flex: none;
+  gap: 0.5rem;
+  min-width: 0;
+  margin-top: 0.5rem;
+}
+
+.ask-starters {
+  flex-wrap: wrap;
+}
+
+/* The row scrolls inside the card and never widens the page. It runs to the card's own edges, so a question that goes on
+   past them reads as "more this way" and not as a cut one. The little room above and below is for a button's focus ring. */
+.ask-next {
+  /* The card's side padding (.note in styles.css). */
+  --ask-side: 1.25rem;
+
+  margin: 0.25rem calc(-1 * var(--ask-side)) -0.25rem;
+  padding: 0.25rem var(--ask-side);
+  scroll-padding-inline: var(--ask-side);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.reader[data-compact] .note[data-inline] .ask-next {
+  --ask-side: 1rem;
+}
+
+.ask-more button {
+  flex: none;
+  max-width: 100%;
+  min-height: 2.5rem;
+  padding: 0.5rem 0.875rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--rule);
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.4;
+  text-align: start;
+  cursor: pointer;
+}
+
+.ask-more button:hover {
+  box-shadow: inset 0 0 0 1.5px var(--pen);
+  color: var(--pen);
+}
+
+/* The box */
+
+.ask-foot {
+  display: grid;
+  flex: none;
+  gap: 0.5rem;
+  min-width: 0;
+  margin-top: 0.75rem;
+}
+
+.ask-form {
+  display: grid;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.ask-box {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+/* One line tall, as tall as the button beside it, and up to four as the question grows (AskCard sets the height). */
+.ask-box textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 2.5rem;
+  max-height: calc(6.4em + 0.875rem + 2px);
+  padding: 0.4375rem 0.75rem;
+  border: 1px solid var(--ink-faint);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 0.9375rem;
+  line-height: 1.6;
+  resize: none;
+}
+
+.ask-box textarea::placeholder {
+  color: var(--ink-faint);
+  opacity: 1;
+}
+
+.ask-box textarea:focus-visible {
+  border-color: var(--pen);
+}
+
+/* Send carries the pen once there is something to send. Until then it steps back. */
+.ask .ask-send,
+.ask .ask-send:hover:not(:disabled) {
+  background: var(--pen);
+  color: var(--pen-ink);
+}
+
+.ask .ask-send:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+/* Nothing to send yet: it keeps its place for the keyboard (aria-disabled, not disabled), and looks put away. */
+.ask .ask-send[aria-disabled="true"],
+.ask .ask-send[aria-disabled="true"]:hover {
+  background: none;
+  color: var(--ink-faint);
+  filter: none;
+  cursor: default;
+}
+
+/* Stop, while an answer comes: the same button, drawn in outline. */
+.ask .ask-send[data-busy],
+.ask .ask-send[data-busy]:hover {
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--pen);
+  color: var(--pen);
+  filter: none;
+}
+
+.ask .ask-send[data-busy]:hover {
+  box-shadow: inset 0 0 0 2px var(--pen);
+}
+
+.ask-under {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.75rem;
+  min-width: 0;
+}
+
+.ask-count {
+  margin-inline-start: auto;
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ask-full {
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+}
+
+/* A draft in a chapter's box has no head: it closes from the end of the line under its box. */
+.ask .ask-close {
+  min-height: 2.25rem;
+  margin-inline-start: auto;
+  padding: 0 0.25rem;
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+.ask .ask-count + .ask-close {
+  margin-inline-start: 0;
+}
+
+/* In the text, the card's last line: keep the thread on the left, take it away on the right. */
+.ask-last {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 0;
+  margin-top: 0.75rem;
+}
+
+/* A mark's frame in a soft blue, where the browser can mix it. Safari 15 cannot, and a mix it does not know would turn
+   the frame to full ink, so there the plain frame above stays. */
+@supports (color: color-mix(in srgb, red, blue)) {
+  .ask-mark {
+    border-color: color-mix(in srgb, var(--pen) 45%, transparent);
+  }
+}
+
+/* In the text (on a phone, and in a chapter's own box at every width) the card is part of the page: as tall as its
+   thread, and the page is what scrolls. On a phone styles.css says the same of every card (.note[data-inline]). */
+.note.ask[data-inline] {
+  overflow: visible;
+}
+
+.note.ask[data-inline] .ask-thread,
+.note.ask[data-boxed] .ask-thread,
+.reader[data-compact] .note.ask[data-inline] .ask-thread {
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  mask-image: none;
+}
+
+/* In a chapter's own box (ChapterAsk) the box is the frame and its line is the name, so the card is flat: no wash, no
+   room of its own, no "Ask". A thread starts with its question, with the fold button at the end of that line. */
+.note.ask[data-boxed] {
+  /* The fold button's size (styles.css, .note-head .icon-button): the first question keeps that room at its end. */
+  --ask-fold: 2rem;
+}
+
+.note.ask[data-boxed],
+.reader[data-compact] .note.ask[data-boxed] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: none;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  overflow: visible;
+}
+
+/* A hairline between two threads in the box. */
+.note.ask[data-boxed] + .note.ask[data-boxed],
+.reader[data-compact] .note.ask[data-boxed] + .note.ask[data-boxed] {
+  padding-top: 1rem;
+  border-top: 1px solid var(--rule);
+}
+
+/* The head is only the fold button. It lies over the end of the thread's first line: the same row, the last column. */
+.note.ask[data-boxed] > .note-head {
+  z-index: 1;
+  grid-area: 1 / 2;
+  align-self: start;
+  margin: 0;
+  padding: 0;
+}
+
+.note.ask[data-boxed] > .ask-thread,
+.note.ask[data-boxed] > .ask-summary {
+  grid-area: 1 / 1 / 2 / -1;
+  min-width: 0;
+}
+
+.note.ask[data-boxed] > .ask-edge,
+.note.ask[data-boxed] > .ask-more,
+.note.ask[data-boxed] > .ask-foot,
+.note.ask[data-boxed] > .ask-last {
+  grid-column: 1 / -1;
+}
+
+/* A new question's card there starts with the edge: the box around it gives the room. */
+.note.ask[data-boxed] > .ask-edge:first-child {
+  margin-top: 0;
+}
+
+/* The first question, open or folded, is level with the button and stops before it. The room is there while the first
+   answer is still coming and the button is not: nothing moves when it comes. */
+.note.ask[data-boxed] > .ask-thread > .ask-turn:first-child > .ask-question,
+.note.ask[data-boxed] > .ask-summary {
+  padding-block: max(0px, calc((var(--ask-fold) - 1.35em) / 2));
+  padding-inline-end: calc(var(--ask-fold) + 0.5rem);
+  line-height: 1.35;
+}
+
+/* A low window beside the text: the slip shows the line alone, on two lines, and gives its row of questions away. */
+@media (max-height: 45rem) {
+  .note.ask[data-slip] {
+    --ask-slip-room: 6.75rem;
+    --ask-more-room: 0rem;
+  }
+
+  .note.ask:not([data-inline]) .ask-slip-line {
+    height: 3.2em;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  .note.ask:not([data-inline]) .ask-slip-before,
+  .note.ask[data-slip]:not([data-inline]) .ask-next {
+    display: none;
+  }
+}
+
+/* Touch screens and phone-width windows: a finger's room, and letters large enough that an iPhone does not zoom into
+   the box. PageEdge.tsx gives the tabs the same room between them. */
+@media (pointer: coarse), (max-width: 40rem) {
+  .ask-box textarea {
+    min-height: 2.75rem;
+    max-height: calc(6em + 1.125rem + 2px);
+    padding-block: 0.5625rem;
+    font-size: max(1rem, 16px);
+    line-height: 1.5;
+  }
+
+  .ask .ask-close {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+
+  .ask .note-head .note-save,
+  .ask-say .link-button,
+  .ask-more button {
+    min-height: 2.75rem;
+  }
+
+  .note.ask[data-boxed] {
+    --ask-fold: 2.75rem;
+  }
+
+  /* 44px wide and high around the small number, without making its line taller. Where two marks are closer than that,
+     each still answers at its own number. */
+  .ask-mark::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 2.75rem;
+    height: 2.75rem;
+    transform: translate(-50%, -50%);
+  }
+
+  /* 44px wide and high: the tab, the air over it and its stem. */
+  .ask-tab::after {
+    inset: -5.5px -12.5px -21.5px;
+  }
+}
+
+/* Motion, only where the reader has not asked for less and the device is not a slow one (deviceTier.ts). Without it
+   every state still reads: shut pages are paler and lower, tabs and slips are simply there. Only transform and opacity
+   move, on no more than about sixty elements. */
+@media (prefers-reduced-motion: no-preference) {
+  /* Opening and shutting runs through the pages as a wave from the ribbon outwards (--ask-wait). */
+  :root:not([data-tier="low"]) .ask-pages i {
+    transition:
+      transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) var(--ask-wait),
+      opacity 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) var(--ask-wait);
+  }
+
+  /* While the first word is awaited, the pages the answer may use are leafed through. */
+  :root:not([data-tier="low"]) .ask-edge[data-leafing] .ask-pages i:not([data-shut]) {
+    animation: ask-leaf 1.1s var(--ask-wait) infinite;
+  }
+
+  /* A tab drops in when its mark comes in the text. */
+  :root:not([data-tier="low"]) .ask-tab {
+    animation: ask-drop 0.45s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+
+  :root:not([data-tier="low"]) .ask-stems path {
+    animation: ask-show 0.45s backwards;
+  }
+}
+
+@keyframes ask-leaf {
+  25% {
+    transform: translateY(-4px);
+  }
+
+  0%,
+  55%,
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes ask-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-16px);
+  }
+}
+
+@keyframes ask-show {
+  from {
+    opacity: 0;
+  }
+}

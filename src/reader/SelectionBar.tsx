@@ -1,6 +1,6 @@
 import { autoUpdate, flip, inline, offset, shift, useFloating } from "@floating-ui/react";
-import { Bookmark, ChevronDown, Eraser, Gift, Headphones, Highlighter, Languages, Layers, Lightbulb, Link as LinkIcon, MessageCircleQuestion, PencilLine, Share2 } from "lucide-react";
-import { useId, useLayoutEffect, useState, type KeyboardEvent } from "react";
+import { Bookmark, ChevronDown, Eraser, Gift, Headphones, Highlighter, Languages, Layers, Lightbulb, Link as LinkIcon, MessageCircleQuestion, MessagesSquare, PencilLine, Share2 } from "lucide-react";
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { LANGUAGES, type ExplainMode, type LangCode } from "../../shared/types.ts";
 import { useHelperCredit } from "./aiStatusStore.ts";
 import type { HandoffLink, HandoffTarget } from "./handoff.ts";
@@ -19,6 +19,8 @@ type Props = {
   /** Selected by touch: the phone's own Copy menu sits above the text, so the bar goes below, clear of the handle. */
   touch?: boolean;
   onExplain: (mode: ExplainMode) => void;
+  /** Opens a card to ask the reader's own question about the selection; absent when its words could not be placed in the book's text. */
+  onAsk?: () => void;
   onListen: () => void;
   onReflect?: () => void;
   /** Absent when the selection's words could not be placed in the book's text. */
@@ -49,7 +51,7 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
 }
 
 /** The small bar that appears over selected text: how do you want this explained, or highlighted? */
-export function SelectionBar({ range, compact, lang, autoFocus, touch, onExplain, onListen, onReflect, onBookmark, onCopyLink, onShare, highlight, handoff, onSent, onChooseHandoff }: Props) {
+export function SelectionBar({ range, compact, lang, autoFocus, touch, onExplain, onAsk, onListen, onReflect, onBookmark, onCopyLink, onShare, highlight, handoff, onSent, onChooseHandoff }: Props) {
   // For a reader the admin shared an AI with: whose it is, where they choose to use it. Sharing is caring.
   const credit = useHelperCredit();
   const [expanded, setExpanded] = useState(false);
@@ -82,12 +84,14 @@ export function SelectionBar({ range, compact, lang, autoFocus, touch, onExplain
     });
   }, [refs, range]);
 
+  // Ask opens a card with a box to write in, and the keyboard goes there, not back to the paragraph.
+  const asked = useRef(false);
   // Closing the bar from inside (Escape, or a choice made) hands focus back to the paragraph.
   useLayoutEffect(() => {
     const bar = refs.floating.current;
     if (autoFocus) bar?.querySelector("button")?.focus({ preventScroll: true });
     return () => {
-      if (!bar?.contains(document.activeElement)) return;
+      if (asked.current || !bar?.contains(document.activeElement)) return;
       // React ignores focus events while it commits, so the paragraph takes focus once the bar is gone.
       const block = blockOf(range.startContainer);
       queueMicrotask(() => block?.focus({ preventScroll: true }));
@@ -100,6 +104,8 @@ export function SelectionBar({ range, compact, lang, autoFocus, touch, onExplain
       style={docked ?? floatingStyles}
       className="popover selection-bar"
       data-dock={dock?.side}
+      // A phone's first row: Explain, Ask and Highlight when the words can be placed in the book, and More.
+      data-choices={compact ? 2 + (onAsk ? 1 : 0) + (highlight ? 1 : 0) : undefined}
       role="toolbar"
       aria-label={onReflect ? "Explain, highlight, or reflect on selected text" : highlight ? "Explain or highlight selected text" : "Explain selected text"}
       // Keep the text selected while a button is pressed.
@@ -109,6 +115,18 @@ export function SelectionBar({ range, compact, lang, autoFocus, touch, onExplain
       <button type="button" onClick={() => onExplain("simple")}>
         {compact && <MessageCircleQuestion size={18} aria-hidden />} Explain
       </button>
+      {/* The reader's own question stands beside Explain: on a phone in the first row, not in the list under More. */}
+      {onAsk && (
+        <button
+          type="button"
+          onClick={() => {
+            asked.current = true;
+            onAsk();
+          }}
+        >
+          {compact && <MessagesSquare size={18} aria-hidden />} Ask
+        </button>
+      )}
       {compact && highlight && !highlight.editing && (
         <button type="button" aria-label={`Highlight in ${highlight.color}`} onClick={() => highlight.onPick(highlight.color)}>
           <Highlighter size={18} aria-hidden /> Highlight

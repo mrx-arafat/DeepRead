@@ -70,10 +70,20 @@ export function inPages(): boolean {
   return document.documentElement.dataset.layout === "pages" && document.querySelector(".reader") !== null;
 }
 
-/** Where the free part of the window ends: at the footer, the player or the search, whichever is highest. */
-export function footTop(): number {
-  const tops = [...document.querySelectorAll(".listen-bar, .reading-footer, .find-bar")].map((box) => box.getBoundingClientRect().top);
+const FOOT = ".listen-bar, .reading-footer, .find-bar";
+
+/**
+ * Where the free part of the window ends: at the footer, the player or the search, whichever is highest. With `strip`,
+ * also at the strip over a page's cut line, for what stands beside the text; the cut itself is worked out without it.
+ */
+export function footTop(strip = false): number {
+  const tops = [...document.querySelectorAll(strip ? `${FOOT}, .page-mask-bottom` : FOOT)].map((box) => box.getBoundingClientRect().top);
   return Math.min(window.innerHeight, ...tops);
+}
+
+/** Where nothing covers the page any more: at its foot, or above a phone's tools while they are there. Not for cutting a book into pages, which must not change as the tools come and go. */
+export function clearBottom(): number {
+  return Math.min(footTop(), document.querySelector(".reader-dock")?.getBoundingClientRect().top ?? Infinity);
 }
 
 /** Where the page is in the window: under the top margin, down to what stands at its foot. */

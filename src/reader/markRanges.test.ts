@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Chapter, HighlightNote } from "../../shared/types.ts";
+import type { AskNote, Chapter, HighlightNote } from "../../shared/types.ts";
 
 const dom = vi.hoisted(() => ({ elements: new Map<string, unknown>() }));
 
@@ -38,6 +38,13 @@ const chapter: Chapter = {
 const note = { id: "n1", mode: "highlight", chapterId: "c1", blockId: "c1-b1", quote: "he dead", offset: 14, color: "yellow" } as unknown as HighlightNote;
 
 describe("markRanges", () => {
+  it("should mark the asked one of two equal phrases, by the ask's own place in the paragraph", () => {
+    const ask = (offset?: number) => ({ id: "a1", mode: "ask", chapterId: "c1", blockId: "c1-b0", quote: "horror", lang: "fr", turns: [], ...(offset === undefined ? {} : { offset }) }) as AskNote;
+    expect(placementsOf(ask(16), [chapter])).toEqual([{ blockId: "c1-b0", span: { start: 16, end: 22 } }]);
+    // One kept without its place is marked at the first.
+    expect(placementsOf(ask(), [chapter])).toEqual([{ blockId: "c1-b0", span: { start: 4, end: 10 } }]);
+  });
+
   beforeEach(() => {
     dom.elements.clear();
     vi.stubGlobal("Node", { TEXT_NODE: 3 });

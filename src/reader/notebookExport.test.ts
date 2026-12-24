@@ -50,4 +50,29 @@ describe("exportNotebookMarkdown", () => {
     expect(markdown).toContain("chapter: c1; block: b3; offset: 7");
     expect(markdown).not.toContain("not recorded");
   });
+
+  it("exports a saved ask with every question, its answer in plain words, and the book's lines under it", () => {
+    const ask = {
+      id: "a1", chapterId: "c1", blockId: "b5", quote: "", lang: "bn", mode: "ask", saved: true,
+      turns: [
+        { question: "What is *matter*?", scope: "read", answer: "It is what we touch [[1]].\n\n**Outside the book:** Physics says more [[2]].", sources: [
+          { chapterId: "c1", blockId: "b2", offset: 3, quote: "The table is # hard" },
+          { chapterId: "c9", blockId: "b7", offset: 0, quote: "A later line" },
+        ] },
+        { question: "And mind?", scope: "book", answer: "Not said.", sources: [] },
+      ],
+    } as Note;
+    const markdown = exportNotebookMarkdown({ book, entries: [ask, { ...ask, id: "a2", saved: undefined } as Note], selectedIds: new Set(["a1", "a2"]) });
+    expect(markdown).toContain("### Saved question");
+    expect(markdown).toContain("Reader's question:\nWhat is \\*matter\\*?");
+    expect(markdown).toContain("AI answer:\nIt is what we touch\\.\n\nOutside the book: Physics says more\\.");
+    expect(markdown).toContain("Book quote (chapter: c1; block: b2; offset: 3):\n> The table is \\# hard");
+    expect(markdown).toContain("Book quote (chapter: c9; block: b7; offset: 0):\n> A later line");
+    expect(markdown).toContain("Reader's question:\nAnd mind?");
+    expect(markdown).toContain("Source: chapter: c1; block: b5; offset: not recorded");
+    // Asked about the chapter, so there is no passage to quote, and the one not saved is left out.
+    expect(markdown.match(/### Saved question/g)).toHaveLength(1);
+    expect(markdown).not.toContain("Book quote:\n> \n");
+    expect(markdown).not.toContain("[[");
+  });
 });

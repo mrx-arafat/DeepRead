@@ -1,6 +1,9 @@
-import { ArrowLeft, Bookmark, Highlighter, Lightbulb, MapPin, Pencil, PencilLine, Trash2 } from "lucide-react";
+import { ArrowLeft, Bookmark, Highlighter, Lightbulb, MapPin, MessagesSquare, Pencil, PencilLine, Trash2 } from "lucide-react";
 import { useId, type ReactNode } from "react";
-import type { Note, ReflectionNote } from "../../shared/types.ts";
+import type { AskSource, Note, ReflectionNote } from "../../shared/types.ts";
+import { AskAnswer } from "./ask/AskAnswer.tsx";
+import { AskSlip } from "./ask/AskSlip.tsx";
+import { marksIn } from "./ask/askText.ts";
 import { entryKind, entryLabel, entryNoun, type EntryKind } from "./notebookEntries.ts";
 import { RichText } from "./RichText.tsx";
 
@@ -9,7 +12,7 @@ const ICONS: Record<EntryKind, typeof Highlighter> = { highlight: Highlighter, a
 /** The entry's kind as a small icon and its name, as the list and the open note both show it. */
 export function EntryTag({ note }: { note: Note }) {
   const kind = entryKind(note);
-  const Icon = ICONS[kind];
+  const Icon = note.mode === "ask" ? MessagesSquare : ICONS[kind];
   return (
     <span className="notebook-tag" data-kind={kind}>
       {note.mode === "highlight" ? <span className="notebook-swatch" data-color={note.color} aria-hidden /> : <Icon size={14} aria-hidden />}
@@ -24,14 +27,24 @@ type Props = {
   /** Back to the list, where the list and the note do not fit side by side. */
   onBack: () => void;
   onOpenSource: () => void;
+  /** Opens a line of the book a saved answer stands on: from its mark in the answer, or from its slip under it. */
+  onOpenLine?: (source: AskSource) => void;
+  /** A chapter's name, for a line from another chapter than the entry's. */
+  titleOf?: (chapterId: string) => string | undefined;
   onEdit: (note: ReflectionNote) => void;
   onRemove: () => void;
   /** Why the passage could not be opened, shown with the actions. */
   error?: ReactNode;
 };
 
-/** One Notebook entry in full: the passage, then the reader's words or the saved answer, formatted as in the margin. */
-export function NotebookNote({ note, chapterTitle, onBack, onOpenSource, onEdit, onRemove, error }: Props) {
+const noLine = () => {};
+const noTitle = () => undefined;
+
+/**
+ * One Notebook entry in full: the passage, then the reader's words, the saved answer, or every question of a saved ask
+ * with its answer as in the margin and, under it, each line of the book the answer stands on, on its slip.
+ */
+export function NotebookNote({ note, chapterTitle, onBack, onOpenSource, onOpenLine = noLine, titleOf = noTitle, onEdit, onRemove, error }: Props) {
   const titleId = useId();
   const noun = entryNoun(note);
   return (
@@ -43,8 +56,38 @@ export function NotebookNote({ note, chapterTitle, onBack, onOpenSource, onEdit,
         <h3 id={titleId}><EntryTag note={note} /></h3>
         <p>{chapterTitle}</p>
       </header>
-      <blockquote className="notebook-note__quote" data-color={note.mode === "highlight" ? note.color : undefined}>{note.quote}</blockquote>
-      {note.mode === "reflection" ? (
+      {/* A question about a chapter as a whole has no passage to show. */}
+      {note.quote && <blockquote className="notebook-note__quote" data-color={note.mode === "highlight" ? note.color : undefined}>{note.quote}</blockquote>}
+      {note.mode === "ask" ? (
+        <div className="notebook-note__words notebook-note__asks">
+          {note.turns.map((turn, at) => {
+            // Only the lines of the book whose mark stands in the answer, as their marks come.
+            const lines = marksIn(turn.answer, turn.sources.length);
+            const openMark = (n: number) => {
+              const source = turn.sources[n - 1];
+              if (source) onOpenLine(source);
+            };
+            return (
+              <section className="ask-turn" key={at}>
+                <h4 className="ask-question" dir="auto">{turn.question}</h4>
+                <AskAnswer turn={turn} onPick={openMark} />
+                {lines.length > 0 && (
+                  <ol role="list" className="notebook-note__lines" aria-label="Lines from the book">
+                    {lines.map((n) => {
+                      const source = turn.sources[n - 1]!;
+                      return (
+                        <li key={n}>
+                          <AskSlip source={source} chapter={source.chapterId === note.chapterId ? undefined : titleOf(source.chapterId)} onOpen={onOpenLine} />
+                        </li>
+                      );
+                    })}
+                  </ol>
+                )}
+              </section>
+            );
+          })}
+        </div>
+      ) : note.mode === "reflection" ? (
         <div className="notebook-note__words notebook-note__reflection">
           {note.text.split(/\n{2,}/).map((part, index) => <p key={index}>{part}</p>)}
         </div>

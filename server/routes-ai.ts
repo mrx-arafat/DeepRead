@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
-import { AI_PROVIDERS, LANGUAGES } from "../shared/types.ts";
+import { AI_PROVIDERS, LANGUAGES, MAX_ASK_ANSWER_CHARS, MAX_ASK_QUESTION_CHARS, MAX_ASK_TURNS } from "../shared/types.ts";
 import type {
   AskRequest,
   Chapter,
@@ -13,6 +13,8 @@ import type {
 } from "../shared/types.ts";
 import { buildChapterText, buildPassage, cacheKey } from "./ai-inputs.ts";
 import type { AppEnv } from "./app-env.ts";
+import { answerQuestion, askPassage } from "./ask.ts";
+import type { AskEvent } from "./ask.ts";
 import {
   apiError,
   blockNotFound,
@@ -36,7 +38,7 @@ import type { Accounts } from "./deps.ts";
 import type { StoredProfile } from "./profiles.ts";
 import { completeText, LlmError } from "./llm.ts";
 import type { Llm } from "./llm.ts";
-import { askPrompt, chapterAidPrompt, checkClosing, closingPrompt, explainPrompt } from "./prompts.ts";
+import { chapterAidPrompt, checkClosing, closingPrompt, explainPrompt } from "./prompts.ts";
 import type { Prompt } from "./prompts.ts";
 import { parseQuiz, validateQuiz } from "./quiz.ts";
 import { bookHome } from "./routes-translation.ts";
@@ -45,9 +47,6 @@ import type { StyleKeeper } from "./translation-style.ts";
 
 const MAX_ID_FIELD = 200;
 const MAX_SELECTION_CHARS = 5_000;
-const MAX_QUESTION_CHARS = 4_000;
-const MAX_TURN_CHARS = 10_000;
-const MAX_HISTORY_TURNS = 20;
 const MAX_BODY_BYTES = 1024 * 1024;
 const QUIZ_RETRY_HINT =
   "\n\nYour last reply could not be read. Reply with only the JSON array: no code fences, no other text.";
@@ -61,23 +60,37 @@ const AID_KINDS: Record<ChapterAidKind, true> = { preview: true, recap: true, qu
 const isAidKind = (value: unknown): value is ChapterAidKind =>
   typeof value === "string" && Object.hasOwn(AID_KINDS, value);
 
-function parseHistory(value: unknown): AskRequest["history"] | null {
-  if (value === undefined) return [];
-  if (!Array.isArray(value)) return null;
-  const turns: AskRequest["history"] = [];
-  for (const item of value) {
-    if (!isRecord(item) || (item.role !== "user" && item.role !== "assistant")) return null;
-    if (typeof item.text !== "string" || item.text.length > MAX_TURN_CHARS) return null;
-    turns.push({ role: item.role, text: item.text });
+/** A reader's question about the book as their app sends it, without its language; or what is wrong with it, in words for invalidBody. */
+function readAsk(body: Record<string, unknown>): Omit<AskRequest, "lang"> | string {
+  const bookId = readString(body, "bookId", MAX_ID_FIELD);
+  const chapterId = readString(body, "chapterId", MAX_ID_FIELD);
+  const blockId = readString(body, "blockId", MAX_ID_FIELD);
+  const question = readString(body, "question", MAX_ASK_QUESTION_CHARS);
+  if (!bookId || !chapterId || !blockId || !question) {
+    return `bookId, chapterId, blockId and a question of at most ${MAX_ASK_QUESTION_CHARS} characters are required.`;
   }
-  return turns.slice(-MAX_HISTORY_TURNS);
+  const { quote, offset, scope, history } = body;
+  // A chapter's own Ask box has no passage: its quote is empty.
+  if (typeof quote !== "string" || quote.length > MAX_SELECTION_CHARS) return `quote must be text of at most ${MAX_SELECTION_CHARS} characters.`;
+  if (offset !== undefined && !(typeof offset === "number" && Number.isSafeInteger(offset) && offset >= 0)) return "offset must be a whole number, 0 or more.";
+  if (scope !== "read" && scope !== "book") return 'scope must be "read" or "book".';
+  if (!Array.isArray(history) || history.length >= MAX_ASK_TURNS) return `history must be a list of fewer than ${MAX_ASK_TURNS} turns.`;
+  const turns: AskRequest["history"] = [];
+  for (const turn of history) {
+    const asked = isRecord(turn) ? readString(turn, "question", MAX_ASK_QUESTION_CHARS) : null;
+    if (!isRecord(turn) || !asked || typeof turn.answer !== "string" || turn.answer.length > MAX_ASK_ANSWER_CHARS) {
+      return "each turn of history must be {question, answer}, within the lengths a note keeps.";
+    }
+    turns.push({ question: asked, answer: turn.answer });
+  }
+  return { bookId, chapterId, blockId, quote, ...(offset !== undefined && { offset }), question, scope, history: turns };
 }
 
 /** Maps a model failure to an HTTP answer for the one route that replies in JSON instead of SSE. */
 function modelFailure(c: Context, error: LlmError): Response {
   if (error.kind === "aborted") return c.body(null, 204);
   if (error.kind === "timeout") return apiError(c, 504, "ai_timeout", error.message);
-  if (error.kind === "failed") return apiError(c, 502, "ai_failed", error.message);
+  if (error.kind === "failed" || error.kind === "limit") return apiError(c, 502, "ai_failed", error.message);
   return apiError(c, 503, "ai_unavailable", error.message);
 }
 
@@ -131,6 +144,35 @@ function answerStream(c: Context, library: Library, plan: StreamPlan): Response 
     // Cache before announcing `done`, so a request sent the moment `done` arrives already hits it.
     if (plan.cacheKey && !abort.signal.aborted) await library.writeCache(plan.bookId, plan.cacheKey, { text });
     await send("done", { cached: false });
+  });
+}
+
+/**
+ * Server-sent events for a question about the book, as ask.ts gives them: `source` {n, chapterId, blockId, offset, quote,
+ * before, after, part} and `delta` {text}, then at most one `next` {questions} with the questions the answer leads on
+ * to, then exactly one `done` {} or `error` {message, retry}. `retry` is false when asking again cannot help: the
+ * reader has no requests left today, or the AI helper is not installed or not signed in. Nothing is cached: the answer
+ * is kept in the reader's note.
+ */
+function askStream(c: Context, answer: (signal: AbortSignal) => AsyncIterable<AskEvent>): Response {
+  return streamSSE(c, async (stream) => {
+    const abort = new AbortController();
+    // The reader closed the card or the tab: stop whichever of the question's model calls is running.
+    stream.onAbort(() => abort.abort());
+    if (stream.aborted) abort.abort();
+    const send = (event: AskEvent["event"] | "done" | "error", data: unknown) => stream.writeSSE({ event, data: JSON.stringify(data) });
+    try {
+      for await (const one of answer(abort.signal)) await send(one.event, one.data);
+    } catch (error) {
+      if (abort.signal.aborted) return;
+      let message = "Something went wrong while the AI was answering. Please try again.";
+      if (error instanceof LlmError) message = error.message;
+      else console.error("unexpected error while answering a question about the book:", error);
+      const retry = !(error instanceof LlmError && (error.kind === "limit" || error.kind === "cli_missing" || error.kind === "not_logged_in"));
+      await send("error", { message, retry });
+      return;
+    }
+    await send("done", {});
   });
 }
 
@@ -248,6 +290,19 @@ export function aiRoutes(deps: { llm: Ai; accounts?: Accounts; styles?: StyleKee
     if (!session) return llm;
     await llm.ensureStatus();
     return llm.for(accessOf(session.profile));
+  }
+
+  /**
+   * The helpers for one question that takes two model calls (answerQuestion in ask.ts). A reader's use of the API model is
+   * counted per call (ai.ts), and a question must count once: `first` is their helper, and `later` the same one with no
+   * reader to count for.
+   */
+  async function askHelpers(c: Context<AppEnv>): Promise<{ first: Llm; later: Llm }> {
+    const { session } = c.var;
+    if (!session) return { first: llm, later: llm };
+    await llm.ensureStatus();
+    const access = accessOf(session.profile);
+    return { first: llm.for(access), later: llm.for({ ...access, reader: undefined }) };
   }
 
   routes.use(
@@ -370,44 +425,29 @@ export function aiRoutes(deps: { llm: Ai; accounts?: Accounts; styles?: StyleKee
     }
   });
 
+  // The reader's own question about the book (docs/plans/2026-12-24-ask-the-book.md). With the scope "read" the answer may
+  // draw on the text up to the passage and on nothing after it, so the passage must be found: a block or words that are
+  // not in the chapter are refused, never answered from more of the book than the reader has read.
   routes.post("/ask", async (c) => {
     const { library } = c.var;
-    const helper = await helperFor(c);
+    const helpers = await askHelpers(c);
     const body = await readJsonObject(c);
     if (!body) return invalidBody(c, "send a JSON object.");
-    const bookId = readString(body, "bookId", MAX_ID_FIELD);
-    const chapterId = readString(body, "chapterId", MAX_ID_FIELD);
-    const question = readString(body, "question", MAX_QUESTION_CHARS);
-    if (!bookId || !chapterId || !question) {
-      return invalidBody(c, "bookId, chapterId and a non-empty question are required.");
-    }
-    const history = parseHistory(body.history);
-    if (!history) {
-      return invalidBody(c, "history must be a list of {role: \"user\" | \"assistant\", text} turns.");
-    }
+    const asked = readAsk(body);
+    if (typeof asked === "string") return invalidBody(c, asked);
     const { lang } = body;
     if (!isLangCode(lang)) return apiError(c, 400, "invalid_lang", LANG_HELP);
 
-    const found = await locate(c, library, bookId, chapterId);
+    const found = await locate(c, library, asked.bookId, asked.chapterId);
     if (found instanceof Response) return found;
     const { book, chapter } = found;
-
-    const prompt = askPrompt(
-      {
-        bookTitle: book.title,
-        chapterTitle: chapter.title,
-        chapterText: buildChapterText(chapter.blocks),
-        language: LANGUAGES[lang],
-      },
-      history,
-      question,
-    );
-    return answerStream(c, library, {
-      bookId,
-      cacheKey: null,
-      refresh: false,
-      generate: (signal) => helper.streamText({ task: "ask", ...prompt, signal }),
-    });
+    const passage = askPassage(book, chapter, asked, asked.scope);
+    if (!passage) {
+      return apiError(c, 400, "passage_not_found", "The passage this question is about was not found in the chapter. Close the question and ask it again.");
+    }
+    const { quote, question, scope, history } = asked;
+    const ask = { book, chapter, passage, quote, question, scope, history, language: LANGUAGES[lang] };
+    return askStream(c, (signal) => answerQuestion(ask, helpers, signal));
   });
 
   routes.get("/providers", async (c) => {

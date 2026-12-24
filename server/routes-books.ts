@@ -13,8 +13,18 @@ import { SourceSays } from "./sources/kept.ts";
 import type { BookSource, CollectionsSource, SourceEntry, SourcePage } from "../shared/collections.ts";
 import { loadSources } from "./sources/registry.ts";
 import { ZlibNeedsAccount } from "./sources/zlib.ts";
-import { isHighlightColor, MAX_REFLECTION_CHARS, MAX_SAVED_ANSWER_CHARS } from "../shared/types.ts";
-import type { ApiError, BookUpdate, Chapter, Note, ParsedBook, ReadingProgress, ResumeContextResponse } from "../shared/types.ts";
+import {
+  isHighlightColor,
+  MAX_ASK_ANSWER_CHARS,
+  MAX_ASK_AROUND_CHARS,
+  MAX_ASK_QUESTION_CHARS,
+  MAX_ASK_SOURCE_CHARS,
+  MAX_ASK_SOURCES,
+  MAX_ASK_TURNS,
+  MAX_REFLECTION_CHARS,
+  MAX_SAVED_ANSWER_CHARS,
+} from "../shared/types.ts";
+import type { ApiError, AskSource, AskTurn, BookUpdate, Chapter, Note, ParsedBook, ReadingProgress, ResumeContextResponse } from "../shared/types.ts";
 import { resumeText } from "../shared/resumeText.ts";
 import type { AppEnv } from "./app-env.ts";
 import type { ParseEpub, ParsePdf, RenderCover } from "./deps.ts";
@@ -111,6 +121,40 @@ async function saveUpload(file: File, destination: string): Promise<string> {
   return hash.digest("hex");
 }
 
+/** A place in a block's text. */
+const isOffset = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0;
+
+/** Whether `value` has no field but those named: the reader's questions are kept exactly as their type says, with nothing else. */
+const hasOnly = (value: Record<string, unknown>, fields: readonly string[]): boolean => Object.keys(value).every((field) => fields.includes(field));
+
+/** The words of the book on one side of a source's line. There may be none: the line can be all of its paragraph. */
+const isAround = (value: unknown): value is string => typeof value === "string" && value.length <= MAX_ASK_AROUND_CHARS;
+
+/** One question of an ask note with its answer, or null when it is not one. Every mark "[[n]]" in the answer needs source n. */
+function readAskTurn(value: unknown): AskTurn | null {
+  if (!isRecord(value) || !hasOnly(value, ["question", "scope", "answer", "sources"])) return null;
+  const question = readString(value, "question", MAX_ASK_QUESTION_CHARS);
+  const answer = readString(value, "answer", MAX_ASK_ANSWER_CHARS);
+  const { scope, sources } = value;
+  if (!question || !answer || (scope !== "read" && scope !== "book") || !Array.isArray(sources) || sources.length > MAX_ASK_SOURCES) return null;
+  const lines: AskSource[] = [];
+  for (const source of sources) {
+    if (!isRecord(source) || !hasOnly(source, ["chapterId", "blockId", "offset", "quote", "before", "after", "part"])) return null;
+    const chapterId = readString(source, "chapterId", MAX_ID_FIELD);
+    const blockId = readString(source, "blockId", MAX_ID_FIELD);
+    const quote = readString(source, "quote", MAX_ASK_SOURCE_CHARS);
+    const { offset, before, after, part } = source;
+    if (!chapterId || !blockId || !quote || !isOffset(offset) || !isAround(before) || !isAround(after)) return null;
+    // How far into its chapter the line stands, from 0 to 1. The comparison is false for a value that is no number at all.
+    if (typeof part !== "number" || !(part >= 0 && part <= 1)) return null;
+    lines.push({ chapterId, blockId, offset, quote, before, after, part });
+  }
+  for (const mark of answer.matchAll(/\[\[(\d+)\]\]/g)) {
+    if (Number(mark[1]) < 1 || Number(mark[1]) > lines.length) return null;
+  }
+  return { question, scope, answer, sources: lines };
+}
+
 /** A note in a request body, or null when it is not one. */
 function readNote(value: unknown): Note | null {
   if (!isRecord(value)) return null;
@@ -128,6 +172,19 @@ function readNote(value: unknown): Note | null {
     const placed = typeof offset === "number" && Number.isInteger(offset) && offset >= 0;
     return placed && quote.trim() !== "" && color === undefined && text === undefined && savedAnswer === undefined && answer === undefined
       ? { id, chapterId, blockId, quote, lang, mode, offset } : null;
+  }
+  // The reader's own questions about a passage, with their answers. A chapter's own Ask box has no passage, so the quote
+  // may be empty. It is the one note whose every field is checked and nothing else is let in: its answers and the lines
+  // of the book under them are shown again exactly as they are kept.
+  if (mode === "ask") {
+    const { turns, saved } = value;
+    if (!hasOnly(value, ["id", "chapterId", "blockId", "quote", "lang", "mode", "offset", "turns", "saved"])) return null;
+    if ((offset !== undefined && !isOffset(offset)) || (saved !== undefined && saved !== true)) return null;
+    if (!Array.isArray(turns) || turns.length === 0 || turns.length > MAX_ASK_TURNS) return null;
+    const kept = turns.map(readAskTurn).filter((turn) => turn !== null);
+    return kept.length === turns.length
+      ? { id, chapterId, blockId, quote, lang, mode, ...(offset === undefined ? {} : { offset }), turns: kept, ...(saved ? { saved } : {}) }
+      : null;
   }
   // A highlight is the reader's own mark, never a question for the AI: only it has a colour and a place in its paragraph.
   if (mode === "highlight") {
@@ -1002,7 +1059,8 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
   routes.put(
     "/:id/notes/:noteId",
     bodyLimit({
-      maxSize: 64 * 1024,
+      // The largest note is a thread of questions: 8 answers of 4,000 characters, each with 6 lines of the book under it.
+      maxSize: 256 * 1024,
       onError: (c) => invalidBody(c, "the body is too large."),
     }),
     async (c) => {

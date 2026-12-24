@@ -1,12 +1,15 @@
 import { Fragment, memo, useEffect, useEffectEvent, useMemo, useRef, type CSSProperties, type MouseEvent } from "react";
 import { noteRefsIn } from "../../shared/footnotes.ts";
-import type { Block, LangCode, QuestionNote } from "../../shared/types.ts";
+import type { AskNote, Block, LangCode, QuestionNote } from "../../shared/types.ts";
 import { TIER_PARAMS, useDeviceTier } from "../deviceTier.ts";
+import { AskCard } from "./ask/AskCard.tsx";
+import { askHere, type AskActions } from "./ask/useAsks.ts";
 import { headingTags } from "./book.ts";
 import { ChapterFootnotes, FootnoteBacklinks, FootnoteMarker } from "./Footnotes.tsx";
 import { type Chunk, chunksOf, pinnedForNotes } from "./chunkWindow.ts";
 import { HandoffCard, type SentPassage } from "./HandoffCard.tsx";
 import { NoteCard, type CardActions } from "./NoteCard.tsx";
+import { useCompactReader } from "./readerViewport.ts";
 import { blockOf, termSpan, wordRangeAtPoint } from "./textRanges.ts";
 import { useChunkWindow } from "./useChunkWindow.ts";
 import { useWordCursor } from "./useWordCursor.ts";
@@ -30,10 +33,18 @@ type Props = {
   hasSourcePages?: boolean;
   blocks: Block[];
   pageLabels?: Record<string, string>;
-  /** Includes the first heading when its printed markers are shown in the chapter title. */
-  footnoteBlocks?: Block[];
+  /**
+   * Every block of the chapter, also those not shown: a first heading that only repeats the title (its printed markers
+   * are then in the chapter title), and running matter. Footnotes are found in them, and a place in the chapter is
+   * counted over them, as the server counts it.
+   */
+  allBlocks?: Block[];
   /** Questions for the whole book; each shows beside its own block. */
   notes: QuestionNote[];
+  /** The reader's own questions for the whole book, drafts too; each shows beside its passage. One about a chapter as a whole is not shown here. */
+  asks?: AskNote[];
+  /** What their cards can do. Without it no ask is shown. */
+  askActions?: AskActions;
   bookId: string;
   chapterId: string;
   actions: TextActions;
@@ -157,6 +168,9 @@ const BlockText = memo(function BlockText({ block, bookId, hasSourcePages, pageL
 
 type Translation = NonNullable<Props["translation"]>;
 
+/** What every ask's card in a chapter is given, the same object until the screen changes. `here` is the ribbon on a card's page edge (askHere). */
+type AskRow = { actions: AskActions; inline: boolean; here: (note: AskNote) => number };
+
 type ChunkProps = {
   hasSourcePages: boolean;
   chunk: Chunk;
@@ -168,6 +182,9 @@ type ChunkProps = {
   /** The notes on this chunk's blocks, in the book's order. */
   notes: QuestionNote[];
   latestNoteId: string | undefined;
+  /** The reader's own questions on this chunk's blocks, and what every card of them is given. */
+  asks: AskNote[];
+  ask: AskRow | undefined;
   /** The passage handed to a chat, when its block is in this chunk. */
   sent: SentPassage | null;
   bookId: string;
@@ -186,6 +203,7 @@ function sameRows(previous: ChunkProps, next: ChunkProps): boolean {
   if (previous.pageLabels !== next.pageLabels) return false;
   if (previous.bookId !== next.bookId || previous.actions !== next.actions || previous.tabbable !== next.tabbable || previous.windowed !== next.windowed || previous.attach !== next.attach) return false;
   if (previous.notes.length !== next.notes.length || previous.notes.some((note, at) => note !== next.notes[at])) return false;
+  if (previous.ask !== next.ask || previous.asks.length !== next.asks.length || previous.asks.some((note, at) => note !== next.asks[at])) return false;
   if (previous.sent !== next.sent) return false;
   if ((previous.latestNoteId !== next.latestNoteId) && (previous.notes.length > 0 || next.notes.length > 0)) return false;
   if (previous.translation === next.translation) return true;
@@ -194,7 +212,7 @@ function sameRows(previous: ChunkProps, next: ChunkProps): boolean {
 }
 
 /** The rows of one chunk: each block, the notes on it, and its translation under it. */
-const TextChunk = memo(function TextChunk({ chunk, hasSourcePages, pageLabels, tags, charsBefore, notes, latestNoteId, sent, bookId, actions, translation, tabbable, windowed, attach }: ChunkProps) {
+const TextChunk = memo(function TextChunk({ chunk, hasSourcePages, pageLabels, tags, charsBefore, notes, latestNoteId, asks, ask, sent, bookId, actions, translation, tabbable, windowed, attach }: ChunkProps) {
   return (
     <div ref={attach} className="text-chunk" data-chunk={chunk.key} data-window={windowed ? "" : undefined}>
       {chunk.blocks.map((block, at) => {
@@ -206,6 +224,14 @@ const TextChunk = memo(function TextChunk({ chunk, hasSourcePages, pageLabels, t
               .map((note) => (
                 <NoteCard key={note.id} note={note} bookId={bookId} latest={note.id === latestNoteId} actions={actions} />
               ))}
+            {/* One list for drafts and kept asks, keyed by the id they share: the card of a draft is not made again when its first answer is kept. */}
+            {ask &&
+              asks
+                .filter((note) => note.blockId === block.id)
+                .map((note) => (
+                  <AskCard key={note.id} note={note} bookId={bookId} inline={ask.inline} pages={ask.actions.pages} here={ask.here(note)} chapterTitle={ask.actions.titleOf}
+                    onTurns={ask.actions.onTurns} onSave={ask.actions.onSave} onRemove={ask.actions.onRemove} onOpenSource={ask.actions.onOpenSource} onBusy={ask.actions.onBusy} />
+                ))}
             {sent?.blockId === block.id && <HandoffCard sent={sent} onClose={actions.onCloseSent} onSave={actions.onSaveSent} />}
             <BlockText hasSourcePages={hasSourcePages} block={block} bookId={bookId} pageLabel={pageLabels?.[block.page]} tag={tags[chunk.start + at] ?? null} tabbable={block.id === tabbable} charsBefore={charsBefore.get(block.id) ?? 0} />
             {/* Translations stay beside the block, so every source offset remains in the original book text. */}
@@ -239,13 +265,14 @@ function bookText(selection: Selection): string {
 }
 
 const EMPTY_NOTES: QuestionNote[] = [];
+const EMPTY_ASKS: AskNote[] = [];
 
 /**
  * The text of one chapter. A tap on a word looks it up; a selection offers explanations. Both work by keyboard too.
  * On a phone only the chunks of rows near the reader are on the page; the rest hold their place as empty boxes of the
  * same height (useChunkWindow), so a chapter of thousands of paragraphs costs what is near the reader.
  */
-export function ChapterText({ blocks, footnoteBlocks = blocks, hasSourcePages = true, pageLabels, notes, bookId, chapterId, actions, translation, openAt, ahead, sent = null }: Props) {
+export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true, pageLabels, notes, asks = EMPTY_ASKS, askActions, bookId, chapterId, actions, translation, openAt, ahead, sent = null }: Props) {
   const { onWord, onSelect, onDismiss, onBlank } = actions;
   const container = useRef<HTMLDivElement>(null);
   const params = TIER_PARAMS[useDeviceTier()];
@@ -281,15 +308,36 @@ export function ChapterText({ blocks, footnoteBlocks = blocks, hasSourcePages = 
     }
     return byChunk;
   }, [chunkOfBlock, notes]);
+  // The asks about a passage of this chapter. One about the chapter as a whole has no quote, and its card is in the box
+  // after the text (ChapterAsk), not in a row.
+  const asksByChunk = useMemo(() => {
+    const byChunk = new Map<string, AskNote[]>();
+    for (const note of asks) {
+      const key = note.chapterId === chapterId && note.quote ? chunkOfBlock.get(note.blockId) : undefined;
+      if (!key) continue;
+      const list = byChunk.get(key) ?? [];
+      list.push(note);
+      byChunk.set(key, list);
+    }
+    return byChunk;
+  }, [chunkOfBlock, asks, chapterId]);
+  // Phones show an ask in the text like every card; wider screens in the margin.
+  const inline = useCompactReader();
+  const askRow = useMemo<AskRow | undefined>(
+    () => askActions && { actions: askActions, inline, here: (note) => askHere(askActions.pages, allBlocks, blocks, note) },
+    [askActions, inline, allBlocks, blocks],
+  );
   // The chunks with a card that is not saved yet stay on the page (it streams, and would ask again), the handed-off
-  // passage's card like a note's. A saved card is only text: its chunk comes and goes with the window, which keeps a book
-  // with many notes as light as one without.
+  // passage's card like a note's, and an ask's draft, which holds what the reader has typed. A saved card is only text:
+  // its chunk comes and goes with the window, which keeps a book with many notes as light as one without. (An ask whose
+  // answer is coming is pinned by useAsks.)
   const sentChunk = sent ? chunkOfBlock.get(sent.blockId) : undefined;
   const noteChunks = useMemo(() => {
     const keys = pinnedForNotes(notesByChunk);
     if (sentChunk) keys.add(sentChunk);
+    for (const [key, list] of asksByChunk) if (list.some((note) => note.turns.length === 0)) keys.add(key);
     return keys;
-  }, [notesByChunk, sentChunk]);
+  }, [notesByChunk, sentChunk, asksByChunk]);
   const chunkWindow = useChunkWindow({ container, bookId, chapterId, chunks, noteChunks, params, openAt, ahead, translated: translation !== undefined });
   const latestNoteId = notes.at(-1)?.id;
 
@@ -398,6 +446,8 @@ export function ChapterText({ blocks, footnoteBlocks = blocks, hasSourcePages = 
             charsBefore={charsBefore}
             notes={notesByChunk.get(chunk.key) ?? EMPTY_NOTES}
             latestNoteId={latestNoteId}
+            asks={asksByChunk.get(chunk.key) ?? EMPTY_ASKS}
+            ask={askRow}
             sent={sentChunk === chunk.key ? sent : null}
             bookId={bookId}
             actions={actions}
@@ -410,5 +460,5 @@ export function ChapterText({ blocks, footnoteBlocks = blocks, hasSourcePages = 
       )}
     </div>
   );
-  return <ChapterFootnotes chapterId={chapterId} blocks={footnoteBlocks} dismiss={onDismiss}>{content}</ChapterFootnotes>;
+  return <ChapterFootnotes chapterId={chapterId} blocks={allBlocks} dismiss={onDismiss}>{content}</ChapterFootnotes>;
 }

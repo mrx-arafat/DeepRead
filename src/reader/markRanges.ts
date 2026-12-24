@@ -18,7 +18,8 @@ export function placementsOf(note: Note, chapters: readonly Chapter[]): Placed[]
   if (!chapter) return [];
   const known = placements.get(note);
   if (known?.chapter === chapter) return known.placed;
-  const offset = note.mode === "highlight" ? note.offset : undefined;
+  // A highlight and the reader's own question know where their words start: of two equal phrases the right one is marked.
+  const offset = note.mode === "highlight" || note.mode === "ask" ? note.offset : undefined;
   const placed = quoteSpans(readableBlocks(chapter), note.blockId, note.quote, offset);
   placements.set(note, { chapter, placed });
   return placed;

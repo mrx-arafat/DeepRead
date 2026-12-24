@@ -26,6 +26,8 @@ export type Notes = {
   saveAnswer: (note: QuestionNote, answer: string) => void;
   /** Keeps a finished answer with its card, with no word from the reader: the card then never asks again. */
   keepAnswer: (note: QuestionNote, answer: string) => void;
+  /** Makes a change from the notes as they are now, the ones not sent yet with them. Nothing changes when it gives null. */
+  changeWith: (make: (notes: Note[]) => NoteChange | null) => void;
   /** Removes a note or a highlight. It can be put back with `restoreNote` until another is removed or `forgetRemoved` is called. */
   removeNote: (id: string) => void;
   /** The note or highlight removed last, while it can still be put back. */
@@ -142,6 +144,14 @@ export function useNotes(bookId: string, lang: LangCode): Notes {
     [activeSync, change],
   );
 
+  const changeWith = useCallback(
+    (make: (notes: Note[]) => NoteChange | null) => {
+      const next = make(activeSync()?.current() ?? []);
+      if (next) change(next);
+    },
+    [activeSync, change],
+  );
+
   const [lastRemoved, setRemoved] = useState<{ key: string; note: Note; index: number } | null>(null);
   const removed = lastRemoved?.key === key ? lastRemoved : null;
 
@@ -166,5 +176,5 @@ export function useNotes(bookId: string, lang: LangCode): Notes {
 
   const forgetRemoved = useCallback(() => setRemoved(null), []);
 
-  return { allNotes: all, notes, highlights, reflections, addNote, addHighlight, saveReflection, addBookmark, saveAnswer, keepAnswer, removeNote, removed: removed?.note ?? null, restoreNote, forgetRemoved, syncState, retryNotes, discardRejectedNotes };
+  return { allNotes: all, notes, highlights, reflections, addNote, addHighlight, saveReflection, addBookmark, saveAnswer, keepAnswer, changeWith, removeNote, removed: removed?.note ?? null, restoreNote, forgetRemoved, syncState, retryNotes, discardRejectedNotes };
 }

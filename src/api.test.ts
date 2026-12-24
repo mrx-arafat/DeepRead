@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi, onTestFinished } from "vitest";
-import { api, streamText } from "./api.ts";
+import type { AskRequest } from "../shared/types.ts";
+import { api, streamAsk, streamText } from "./api.ts";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -139,23 +140,23 @@ describe("api.uploadBook", () => {
   });
 });
 
-describe("streamText", () => {
-  /** A streamed answer that sends `frames`, then closes normally or breaks off like a lost connection. */
-  const answer = (frames: string[], end: "close" | "break") =>
-    new Response(
-      new ReadableStream<Uint8Array>({
-        start(controller) {
-          for (const frame of frames) controller.enqueue(new TextEncoder().encode(frame));
-        },
-        // The ending comes a moment after the text, as it does over a real connection.
-        async pull(controller) {
-          await new Promise((resolve) => setTimeout(resolve, 10));
-          if (end === "close") controller.close();
-          else controller.error(new TypeError("network error"));
-        },
-      }),
-    );
+/** A streamed answer that sends `frames`, then closes normally or breaks off like a lost connection. */
+const answer = (frames: string[], end: "close" | "break") =>
+  new Response(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const frame of frames) controller.enqueue(new TextEncoder().encode(frame));
+      },
+      // The ending comes a moment after the text, as it does over a real connection.
+      async pull(controller) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        if (end === "close") controller.close();
+        else controller.error(new TypeError("network error"));
+      },
+    }),
+  );
 
+describe("streamText", () => {
   it("should fail with a sentence when the answer stops before the server says it is done", async () => {
     for (const end of ["close", "break"] as const) {
       vi.stubGlobal("fetch", () => Promise.resolve(answer(['event: delta\ndata: {"text":"In sim"}\n\n'], end)));
@@ -167,6 +168,53 @@ describe("streamText", () => {
       });
       expect(seen).toEqual(["In sim"]);
     }
+  });
+});
+
+describe("streamAsk", () => {
+  const question: AskRequest = { bookId: "a-b", chapterId: "c1", blockId: "c1-b9", quote: "", question: "Who tells it?", scope: "read", history: [], lang: "bn" };
+
+  it("should give the answer with each line of the book at the number its mark names, and the questions it leads on to", async () => {
+    const frames = [
+      'event: source\ndata: {"n":1,"chapterId":"c1","blockId":"c1-b4","offset":12,"quote":"Call me Ishmael.","before":"","after":" Some years ago…","part":0.02}\n\n',
+      'event: delta\ndata: {"text":"He gives his name [[1]]"}\n\n',
+      'event: source\ndata: {"n":2,"chapterId":"c1","blockId":"c1-b5","offset":0,"quote":"Some years ago","before":"…Ishmael. ","after":"","part":0.4}\n\n',
+      'event: delta\ndata: {"text":" and when [[2]]."}\n\n',
+      'event: next\ndata: {"questions":["Why does he go to sea?"," ",7,"Who is with him?","And a third?"]}\n\n',
+      "event: done\ndata: {}\n\n",
+    ];
+    vi.stubGlobal("fetch", () => Promise.resolve(answer(frames, "close")));
+    const seen: string[] = [];
+    const whole = {
+      answer: "He gives his name [[1]] and when [[2]].",
+      sources: [
+        { chapterId: "c1", blockId: "c1-b4", offset: 12, quote: "Call me Ishmael.", before: "", after: " Some years ago…", part: 0.02 },
+        { chapterId: "c1", blockId: "c1-b5", offset: 0, quote: "Some years ago", before: "…Ishmael. ", after: "", part: 0.4 },
+      ],
+    };
+
+    // Only questions, and no more of them than an answer may lead on to.
+    await expect(streamAsk(question, (soFar) => seen.push(`${soFar.answer} (${soFar.sources.length})`))).resolves.toEqual({ ...whole, next: ["Why does he go to sea?", "Who is with him?"] });
+    expect(seen).toEqual(["He gives his name [[1]] (1)", "He gives his name [[1]] and when [[2]]. (2)"]);
+    // The server may send none.
+    vi.stubGlobal("fetch", () => Promise.resolve(answer(frames.filter((frame) => !frame.startsWith("event: next")), "close")));
+    await expect(streamAsk(question, () => {})).resolves.toEqual({ ...whole, next: [] });
+  });
+
+  it("should fail with the sentence the server gives when it cannot answer", async () => {
+    const frames = ['event: delta\ndata: {"text":"He"}\n\n', 'event: error\ndata: {"message":"You do not have an AI helper yet."}\n\n'];
+    vi.stubGlobal("fetch", () => Promise.resolve(answer(frames, "close")));
+
+    await expect(streamAsk(question, () => {})).rejects.toMatchObject({ message: "You do not have an AI helper yet." });
+  });
+
+  it("should fail as a refusal when the server says a second try cannot help, and as a passing failure when it does not say", async () => {
+    const failing = (data: string) => vi.stubGlobal("fetch", () => Promise.resolve(answer([`event: error\ndata: ${data}\n\n`], "close")));
+
+    failing('{"message":"You have used up today\'s questions.","retry":false}');
+    await expect(streamAsk(question, () => {})).rejects.toMatchObject({ message: "You have used up today's questions.", status: 409 });
+    failing('{"message":"The AI took too long to answer."}');
+    await expect(streamAsk(question, () => {})).rejects.toMatchObject({ message: "The AI took too long to answer.", status: 502 });
   });
 });
 

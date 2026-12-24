@@ -437,7 +437,7 @@ describe("createOpenRouter", () => {
     const llm = createOpenRouter({ dataDir, env: { OPENROUTER_API_KEY: KEY, OPENROUTER_MODEL: MODEL, OPENROUTER_DAILY_LIMIT: "2" }, fetch: fetcher, now: () => now });
     llm.admit("mina");
     llm.admit("mina");
-    expect(() => llm.admit("mina")).toThrow(expect.objectContaining({ kind: "failed", message: expect.stringContaining("2 requests") }));
+    expect(() => llm.admit("mina")).toThrow(expect.objectContaining({ kind: "limit", message: expect.stringContaining("2 requests") }));
     llm.admit("sam");
     expect((await llm.describe()).usedToday).toEqual({ mina: 2, sam: 1 });
 
@@ -471,7 +471,7 @@ describe("createOpenRouter", () => {
 
       const restarted = open();
       expect((await restarted.describe()).usedToday).toEqual({ mina: 2, sam: 1 });
-      expect(() => restarted.admit("mina")).toThrow(expect.objectContaining({ kind: "failed", message: expect.stringContaining("2 requests") }));
+      expect(() => restarted.admit("mina")).toThrow(expect.objectContaining({ kind: "limit", message: expect.stringContaining("2 requests") }));
       expect(() => restarted.admit("sam")).not.toThrow();
       await usageOnDisk({ day: "2026-10-07", counts: { mina: 2, sam: 2 } });
     });

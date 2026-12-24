@@ -13,7 +13,7 @@ import { parseStreamLine } from "./claude-stream.ts";
 import type { StreamEvent } from "./claude-stream.ts";
 import { parseCodexLine } from "./codex-stream.ts";
 
-export type LlmTask = "word" | "explain" | "preview" | "recap" | "quiz" | "closing" | "ask" | "translate" | "style";
+export type LlmTask = "word" | "explain" | "preview" | "recap" | "quiz" | "closing" | "ask" | "search" | "translate" | "style";
 
 /**
  * The one place that decides which Claude model answers what, how hard it thinks, and how long any tool gets.
@@ -29,6 +29,10 @@ export type LlmTask = "word" | "explain" | "preview" | "recap" | "quiz" | "closi
  *   subject, which the word prompt asks it to.
  * - explain, ask, preview, recap: at medium the first word came in 1.0-1.8 s every time (high 1.5-7.8 s, xhigh
  *   3.9-8.5 s), and the notes, their Bangla and their "Deeper meaning" were as correct as at xhigh.
+ * - search: a dozen words to search a long book for, named before a question about it is answered (ask.ts). The
+ *   reader waits for them before the first word of the answer, so the call gets a short time of its own: when it runs
+ *   out, the words of the question are searched for instead. Measured on 16 questions about Moby-Dick, in English and
+ *   in Bangla: the words came whole in 1.1-2.4 s (half of them within 1.2 s), so 6 s is more than twice the slowest.
  * - quiz: it arrives whole, in 9-11 s at medium or at high (19 s at xhigh), so it keeps high's extra thought
  *   for its answer key.
  * - closing: one or two sentences that arrive whole, after the chapter is read. It is not measured yet: it takes
@@ -49,6 +53,7 @@ export const TASK_PROFILES: Record<
   word: { model: "sonnet", effort: "high", timeoutMs: 120_000 },
   explain: { model: "sonnet", effort: "medium", timeoutMs: 120_000 },
   ask: { model: "sonnet", effort: "medium", timeoutMs: 120_000 },
+  search: { model: "sonnet", effort: "medium", timeoutMs: 6_000 },
   preview: { model: "sonnet", effort: "medium", timeoutMs: 300_000 },
   recap: { model: "sonnet", effort: "medium", timeoutMs: 300_000 },
   quiz: { model: "sonnet", effort: "high", timeoutMs: 300_000 },
@@ -74,7 +79,8 @@ export type Llm = {
   model(task: LlmTask): string;
 };
 
-export type LlmErrorKind = "cli_missing" | "not_logged_in" | "timeout" | "failed" | "aborted";
+/** "limit": the reader has used up the requests the admin gives them for a day. Nothing was asked of the model. */
+export type LlmErrorKind = "cli_missing" | "not_logged_in" | "timeout" | "failed" | "limit" | "aborted";
 
 /** A model failure, with a message the reader can act on. */
 export class LlmError extends Error {
@@ -180,6 +186,9 @@ const SECRET_SETTINGS = [
   // The voice box's own (server/voice-box.ts), set when it runs from the same settings as DeepRead.
   "VOICE_TOKEN",
   "VOICE_TLS_KEY",
+  // The Z-Library sign-in a collection source adds books with (server/sources/zlib.ts).
+  "ZLIB_PASSWORD",
+  "ZLIB_SESSION_KEY",
 ];
 
 /** The environment an AI helper starts with: DeepRead's, less its secrets. */

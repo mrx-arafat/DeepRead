@@ -28,7 +28,9 @@ import { ReaderDock } from "./ReaderDock.tsx";
 import { NoteSyncStatus } from "./NoteSyncStatus.tsx";
 import { NoticeToast } from "./NoticeToast.tsx";
 import { Notebook, type NotebookDraft } from "./Notebook.tsx";
-import { notebookSource, type NotebookSource } from "./notebookSource.ts";
+import type { NotebookSource } from "./notebookSource.ts";
+import { useSourceVisits } from "./ask/sourceVisits.ts";
+import { useAsks } from "./ask/useAsks.ts";
 import { listenBlocks } from "./listenBlocks.ts";
 import { lookupTipDone, markLookupTipDone } from "./lookupTip.ts";
 import { FinishBook } from "./FinishBook.tsx";
@@ -111,7 +113,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   const [selection, setSelection] = useState<Lookup | null>(null);
   // Until the reader has looked something up, a tip beside the first chapter shows how.
   const [tipOpen, setTipOpen] = useState(() => !lookupTipDone());
-  const { allNotes, notes, highlights, addNote, addHighlight, saveReflection, addBookmark, saveAnswer, keepAnswer, removeNote, removed, restoreNote, forgetRemoved, syncState, retryNotes, discardRejectedNotes } = useNotes(bookId, prefs.lang);
+  const { allNotes, notes, highlights, addNote, addHighlight, saveReflection, addBookmark, saveAnswer, keepAnswer, changeWith, removeNote, removed, restoreNote, forgetRemoved, syncState, retryNotes, discardRejectedNotes } = useNotes(bookId, prefs.lang);
   const [undoFocus, setUndoFocus] = useState(false);
   // What takes focus back after Undo, when focus was on it.
   const focusAfterUndo = useRef<string | null>(null);
@@ -120,7 +122,6 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   const shown = useMemo(() => (book ? flow.chapters : []), [book, flow.chapters]);
   // Chapters after the one the page opened at arrive below the reader (ChapterText opens them as it nears them).
   const startAt = flow.chapters.findIndex((chapter) => chapter === flow.start);
-  useNoteMarks(notes, highlights, shown);
   const position = useReadingPosition(bookId, chapterId, book, flow.start);
   // Read with no network and nothing waiting to be sent, there is nothing to report, and the box would cover the page.
   const nothingWaiting = syncState.phase === "offline" && syncState.pending === 0 && navigator.onLine === false;
@@ -237,7 +238,9 @@ export function ReaderPage({ bookId, chapterId }: Props) {
     return () => setHighlight("dr-word", null);
   }, [word]);
 
-  const visiting = position.detour !== null;
+  // Visits to a kept passage or to a line under an answer. A line already on screen is marked where it stands, with no visit.
+  const visits = useSourceVisits({ bookId, position, mark: sourceTarget, onMark: setSourceTarget, onNotice: setNotice });
+  const visiting = position.detour !== null || visits.here;
   const findButton = useRef<HTMLButtonElement>(null);
   const find = useFind({
     book, chapters: flow.chapters, position, mark: sourceTarget, onMark: setSourceTarget,
@@ -385,6 +388,10 @@ export function ReaderPage({ bookId, chapterId }: Props) {
     [removeNote],
   );
 
+  // The reader's own questions: the kept ones and, in this page's memory only, the ones not answered yet.
+  const { asks, actions: askActions } = useAsks({ bookId, lang: prefs.lang, notes: allNotes, changeWith, book, onRemoveKept: closeNote, onOpenSource: visits.openSource });
+  useNoteMarks(notes, highlights, shown, asks);
+
   /**
    * Puts the removed note back. Focus on Undo goes back to the note's Remove button, as if it had never gone, or, for a
    * highlight, to its paragraph, where the reader was.
@@ -501,6 +508,14 @@ export function ReaderPage({ bookId, chapterId }: Props) {
     const source = quoteStart(readableBlocks(chapter), selection.blockId, selection.text, from);
     return source ? { chapterId: chapter.id, blockId: source.blockId, quote: selection.text, offset: source.offset } : null;
   }, [selection, flow.chapters]);
+
+  /** A card opens at the passage for the reader's own question, and the bar goes. */
+  function ask() {
+    if (!selectionDraft) return;
+    markLookupTipDone();
+    askActions.onAsk(selectionDraft);
+    closeLookup();
+  }
 
   function explain(mode: ExplainMode) {
     if (!selection) return;
@@ -621,15 +636,6 @@ export function ReaderPage({ bookId, chapterId }: Props) {
     window.addEventListener("popstate", changed, true);
     return () => window.removeEventListener("popstate", changed, true);
   }, []);
-
-  async function openNotebookSource(note: Note): Promise<boolean> {
-    const chapter = await loadChapter(bookId, note.chapterId);
-    const source = notebookSource(note, chapter);
-    if (!source) return false;
-    if (!position.visitPlace(source)) throw new Error("Could not save the current reading place.");
-    setSourceTarget(source);
-    return true;
-  }
 
   function openNotebook() {
     setNotebookDraft(null);
@@ -771,7 +777,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
             <section className="reading-detour" aria-label="Source visit">
               <p>Visiting a passage</p>
               {position.detourError && <p className="inline-error" role="alert">{position.detourError}</p>}
-              <VisitActions position={position} onReadHere={position.stayHere} />
+              <VisitActions position={position} onReadHere={visits.readHere} />
             </section>
           )}
         </div>
@@ -785,8 +791,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
         // Notes are not kept for offline reading, so without this the saved bookmarks would look gone, also beside one just added.
         bookmarksMissing={syncState.phase === "offline" ? (navigator.onLine === false ? OFFLINE : NOT_REACHABLE) : null}
         canRestore={removed?.mode === "bookmark"}
-        onOpenBookmark={(mark) => void openNotebookSource(mark)
-          .then((opened) => { if (!opened) setNotice("That passage is not in this book any more."); }, (error: unknown) => setNotice(unreachable(error) ? (error as Error).message : "That passage could not be opened. Try again."))}
+        onOpenBookmark={(mark) => visits.visitPassage(mark, "That passage is not in this book any more.")}
         onRemoveBookmark={removeNote}
         onRestore={restoreNote}
       />}
@@ -796,7 +801,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
         initialDraft={notebookDraft}
         removed={removed}
         syncState={syncState}
-        actions={{ saveReflection, remove: removeNote, restore: restoreNote, openSource: openNotebookSource, retry: retryNotes, discard: discardRejectedNotes }}
+        actions={{ saveReflection, remove: removeNote, restore: restoreNote, openSource: visits.openPassage, retry: retryNotes, discard: discardRejectedNotes }}
         onClose={() => { setNotebookOpen(false); setNotebookDraft(null); notebookButton.current?.focus({ preventScroll: true }); }}
       />}
 
@@ -831,6 +836,8 @@ export function ReaderPage({ bookId, chapterId }: Props) {
                 highlights={highlights}
                 lang={prefs.lang}
                 actions={actions}
+                asks={asks}
+                askActions={askActions}
                 onDismissTip={chapter === flow.start && tipOpen ? closeTip : undefined}
                 translate={prefs.translation}
                 translateNow={chapter.id === (position.chapterId ?? flow.start?.id)}
@@ -928,7 +935,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
         {removed && (
           <UndoToast
             key={removed.id}
-            message={removed.mode === "highlight" ? "Highlight removed" : removed.mode === "bookmark" ? "Bookmark removed" : "Note removed"}
+            message={removed.mode === "highlight" ? "Highlight removed" : removed.mode === "bookmark" ? "Bookmark removed" : removed.mode === "ask" ? "Question removed" : "Note removed"}
             autoFocus={undoFocus}
             onUndo={undoRemove}
             onTimeout={forgetRemoved}
@@ -956,6 +963,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
           autoFocus={selection.via === "keyboard"}
           touch={selection.via === "touch"}
           onExplain={explain}
+          onAsk={selectionDraft ? ask : undefined}
           onListen={() => listenFrom(selection)}
           onReflect={selectionDraft ? reflect : undefined}
           onBookmark={selectionDraft ? bookmark : undefined}

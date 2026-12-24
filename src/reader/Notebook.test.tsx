@@ -58,4 +58,32 @@ describe("Notebook", () => {
     expect(html).toContain("Your reflection");
     expect(html).toContain("Save reflection");
   });
+
+  it("lists a saved ask by its first question, and shows every question with its answer and the marked lines of the book on slips under it", () => {
+    const line = { chapterId: "c1", blockId: "b1", offset: 2, quote: "Marked text of the book", before: "…the words before ", after: " and those after…", part: 0.25 };
+    const ask: Note = { id: "a1", chapterId: "c1", blockId: "b9", quote: "", lang: "bn", mode: "ask", saved: true, turns: [
+      { question: "Who is speaking?", scope: "read", answer: "The narrator is [[1]], as later [[3]].", sources: [line, { ...line, quote: "A line the answer never marks" }, { ...line, chapterId: "c2", quote: "A line of another chapter" }] },
+      { question: "And later?", scope: "book", answer: "Someone else.", sources: [] },
+    ] };
+    const list = renderToStaticMarkup(createElement(Notebook, { book, entries: [...entries, ask, { ...ask, id: "a2", saved: undefined }], initialDraft: null, removed: null,
+      syncState: { phase: "saved", pending: 0, durable: true }, actions, onClose: () => {} }));
+    expect(list.match(/data-entry="a\d"/g)).toEqual(['data-entry="a1"']);
+    expect(list).toMatch(/data-entry="a1"[^]*?Question<\/span><span class="notebook__preview">Who is speaking\?<\/span>/);
+
+    const html = renderToStaticMarkup(createElement(NotebookNote, { note: ask, chapterTitle: "First chapter", titleOf: (id) => (id === "c2" ? "Second chapter" : "First chapter"),
+      onBack: () => {}, onOpenSource: () => {}, onEdit: () => {}, onRemove: () => {} }));
+    // Read as the reader sees it: the last word before a mark is in one piece with it.
+    for (const words of ["Who is speaking?", "The narrator is", "And later?", "Someone else."]) expect(html.replace(/<[^>]*>/g, "")).toContain(words);
+    expect(html).not.toContain("[[");
+    // One slip for each line whose mark is in the answer, in the marks' order, with the words around the line.
+    expect(html.match(/<mark>[^<]*<\/mark>/g)).toEqual(["<mark>Marked text of the book</mark>", "<mark>A line of another chapter</mark>"]);
+    expect(html).toMatch(/…the words before (<\/span>)?<mark>Marked text of the book<\/mark> and those after…/);
+    // Only a line from another chapter than the entry's is given its chapter's name.
+    expect(html.match(/Second chapter/g)).toHaveLength(1);
+    expect(html.match(/First chapter/g)).toHaveLength(1);
+    // Asked about the chapter as a whole: no passage to quote.
+    expect(html).not.toContain("notebook-note__quote");
+    expect(html).toContain("Open passage");
+    expect(html).toContain("Remove saved question");
+  });
 });

@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { applyNoteChange, sameQuestion } from "../../shared/notes.ts";
-import type { HighlightNote, Note, QuestionNote, ReflectionNote } from "../../shared/types.ts";
+import type { AskNote, HighlightNote, Note, QuestionNote, ReflectionNote } from "../../shared/types.ts";
 
 const question = (id: string, extra: Partial<QuestionNote> = {}): QuestionNote => ({ id, chapterId: "c1", blockId: `c1-${id}`, quote: `quote ${id}`, lang: "bn", mode: "simple", offset: 0, ...extra });
 const highlight = (id: string, extra: Partial<HighlightNote> = {}): HighlightNote => ({ id, chapterId: "c1", blockId: "c1-h", quote: "marked", lang: "bn", mode: "highlight", color: "yellow", offset: 0, ...extra });
 const reflection = (id: string, extra: Partial<ReflectionNote> = {}): ReflectionNote => ({ id, chapterId: "c1", blockId: "c1-r", quote: "thought", lang: "bn", mode: "reflection", offset: 0, text: "mine", ...extra });
+const turn = (text: string) => ({ question: `${text}?`, scope: "read" as const, answer: `${text}.`, sources: [] });
+const ask = (id: string, turns: string[]): AskNote => ({ id, chapterId: "c1", blockId: "c1-q", quote: "asked", lang: "bn", mode: "ask", offset: 0, turns: turns.map(turn) });
 const ids = (notes: Note[]) => notes.map((note) => note.id);
 
 describe("applyNoteChange", () => {
@@ -57,6 +59,17 @@ describe("applyNoteChange", () => {
     const notes: Note[] = [highlight("h1"), reflection("r1")];
     expect(applyNoteChange(notes, { kind: "put", note: highlight("h2", { color: "green" }), before: null })).toEqual([reflection("r1"), highlight("h2", { color: "green" })]);
     expect(ids(applyNoteChange(notes, { kind: "put", note: reflection("r2"), before: null }))).toEqual(["h1", "r1", "r2"]);
+  });
+
+  it("should keep two of the reader's own questions about one passage apart", () => {
+    const notes: Note[] = [ask("a1", ["Who"])];
+    expect(ids(applyNoteChange(notes, { kind: "put", note: ask("a2", ["Why"]), before: null }))).toEqual(["a1", "a2"]);
+  });
+
+  it("should not lose answers when a device that has not seen them saves the thread", () => {
+    const notes: Note[] = [ask("a1", ["Who", "Why"])];
+    const behind: AskNote = { ...ask("a1", ["Who"]), saved: true };
+    expect(applyNoteChange(notes, { kind: "put", note: behind, before: null })).toEqual([{ ...ask("a1", ["Who", "Why"]), saved: true }]);
   });
 
   it("should replace a note with the same id in the place given", () => {
