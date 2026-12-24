@@ -9,8 +9,9 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { findClassic } from "../shared/catalog.ts";
-import type { BookSource, SourceEntry, SourcePage } from "../shared/collections.ts";
+import type { BookSource, CollectionsSource, SearchSection, SourceEntry, SourcePage } from "../shared/collections.ts";
 import { loadSources } from "./sources/registry.ts";
+import { ZlibNeedsAccount } from "./sources/zlib.ts";
 import { isHighlightColor, MAX_REFLECTION_CHARS, MAX_SAVED_ANSWER_CHARS } from "../shared/types.ts";
 import type { BookUpdate, Chapter, Note, ParsedBook, ReadingProgress, ResumeContextResponse } from "../shared/types.ts";
 import { resumeText } from "../shared/resumeText.ts";
@@ -282,7 +283,7 @@ export async function sendJsonBody(c: Context, body: JsonBody): Promise<Response
   return c.body(body.text, 200, { ...headers, ETag: body.tag });
 }
 
-// The Collections sources, read once from the settings: Project Gutenberg always, then DEEPREAD_OPDS_SOURCES.
+// The Collections sources, read once from the settings: the three built in, then DEEPREAD_OPDS_SOURCES.
 let knownSources: Map<string, BookSource> | null = null;
 const collectionsSources = (): Map<string, BookSource> => (knownSources ??= loadSources());
 
@@ -296,15 +297,81 @@ function rememberPage(key: string, page: SourcePage): void {
   searchMemory.set(key, { at: Date.now(), page });
 }
 
-/** Browsing the Collections sources: which there are, and one search page of one of them. Mounted at /api. */
+// Merged searches, kept apart from single-source pages: a minute's worth, for turning back or retyping.
+const mergedMemory = new Map<string, { at: number; sections: SearchSection[] }>();
+
+function rememberMerged(key: string, sections: SearchSection[]): void {
+  if (mergedMemory.size > 40) mergedMemory.delete(mergedMemory.keys().next().value as string);
+  mergedMemory.set(key, { at: Date.now(), sections });
+}
+
+/** What the window is told about one source: who it is, how big, and whether adding works right now. */
+async function sourceMeta(source: BookSource): Promise<CollectionsSource> {
+  let count: number | null = null;
+  try {
+    count = (await source.count?.()) ?? null;
+  } catch {
+    count = null;
+  }
+  const base = source.note();
+  const note = count === null ? base : `${count.toLocaleString("en-US")} books. ${base ?? ""}`.trim();
+  return { name: source.name, displayName: source.displayName, provider: source.provider, licence: source.licence, note, ready: source.ready() };
+}
+
+/** Browsing and searching the Collections sources: which there are, one source's shelves, and search across them. Mounted at /api. */
 export function collectionsRoutes(): Hono<AppEnv> {
   const routes = new Hono<AppEnv>();
   const sources = collectionsSources();
-  routes.get("/collections", (c) =>
-    c.json(
-      [...sources.values()].map((source) => ({ name: source.name, displayName: source.displayName, provider: source.provider, licence: source.licence })),
-    ),
-  );
+
+  routes.get("/collections", async (c) => c.json(await Promise.all([...sources.values()].map(sourceMeta))));
+
+  routes.get("/collections/search", async (c) => {
+    const query = (c.req.query("q") ?? "").trim().slice(0, 120);
+    if (!query) return apiError(c, 400, "empty_query", "Type a title, an author, or a subject to search for.");
+    const asked = c.req.query("source") ?? "all";
+    const chosen = asked === "all" ? [...sources.values()] : sources.get(asked) ? [sources.get(asked)!] : null;
+    if (!chosen) return apiError(c, 404, "unknown_source", "That collection source is not offered.");
+    const key = `merged|${asked}|${query.toLowerCase()}`;
+    const remembered = mergedMemory.get(key);
+    if (remembered && Date.now() - remembered.at < SEARCH_MEMORY_MS && remembered.sections.length > 0) {
+      return c.json({ sections: remembered.sections });
+    }
+    const settled = await Promise.allSettled(
+      chosen.map(async (source): Promise<SearchSection> => {
+        const page = await source.search(query, null);
+        return { source: source.name, displayName: source.displayName, provider: source.provider, licence: source.licence, total: page.total ?? null, entries: page.entries, cursor: page.cursor };
+      }),
+    );
+    const sections = settled.flatMap((result, index) => {
+      if (result.status === "fulfilled") return result.value.entries.length > 0 ? [result.value] : [];
+      console.warn(`could not search ${chosen[index]!.name} for "${query}":`, result.reason);
+      return [];
+    });
+    rememberMerged(key, sections);
+    return c.json({ sections });
+  });
+
+  routes.get("/collections/:name/browse", async (c) => {
+    const source = sources.get(c.req.param("name"));
+    if (!source) return apiError(c, 404, "unknown_source", "That collection source is not offered.");
+    if (!source.browse) return apiError(c, 400, "no_browse", `${source.provider} has no shelves to browse.`);
+    const category = c.req.query("category") || null;
+    const cursor = c.req.query("cursor") || null;
+    const page = await source.browse(category, cursor).catch((error: unknown) => {
+      console.warn(`could not browse ${source.name} (${category ?? "default"}):`, error);
+      return null;
+    });
+    if (!page) return apiError(c, 502, "source_unreachable", `DeepRead could not ask ${source.provider} just now. Try again in a moment.`);
+    return c.json({ source: source.name, entries: page.entries, cursor: page.cursor, total: page.total ?? null });
+  });
+
+  routes.get("/collections/:name/shelves", async (c) => {
+    const source = sources.get(c.req.param("name"));
+    if (!source) return apiError(c, 404, "unknown_source", "That collection source is not offered.");
+    const shelves = (await source.shelves?.().catch(() => [])) ?? [];
+    return c.json(shelves);
+  });
+
   routes.get("/collections/:name/search", async (c) => {
     const source = sources.get(c.req.param("name"));
     if (!source) return apiError(c, 404, "unknown_source", "That collection source is not offered.");
@@ -326,7 +393,7 @@ export function collectionsRoutes(): Hono<AppEnv> {
       return apiError(c, 502, "source_unreachable", `DeepRead could not ask ${source.provider} just now. Try again in a moment.`);
     }
     rememberPage(key, page);
-    return c.json({ source: source.name, entries: page.entries, cursor: page.cursor });
+    return c.json({ source: source.name, entries: page.entries, cursor: page.cursor, total: page.total ?? null });
   });
   return routes;
 }
@@ -448,6 +515,7 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
       try {
         bytes = await source.fetch(sourceId);
       } catch (error) {
+        if (error instanceof ZlibNeedsAccount) return apiError(c, 400, "zlib_account_missing", error.message);
         console.warn(`could not fetch ${name} book ${sourceId}:`, error);
         return apiError(c, 502, "source_unreachable", `DeepRead could not get this book from ${source.provider}. Check the internet connection and try again.`);
       }

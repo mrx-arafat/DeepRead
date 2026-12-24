@@ -247,7 +247,10 @@ export function LibraryPage() {
   /** A free classic arrives as an upload does, except that the server fetches it, so there is nothing to send or cancel. */
   function addClassic(classic: Classic) {
     if (readBatch()?.running) return setError("A book is still being added. Try again when it finishes.");
-    void arrive({ fileName: `${classic.title}.epub`, size: 0, sent: 1, phase: "reading", classic: true }, () => api.addClassic(classic.id));
+    const far = classic.source && classic.source !== "gutenberg";
+    void arrive({ fileName: `${classic.title}.epub`, size: 0, sent: 1, phase: "reading", classic: true }, () =>
+      far ? api.addFromSource(classic.source!, classic.id) : api.addClassic(classic.id),
+    );
   }
 
   /** One book on its way onto the shelf, shown in the upload card. */

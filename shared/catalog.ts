@@ -14,6 +14,12 @@ export interface Classic {
   /** What a reader may be looking for inside a volume kept whole. */
   includes?: string;
   words: number;
+  /** The Collections source a book came from, when it is not a Project Gutenberg number: "zlib", "archive". */
+  source?: string;
+  /** The book's own page on its source, when it came from a search rather than the featured list. */
+  sourceUrl?: string | null;
+  /** The source's own licence line, when it came from a search. */
+  licence?: string;
 }
 
 export interface ClassicCategory {

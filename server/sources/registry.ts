@@ -1,27 +1,21 @@
-// The Collections sources this server offers, in one place. Project Gutenberg is always there: public domain,
-// its whole catalogue searchable through the OPDS feed the site itself publishes. Further libraries are line-item
-// configuration, so adding one is settings, not code, and removing one is deleting a line.
+// The Collections sources this server offers, in one place. Three ship in the box:
+//   gutenberg - Project Gutenberg's whole English catalogue (53k works, public domain, its own csv and OPDS feed)
+//   archive   - the Internet Archive's openly downloadable EPUBs (over a million, rights vary)
+//   zlib      - Z-Library (millions of modern books; search open, adding needs the reader's Z-Library session)
+// Further OPDS libraries are line-item configuration, so adding one is settings, not code, and removing one is
+// deleting a line.
 //
 // Configuration (DEEPREAD_OPDS_SOURCES): a JSON array of
 //   { "name": "standardebooks", "displayName": "Standard Ebooks", "url": "https://standardebooks.org/feeds/opds/",
 //     "searchPath": "?query={query}", "username": "...", "password": "...", "licence": "CC0" }
 // only https addresses, only names the window can spell, and each source checked to be on the open internet.
 import type { BookSource } from "../../shared/collections.ts";
+import { archive } from "./archive.ts";
+import { gutenberg } from "./gutenberg.ts";
 import { isPrivateHost, opdsSource } from "./opds.ts";
+import { zlib } from "./zlib.ts";
 
-/** Gutenberg's feed: a search page at /ebooks/search.opds/, an entry's page at /ebooks/<number>.opds. */
-export const gutenberg = (): BookSource =>
-  opdsSource({
-    name: "gutenberg",
-    displayName: "Whole catalogue",
-    provider: "Project Gutenberg",
-    licence: "Public domain in the USA.",
-    base: new URL("https://www.gutenberg.org/ebooks/"),
-    idOf: (entryId) => /\/ebooks\/(\d{1,6})\.opds$/.exec(entryId)?.[1] ?? null,
-    idPattern: /^\d{1,6}$/,
-    entryPath: (id) => `${id}.opds`,
-    searchPath: (query) => `search.opds/?query=${encodeURIComponent(query)}`,
-  });
+export { gutenberg } from "./gutenberg.ts";
 
 type ExtraConfig = {
   name: string;
@@ -45,7 +39,7 @@ function buildExtra(config: ExtraConfig): BookSource | null {
     return null;
   }
   if (base.protocol !== "https:" || isPrivateHost(base.hostname) || !NAME_OK.test(config.name)) return null;
-  return opdsSource({
+  const feed = opdsSource({
     name: config.name,
     displayName: config.displayName ?? config.name,
     provider: base.hostname,
@@ -58,13 +52,13 @@ function buildExtra(config: ExtraConfig): BookSource | null {
     ...(config.searchPath ? { searchPath: (query: string) => config.searchPath!.replace("{query}", encodeURIComponent(query)) } : {}),
     ...(config.username && config.password ? { username: config.username, password: config.password } : {}),
   });
+  return { ...feed, note: () => null, ready: () => true };
 }
 
-/** The sources to offer: Gutenberg, then whatever DEEPREAD_OPDS_SOURCES asks for, bad entries skipped loudly. */
+/** The sources to offer: the three built in, then whatever DEEPREAD_OPDS_SOURCES asks for, bad entries skipped loudly. */
 export function loadSources(env: Record<string, string | undefined> = process.env): Map<string, BookSource> {
   const sources = new Map<string, BookSource>();
-  const main = gutenberg();
-  sources.set(main.name, main);
+  for (const source of [gutenberg(), archive(), zlib()]) sources.set(source.name, source);
   const configured = env.DEEPREAD_OPDS_SOURCES?.trim();
   if (!configured) return sources;
   let list: unknown;
