@@ -1,6 +1,7 @@
 import { ChevronDown, MessagesSquare, Plus } from "lucide-react";
 import { useId, useSyncExternalStore } from "react";
 import type { AskNote } from "../../../shared/types.ts";
+import { askGroups } from "./answers.ts";
 import { AskCard } from "./AskCard.tsx";
 import type { AskActions } from "./useAsks.ts";
 import "./chapterAsk.css";
@@ -49,7 +50,7 @@ export function ChapterAsk({ bookId, chapterId, anchor, here, asks, actions }: P
   // With no card there is nothing to hold open: the reader took the last one away.
   const shown = wanted && asks.length > 0;
   const boxId = useId();
-  const asked = asks.reduce((sum, ask) => sum + ask.turns.length, 0);
+  const asked = asks.reduce((sum, ask) => sum + askGroups(ask.turns).length, 0);
   const ask = () => actions.onAsk({ chapterId, blockId: anchor, quote: "" });
 
   function toggle() {
@@ -72,7 +73,7 @@ export function ChapterAsk({ bookId, chapterId, anchor, here, asks, actions }: P
         {/* One list for drafts and kept asks, keyed by the id they share: a draft's card is not made again when its first
             answer is kept. In the text at every width: a question about the chapter has no line to stand beside. */}
         {asks.map((note) => (
-          <AskCard key={note.id} note={note} bookId={bookId} inline pages={actions.pages} here={here} chapterTitle={actions.titleOf} onTurns={actions.onTurns}
+          <AskCard key={note.id} note={note} bookId={bookId} inline pages={actions.pages} models={actions.models} here={here} chapterTitle={actions.titleOf} onTurns={actions.onTurns}
             onSave={actions.onSave} onRemove={actions.onRemove} onOpenSource={actions.onOpenSource} onBusy={actions.onBusy} />
         ))}
         {asks.every((note) => note.turns.length > 0) && (

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { bookMap, partOfChapter, placeInBook, type BookMap } from "../../../shared/bookPlace.ts";
 import { isAsk } from "../../../shared/notes.ts";
 import type { NoteChange } from "../../../shared/notes.ts";
-import type { AskNote, AskSource, AskTurn, Block, BookDetail, LangCode, Note } from "../../../shared/types.ts";
+import type { AskModels, AskNote, AskSource, AskTurn, Block, BookDetail, LangCode, Note } from "../../../shared/types.ts";
 import { chapterName } from "../book.ts";
 import { markFreshNote } from "../freshNote.ts";
 import { blockElement, pin } from "../mountRegistry.ts";
@@ -20,6 +20,8 @@ export type AskActions = Pick<AskCardProps, "onTurns" | "onSave" | "onRemove" | 
   titleOf: (chapterId: string) => string | undefined;
   /** Where each chapter stands in the book, for the page edge every card draws. */
   pages: BookMap;
+  /** The models a question may be put to, where there is a choice. */
+  models?: AskModels;
 };
 
 /**
@@ -88,13 +90,14 @@ type Options = {
   /** Removes a kept ask the way every card goes, so the reader can undo it. */
   onRemoveKept: (id: string, byKeyboard: boolean) => void;
   onOpenSource: (source: AskSource) => void;
+  models?: AskModels;
 };
 
 /**
  * The reader's own questions about the book: the kept ones, and the drafts, which live only in this page's memory until
  * their first answer has finished. A draft's id is the note's id, so its card is the same card before and after.
  */
-export function useAsks({ bookId, lang, notes, changeWith, book, onRemoveKept, onOpenSource }: Options): { asks: AskNote[]; actions: AskActions } {
+export function useAsks({ bookId, lang, notes, changeWith, book, onRemoveKept, onOpenSource, models }: Options): { asks: AskNote[]; actions: AskActions } {
   // Read by the cards' actions, which must not change as drafts come and go. Written only when the reader does something.
   const [shown, setShown] = useState<Held>({ bookId, drafts: [], busy: [] });
   const held = useRef(shown);
@@ -158,8 +161,9 @@ export function useAsks({ bookId, lang, notes, changeWith, book, onRemoveKept, o
       },
       titleOf: (chapterId) => (book ? chapterName(book, chapterId) : undefined),
       pages: bookMap(book?.chapters ?? []),
+      models,
     }),
-    [bookId, lang, update, changeWith, onRemoveKept, book],
+    [bookId, lang, update, changeWith, onRemoveKept, book, models],
   );
 
   return { asks, actions };

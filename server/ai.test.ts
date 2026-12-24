@@ -25,6 +25,10 @@ async function asFor(ai: ReturnType<typeof createAi>, access: Parameters<ReturnT
   return ai.for(access);
 }
 
+const notUsed = (): never => {
+  throw new Error("not used");
+};
+
 /** OpenRouter with a key and model, or without, answering from nowhere. */
 function fakeOpenRouter(ready: boolean): OpenRouter {
   return {
@@ -42,13 +46,21 @@ function fakeOpenRouter(ready: boolean): OpenRouter {
       usedToday: {},
       baseUrl: "https://openrouter.ai/api/v1",
       baseUrlSource: null,
+      services: [],
+      usual: ready ? "main:vendor/model" : null,
+      usualName: ready ? "model" : null,
     }),
+    offered: () => null,
+    usual: () => (ready ? { id: "main:vendor/model", name: "model", service: "OpenRouter" } : null),
+    pick: notUsed,
+    addService: notUsed,
+    changeService: notUsed,
+    removeService: notUsed,
+    setUsual: notUsed,
     admit() {},
     balance: async () => null,
     available: async () => ready,
-    save: async () => {
-      throw new Error("not used");
-    },
+    save: notUsed,
     models: async () => [],
     test: async () => ({ ok: true, model: "vendor/model", ms: 1 }),
   };

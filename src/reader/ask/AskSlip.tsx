@@ -6,11 +6,13 @@ export type AskSlipProps = {
   source: AskSource;
   /** The name of the chapter the line is in. */
   chapter: string | undefined;
+  /** The other answers to the same question that stand on this line too, by name. */
+  also?: string;
   onOpen: (source: AskSource) => void;
 };
 
 /** One line of the book on a slip of paper: the line, marked, with the words around it, and the way to where it stands. */
-export function AskSlip({ source, chapter, onOpen }: AskSlipProps) {
+export function AskSlip({ source, chapter, also, onOpen }: AskSlipProps) {
   return (
     <div className="ask-slip">
       <button type="button" onClick={() => onOpen(source)}>
@@ -21,6 +23,7 @@ export function AskSlip({ source, chapter, onOpen }: AskSlipProps) {
         </span>
         <span className="ask-slip-foot">
           <span className="ask-slip-chapter">{chapter}</span>
+          {also && <span className="ask-slip-also">Also in {also}</span>}
           <span className="ask-slip-go">
             Read it there <ArrowRight size={14} aria-hidden />
           </span>

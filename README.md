@@ -168,25 +168,45 @@ To set it up:
    OPENROUTER_MODEL=vendor/model-name
    ```
 
-   With profiles on, the admin page can set the key, the model and the limit below as well, under **API Model**.
-   What is saved there wins over `.env`, and the admin can test it with one press: DeepRead asks the model for one word and says how long it took and how much of the key's credit has gone.
+   With profiles on, the admin page can set the key, the model and the limit below as well, under **AI services**.
+   What is saved there wins over `.env`, and **Test** beside a model asks it for one word and says how long it took.
 3. With profiles on, switch it on for each reader who should have it (see [Read together](#read-together-profiles-and-sharing)).
 
-One model answers for everyone, and the admin chooses it.
-The admin page lists what the service offers (with what each costs, on OpenRouter), and refuses a name it does not list.
-It also keeps a reader from using up your credit: each reader may make 100 requests of the API Model a day (set `OPENROUTER_DAILY_LIMIT` or change it on the admin page; 0 means no limit), and the admin's own requests are never counted.
+One model, the usual model, answers for everyone, and the admin chooses it.
+The admin can add more services and models beside it, for readers to put a question to (see [More services and models](#more-services-and-models)).
+DeepRead also keeps a reader from using up your credit: each reader may make 100 requests of the API Model a day, counted over all services together (set `OPENROUTER_DAILY_LIMIT` or change it on the admin page; 0 means no limit), and the admin's own requests are never counted.
 When a provider behind OpenRouter is briefly busy, DeepRead tries again before the reader sees anything.
 
 The API Model does not have to be OpenRouter.
-Any service with an OpenAI-compatible API works: choose it on the admin page under **Service**, or set its address with `OPENROUTER_BASE_URL` in `.env`, for example `https://api.openai.com/v1`, `https://api.deepseek.com/v1` or `https://api.groq.com/openai/v1`.
+Any service with an OpenAI-compatible API works: add it on the admin page with **Add a service**, or set its address with `OPENROUTER_BASE_URL` in `.env`, for example `https://api.openai.com/v1`, `https://api.deepseek.com/v1` or `https://api.groq.com/openai/v1`.
 That includes a free model on a computer of your own through [Ollama](https://ollama.com) (`http://127.0.0.1:11434/v1`) or [LM Studio](https://lmstudio.ai) (`http://127.0.0.1:1234/v1`), which needs no key.
 **Anthropic** (`https://api.anthropic.com/v1`) takes a key from the [Anthropic Console](https://platform.claude.com) and a Claude model such as `claude-haiku-5-5` (quickest and cheapest) or `claude-opus-5-5` (most thorough).
 DeepRead asks Claude through Anthropic's own API at low effort, so the thinking Claude does before every answer stays short; when a Claude model declines a question, the API can hand it to another model in the same call.
 The address must be reachable from the computer DeepRead runs on: `127.0.0.1` means that same computer.
 Only OpenRouter reports how much of the key's credit has gone.
 
-The key is read from `.env` or kept in `data/openrouter.json`, which only your user can read.
+A key is read from `.env` (the first service's only) or kept in `data/openrouter.json`, which only your user can read.
 It is never sent to a browser: the admin page shows only its last four characters.
+
+#### More services and models
+
+With profiles on, the **AI services** card on the admin page holds up to 12 services, each with its own name, key and models (up to 30 from one service).
+
+- **Add a service** offers OpenRouter, Anthropic, OpenAI, DeepSeek, Groq, Ollama and LM Studio by name, and **Custom** for any other address that answers the way OpenAI's API does.
+  Give it the name readers will see and its key, if it needs one, and **Check and add** tries the key at the service and does not keep one the service refuses.
+- **Add a model** under a service lists what that service has: type to narrow the list, or type a model's own name in full for one it does not list.
+  A name the list does not have is asked for one word first, and is added only if it answers.
+  Where a service gives no list at all, the name is kept as typed.
+- The **usual model** is the one the API Model answers with, for everything: words, passages, previews, translations and questions.
+  While there is none, the first model you add becomes the usual one by itself, and **Make usual** beside another model moves it there.
+  To remove the usual model, make another one usual first.
+- **In Ask** is the switch beside each model.
+  While it is on, a reader who has the API Model can put a question to that model as well as to the usual one ([Ask the book](#6-ask-the-book)).
+  A new model starts with it on, and the usual model is always in Ask.
+- **Change** on a service renames it or replaces its key, and **Take this service away** removes it with its key and models; the answers readers saved stay.
+- The daily limit is shared: it is one count for each reader over all services, so an answer from a second model uses it like any other request.
+
+**What readers see in Ask** on the same card names the models a reader can pick from.
 
 ## How to use DeepRead
 
@@ -385,10 +405,23 @@ Every new card starts with those pages shut again.
 If those pages do not answer your question, you are told so in one sentence, not given a guess.
 What a word means or a fact about the time may still come from general knowledge, and then it stands in a frame of its own named **Outside the book**.
 
+**Another model can answer the same question.**
+One model may lean one way on a subject, so one answer is not always enough.
+Where you have more than one model to choose between, each answer has the name of its model under the question, with **Ask another model** beside it.
+That is when the admin offers more than one model in Ask (see [More services and models](#more-services-and-models)), or when your helper is Claude Code or Codex and you have the API Model too.
+Pick a model from the list, where each has its maker and country if DeepRead knows them, and it answers the same question without being told what the first one said.
+A question takes up to three answers, and pressing a name turns to that answer.
+The tabs over the closed book are the lines of the answer you are reading, and the tabs under it, each with a letter for its model, are the lines the other answers stand on: press one to turn to that answer at that line.
+A line that two answers share says **Also in** with the other model's name, and a sentence over the book says how many lines they share.
+Two answers show that the models differ, not which one is right: the lines of the book are what you judge by.
+The small button with a model's name in the question box picks the model for your next questions, in that card only.
+A follow-up goes on from the answer you have in view.
+Every answer from one of the API Model's models counts as one request towards your daily limit, a second answer too, and the 8 questions of a card count questions, not answers.
+
 Ask again in the same card to go on, in your own words or with one of the next questions offered under the answer: the helper remembers the questions before it, up to 8 in one card.
 **Stop** ends an answer that is coming, and a question that failed stays in the box so you can send it again.
 A finished answer stays with the book like your notes: on your other devices, readable without a connection, and yours alone on a shared book.
-**Save to notebook** also puts the questions and answers in your Notebook and in what you export from it.
+**Save to notebook** also puts the questions and answers in your Notebook and in what you export from it, each question once and each answer under the name of the model that wrote it.
 
 ### 7. Before and after a chapter
 
@@ -591,7 +624,8 @@ Reading and listening work in the meantime.
 <summary><b>Explanations say "You have used today's 100 requests"</b></summary>
 
 The admin limits how many questions each reader may ask of the API Model in a day, so one reader cannot use up the credit.
-It starts again tomorrow, or the admin can raise the limit on their page (**API Model**).
+The count is one for all the API Model's services, so an answer from a second model in Ask uses it too.
+It starts again tomorrow, or the admin can raise the limit on their page (**Daily limit** under **AI services**).
 
 </details>
 
@@ -599,7 +633,7 @@ It starts again tomorrow, or the admin can raise the limit on their page (**API 
 <summary><b>The API Model says its key was refused, or is out of credit</b></summary>
 
 For the admin: the key is wrong, was revoked, or the account behind it has no credit left.
-Replace the key or add credit at [openrouter.ai](https://openrouter.ai), then press **Test it** under **API Model** on the admin page.
+Replace the key (**Change** on its service, under **AI services** on the admin page) or add credit at the service, such as [openrouter.ai](https://openrouter.ai), then press **Test** beside the model.
 
 </details>
 
@@ -835,7 +869,7 @@ Encryption keeps your books private; it does not stop someone who can write to y
 The one file it protects against that is `profiles.json`, the list of profiles and their code hashes: once DeepRead has seen it encrypted (it notes that in `profiles-encrypted` in the data folder on this computer) it refuses an unencrypted one, so a plain copy with a code someone knows cannot be put in its place.
 So give the R2 token that DeepRead uses to nobody else, and make a token for any other tool read-only.
 The Claude Code and Codex helpers that DeepRead starts do not receive the key, your R2 secrets, the API key, the voice box's token or the admin code.
-A few small files stay as plain text in the `data` folder: `openrouter.json` (the API key, readable only by you), `openrouter-usage.json`, `locks.json`, `settings.json`, `translate-cache.json`, `session-secret`, `remote-key` and `codex-home/`, and `tmp/` while a PDF is being read.
+A few small files stay as plain text in the `data` folder: `openrouter.json` (the API keys, readable only by you), `openrouter-usage.json`, `locks.json`, `settings.json`, `translate-cache.json`, `session-secret`, `remote-key` and `codex-home/`, and `tmp/` while a PDF is being read.
 
 Two things to know before you turn it on:
 
@@ -977,12 +1011,13 @@ From there you can:
 - **Give AI helpers.**
   **AI helpers** on a profile's row switches Claude Code, Codex or the API Model on or off for that reader, and shows what they have asked for.
 - **Set up the API Model.**
-  Under the profiles, one card shows whether it works (**Ready** or what it still needs), a **Test it** button, the model, how much credit the key has used, and how many requests were made today.
-  Below that are the key, the model and the daily limit, each with a button to change it, and a list of readers with a switch to give or take back the API Model, and a bar for how much of the day's limit each has used.
+  Under the profiles, the **AI services** card shows whether it works (**Ready** or what it still needs), the usual model and its service, how much credit the key has used, and how many requests were made today.
+  Below that is each service with its key and its models: **Test**, **Make usual** and the **In Ask** switch beside each model, **Add a model** under them, and **Add a service** for one more (see [More services and models](#more-services-and-models)).
+  A service is OpenRouter, Anthropic, another OpenAI-compatible API such as OpenAI, DeepSeek or Groq, Ollama or LM Studio on a computer of your own, or any other address that answers the way OpenAI's API does.
+  Then come what readers see in Ask, the daily limit with a button to change it, and a list of readers with a switch to give or take back the API Model, and a bar for how much of the day's limit each has used.
   A reader who asked for it shows **Approve** and **Not now** in place of the switch.
-  **Service** at the top of its settings chooses where the model is asked: OpenRouter, Anthropic, another OpenAI-compatible API such as OpenAI, DeepSeek or Groq, or Ollama and LM Studio on a computer of your own.
 - **Turn chapter translation on or off.**
-  The **Chapter translation** card under the API Model lets readers show chapters in their language or not, chooses what translates them, and has a **Try it** button that translates a sample sentence.
+  The **Chapter translation** card under **AI services** lets readers show chapters in their language or not, chooses what translates them, and has a **Try it** button that translates a sample sentence.
   **Automatic** uses the reader's AI helper when they have one and falls back to Microsoft, then Google.
   **AI helper, book-aware** uses only the reader's helper for the text, which reads the book around each paragraph, and shows an error instead of a lesser translation when it cannot (code, tables and text with no words still go to the free services).
   **Microsoft Translator** and **Google Translate** are the free services alone.
@@ -995,7 +1030,7 @@ From there you can:
 
 <table><tr><td><img src="docs/images/admin.webp" alt="The admin page: a Waiting for you box with two requests for AI helpers and an Approve button on each, then each profile with its badge, how many books it has and its buttons, and the list of shared books below" width="900"></td></tr></table>
 
-<table><tr><td><img src="docs/images/api-model.webp" alt="The API Model card set to Ollama on a computer of your own, with the model translategemma:4b, no key needed, and a Service row above the key, model and daily limit" width="900"></td></tr></table>
+<table><tr><td><img src="docs/images/api-model.webp" alt="The AI services card: OpenRouter with DeepSeek V3, Qwen3 235B and the usual model Claude Haiku 4.5, a service called Experimental with Llama 3.3 70B, an In Ask switch beside each model, what readers see in Ask, and the daily limit" width="900"></td></tr></table>
 
 <table><tr><td><img src="docs/images/translation-admin.webp" alt="The Chapter translation card: On for readers, a switch to let readers translate chapters, the service (Automatic, Microsoft Translator or Google Translate), and Try it with a sample sentence and its Bangla translation" width="900"></td></tr></table>
 
@@ -1188,10 +1223,14 @@ The model is told to follow each statement with the words it stands on, copied f
 The server looks for those words in that paragraph, then in the others it sent, as the reply streams, sends the reader the exact place with the words around it (`source` {n, chapterId, blockId, offset, quote, before, after, part}) and then the mark that uses it, and drops a quote it cannot find.
 Only what stands between the reply's `<answer>` tags is passed on, so a model that thinks aloud does not do it in front of the reader.
 The thread is kept as a note with `mode: "ask"` ([`shared/types.ts`](shared/types.ts)), so it is saved, synced, removed and undone as every other note is; it is made when the first answer is finished, and an answer that was cut off is never kept.
+A question may carry `model`, the id of one of the models that `GET /api/ai/providers` lists for that reader under `ask`; the usual one is asked by sending no `model`.
+The server then asks that model in both calls, and refuses an id that is not on its own list, or a reader who was not given the API Model, so a browser never names an address or a key.
+The stream ends with `done` {by}, the model that answered, and the turn keeps it.
+Another model's answer to the same question is a turn of its own marked `again`, and that model is not sent what the first one answered to it.
 
 Claude Code and Codex are run headless, one process per answer, in an empty folder, with their tools switched off ([`server/llm.ts`](server/llm.ts)).
 The API Model ([`server/openrouter.ts`](server/openrouter.ts)) is one streamed chat-completion request per answer, with no tools, asked not to think first (measured: the first word in 0.6 s instead of 4 s, for the same answer at half the cost).
-It retries a briefly busy provider before any of the answer has arrived, counts each reader's requests against their day, and keeps the admin's key and model in `data/openrouter.json` (mode 0600) or `.env`.
+It retries a briefly busy provider before any of the answer has arrived, counts each reader's requests against their day (one count, whichever service answers), and keeps the admin's services, keys and models in `data/openrouter.json` (mode 0600), the first service's also in `.env` ([`server/api-services.ts`](server/api-services.ts)).
 With Claude Code every answer comes from Claude Sonnet, chosen by measuring models on real passages and words.
 Claude Haiku is about twice as fast, but it invented events and wrote broken Bangla on full passages, and on single words it gave the term of the wrong field, such as the physics word for "induction" in a chapter on logic.
 Each kind of answer runs at a Claude Code effort level DeepRead picks for it, whatever yours is set to, chosen by timing it and checking what it writes.
@@ -1205,13 +1244,14 @@ Codex runs in a Codex home of DeepRead's own, `data/codex-home`, signed in throu
 [`server/ai.ts`](server/ai.ts) decides which helper answers whom.
 `ai.for(access)` is the one place a reader's questions are answered, and it uses only a helper the admin gave that reader, so a request made by hand gets the same answer as the screen.
 What is installed is looked at once per half minute and shared by everyone asking, so a reader with nothing given cannot make the server start programs.
-`GET /api/ai/providers` tells each reader every helper in their own state, `PUT /api/ai/provider` is their pick among their own, and `POST /api/ai/request` asks the admin for one; the admin gives them with `PATCH /api/admin/profiles/:id` (`ai`, `aiDismiss`) and manages the key, model and limit under `/api/admin/openrouter` (`GET`, `PUT`, `POST .../test`, `GET .../models`).
+`GET /api/ai/providers` tells each reader every helper in their own state, `PUT /api/ai/provider` is their pick among their own, and `POST /api/ai/request` asks the admin for one; the admin gives them with `PATCH /api/admin/profiles/:id` (`ai`, `aiDismiss`) and manages the services, their keys and models, the usual model and the limit under `/api/admin/openrouter` (`GET`, `PUT`, `POST .../services`, `PUT` and `DELETE .../services/:id`, `PUT .../usual`, `POST .../test`, `GET .../models`).
 
 Answers stream as they are written and are cached with the book (on disk, or in your R2 bucket), keyed by the prompt and the model, so asking again is instant and editing a prompt never serves a stale answer.
 
 ### The reader
 
 The reading view is plain React and CSS.
+A dropdown opens as a list in DeepRead's own look where the browser lets a page draw it (`appearance: base-select`), and as the browser's own menu everywhere else.
 Each paragraph is a single text node, and word and sentence highlights are painted with the CSS Custom Highlight API.
 On a phone, text far from the reader is kept out of the page, so the DOM stays light even for long books.
 On a computer, every chapter you have scrolled through stays in the page.
@@ -1248,7 +1288,8 @@ Each sentence is made while the one before it is read, the silence the voice lea
 - A question of your own ([Ask the book](#6-ask-the-book)) sends the helper more of the book than an explanation does: up to about 120,000 characters of it for each question, with your question and the earlier ones in that card.
   Until you press **Open the rest**, that is only text you have already passed.
 - The text you ask about goes to Anthropic (Claude Code) or OpenAI (Codex) through the sign-in of whoever runs DeepRead, the same as any session they start themselves.
-  With the API Model it goes to OpenRouter and the company that runs the model, on the admin's API key, under OpenRouter's terms and the settings of the admin's account there.
+  With the API Model it goes to the service the answering model is asked at (OpenRouter and the company that runs the model, or another service the admin added), on the admin's API key, under that service's terms and the settings of the admin's account there.
+  A question you put to another model goes to that model's service as well, with the same text of the book.
   Only readers the admin gave a helper to can use it, and the admin's key is never sent to a browser.
   The first **In Bangla** answer in a book also sends the helper about 30,000 characters of the book's text, from up to 12 chapters, once, to make the book's translator's notes.
   A chapter that brings characters the notes have not seen sends the helper up to 10,000 characters of that chapter, once, to add them.
@@ -1295,13 +1336,14 @@ To work against the data folder instead, put `DEEPREAD_STORAGE=local` in front, 
 | `shared/types.ts` | The contract between the server and the web app |
 | `shared/notes.ts`, `src/reader/noteSync.ts`, `src/reader/useNotes.ts`, `src/reader/NoteSyncStatus.tsx` | A note change and the one function that applies it, used by the server and the browser; profile-scoped pending operations, save status and recovery controls; the React hook around them |
 | `src/reader/highlights.ts`, `HighlightGroup.tsx`, `useHighlightChoice.ts` | Highlights: deciding whether a selection lies inside one, the colour row shared by the selection bar and the word card, and the choice and last colour behind it |
-| `server/ask.ts`, `src/reader/ask/` | Ask the book: which text is sent, checking the quoted lines and the reply as it streams; and the card, the chapter's box, the thread and its drafts |
+| `server/ask.ts`, `src/reader/ask/` | Ask the book: which text is sent, checking the quoted lines and the reply as it streams; and the card, the chapter's box, the thread and its drafts; `answers.ts` and `AskModels.tsx` are the answers of several models to one question, their names and the list to pick a model from |
 | `src/reader/ChapterClosing.tsx`, `closingPresets.ts` | The note after a chapter: asked for near the end, shown only once the reader gets there and never swapped after, and the note built from the book's shape and the reader's marks when no AI writes one |
 | `shared/bytes.ts` | Sizes as text, such as `1.2 GB`, the same in server messages and on the library page |
 | `server/parser/` | PDF to chapters and paragraphs |
 | `server/prompts.ts` | Every prompt sent to the model |
 | `server/ai.ts` | Which AI helper answers whom: detection, the first-come default, and the helper for one reader |
-| `server/openrouter.ts`, `server/routes-openrouter.ts` | The API Model: key and model, streaming, retries, the daily limit, the test; and the admin's routes for them |
+| `server/openrouter.ts`, `server/api-services.ts`, `server/routes-openrouter.ts` | The API Model: its services with their keys and models, the usual model and the ones offered in Ask, streaming, retries, the daily limit, the test; how the services are kept in `openrouter.json`; and the admin's routes for them |
+| `shared/modelMakers.ts` | Who makes a model and in which country, and a readable name for it, told from the name a service gives it |
 | `server/llm.ts` | Running Claude Code or Codex: streaming, timeouts, concurrency |
 | `server/library.ts` | The books on top of a store: key layout, adding and removing, usage and the limit, notes |
 | `server/storage*.ts`, `server/atomic-write.ts` | The `ObjectStore` interface and the local store (`storage.ts`), the R2 store (`storage-r2.ts`), reading the storage settings (`storage-config.ts`), atomic file writes |
@@ -1315,7 +1357,7 @@ To work against the data folder instead, put `DEEPREAD_STORAGE=local` in front, 
 | `server/shares.ts`, `server/routes-shares.ts` | Who shares which book with whom (`shares.json`), each profile's shelf with the shared books on it, and the sharing routes |
 | `src/` | The web app: library and reader |
 | `src/reader/helperState.ts`, `aiStatusStore.ts`, `helperCredit.ts` | The AI helper list in Reader preferences, and whose AI it says is answering |
-| `src/admin/AiAccessDialog.tsx`, `AdminApiModel.tsx` | The admin's switches for what each reader may use, and the API Model's key, model, limit and test |
+| `src/admin/AiAccessDialog.tsx`, `AdminApiModel.tsx`, `ApiServiceItem.tsx`, `ApiModelPicker.tsx`, `AdminApiService.tsx` | The admin's switches for what each reader may use, and the AI services card: each service with its key and models, the usual model and the In Ask switches, adding a model or a service, the limit and the test |
 | `src/library/` | The shelf: covers, the book menu, the Share dialog and the Sharing page; `ResumeContext.tsx` and `resumeText.ts` show a read-only reminder before the saved position; `bookText.ts` filters titles and authors; `shelfCache.ts` keeps each reader's last shelf in memory, so coming back to the library shows it at once while it is brought up to date |
 | `src/reader/speech.ts`, `natural*.ts`, `voicing.ts` | Reading aloud: the device voice, the natural voice, and where the pauses fall |
 | `public/`, `scripts/make-icons.mjs` | The icon: `favicon.svg` is the source, and the script draws the PNG sizes from it |

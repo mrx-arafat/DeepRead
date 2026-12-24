@@ -58,7 +58,9 @@ export function exportNotebookMarkdown({ book, entries, selectedIds }: ExportInp
       // A question about the chapter as a whole has no passage to quote.
       lines.push("### Saved question", "", ...(entry.quote ? ["Book quote:", quote(entry.quote), ""] : []));
       for (const turn of entry.turns) {
-        lines.push("Reader's question:", body(turn.question), "", "AI answer:", body(plainAnswer(turn.answer)), "");
+        // Another model's answer to the same question goes under the question it shares.
+        if (!turn.again) lines.push("Reader's question:", body(turn.question), "");
+        lines.push(turn.by ? `AI answer (${singleLine(turn.by.name)}):` : "AI answer:", body(plainAnswer(turn.answer)), "");
         // The lines the answer stands on are the book's own words, each with where it is.
         for (const source of turn.sources) {
           lines.push(`Book quote (chapter: ${singleLine(source.chapterId)}; block: ${singleLine(source.blockId)}; offset: ${source.offset}):`, quote(source.quote), "");

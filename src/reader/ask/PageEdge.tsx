@@ -1,8 +1,20 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { placeInBook, type BookMap } from "../../../shared/bookPlace.ts";
 import type { AskSource } from "../../../shared/types.ts";
+import { linesInCommon, sameLine } from "./answers.ts";
 import { tabPlaces } from "./tabPlaces.ts";
 import "./ask.css";
+
+/** Another answer to the question in view, whose lines are marked under the pages. */
+export type OtherAnswer = {
+  /** Its place among the answers to the question. */
+  at: number;
+  name: string;
+  /** On its tabs. */
+  letter: string;
+  lines: { n: number; source: AskSource }[];
+  read: boolean;
+};
 
 export type PageEdgeProps = {
   pages: BookMap;
@@ -19,6 +31,10 @@ export type PageEdgeProps = {
   read: boolean;
   picked: number | null;
   onPick: (n: number) => void;
+  /** The other answers to the question in view. */
+  others: OtherAnswer[];
+  /** The reader pressed a line of another answer, to see that one. */
+  onFlip: (at: number, n: number) => void;
   /** Pointing at a tab picks nothing now: an answer is coming in. */
   still: boolean;
   chapterTitle: (chapterId: string) => string | undefined;
@@ -47,10 +63,10 @@ const clamp = (part: number) => Math.min(1, Math.max(0, part));
 /**
  * The closed book, seen from its side. Its page edge shows in one picture how far the reader is (the ribbon), which
  * pages an answer may use (they stand; the others are shut: paler and lower), and where in the book an answer's lines
- * are (the numbered tabs). The line under it says the same in words, next to the questions it is about, and opens or shuts
+ * are (the numbered tabs; under the pages, those of the other models' answers). The line under it says the same in words, next to the questions it is about, and opens or shuts
  * the pages after the ribbon.
  */
-export function PageEdge({ pages, here, opened, onOpened, leafing, lines, read, picked, onPick, still, chapterTitle, children }: PageEdgeProps) {
+export function PageEdge({ pages, here, opened, onOpened, leafing, lines, read, picked, onPick, others, onFlip, still, chapterTitle, children }: PageEdgeProps) {
   const ribbon = clamp(here);
   const edgeRef = useRef<HTMLDivElement>(null);
   // Only the tabs need the width, for the room between them. Measured when the card's size changes, never on scroll.
@@ -84,12 +100,24 @@ export function PageEdge({ pages, here, opened, onOpened, leafing, lines, read, 
   });
 
   // A line whose chapter the book's map does not know has no place on the edge, and so no tab: its mark still picks it.
-  const placed = lines.flatMap(({ n, source }) => {
+  const placeOf = (source: AskSource, upToRibbon: boolean) => {
     const place = placeInBook(pages, source.chapterId, source.part);
-    return place === null ? [] : [{ n, source, place: read ? Math.min(place, ribbon) : place }];
+    return place !== null && upToRibbon ? Math.min(place, ribbon) : place;
+  };
+  const placed = lines.flatMap(({ n, source }) => {
+    const place = placeOf(source, read);
+    return place === null ? [] : [{ n, source, place, shared: others.some((other) => other.lines.some((theirs) => sameLine(source, theirs.source))) }];
   });
+  const under = others.flatMap((other) =>
+    other.lines.flatMap(({ n, source }) => {
+      const place = placeOf(source, other.read);
+      return place === null ? [] : [{ other, n, source, place, shared: lines.some((line) => sameLine(line.source, source)) }];
+    }),
+  );
   const across = (part: number) => COVER + Math.round(part * inner);
   const stands = tabPlaces(placed.map((tab) => across(tab.place)), space.width, space.room);
+  const standsUnder = tabPlaces(under.map((tab) => across(tab.place)), space.width, space.room);
+  const common = linesInCommon(lines.map((line) => line.source), others.map((other) => ({ name: other.name, lines: other.lines.map((line) => line.source) })));
   // The answer shown came from the whole book, and the pages after the ribbon are shut again: only the next one stops there.
   const beyond = placed.some((tab) => tab.place > ribbon);
   const aimed = placed.findIndex((tab) => tab.n === picked);
@@ -102,14 +130,21 @@ export function PageEdge({ pages, here, opened, onOpened, leafing, lines, read, 
       data-aimed={aimed >= 0 || undefined}
       style={aimed >= 0 ? ({ "--ask-at": `${stands[aimed]}px` } as CSSProperties) : undefined}
     >
-      <div className="ask-edge-picture">
+      {common && <p className="ask-common">{common}</p>}
+      <div className="ask-edge-picture" data-under={under.length > 0 || undefined}>
+        {placed.length + under.length > 0 && (
+          <svg className="ask-stems" aria-hidden>
+            {under.map((tab, at) => (
+              <path key={`${tab.other.at}-${tab.n}`} className="ask-stem-under" d={`M${standsUnder[at]} 78L${across(tab.place)} 70V${tab.shared ? 64 : 54}`} />
+            ))}
+            {/* A line that both answers stand on is one stem, right through the pages. */}
+            {placed.map((tab, at) => (
+              <path key={tab.n} className={tab.shared ? "ask-stem-shared" : undefined} d={`M${stands[at]} 20L${across(tab.place)} 28V${tab.shared ? 70 : 47}`} />
+            ))}
+          </svg>
+        )}
         {placed.length > 0 && (
           <>
-            <svg className="ask-stems" aria-hidden>
-              {placed.map((tab, at) => (
-                <path key={tab.n} d={`M${stands[at]} 20L${across(tab.place)} 28V47`} />
-              ))}
-            </svg>
             <div className="ask-tabs" role="group" aria-label="Lines from the book">
               {placed.map((tab, at) => (
                 <button
@@ -127,6 +162,24 @@ export function PageEdge({ pages, here, opened, onOpened, leafing, lines, read, 
               ))}
             </div>
           </>
+        )}
+        {under.length > 0 && (
+          <div className="ask-tabs" role="group" aria-label="Lines of the other answers">
+            {under.map((tab, at) => (
+              <button
+                type="button"
+                className="ask-tab ask-tab-under"
+                key={`${tab.other.at}-${tab.n}`}
+                style={{ left: `${standsUnder[at]}px` }}
+                aria-label={[`${tab.other.name}, line ${tab.n}`, chapterTitle(tab.source.chapterId)].filter(Boolean).join(", ")}
+                title={tab.other.name}
+                aria-disabled={still || undefined}
+                onClick={still ? undefined : () => onFlip(tab.other.at, tab.n)}
+              >
+                {tab.other.letter}
+              </button>
+            ))}
+          </div>
         )}
         <div className="ask-pages" aria-hidden style={{ "--ask-leaf": `${leaf}px` } as CSSProperties}>
           {leaves.map(({ part, shut, start }, at) => (

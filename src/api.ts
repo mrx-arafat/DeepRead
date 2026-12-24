@@ -9,9 +9,11 @@ import type {
   AiProviderId,
   AiRequest,
   AiStatus,
+  ApiServicePatch,
   ApiError,
   AskRequest,
   AskSource,
+  AskAnswerer,
   AskTurn,
   BookDetail,
   BookShare,
@@ -25,6 +27,7 @@ import type {
   LangCode,
   NewProfile,
   Note,
+  NewApiService,
   OpenRouterAdminView,
   OpenRouterModel,
   OpenRouterPatch,
@@ -605,8 +608,14 @@ export const api = {
   testPdfReview: () => request<ReviewTest>("/api/admin/pdf-review/test", { method: "POST" }),
   adminApiModel: () => request<OpenRouterAdminView>("/api/admin/openrouter"),
   saveApiModel: (patch: OpenRouterPatch) => request<OpenRouterAdminView>("/api/admin/openrouter", json("PUT", patch)),
-  testApiModel: () => request<OpenRouterTest>("/api/admin/openrouter/test", { method: "POST" }),
-  apiModelList: () => request<OpenRouterModel[]>("/api/admin/openrouter/models"),
+  addApiService: (service: NewApiService) => request<OpenRouterAdminView>("/api/admin/openrouter/services", json("POST", service)),
+  changeApiService: (id: string, patch: ApiServicePatch) =>
+    request<OpenRouterAdminView>(`/api/admin/openrouter/services/${encodeURIComponent(id)}`, json("PUT", patch)),
+  removeApiService: (id: string) => request<OpenRouterAdminView>(`/api/admin/openrouter/services/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  /** Makes a model ("service:model") the one that answers unless a reader picks another. */
+  setUsualModel: (id: string) => request<OpenRouterAdminView>("/api/admin/openrouter/usual", json("PUT", { id })),
+  testApiModel: (id: string) => request<OpenRouterTest>("/api/admin/openrouter/test", json("POST", { id })),
+  apiModelList: (service: string) => request<OpenRouterModel[]>(`/api/admin/openrouter/models?service=${encodeURIComponent(service)}`),
   /** A chapter in the reader's language, paragraph by paragraph. 403 translation_off when the admin turned it off for readers. */
   chapterTranslation: (bookId: string, chapterId: string, lang: LangCode, signal?: AbortSignal) =>
     request<ChapterTranslation>(`/api/books/${bookId}/chapters/${encodeURIComponent(chapterId)}/translation?lang=${lang}`, { signal }),
@@ -625,7 +634,7 @@ export const api = {
 const CUT_OFF = "The answer stopped before it was finished.";
 
 /**
- * POST to a streaming AI route and hand over its events as they come, each with its data as it was sent.
+ * POST to a streaming AI route and hand over its events as they come, "done" last, each with its data as it was sent.
  * Resolves once the server says it is done; rejects if the server reports an error mid-stream, or if the stream ends
  * or breaks without that word, so a half answer never passes for a whole one.
  */
@@ -659,8 +668,8 @@ async function streamEvents(path: string, body: unknown, onEvent: (event: string
         // refusal made before the stream does, with a 4xx; anything else is a passing failure.
         throw retry === false ? new ApiFailure("ai_refused", message, 409) : new ApiFailure("ai_failed", message, 502);
       }
-      if (event === "done") return;
       onEvent(event, data);
+      if (event === "done") return;
     }
   }
 }
@@ -686,13 +695,14 @@ export type AskAnswered = Pick<AskTurn, "answer" | "sources">;
 
 /**
  * Asks the book a question and reports the answer as it grows. A source always comes before the mark that names it.
- * Resolves with the whole answer and the questions it leads on to (`next`, none when the server sends none); rejects as
- * `streamEvents` does.
+ * Resolves with the whole answer, the questions it leads on to (`next`, none when the server sends none) and the model
+ * that wrote it (`by`); rejects as `streamEvents` does.
  */
-export async function streamAsk(body: AskRequest, onAnswer: (soFar: AskAnswered) => void, signal?: AbortSignal): Promise<AskAnswered & { next: string[] }> {
+export async function streamAsk(body: AskRequest, onAnswer: (soFar: AskAnswered) => void, signal?: AbortSignal): Promise<AskAnswered & { next: string[]; by?: AskAnswerer }> {
   let answer = "";
   const sources: AskSource[] = [];
   let next: string[] = [];
+  let by: AskAnswerer | undefined;
   await streamEvents("/api/ai/ask", body, (event, data) => {
     if (event === "source") {
       const { n, chapterId, blockId, offset, quote, before, after, part } = JSON.parse(data) as AskSource & { n: number };
@@ -704,7 +714,9 @@ export async function streamAsk(body: AskRequest, onAnswer: (soFar: AskAnswered)
     } else if (event === "next") {
       const { questions } = JSON.parse(data) as { questions?: unknown };
       if (Array.isArray(questions)) next = questions.filter((question): question is string => typeof question === "string" && question.trim() !== "").slice(0, MAX_ASK_NEXT);
+    } else if (event === "done" && data) {
+      by = (JSON.parse(data) as { by?: AskAnswerer | null }).by ?? undefined;
     }
   }, signal);
-  return { answer, sources, next };
+  return { answer, sources, next, ...(by && { by }) };
 }

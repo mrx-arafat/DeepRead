@@ -1,127 +1,127 @@
-import { useEffect, useId, useRef, useState } from "react";
-import type { FormEvent, KeyboardEvent } from "react";
-import { OPENROUTER_BASE_URL } from "../../shared/types.ts";
-import type { AdminProfile, OpenRouterAdminView, OpenRouterModel, OpenRouterPatch, OpenRouterTest } from "../../shared/types.ts";
+import { useEffect, useId, useState } from "react";
+import type { FormEvent } from "react";
+import { Plus } from "lucide-react";
+import type { AdminProfile, NewApiService, OpenRouterAdminView, OpenRouterTest } from "../../shared/types.ts";
 import { api } from "../api.ts";
-import { ServiceEditor } from "./AdminApiService.tsx";
+import { forgetAiStatus } from "../reader/aiStatusStore.ts";
+import { AddService } from "./AdminApiService.tsx";
 import { ApiModelReaders } from "./ApiModelReaders.tsx";
 import { ApiModelStats } from "./ApiModelStats.tsx";
-import { introText, noKeyText, serviceAt } from "./apiServices.ts";
+import { ApiServiceItem } from "./ApiServiceItem.tsx";
+import { serviceAt } from "./apiServices.ts";
 import { reason } from "./profileText.ts";
 
 type Props = {
   profiles: AdminProfile[];
   /** The profile as it is now, after the admin gave or took back the API Model. */
   onProfileChanged: (profile: AdminProfile) => void;
-  /** The service, key or model changed, so what this server can answer with may have too. */
+  /** A service, key or model changed, so what this server can answer with may have too. */
   onChanged: () => void;
 };
 
-/** The setting whose editor is open: one at a time, each opened only to change it. */
-type Row = "service" | "key" | "model" | "limit";
+/** The one part that is open to be changed: a service's models or settings, the form for a new service, or the limit. */
+type Open = { service: string; what: "models" | "settings" } | "add" | "limit" | null;
 
-const SOURCE = { admin: "saved here", env: "from .env" } as const;
-
-/** A model in the list to choose from: its name where it has one apart from its id, and its price where the service gives one. */
-const modelLabel = (one: OpenRouterModel): string =>
-  `${one.name === one.id ? "" : one.name}${one.free ? " (free)" : one.promptPerMillion !== null ? ` ($${one.promptPerMillion}/M in)` : ""}`.trim();
+/** Which models a reader can pick from in Ask, in a sentence. */
+function offeredText({ services, usual }: OpenRouterAdminView): string {
+  const names = services.flatMap((service) =>
+    service.models.filter((model) => model.offered || `${service.id}:${model.id}` === usual).map((model) => (`${service.id}:${model.id}` === usual ? `${model.name} (usual)` : model.name)),
+  );
+  if (names.length === 0) return "Nothing yet. Add a model above.";
+  if (names.length === 1) return "Only the usual model, so there is nothing to pick. Offer one more, and a reader can put the same question to both.";
+  return `${names.length} models to pick from: ${names.join(", ")}.`;
+}
 
 /**
- * The API Model the admin can give to readers, as one card: whether it works, what it costs and how much it has been used,
- * the service it is asked at, its key, model and daily limit (each opened only to change it), and the readers, who can be
- * given it or have it taken back, or have asked for it and wait for an answer here. It answers through an API call on the
- * admin's key, or a model on the admin's own computer, so it uses nobody's Claude Code or Codex sign-in.
+ * The AI services behind the API Model, as one card: the usual model at a glance, each service with its key and models
+ * (any number of services, named or at an address of the admin's own), what readers can pick from in Ask, the daily
+ * limit, and the readers, who can be given the API Model or have it taken back, or have asked for it and wait for an
+ * answer here. All of it answers on the admin's keys, so it uses nobody's Claude Code or Codex sign-in.
  */
 export function AdminApiModel({ profiles, onProfileChanged, onChanged }: Props) {
-  const ids = { key: useId(), model: useId(), models: useId(), modelNote: useId(), listProblem: useId(), limit: useId() };
+  const limitId = useId();
   const [view, setView] = useState<OpenRouterAdminView | null>(null);
-  const [editing, setEditing] = useState<Row | null>(null);
-  const [apiKey, setApiKey] = useState("");
-  const [model, setModel] = useState("");
+  const [open, setOpen] = useState<Open>(null);
   const [limit, setLimit] = useState("");
-  const [models, setModels] = useState<OpenRouterModel[] | null>(null);
-  // Said in the model's editor: what to do after the service changed, and why there is no list to choose from.
-  const [modelNote, setModelNote] = useState<string | null>(null);
-  const [listProblem, setListProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [tested, setTested] = useState<OpenRouterTest | null>(null);
-  // Each row's Change button, which takes the focus back when its editor closes, once nothing is being saved.
-  const toggles = useRef<Partial<Record<Row, HTMLButtonElement | null>>>({});
-  const [refocus, setRefocus] = useState<Row | null>(null);
-  // Only the newest list counts: a slower one asked of the service before would offer models it does not have.
-  const listAsked = useRef(0);
+  // What went wrong, and at which piece of work, so it is said where the admin is looking.
+  const [failed, setFailed] = useState<{ at: string; message: string } | null>(null);
+  const [tested, setTested] = useState<{ id: string; result: OpenRouterTest } | null>(null);
 
   useEffect(() => {
     let current = true;
     api
       .adminApiModel()
       .then((found) => current && setView(found))
-      .catch((err: unknown) => current && setError(reason(err, "The API model settings could not be loaded.")));
+      .catch((err: unknown) => current && setFailed({ at: "load", message: reason(err, "The AI services could not be loaded.") }));
     return () => {
       current = false;
     };
   }, []);
 
-  useEffect(() => {
-    if (refocus === null || busy !== null) return;
-    toggles.current[refocus]?.focus();
-    setRefocus(null);
-  }, [refocus, busy]);
-
-  const service = view ? serviceAt(view.baseUrl) : null;
-  const openRouter = (service?.id ?? "openrouter") === "openrouter";
-  const keyReady = view?.keySet === true || service?.needsKey === false;
-  const ready = keyReady && view !== null && view.model !== null;
-  const chip = ready ? { tone: "ready", label: "Ready" } : { tone: "warn", label: keyReady ? "Needs a model" : "Needs an API key" };
+  const services = view?.services ?? [];
+  const kept = services.find((service) => view?.usual?.startsWith(`${service.id}:`));
+  const usual = kept ? { kept, service: serviceAt(kept.baseUrl) } : null;
+  const ready = usual !== null && (usual.kept.keySet || !usual.service.needsKey);
+  const chip = ready ? { tone: "ready", label: "Ready" } : { tone: "warn", label: services.length === 0 ? "Needs a service" : usual ? "Needs an API key" : "Needs a model" };
   const readers = profiles.filter((profile) => !profile.admin);
-  const chosen = models?.find((one) => one.id === view?.model);
+  const changing = busy !== null;
+  // Work on a service or its models is named after the service.
+  const failedAt = services.find((service) => failed?.at.includes(`-${service.id}`))?.id ?? null;
 
-  async function run(name: string, work: () => Promise<void>) {
+  /** Opens one thing on the card, or shuts it. What went wrong before is over. */
+  function show(what: typeof open) {
+    setFailed(null);
+    setOpen(what);
+  }
+
+  /** Does one piece of work at a time, and says whether it was done. */
+  async function run(name: string, work: () => Promise<void>): Promise<boolean> {
     setBusy(name);
-    setError(null);
+    setFailed(null);
     try {
       await work();
+      return true;
     } catch (err) {
-      setError(reason(err, "That could not be done. Please try again."));
+      setFailed({ at: name, message: reason(err, "That could not be done. Please try again.") });
+      return false;
     } finally {
       setBusy(null);
     }
   }
 
-  function close(row: Row) {
-    setEditing(null);
-    setModelNote(null);
-    setRefocus(row);
-  }
-
-  const save = (row: Row, name: string, patch: OpenRouterPatch) =>
+  /** Runs a change that answers with the whole new state. */
+  const change = (name: string, work: () => Promise<OpenRouterAdminView>, then?: (next: OpenRouterAdminView) => void): Promise<boolean> =>
     run(name, async () => {
       setTested(null);
-      setView(await api.saveApiModel(patch));
-      close(row);
-      setApiKey("");
-      onChanged();
-    });
-
-  const saveService = (baseUrl: string | null) =>
-    run("service", async () => {
-      setTested(null);
-      let next = await api.saveApiModel({ baseUrl });
-      // With nothing saved the server goes back to the address in .env, which may be another service's.
-      if (baseUrl === null && serviceAt(next.baseUrl).id !== "openrouter") next = await api.saveApiModel({ baseUrl: OPENROUTER_BASE_URL });
+      const next = await work();
       setView(next);
+      then?.(next);
+      forgetAiStatus();
       onChanged();
-      // The model chosen at the old service is seldom one the new service has, so the admin is asked for one at once,
-      // from an empty field: the list offers only what matches what is typed in it.
-      openModel(null, true);
-      setModelNote(`Choose a model ${serviceAt(next.baseUrl).who} offers.`);
     });
 
-  const test = () =>
-    run("test", async () => {
-      setTested(await api.testApiModel());
+  const add = (service: NewApiService) =>
+    change(
+      "add",
+      () => api.addApiService(service),
+      // It has no model yet: that is the next thing to pick.
+      (next) => {
+        const added = next.services.find((one) => !services.some((before) => before.id === one.id));
+        setOpen(added ? { service: added.id, what: "models" } : null);
+      },
+    );
+
+  const test = (id: string) =>
+    void run(`test-${id}`, async () => {
+      setTested(null);
+      setTested({ id, result: await api.testApiModel(id) });
     });
+
+  function saveLimit(event: FormEvent) {
+    event.preventDefault();
+    void change("limit", () => api.saveApiModel({ dailyLimit: Number(limit) }), () => setOpen(null));
+  }
 
   const give = (reader: AdminProfile) =>
     run(`give-${reader.id}`, async () => {
@@ -138,233 +138,84 @@ export function AdminApiModel({ profiles, onProfileChanged, onChanged }: Props) 
       onProfileChanged(await api.declineAiRequest(reader.id, "openrouter"));
     });
 
-  // The list can be long (hundreds of models on OpenRouter), so it is fetched when the admin first goes to choose from it,
-  // and again after the service changed.
-  function openModel(current: string | null = view?.model ?? null, fresh = false) {
-    setModel(current ?? "");
-    setModelNote(null);
-    setEditing("model");
-    if (models && !fresh) return;
-    const asked = ++listAsked.current;
-    setModels(null);
-    setListProblem(null);
-    api
-      .apiModelList()
-      .then((found) => asked === listAsked.current && setModels(found))
-      .catch((err: unknown) => {
-        if (asked !== listAsked.current) return;
-        setModels([]);
-        setListProblem(`${reason(err, "The list of models could not be loaded.")} You can still type the model's name.`);
-      });
-  }
-
-  const toggle = (row: Row, open: () => void) => (editing === row ? close(row) : open());
-  const toggleProps = (row: Row) => ({
-    ref: (button: HTMLButtonElement | null) => {
-      toggles.current[row] = button;
-    },
-    "aria-expanded": editing === row,
-  });
-  const form = (event: FormEvent, work: () => void) => {
-    event.preventDefault();
-    work();
-  };
-  const escape = (row: Row) => (event: KeyboardEvent) => {
-    if (event.key === "Escape") close(row);
-  };
-  const changing = busy !== null;
-
   return (
     <section id="api-model" className="api-card" aria-labelledby="api-model-heading">
       <header className="api-card-head">
         <div>
-          <h2 id="api-model-heading">API Model</h2>
-          <p className="admin-hint api-card-intro">{introText(service)}</p>
+          <h2 id="api-model-heading">AI services</h2>
+          <p className="admin-hint api-card-intro">
+            The usual model answers everything. The others are offered in Ask, so a reader can put the same question to another one. Readers have this as the
+            “API Model”, once you give it to them.
+          </p>
         </div>
-        <div className="api-card-actions">
-          {view && (
+        {view && (
+          <div className="api-card-actions">
             <span className="api-chip" data-tone={chip.tone}>
               {chip.label}
             </span>
-          )}
-          <button type="button" className="button" disabled={changing || !ready} onClick={() => void test()}>
-            {busy === "test" ? "Testing..." : "Test it"}
-          </button>
-        </div>
+          </div>
+        )}
       </header>
 
-      <p className="admin-hint api-test" role="status">
-        {tested === null
-          ? ""
-          : tested.ok
-            ? `Works. ${tested.model} answered in ${(tested.ms / 1000).toFixed(1)} s.`
-            : tested.message}
-      </p>
-      {error && (
-        <p className="inline-error" role="alert">
-          {error}
+      {failed && failedAt === null && failed.at !== "add" && (
+        <p className="inline-error api-card-error" role="alert">
+          {failed.message}
         </p>
       )}
 
-      <ApiModelStats view={view} service={service} chosen={chosen} />
+      <ApiModelStats view={view} usual={usual} />
+
+      <ul className="api-services">
+        {services.map((service) => (
+          <ApiServiceItem
+            key={service.id}
+            service={service}
+            usual={view?.usual ?? null}
+            open={typeof open === "object" && open?.service === service.id ? open.what : null}
+            onOpen={(what) => show(what && { service: service.id, what })}
+            busy={busy}
+            tested={tested}
+            problem={failedAt === service.id ? failed!.message : null}
+            onChange={(patch, busyWith) =>
+              change(busyWith, () => api.changeApiService(service.id, patch), () => {
+                if (patch.models === undefined) setOpen(null);
+              })
+            }
+            onRemove={() => void change(`remove-${service.id}`, () => api.removeApiService(service.id), () => setOpen(null))}
+            onUsual={(id) => void change(`usual-${id}`, () => api.setUsualModel(id))}
+            onTest={test}
+          />
+        ))}
+      </ul>
+      {open === "add" ? (
+        <div className="api-service api-service-new">
+          <h3>Add a service</h3>
+          <AddService taken={services.map((service) => service.baseUrl)} saving={busy === "add"} disabled={changing} onAdd={(service) => void add(service)} onCancel={() => show(null)} />
+          {failed?.at === "add" && (
+            <p className="inline-error api-card-error" role="alert">
+              {failed.message}
+            </p>
+          )}
+        </div>
+      ) : (
+        view && (
+          <button type="button" className={services.length === 0 ? "button api-add-service" : "quiet-button api-add-service"} disabled={changing} onClick={() => show("add")}>
+            <Plus size={18} aria-hidden /> Add a service
+          </button>
+        )
+      )}
 
       <ul className="api-settings">
         <li className="api-setting">
-          <div className="api-setting-row">
-            <div>
-              <h3>Service</h3>
-              <p className="admin-hint">
-                {view === null || service === null ? (
-                  "Looking..."
-                ) : (
-                  <>
-                    {service.id === "custom" ? "A custom service" : service.name} at <span className="api-address">{view.baseUrl}</span> (
-                    {view.baseUrlSource ? SOURCE[view.baseUrlSource] : "default"})
-                  </>
-                )}
-              </p>
-            </div>
-            <div className="api-setting-actions">
-              <button
-                type="button"
-                className="quiet-button"
-                disabled={changing || view === null}
-                {...toggleProps("service")}
-                onClick={() => toggle("service", () => setEditing("service"))}
-              >
-                Change
-              </button>
-            </div>
-          </div>
-          {editing === "service" && view && (
-            <ServiceEditor
-              baseUrl={view.baseUrl}
-              saving={busy === "service"}
-              disabled={changing}
-              onSave={(baseUrl) => void saveService(baseUrl)}
-              onCancel={() => close("service")}
-            />
-          )}
+          <h3>What readers see in Ask</h3>
+          <p className="admin-hint">{view ? offeredText(view) : "Looking..."}</p>
         </li>
-
-        <li className="api-setting">
-          <div className="api-setting-row">
-            <div>
-              <h3>API key</h3>
-              <p className="admin-hint">
-                {view === null || service === null
-                  ? "Looking..."
-                  : view.keySet
-                    ? `Set (${view.keySource === "env" ? "from .env" : "saved here"}), ending ${view.keyHint}.`
-                    : noKeyText(service)}
-              </p>
-            </div>
-            <div className="api-setting-actions">
-              <button
-                type="button"
-                className="quiet-button"
-                disabled={changing}
-                {...toggleProps("key")}
-                onClick={() => toggle("key", () => setEditing("key"))}
-              >
-                {view?.keySet ? "Replace" : "Add key"}
-              </button>
-              {view?.keySource === "admin" && (
-                <button type="button" className="quiet-button" disabled={changing} onClick={() => void save("key", "remove-key", { apiKey: null })}>
-                  Remove saved
-                </button>
-              )}
-            </div>
-          </div>
-          {editing === "key" && (
-            <form className="api-edit" onSubmit={(event) => form(event, () => void save("key", "key", { apiKey }))} onKeyDown={escape("key")}>
-              <label htmlFor={ids.key} className="visually-hidden">
-                API key
-              </label>
-              <input
-                id={ids.key}
-                type="password"
-                value={apiKey}
-                autoComplete="off"
-                placeholder={openRouter ? "sk-or-..." : "Paste the key"}
-                autoFocus
-                onChange={(event) => setApiKey(event.target.value)}
-              />
-              <button type="submit" className="button" disabled={changing || apiKey.trim() === ""}>
-                {busy === "key" ? "Saving..." : "Save key"}
-              </button>
-              <button type="button" className="quiet-button" onClick={() => close("key")}>
-                Cancel
-              </button>
-            </form>
-          )}
-        </li>
-
-        <li className="api-setting">
-          <div className="api-setting-row">
-            <div>
-              <h3>Model</h3>
-              <p className="admin-hint">
-                {service?.local
-                  ? "One model answers for everyone. A smaller one answers sooner on an ordinary computer."
-                  : "One model answers for everyone. A cheaper one keeps the bill down."}
-              </p>
-            </div>
-            <div className="api-setting-actions">
-              <button type="button" className="quiet-button" disabled={changing} {...toggleProps("model")} onClick={() => toggle("model", () => openModel())}>
-                Change
-              </button>
-            </div>
-          </div>
-          {editing === "model" && (
-            <form className="api-edit" onSubmit={(event) => form(event, () => void save("model", "model", { model }))} onKeyDown={escape("model")}>
-              {modelNote && (
-                <p id={ids.modelNote} className="admin-hint api-edit-note">
-                  {modelNote}
-                </p>
-              )}
-              {listProblem && (
-                <p id={ids.listProblem} className="admin-hint api-edit-note">
-                  {listProblem}
-                </p>
-              )}
-              <label htmlFor={ids.model} className="visually-hidden">
-                Model
-              </label>
-              <input
-                id={ids.model}
-                list={ids.models}
-                value={model}
-                autoComplete="off"
-                spellCheck={false}
-                placeholder={openRouter ? "vendor/model-name" : "model name"}
-                aria-describedby={[modelNote ? ids.modelNote : "", listProblem ? ids.listProblem : ""].join(" ").trim() || undefined}
-                autoFocus
-                onChange={(event) => setModel(event.target.value)}
-              />
-              <datalist id={ids.models}>
-                {models?.map((one) => (
-                  <option key={one.id} value={one.id}>
-                    {modelLabel(one)}
-                  </option>
-                ))}
-              </datalist>
-              <button type="submit" className="button" disabled={changing || model.trim() === "" || model.trim() === view?.model}>
-                {busy === "model" ? "Saving..." : "Use this model"}
-              </button>
-              <button type="button" className="quiet-button" onClick={() => close("model")}>
-                Cancel
-              </button>
-            </form>
-          )}
-        </li>
-
         <li className="api-setting">
           <div className="api-setting-row">
             <div>
               <h3>Daily limit</h3>
               <p className="admin-hint">
-                {view ? `Each reader may make ${view.dailyLimit > 0 ? view.dailyLimit : "any number of"} requests a day. Yours are never counted.` : "Looking..."}
+                {view ? `Each reader may make ${view.dailyLimit > 0 ? view.dailyLimit : "any number of"} requests a day, over all services together. Yours are never counted.` : "Looking..."}
               </p>
             </div>
             <div className="api-setting-actions">
@@ -372,32 +223,32 @@ export function AdminApiModel({ profiles, onProfileChanged, onChanged }: Props) 
                 type="button"
                 className="quiet-button"
                 disabled={changing}
-                {...toggleProps("limit")}
-                onClick={() =>
-                  toggle("limit", () => {
-                    setLimit(String(view?.dailyLimit ?? 100));
-                    setEditing("limit");
-                  })
-                }
+                aria-expanded={open === "limit"}
+                onClick={() => {
+                  setLimit(String(view?.dailyLimit ?? 100));
+                  show(open === "limit" ? null : "limit");
+                }}
               >
                 Change
               </button>
             </div>
           </div>
-          {editing === "limit" && (
+          {open === "limit" && (
             <form
               className="api-edit"
-              onSubmit={(event) => form(event, () => void save("limit", "limit", { dailyLimit: Number(limit) }))}
-              onKeyDown={escape("limit")}
+              onSubmit={saveLimit}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") show(null);
+              }}
             >
-              <label htmlFor={ids.limit} className="visually-hidden">
+              <label htmlFor={limitId} className="visually-hidden">
                 Requests a reader may make each day
               </label>
-              <input id={ids.limit} type="number" min={0} max={100000} step={1} inputMode="numeric" value={limit} autoFocus onChange={(event) => setLimit(event.target.value)} />
+              <input id={limitId} type="number" min={0} max={100000} step={1} inputMode="numeric" value={limit} autoFocus onChange={(event) => setLimit(event.target.value)} />
               <button type="submit" className="button" disabled={changing || limit.trim() === "" || Number(limit) === view?.dailyLimit}>
                 {busy === "limit" ? "Saving..." : "Save limit"}
               </button>
-              <button type="button" className="quiet-button" onClick={() => close("limit")}>
+              <button type="button" className="quiet-button" onClick={() => show(null)}>
                 Cancel
               </button>
               <span className="admin-hint">0 means no limit.</span>

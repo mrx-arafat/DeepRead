@@ -68,8 +68,10 @@ export function NotebookNote({ note, chapterTitle, onBack, onOpenSource, onOpenL
               if (source) onOpenLine(source);
             };
             return (
-              <section className="ask-turn" key={at}>
-                <h4 className="ask-question" dir="auto">{turn.question}</h4>
+              <section className="ask-turn" key={at} data-again={turn.again}>
+                {/* Another model's answer stands under the question it shares. */}
+                {!turn.again && <h4 className="ask-question" dir="auto">{turn.question}</h4>}
+                {turn.by && <p className="ask-by">{turn.by.name}</p>}
                 <AskAnswer turn={turn} onPick={openMark} />
                 {lines.length > 0 && (
                   <ol role="list" className="notebook-note__lines" aria-label="Lines from the book">

@@ -551,6 +551,7 @@ describe("POST /api/ai/ask for a reader with a daily number of requests", () => 
     const calls: { reader: string | undefined; task: string }[] = [];
     const ai = {
       ensureStatus: async () => {},
+      answerer: () => null,
       // ai.ts counts a call against the day of `access.reader`, and counts nothing when there is none.
       for: (access: AiAccess): Llm => ({
         model: () => "fake",

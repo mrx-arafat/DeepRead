@@ -434,6 +434,103 @@ select {
   background: var(--paper) var(--chevron) no-repeat right 0.5rem center / 1rem;
 }
 
+/* The open list in the app's own look, where the browser lets a page draw it. Others show their own menu, as before. */
+@supports (appearance: base-select) {
+  select,
+  ::picker(select) {
+    appearance: base-select;
+  }
+
+  /* One line, in the middle of the box. A name that is too long ends before the arrow. */
+  select {
+    align-items: center;
+    overflow: clip;
+    overflow-clip-margin: content-box;
+    white-space: nowrap;
+  }
+
+  /* The arrow is the one above. */
+  select::picker-icon {
+    display: none;
+  }
+
+  ::picker(select) {
+    max-width: min(26rem, calc(100vw - 1.5rem));
+    max-height: min(24rem, calc(100% - 1rem));
+    margin-block: 0.375rem;
+    padding: 0.375rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--rule);
+    border-radius: 0.625rem;
+    background: var(--raised);
+    box-shadow: 0 12px 32px #0f121e2e;
+    color: var(--ink);
+    font: 400 0.9375rem/1.35 var(--font-ui);
+    opacity: 0;
+    transition: opacity 120ms ease-out, overlay 120ms allow-discrete, display 120ms allow-discrete;
+  }
+
+  :root[data-tier="low"] ::picker(select) {
+    transition: none;
+  }
+
+  select:open::picker(select) {
+    opacity: 1;
+  }
+
+  @starting-style {
+    select:open::picker(select) {
+      opacity: 0;
+    }
+  }
+
+  option {
+    gap: 1.25rem;
+    justify-content: space-between;
+    min-height: 2.5rem;
+    padding: 0.375rem 0.625rem;
+    border-radius: var(--radius);
+    white-space: normal;
+    cursor: pointer;
+  }
+
+  option:hover,
+  option:focus-visible {
+    background: var(--wash);
+    outline: none;
+  }
+
+  option:checked {
+    color: var(--pen);
+    font-weight: 600;
+  }
+
+  /* The tick goes after the words, so every line starts at the same place. */
+  option::checkmark {
+    order: 1;
+    width: 0.375rem;
+    height: 0.6875rem;
+    margin: -0.1875rem 0.25rem 0 0;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    content: "";
+    rotate: 45deg;
+  }
+
+  @media (pointer: coarse) {
+    option {
+      min-height: 2.75rem;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    ::picker(select) {
+      transition: none;
+    }
+  }
+}
+
 .skeleton {
   display: inline-block;
   width: 100%;
@@ -1302,6 +1399,14 @@ select {
   font: inherit;
 }
 
+.shelf-field select {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0 2.5rem 0 0.75rem;
+  border-color: var(--ink-faint);
+  background-position: right 0.75rem center;
+}
+
 .shelf-field input[aria-invalid="true"] {
   border-color: var(--danger);
 }
@@ -2091,7 +2196,7 @@ li:not(.toc-matter) + .toc-matter {
 .notebook__search input { width: 100%; min-width: 0; min-height: 2.75rem; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; }
 .notebook__search:focus-within { outline: 2px solid var(--pen); outline-offset: 1px; }
 .notebook__chapter { flex: 0 1 11rem; min-width: 0; }
-.notebook__chapter select { width: 100%; min-height: 2.75rem; border: 1px solid var(--rule); border-radius: var(--radius); padding: 0 0.5rem; background: var(--raised); color: var(--ink); font: inherit; }
+.notebook__chapter select { width: 100%; min-height: 2.75rem; border: 1px solid var(--rule); border-radius: var(--radius); padding: 0 2rem 0 0.625rem; background-color: var(--raised); color: var(--ink); font: inherit; text-overflow: ellipsis; }
 .notebook__export { min-height: 2.75rem; }
 .notebook__sync { padding: 0.35rem 1.25rem; border-bottom: 1px solid var(--rule); }
 /* In the notebook the message is part of the page, not a box over it. */
@@ -5445,13 +5550,6 @@ h5[data-block] {
   overflow-wrap: break-word;
 }
 
-.api-stat .api-model-name {
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 0.875rem;
-  line-height: 1.35;
-  text-wrap: balance;
-}
-
 .api-stat .api-stat-sub {
   color: var(--ink-soft);
   font-size: 0.8125rem;
@@ -5717,9 +5815,8 @@ h5[data-block] {
   margin-top: 1rem;
 }
 
-/* The service's address, set like the model's name: in type that tells 0 from O and l from 1. */
-.api-address,
-.api-choice-address {
+/* A service's address or a model's own name: in type that tells 0 from O and l from 1. */
+.api-address {
   font-family: var(--font-mono, ui-monospace, monospace);
   overflow-wrap: anywhere;
 }
@@ -5757,10 +5854,6 @@ h5[data-block] {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
   gap: 0.5rem;
-}
-
-.api-choice-wide {
-  grid-column: 1 / -1;
 }
 
 .api-choice {
@@ -5834,25 +5927,11 @@ h5[data-block] {
   line-height: 1.5;
 }
 
-.api-choice-about,
-.api-choice-address {
+.api-choice-about {
   grid-column: 2;
   color: var(--ink-soft);
   font-size: 0.8125rem;
   line-height: 1.4;
-}
-
-.api-choice-address {
-  font-size: 0.75rem;
-}
-
-/* Custom's address: under its words and in line with them, past the radio. */
-.api-choice-field {
-  padding: 0 0.75rem 0.75rem 2.5rem;
-}
-
-.api-choice-field .admin-hint {
-  font-size: 0.8125rem;
 }
 
 .api-setting .api-choices-note {
@@ -5867,6 +5946,287 @@ h5[data-block] {
 
 .switch[aria-disabled="true"] {
   cursor: progress;
+}
+
+/* The AI services: one block each, with its models under it. */
+.api-services {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1.25rem;
+}
+
+.api-services:empty {
+  display: none;
+}
+
+.api-service {
+  min-width: 0;
+  padding: 1rem 1.125rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.625rem;
+  background: var(--paper);
+}
+
+.api-service-new {
+  margin-top: 1rem;
+}
+
+.api-service h3 {
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+
+.api-service .admin-hint {
+  margin: 0.125rem 0 0;
+}
+
+.api-service-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.api-service-head > div {
+  min-width: 0;
+}
+
+.api-field {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.api-field-wide {
+  flex-basis: 100%;
+}
+
+.api-add,
+.api-service-edit {
+  gap: 0.875rem 0.75rem;
+  align-items: flex-start;
+}
+
+.api-add > .api-edit-actions,
+.api-service-edit > .api-edit-actions {
+  flex: 1 1 100%;
+}
+
+/* Taking a service away: last in its settings, apart from the rest. */
+.api-leave {
+  flex: 1 1 100%;
+  display: grid;
+  gap: 0.625rem;
+  justify-items: start;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--rule);
+  font-size: 0.9375rem;
+}
+
+.api-service-edit + .api-models-head {
+  margin-top: 1.5rem;
+}
+
+.api-leave .quiet-button.danger {
+  border-color: currentColor;
+  color: var(--danger);
+}
+
+.api-models-head {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0.875rem;
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid var(--rule);
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.api-model {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.625rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.api-model > div {
+  min-width: 0;
+}
+
+/* The track meets the edge, as in the list of readers. */
+.api-model > .switch {
+  flex: none;
+  margin-right: -0.375rem;
+}
+
+/* Always on: it says so, and cannot be pressed. */
+.api-model > .switch[aria-disabled] {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.api-model-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.125rem 0.5rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.api-model-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  margin-top: 0.125rem;
+  font-size: 0.875rem;
+}
+
+.api-model-actions .link-button {
+  min-height: 1.75rem;
+  text-decoration: none;
+}
+
+.api-model-actions .link-button:hover {
+  text-decoration: underline;
+}
+
+.api-model-actions .link-button:disabled {
+  color: var(--ink-soft);
+  cursor: default;
+}
+
+.api-model-tested {
+  color: var(--ok, #1f7a45);
+  font-size: 0.875rem;
+}
+
+:root[data-theme="dark"] .api-model-tested {
+  --ok: #5ac887;
+}
+
+.api-model-tested[data-bad] {
+  color: var(--danger);
+}
+
+.api-more-models,
+.api-add-service {
+  margin-top: 0.875rem;
+}
+
+/* The list to add a model from. */
+.api-picker > .api-edit {
+  flex-wrap: nowrap;
+}
+
+.api-picker > .api-edit > input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.api-picker > .api-edit > .quiet-button {
+  flex: none;
+}
+
+.api-picker > .admin-hint {
+  margin-top: 0.5rem;
+}
+
+.api-picker-state:empty {
+  display: none;
+}
+
+.api-picker-list {
+  max-height: 20rem;
+  margin-top: 0.5rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.api-picker-list:empty {
+  display: none;
+}
+
+.api-picker-list > li + li {
+  border-top: 1px solid var(--rule);
+}
+
+.api-picker-list button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.375rem 0.75rem;
+  border: 0;
+  background: var(--raised);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+
+.api-picker-list button:hover:not(:disabled) {
+  background: var(--wash);
+}
+
+.api-picker-list button:focus-visible {
+  outline-offset: -3px;
+}
+
+.api-picker-list button > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.api-picker-list small {
+  display: block;
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+.api-picker-list svg {
+  flex: none;
+  color: var(--pen);
+}
+
+.api-picker-adding {
+  flex: none;
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+@media (pointer: coarse), (max-width: 40rem) {
+  .api-service {
+    padding: 0.875rem;
+  }
+
+  .api-service-head .quiet-button,
+  .api-more-models,
+  .api-add-service,
+  .api-leave > .link-button,
+  .api-model-actions .link-button {
+    min-height: 2.75rem;
+  }
+}
+
+/* The switch stands by the name, so the three things to do with a model keep to one line under it. */
+@media (max-width: 40rem) {
+  .api-model {
+    align-items: flex-start;
+  }
+
+  .api-model-actions {
+    margin-right: -3.5rem;
+  }
 }
 
 /* Trying the translation: the language and the button on one line beside the words, at a finger's size. */

@@ -1,7 +1,11 @@
-/** Is a menu or dialog open? Safari before iOS 17 has no popovers and throws on `:popover-open`, so ask it less there. */
+/**
+ * Is a menu, a dialog or a dropdown's list open? Then Escape is for that, not for the page under it.
+ * `:is()` leaves out what a browser does not know (`:open`). Safari before iOS 17 has no popovers and may throw on
+ * `:popover-open`, so ask it less there.
+ */
 export function overlayOpen(): boolean {
   try {
-    return document.querySelector(":popover-open, dialog[open]") !== null;
+    return document.querySelector(":is(:popover-open, dialog[open], select:open)") !== null;
   } catch {
     return document.querySelector("dialog[open]") !== null;
   }

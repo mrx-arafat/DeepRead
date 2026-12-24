@@ -73,12 +73,27 @@ describe("useAsk", () => {
     expect(onTurns.mock.calls).toEqual([[note, [first, turn]]]);
     expect(onBusy.mock.calls).toEqual([["a1", true], ["a1", false]]);
     // What the answer leads on to is offered under it, and is no part of the thread that is kept.
-    expect(state()).toEqual({ kept: [first, turn], pending: null, returned: null, next: ["Why is it white?"] });
+    expect(state()).toMatchObject({ kept: [first, turn], pending: null, returned: null, next: ["Why is it white?"] });
 
     // It belongs to the last answer only: the next question takes it away.
     ask.ask("Why is it white?", "read");
     expect(state().next).toEqual([]);
     await settled();
+  });
+
+  it("should put a second model's answer beside the first one, without telling that model what the first one said", async () => {
+    const by = { id: "s2:deepseek-chat", name: "DeepSeek V3", service: "Experimental" };
+    vi.mocked(streamAsk).mockResolvedValue({ answer: "A sailor.", sources: [], next: [], by });
+    const later: AskTurn = { question: "Where is he?", scope: "read", answer: "At sea.", sources: [] };
+    const ask = useAsk({ ...note, turns: [first, later] }, "book", onTurns, onBusy);
+
+    ask.ask(first.question, "read", { by, model: by.id, again: 0 });
+    await settled();
+
+    expect(vi.mocked(streamAsk).mock.calls[0]?.[0]).toMatchObject({ question: first.question, model: by.id, history: [] });
+    const second: AskTurn = { question: first.question, scope: "read", answer: "A sailor.", sources: [], by, again: true };
+    expect(onTurns.mock.calls[0]?.[1]).toEqual([first, second, later]);
+    expect(state().newest).toBe(0);
   });
 
   it("should not keep an answer that failed, and give the question back with the server's sentence", async () => {
@@ -98,7 +113,7 @@ describe("useAsk", () => {
 
       expect(onTurns).not.toHaveBeenCalled();
       expect(onBusy.mock.calls).toEqual([["a1", true], ["a1", false]]);
-      expect(state()).toEqual({ kept: [], pending: null, returned: { question: "What is it?", message: error.message, retry }, next: [] });
+      expect(state()).toMatchObject({ kept: [], pending: null, returned: { question: "What is it?", message: error.message, retry }, next: [] });
     }
   });
 
@@ -121,7 +136,7 @@ describe("useAsk", () => {
       expect(signal?.aborted).toBe(true);
       expect(onTurns).not.toHaveBeenCalled();
       expect(onBusy.mock.calls).toEqual([["a1", true], ["a1", false]]);
-      if (end === "stop") expect(state()).toEqual({ kept: [], pending: null, returned: { question: "What is it?", message: null, retry: false }, next: [] });
+      if (end === "stop") expect(state()).toMatchObject({ kept: [], pending: null, returned: { question: "What is it?", message: null, retry: false }, next: [] });
     }
   });
 });

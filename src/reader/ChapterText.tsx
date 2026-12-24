@@ -229,7 +229,7 @@ const TextChunk = memo(function TextChunk({ chunk, hasSourcePages, pageLabels, t
               asks
                 .filter((note) => note.blockId === block.id)
                 .map((note) => (
-                  <AskCard key={note.id} note={note} bookId={bookId} inline={ask.inline} pages={ask.actions.pages} here={ask.here(note)} chapterTitle={ask.actions.titleOf}
+                  <AskCard key={note.id} note={note} bookId={bookId} inline={ask.inline} pages={ask.actions.pages} models={ask.actions.models} here={ask.here(note)} chapterTitle={ask.actions.titleOf}
                     onTurns={ask.actions.onTurns} onSave={ask.actions.onSave} onRemove={ask.actions.onRemove} onOpenSource={ask.actions.onOpenSource} onBusy={ask.actions.onBusy} />
                 ))}
             {sent?.blockId === block.id && <HandoffCard sent={sent} onClose={actions.onCloseSent} onSave={actions.onSaveSent} />}

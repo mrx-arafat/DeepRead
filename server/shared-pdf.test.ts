@@ -54,6 +54,7 @@ const fakeLlm: Ai = {
   ensureStatus: async () => {},
   statusFor: async () => ({ active: null, providers: [] }),
   for: () => fakeLlm,
+  answerer: () => null,
   choose: async () => ({ active: null, providers: [] }),
   close() {},
 };

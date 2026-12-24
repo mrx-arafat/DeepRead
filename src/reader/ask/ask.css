@@ -20,6 +20,7 @@
   --ask-fixed: 15.25rem;
   --ask-slip-room: 0rem;
   --ask-more-room: 0rem;
+  --ask-common-room: 0rem;
 
   display: flex;
   flex-direction: column;
@@ -49,6 +50,11 @@
 
 .note.ask[data-more] {
   --ask-more-room: 3.25rem;
+}
+
+/* Lines of other answers: their tabs under the pages, and the sentence over them. */
+.note.ask[data-common] {
+  --ask-common-room: 3rem;
 }
 
 .ask .note-head-actions {
@@ -91,7 +97,7 @@
   flex: 0 1 auto;
   align-content: start;
   gap: 1.625rem;
-  max-height: max(8rem, calc(max(30rem, min(42rem, var(--panel-max, calc(100vh - var(--topbar) - 4rem)))) - var(--ask-fixed) - var(--ask-slip-room) - var(--ask-more-room)));
+  max-height: max(8rem, calc(max(30rem, min(42rem, var(--panel-max, calc(100vh - var(--topbar) - 4rem)))) - var(--ask-fixed) - var(--ask-slip-room) - var(--ask-more-room) - var(--ask-common-room)));
   margin-top: 0;
   margin-left: -0.25rem;
   /* The room at the foot is the fade's: the last line of the thread comes clear of it. */
@@ -106,7 +112,7 @@
 
 @supports (height: 100dvh) {
   .note.ask .ask-thread {
-    max-height: max(8rem, calc(max(30rem, min(42rem, var(--panel-max, calc(100dvh - var(--topbar) - 4rem)))) - var(--ask-fixed) - var(--ask-slip-room) - var(--ask-more-room)));
+    max-height: max(8rem, calc(max(30rem, min(42rem, var(--panel-max, calc(100dvh - var(--topbar) - 4rem)))) - var(--ask-fixed) - var(--ask-slip-room) - var(--ask-more-room) - var(--ask-common-room)));
   }
 }
 
@@ -132,6 +138,82 @@
 
 .ask .ask-error {
   overflow-wrap: anywhere;
+}
+
+/* Who answered: a name for each answer to a question, like the tabs of a folder, and the way to ask one more model. */
+
+.ask-names {
+  display: flex;
+  align-items: flex-end;
+  min-width: 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.ask-name {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+  min-height: 2.25rem;
+  margin-bottom: -1px;
+  padding: 0 0.625rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: none;
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ask-name-brief {
+  display: none;
+}
+
+/* The full names do not fit on one line (AskModels.tsx). Should the short ones not either, they take a second. */
+.ask-names[data-brief] {
+  flex-wrap: wrap;
+}
+
+.ask-names[data-brief] .ask-name {
+  flex: 0 1 auto;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.ask-names[data-brief] .ask-name-full {
+  display: none;
+}
+
+.ask-names[data-brief] .ask-name-brief {
+  display: inline;
+}
+
+.ask-name:hover {
+  color: var(--ink);
+}
+
+.ask-name[aria-pressed="true"] {
+  border-bottom-color: var(--pen);
+  background: var(--paper);
+  color: var(--pen);
+}
+
+.ask-name[aria-disabled] {
+  cursor: default;
+}
+
+/* In the notebook an answer carries its model's name, and has nothing to press. */
+.ask-by {
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  font-weight: 600;
 }
 
 /* One answer */
@@ -234,6 +316,23 @@
   height: 75px;
 }
 
+/* With the tabs of other answers under the pages. */
+.ask-edge-picture[data-under] {
+  height: 98px;
+}
+
+.ask-edge-picture[data-under] .ask-pages {
+  bottom: 23px;
+}
+
+/* What the lines of the answers have in common, in words. */
+.ask-common {
+  margin-bottom: 0.5rem;
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
 /* Never in the way of a press: a tab is pressed over its stem too. */
 .ask-pages {
   position: absolute;
@@ -309,6 +408,15 @@
   stroke-width: 1.5;
 }
 
+/* A line both answers stand on, right through the pages. */
+.ask-stems .ask-stem-shared {
+  stroke-width: 2.5;
+}
+
+.ask-stems .ask-stem-under {
+  stroke: var(--ink-soft);
+}
+
 .ask-tab {
   position: absolute;
   top: 0;
@@ -339,6 +447,29 @@
 .ask-tab[aria-pressed="true"] {
   background: var(--pen);
   color: var(--pen-ink);
+}
+
+/* Another answer's line hangs under the pages, with the first letter of its model. */
+.ask-tab-under {
+  top: 78px;
+  border-color: var(--ink-soft);
+  border-radius: 2px 2px 4px 4px;
+  color: var(--ink-soft);
+}
+
+.ask-tab-under::after {
+  inset: -24px -3.5px -4px;
+}
+
+.ask-tab-under:hover {
+  border-color: var(--pen);
+}
+
+.ask-tab-under[aria-disabled] {
+  border-color: var(--ink-soft);
+  background: var(--paper);
+  color: var(--ink-soft);
+  cursor: default;
 }
 
 /* The same in words, and the way to open or shut the pages after the ribbon: with the questions it is about, under the slip. */
@@ -422,6 +553,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The same line, in another model's answer. */
+.ask-slip-also {
+  flex: none;
+  max-width: 55%;
+  color: var(--ink);
+  font-weight: 600;
 }
 
 .ask-slip-go {
@@ -546,6 +685,7 @@
 
 .ask-form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.125rem;
   min-width: 0;
 }
@@ -554,6 +694,195 @@
   display: flex;
   align-items: flex-end;
   gap: 0.5rem;
+}
+
+/* The model the next question goes to. Quiet while it is the usual one, in the pen's colour once the reader picked another. */
+.ask-model {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: 7.5rem;
+  min-height: 2.5rem;
+  margin-inline: -0.125rem -0.25rem;
+  padding: 0 0.25rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ask-model span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ask-model svg {
+  flex: none;
+}
+
+.ask-model:hover {
+  color: var(--ink);
+}
+
+.ask-model[data-other] {
+  color: var(--pen);
+}
+
+.ask-model[aria-disabled] {
+  cursor: default;
+}
+
+/* The models to pick from (AskModels.tsx): beside what opened it, or a sheet at the foot of a phone's screen. */
+.ask-models {
+  position: fixed;
+  inset: auto;
+  width: min(24rem, calc(100vw - 1.5rem));
+  max-width: none;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--raised);
+  box-shadow: 0 12px 32px #0f121e2e;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 0.9375rem;
+  line-height: 1.35;
+}
+
+.ask-models[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.ask-models::backdrop {
+  background: transparent;
+}
+
+.ask-models header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.375rem 0.375rem 0.125rem 0.875rem;
+}
+
+.ask-models-list {
+  flex: 0 1 auto;
+  min-height: 0;
+  padding-bottom: 0.375rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.ask-models-service {
+  padding: 0.625rem 0.875rem 0.125rem;
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.ask-models-list button {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 2.875rem;
+  padding: 0.25rem 0.875rem;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.ask-models-list button:hover:not(:disabled) {
+  background: var(--wash);
+}
+
+.ask-models-list button:focus-visible {
+  outline-offset: -3px;
+}
+
+.ask-models-list button:disabled {
+  color: var(--ink-soft);
+  cursor: default;
+}
+
+.ask-models-list svg {
+  flex: none;
+  color: var(--pen);
+}
+
+.ask-model-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.ask-model-name small {
+  display: block;
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+.ask-model-tag {
+  flex: none;
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+}
+
+.ask-models-foot {
+  flex: none;
+  padding: 0.625rem 0.875rem 0.75rem;
+  border-top: 1px solid var(--rule);
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+}
+
+@media (max-width: 40rem) {
+  .ask-models {
+    inset: auto 0 0;
+    width: 100%;
+    max-height: 80vh;
+    border-width: 1px 0 0;
+    border-radius: 12px 12px 0 0;
+    font-size: 1rem;
+  }
+
+  .ask-models::backdrop {
+    background: rgb(0 0 0 / 0.4);
+  }
+
+  .ask-models header {
+    padding: 0.5rem 0.5rem 0.25rem 1.25rem;
+  }
+
+  .ask-models-service {
+    padding-inline: 1.25rem;
+  }
+
+  .ask-models-list button {
+    min-height: 3.25rem;
+    padding-inline: 1.25rem;
+  }
+
+  .ask-models-foot {
+    padding: 0.75rem 1.25rem calc(0.875rem + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 /* One line tall, as tall as the button beside it, and up to four as the question grows (AskCard sets the height). */
@@ -745,11 +1074,12 @@
   line-height: 1.35;
 }
 
-/* A low window beside the text: the slip shows the line alone, on two lines, and gives its row of questions away. */
-@media (max-height: 45rem) {
+/* A window of a laptop's height, beside the text: the slip shows the line alone, on two lines, and the answer has the
+   rest. Where answers are compared, the tabs under the pages took their room from it too: the question, known by now,
+   is set smaller, and the row of questions goes. */
+@media (max-height: 54rem) {
   .note.ask[data-slip] {
     --ask-slip-room: 6.75rem;
-    --ask-more-room: 0rem;
   }
 
   .note.ask:not([data-inline]) .ask-slip-line {
@@ -759,6 +1089,25 @@
   }
 
   .note.ask:not([data-inline]) .ask-slip-before,
+  .note.ask[data-common][data-slip]:not([data-inline]) .ask-next {
+    display: none;
+  }
+
+  .note.ask[data-common][data-slip] {
+    --ask-more-room: 0rem;
+  }
+
+  .note.ask[data-common]:not([data-inline]) .ask-question {
+    font-size: 1.0625rem;
+  }
+}
+
+/* A low one: the row of questions goes with one answer too. */
+@media (max-height: 45rem) {
+  .note.ask[data-slip] {
+    --ask-more-room: 0rem;
+  }
+
   .note.ask[data-slip]:not([data-inline]) .ask-next {
     display: none;
   }
@@ -778,6 +1127,16 @@
   .ask .ask-close {
     min-width: 2.75rem;
     min-height: 2.75rem;
+  }
+
+  .ask-name,
+  .ask-model,
+  .ask-models .icon-button {
+    min-height: 2.75rem;
+  }
+
+  .ask-models .icon-button {
+    min-width: 2.75rem;
   }
 
   .ask .note-head .note-save,
@@ -805,6 +1164,28 @@
   /* 44px wide and high: the tab, the air over it and its stem. */
   .ask-tab::after {
     inset: -5.5px -12.5px -21.5px;
+  }
+
+  .ask-tab-under::after {
+    inset: -20px -11px -4px;
+  }
+}
+
+/* On a phone the question has the whole line, with the arrow after it, and the model stands under it. */
+@media (max-width: 40rem) {
+  .ask-box {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .ask-box textarea {
+    flex: 1 1 calc(100% - 3.25rem);
+  }
+
+  .ask-model {
+    order: 1;
+    max-width: 100%;
+    margin-inline: -0.25rem 0;
   }
 }
 

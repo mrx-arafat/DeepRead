@@ -86,7 +86,7 @@ export function entryLabel(note: Note): string {
  * (without the marks of its sources). A highlight has none.
  */
 export function entryText(note: Note): string {
-  if (note.mode === "ask") return note.turns.flatMap((turn) => [turn.question, plainAnswer(turn.answer)]).join("\n");
+  if (note.mode === "ask") return note.turns.flatMap((turn) => [...(turn.again ? [] : [turn.question]), plainAnswer(turn.answer)]).join("\n");
   return note.mode === "reflection" ? note.text : note.mode === "highlight" || note.mode === "bookmark" ? "" : (note.savedAnswer ?? "");
 }
 

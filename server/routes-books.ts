@@ -16,7 +16,10 @@ import { ZlibNeedsAccount } from "./sources/zlib.ts";
 import {
   isHighlightColor,
   MAX_ASK_ANSWER_CHARS,
+  MAX_ASK_ANSWERS,
   MAX_ASK_AROUND_CHARS,
+  MAX_ASK_MODEL_ID_CHARS,
+  MAX_ASK_MODEL_NAME_CHARS,
   MAX_ASK_QUESTION_CHARS,
   MAX_ASK_SOURCE_CHARS,
   MAX_ASK_SOURCES,
@@ -24,7 +27,7 @@ import {
   MAX_REFLECTION_CHARS,
   MAX_SAVED_ANSWER_CHARS,
 } from "../shared/types.ts";
-import type { ApiError, AskSource, AskTurn, BookUpdate, Chapter, Note, ParsedBook, ReadingProgress, ResumeContextResponse } from "../shared/types.ts";
+import type { ApiError, AskAnswerer, AskSource, AskTurn, BookUpdate, Chapter, Note, ParsedBook, ReadingProgress, ResumeContextResponse } from "../shared/types.ts";
 import { resumeText } from "../shared/resumeText.ts";
 import type { AppEnv } from "./app-env.ts";
 import type { ParseEpub, ParsePdf, RenderCover } from "./deps.ts";
@@ -130,12 +133,36 @@ const hasOnly = (value: Record<string, unknown>, fields: readonly string[]): boo
 /** The words of the book on one side of a source's line. There may be none: the line can be all of its paragraph. */
 const isAround = (value: unknown): value is string => typeof value === "string" && value.length <= MAX_ASK_AROUND_CHARS;
 
+/** The model that wrote an answer, by the name it had then. */
+function readAnswerer(value: unknown): AskAnswerer | null {
+  if (!isRecord(value) || !hasOnly(value, ["id", "name", "service"])) return null;
+  const id = readString(value, "id", MAX_ASK_MODEL_ID_CHARS);
+  const name = readString(value, "name", MAX_ASK_MODEL_NAME_CHARS);
+  if (!id || !name || value.service === undefined) return id && name ? { id, name } : null;
+  const service = readString(value, "service", MAX_ASK_MODEL_NAME_CHARS);
+  return service ? { id, name, service } : null;
+}
+
+/** Whether a thread is within what a note keeps: so many questions, each with so many answers, and a question first. */
+function threadFits(turns: AskTurn[]): boolean {
+  let questions = 0;
+  let answers = 0;
+  for (const turn of turns) {
+    if (turn.again) answers += 1;
+    else [questions, answers] = [questions + 1, 1];
+    if (questions === 0 || answers > MAX_ASK_ANSWERS) return false;
+  }
+  return questions <= MAX_ASK_TURNS;
+}
+
 /** One question of an ask note with its answer, or null when it is not one. Every mark "[[n]]" in the answer needs source n. */
 function readAskTurn(value: unknown): AskTurn | null {
-  if (!isRecord(value) || !hasOnly(value, ["question", "scope", "answer", "sources"])) return null;
+  if (!isRecord(value) || !hasOnly(value, ["question", "scope", "answer", "sources", "by", "again"])) return null;
   const question = readString(value, "question", MAX_ASK_QUESTION_CHARS);
   const answer = readString(value, "answer", MAX_ASK_ANSWER_CHARS);
-  const { scope, sources } = value;
+  const { scope, sources, again } = value;
+  const by = value.by === undefined ? undefined : readAnswerer(value.by);
+  if (by === null || (again !== undefined && again !== true)) return null;
   if (!question || !answer || (scope !== "read" && scope !== "book") || !Array.isArray(sources) || sources.length > MAX_ASK_SOURCES) return null;
   const lines: AskSource[] = [];
   for (const source of sources) {
@@ -152,7 +179,7 @@ function readAskTurn(value: unknown): AskTurn | null {
   for (const mark of answer.matchAll(/\[\[(\d+)\]\]/g)) {
     if (Number(mark[1]) < 1 || Number(mark[1]) > lines.length) return null;
   }
-  return { question, scope, answer, sources: lines };
+  return { question, scope, answer, sources: lines, ...(by && { by }), ...(again && { again }) };
 }
 
 /** A note in a request body, or null when it is not one. */
@@ -180,9 +207,9 @@ function readNote(value: unknown): Note | null {
     const { turns, saved } = value;
     if (!hasOnly(value, ["id", "chapterId", "blockId", "quote", "lang", "mode", "offset", "turns", "saved"])) return null;
     if ((offset !== undefined && !isOffset(offset)) || (saved !== undefined && saved !== true)) return null;
-    if (!Array.isArray(turns) || turns.length === 0 || turns.length > MAX_ASK_TURNS) return null;
+    if (!Array.isArray(turns) || turns.length === 0 || turns.length > MAX_ASK_TURNS * MAX_ASK_ANSWERS) return null;
     const kept = turns.map(readAskTurn).filter((turn) => turn !== null);
-    return kept.length === turns.length
+    return kept.length === turns.length && threadFits(kept)
       ? { id, chapterId, blockId, quote, lang, mode, ...(offset === undefined ? {} : { offset }), turns: kept, ...(saved ? { saved } : {}) }
       : null;
   }

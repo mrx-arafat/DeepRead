@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createAi } from "./ai.ts";
 import { completeText } from "./llm.ts";
 import { createOpenRouter } from "./openrouter.ts";
 
@@ -60,11 +61,11 @@ describe("createOpenRouter", () => {
 
   it("should take the key and model from the environment, and let what the admin saves win, kept in a file only its owner reads", async () => {
     const env = { OPENROUTER_API_KEY: KEY, OPENROUTER_MODEL: MODEL };
-    expect(await make(env).describe()).toEqual({ keySet: true, keySource: "env", keyHint: "cdef", model: MODEL, modelSource: "env", dailyLimit: 100, usedToday: {}, ...atOpenRouter });
+    expect(await make(env).describe()).toMatchObject({ keySet: true, keySource: "env", keyHint: "cdef", model: MODEL, modelSource: "env", dailyLimit: 100, usedToday: {}, ...atOpenRouter });
 
     const adminKey = "sk-or-v1-fedcba9876543210fedcba9876543210";
     const saved = await make(env).save({ apiKey: adminKey, model: "vendor/other-model" });
-    expect(saved).toEqual({ keySet: true, keySource: "admin", keyHint: "3210", model: "vendor/other-model", modelSource: "admin", dailyLimit: 100, usedToday: {}, ...atOpenRouter });
+    expect(saved).toMatchObject({ keySet: true, keySource: "admin", keyHint: "3210", model: "vendor/other-model", modelSource: "admin", dailyLimit: 100, usedToday: {}, ...atOpenRouter });
     expect(JSON.stringify(saved)).not.toContain(adminKey);
     expect(JSON.stringify(saved)).not.toContain(KEY);
 
@@ -73,8 +74,8 @@ describe("createOpenRouter", () => {
     expect((await stat(join(dataDir, "openrouter.json"))).mode & 0o777).toBe(0o600);
 
     // Clearing what was saved goes back to the environment's.
-    expect(await make(env).save({ apiKey: null, model: null })).toEqual({ keySet: true, keySource: "env", keyHint: "cdef", model: MODEL, modelSource: "env", dailyLimit: 100, usedToday: {}, ...atOpenRouter });
-    expect(await make().describe()).toEqual({ keySet: false, keySource: null, keyHint: null, model: null, modelSource: null, dailyLimit: 100, usedToday: {}, ...atOpenRouter });
+    expect(await make(env).save({ apiKey: null, model: null })).toMatchObject({ keySet: true, keySource: "env", keyHint: "cdef", model: MODEL, modelSource: "env", dailyLimit: 100, usedToday: {}, ...atOpenRouter });
+    expect(await make().describe()).toMatchObject({ keySet: false, keySource: null, keyHint: null, model: null, modelSource: null, dailyLimit: 100, usedToday: {}, ...atOpenRouter });
   });
 
   it("should be able to answer only with both a key and a model", async () => {
@@ -249,7 +250,7 @@ describe("createOpenRouter", () => {
       expect((calls[0]?.init.headers as Record<string, string> | undefined)?.Authorization).toBeUndefined();
     });
 
-    it("should refuse a model OpenRouter does not list, so a mistyped one is caught when it is saved, not when a reader asks", async () => {
+    it("should refuse a model that is not listed and does not answer, so a mistyped one is caught when it is saved, not when a reader asks", async () => {
       respond = () => new Response(JSON.stringify(list));
       const llm = make({ OPENROUTER_API_KEY: KEY });
       await expect(llm.save({ model: "nvidia/nvfp4" })).rejects.toMatchObject({ code: "unknown_model", message: expect.stringMatching(/OpenRouter.*nvidia\/nvfp4/) });
@@ -382,7 +383,7 @@ describe("createOpenRouter", () => {
       const llm = make();
 
       await expect(llm.save({ baseUrl: OPENAI, model: "gpt-5-nano" })).rejects.toMatchObject({ code: "unknown_model", message: expect.stringContaining("api.openai.com") });
-      expect(calls.map((call) => call.url)).toEqual([`${OPENAI}/models`]);
+      expect(calls.map((call) => call.url)).toEqual([`${OPENAI}/models`, `${OPENAI}/chat/completions`]);
       expect(await llm.describe()).toMatchObject({ model: null, ...atOpenRouter });
 
       expect(await llm.save({ baseUrl: OPENAI, model: "gpt-4o-mini" })).toMatchObject({ baseUrl: OPENAI, model: "gpt-4o-mini" });
@@ -411,6 +412,150 @@ describe("createOpenRouter", () => {
         throw new TypeError("fetch failed");
       };
       await expect(completeText(keyless, ask)).rejects.toMatchObject({ kind: "failed", message: expect.stringMatching(/could not be reached.*address/i) });
+    });
+  });
+
+  describe("several services", () => {
+    const GROQ = "https://api.groq.com/openai/v1";
+    const GROQ_KEY = "gsk_abcdefghijklmnop1234";
+    const LLAMA = "llama-3.3-70b-versatile";
+    const file = () => join(dataDir, "openrouter.json");
+    const saved = async () => JSON.parse(await readFile(file(), "utf8")) as Record<string, unknown>;
+    const old = { apiKey: "sk-proj-abcdefghijklmnop", model: "gpt-4o-mini", baseUrl: "https://api.openai.com/v1", dailyLimit: 5 };
+    const answered = () => calls.filter((call) => call.url.endsWith("/chat/completions"));
+
+    beforeEach(() => {
+      respond = ({ url }) => {
+        if (url === `${GROQ}/models`) return Response.json({ data: [{ id: LLAMA }, { id: "qwen/qwen3-32b" }] });
+        if (url.endsWith("/models")) return Response.json({ data: [{ id: "gpt-4o-mini" }, { id: "gpt-4o" }] });
+        return sse(delta("ok"), "[DONE]");
+      };
+    });
+
+    /** The helper as an update finds it, with one service of the old shape, and then a second service beside it. */
+    async function withSecond() {
+      await writeFile(file(), JSON.stringify(old));
+      const openrouter = make();
+      const added = await openrouter.addService({ name: "Experimental", baseUrl: GROQ, apiKey: GROQ_KEY });
+      const id = added.services[1]?.id ?? "";
+      const view = await openrouter.changeService(id, { models: [{ id: LLAMA, offered: true }] });
+      return { openrouter, id, view, llama: `${id}:${LLAMA}` };
+    }
+
+    it("should answer from a file kept by an older version, and one kept by .env alone, as before, with nothing to choose between", async () => {
+      await writeFile(file(), JSON.stringify(old));
+      const openrouter = make();
+      expect(await completeText(openrouter, ask)).toBe("ok");
+      expect(answered()[0]?.url).toBe("https://api.openai.com/v1/chat/completions");
+      expect(new Headers(answered()[0]?.init.headers).get("authorization")).toBe(`Bearer ${old.apiKey}`);
+      expect(openrouter.model("word")).toBe("api.openai.com:gpt-4o-mini");
+      expect(openrouter.offered()).toEqual({ usual: "main:gpt-4o-mini", models: [{ id: "main:gpt-4o-mini", name: "GPT-4o Mini", service: "API service", maker: "OpenAI, USA" }] });
+      expect(await saved()).toEqual(old);
+      await rm(file());
+      expect(make({ OPENROUTER_API_KEY: KEY, OPENROUTER_MODEL: MODEL }).usual()).toEqual({ id: `main:${MODEL}`, name: "Nemotron 3 Super 120B A12B", service: "OpenRouter" });
+    });
+
+    it("should take a model of the admin's own that the service does not list, once it answers a test", async () => {
+      const { openrouter, id } = await withSecond();
+      const view = await openrouter.changeService(id, { models: [{ id: LLAMA, offered: true }, { id: "my-own-tune", offered: true }] });
+      expect(view?.services[1]?.models.at(-1)).toEqual({ id: "my-own-tune", name: "My Own Tune", offered: true });
+      expect(answered().map((call) => [call.url, bodyOf(call).model])).toEqual([[`${GROQ}/chat/completions`, "my-own-tune"]]);
+    });
+
+    it("should ask a picked model at its own service with its own key, and leave the usual one as it was", async () => {
+      const { openrouter, view, llama } = await withSecond();
+      expect(openrouter.offered()?.models.map((one) => [one.name, one.service, one.maker])).toEqual([
+        ["GPT-4o Mini", "API service", "OpenAI, USA"],
+        ["Llama 3.3 70B Versatile", "Experimental", "Meta, USA"],
+      ]);
+      const { helper, by } = openrouter.pick(llama);
+      await completeText(helper, ask);
+      await completeText(openrouter, ask);
+      expect(by).toEqual({ id: llama, name: "Llama 3.3 70B Versatile", service: "Experimental" });
+      expect(answered().map((call) => [call.url, new Headers(call.init.headers).get("authorization"), bodyOf(call).model])).toEqual([
+        [`${GROQ}/chat/completions`, `Bearer ${GROQ_KEY}`, LLAMA],
+        ["https://api.openai.com/v1/chat/completions", `Bearer ${old.apiKey}`, "gpt-4o-mini"],
+      ]);
+      // The admin page is told the end of a key and never the key, and what an older version reads is still in its place.
+      expect(view?.services.map((one) => one.keyHint)).toEqual(["mnop", "1234"]);
+      expect(JSON.stringify([view, openrouter.offered()])).not.toContain(GROQ_KEY);
+      expect(await saved()).toMatchObject(old);
+      expect((await stat(file())).mode & 0o777).toBe(0o600);
+    });
+
+    it("should let another service's model become the usual one, and refuse to take that one away", async () => {
+      const { openrouter, id, llama } = await withSecond();
+      const view = await openrouter.setUsual(llama);
+      expect(view).toMatchObject({ usual: llama, usualName: "Llama 3.3 70B Versatile", model: "gpt-4o-mini" });
+      await completeText(openrouter, ask);
+      expect(answered().at(-1)?.url).toBe(`${GROQ}/chat/completions`);
+      // The one it replaced is still offered, and a restart keeps the choice.
+      expect(make().offered()).toMatchObject({ usual: llama, models: [{ id: "main:gpt-4o-mini" }, { id: llama }] });
+      await expect(openrouter.removeService(id)).rejects.toMatchObject({ code: "service_in_use" });
+      await expect(openrouter.changeService(id, { models: [] })).rejects.toMatchObject({ code: "service_in_use" });
+      await openrouter.setUsual("main:gpt-4o-mini");
+      expect((await openrouter.removeService(id))?.services).toHaveLength(1);
+      expect(await saved()).toMatchObject(old);
+    });
+
+    it("should refuse a model the admin stopped offering, a key the service refuses, and a second service of one name", async () => {
+      const { openrouter, id, llama } = await withSecond();
+      await openrouter.changeService(id, { models: [{ id: LLAMA, offered: false }] });
+      expect(() => openrouter.pick(llama)).toThrow("does not offer that model any more");
+      await expect(openrouter.addService({ name: "experimental", baseUrl: GROQ, apiKey: GROQ_KEY })).rejects.toMatchObject({ code: "invalid_name" });
+      respond = () => reply(401, "bad key");
+      await expect(openrouter.addService({ name: "Another", baseUrl: "https://api.deepseek.com", apiKey: "sk-wrong-key" })).rejects.toMatchObject({ code: "invalid_key" });
+      expect((await openrouter.describe()).services).toHaveLength(2);
+    });
+
+    it("should not send the key saved for one address to another address", async () => {
+      await writeFile(file(), JSON.stringify(old));
+      const openrouter = make();
+      expect(await openrouter.save({ baseUrl: "https://api.elsewhere.example/v1" })).toMatchObject({ keySet: false, model: "gpt-4o-mini" });
+      await completeText(openrouter, ask);
+      expect(answered().at(-1)?.url).toBe("https://api.elsewhere.example/v1/chat/completions");
+      expect(new Headers(answered().at(-1)?.init.headers).has("authorization")).toBe(false);
+    });
+
+    it("should give every model a name, since a reader's note keeps no answer without its model's name", async () => {
+      respond = () => Response.json({ data: [{ id: "blank", name: " \n" }, { id: "odd/" }] });
+      const openrouter = make();
+      await openrouter.addService({ name: "Odd", baseUrl: "http://localhost:1234/v1" });
+      const view = await openrouter.changeService("main", { models: [{ id: "blank", offered: true }, { id: "odd/", offered: true }] });
+      expect(view?.services[0]?.models.map((one) => one.name)).toEqual(["Blank", "odd/"]);
+    });
+
+    it("should stop waiting for a typed model that never answers, say so, and let the next change through", async () => {
+      await writeFile(file(), JSON.stringify(old));
+      const openrouter = createOpenRouter({ dataDir, env: {}, fetch: fetcher, testTimeoutMs: 20 });
+      const never = ({ init }: Call) => new Promise<Response>((_, reject) => init.signal?.addEventListener("abort", () => reject(init.signal?.reason)));
+      respond = (call) => (call.url.endsWith("/models") ? Response.json({ data: [{ id: "gpt-4o-mini" }] }) : never(call));
+      const typed = openrouter.changeService("main", { models: [{ id: "gpt-4o-mini", offered: true }, { id: "never-answers", offered: true }] });
+      const next = openrouter.save({ dailyLimit: 9 });
+      await expect(typed).rejects.toMatchObject({ code: "unknown_model", message: expect.stringContaining("did not answer within") });
+      expect(await next).toMatchObject({ dailyLimit: 9 });
+    });
+
+    it("should keep both of two changes made at the same moment", async () => {
+      const { openrouter, id } = await withSecond();
+      await Promise.all([openrouter.changeService(id, { name: "Lab" }), openrouter.save({ dailyLimit: 9 })]);
+      expect(await openrouter.describe()).toMatchObject({ dailyLimit: 9, services: [{}, { name: "Lab" }] });
+    });
+
+    it("should count a picked model against the same day, and give it only to a reader who has the API model", async () => {
+      const { openrouter, llama } = await withSecond();
+      await openrouter.save({ dailyLimit: 2 });
+      const ai = createAi({ dataDir, installed: async () => false, openrouter });
+      await ai.ensureStatus();
+      const reader = { allowed: ["openrouter"], reader: "ann" } as const;
+      await completeText(ai.for(reader), ask);
+      await completeText(ai.for({ ...reader, model: llama }), ask);
+      await expect(completeText(ai.for({ ...reader, model: llama }), ask)).rejects.toMatchObject({ kind: "limit" });
+      expect(ai.answerer({ ...reader, model: llama })?.name).toBe("Llama 3.3 70B Versatile");
+      expect((await ai.statusFor(reader)).ask?.models).toHaveLength(2);
+      const without = { allowed: ["claude"], reader: "bo" } as const;
+      expect((await ai.statusFor(without)).ask).toBeUndefined();
+      await expect(completeText(ai.for({ ...without, model: llama }), ask)).rejects.toMatchObject({ kind: "cli_missing" });
     });
   });
 

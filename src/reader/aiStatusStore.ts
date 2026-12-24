@@ -17,6 +17,13 @@ export function setAiStatus(next: AiStatus | null, reader: string): void {
   for (const listener of listeners) listener();
 }
 
+/** The admin changed what the helpers can do: whoever shows the status asks for it again. */
+export function forgetAiStatus(): void {
+  status = null;
+  belongsTo = null;
+  for (const listener of listeners) listener();
+}
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => void listeners.delete(listener);

@@ -365,9 +365,10 @@ DeepRead explains words and passages with an AI helper, and on a server one choi
 - **An OpenRouter API key** (recommended on a server).
   Make a key at [openrouter.ai/keys](https://openrouter.ai/keys), pick a model, and set `OPENROUTER_API_KEY` and `OPENROUTER_MODEL` in `.env`, or on the admin page.
   `OPENROUTER_DAILY_LIMIT` caps how many requests each reader may make in a day (100 if not set), so a shared server cannot run up your bill.
-  It does not have to be OpenRouter: set `OPENROUTER_BASE_URL` (or **Service** on the admin page) to any OpenAI-compatible API, such as OpenAI, DeepSeek or Groq.
+  It does not have to be OpenRouter: set `OPENROUTER_BASE_URL` to any OpenAI-compatible API, such as OpenAI, DeepSeek or Groq, or add it with **Add a service** under **AI services** on the admin page.
+  The admin page can hold several services and models at once, and a reader can put one question to more than one of them; the daily limit counts them together (see [More services and models](../README.md#more-services-and-models)).
 - **A free model on a computer of your own**, through [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai).
-  Point **Service** at it (`http://127.0.0.1:11434/v1` for Ollama on the DeepRead server itself), choose its model, and no key or bill is involved.
+  Add it with **Add a service** (`http://127.0.0.1:11434/v1` for Ollama on the DeepRead server itself), add its model, and no key or bill is involved.
   A small server will be slow with a large model; a translation model such as TranslateGemma 4B wants about 3 GB of free memory.
 - **Claude Code or Codex.**
   These run on the server under the `deepread` user's own sign-in, and every reader you give them to uses that one account.

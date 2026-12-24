@@ -180,6 +180,17 @@ Two small follow-ups from the profiles review, each about ten lines:
    In `server/profiles.ts` (the migration), when a skipped book's root copy is identical to the admin's (same `meta.json` `sha256`, and its `notes.json` and progress add nothing the admin's lacks), remove the root copy as well; otherwise keep it as today.
    Add a test next to "should leave a book from before profiles where it is when the admin's profile already has one with its id".
 
+Two ideas that follow from asking another model (see UX-06), neither started:
+
+1. **Claude Code and Codex on the server as extra models in Ask.**
+   Today each of them is in a reader's list only as that reader's own helper (`askModels` in `server/ai.ts`): a reader whose helper is the API Model cannot put a question to either, no list has both, and the admin cannot offer them the way an API model is offered.
+   They can only be offered where they are installed and signed in for the user DeepRead runs as.
+   `AskModel.id` in `shared/types.ts` already allows the id of a command-line helper; `/api/ai/ask` would have to take one as `model`, for a reader the admin gave that helper to.
+2. **Each reader brings their own key.**
+   Today every service answers on the admin's key, under the one daily limit.
+   A reader with a key of their own could add it for themselves: kept on the server like the admin's and never sent back to a browser, used for that reader's questions only, and not counted against the admin's limit.
+   To decide first: where it is kept for each profile, and whether the admin can turn this off.
+
 Before deploying: change `ADMIN_PASSKEY` to a long passphrase, rotate the R2 access key, and remove the **Test Reader** profile from `/admin`.
 
 ### 7. Known gaps to keep in mind
@@ -271,7 +282,7 @@ Implemented in the repository and checked in local previews; not yet production-
 | UX-03 | Optional library dialog with bounded real preceding text and a resolved preceding highlight; exact highlight source link; one-action Return or deliberate Keep reading here; direct Continue retained. Progress stays at the saved place throughout a source visit, including reload and tab exit. A shared-profile browser journey passed reader-private context, revoked access, and state restoration after reshare | None for the UX-03 acceptance scope; physical-device and production validation remain separate release checks |
 | UX-04 | Compact single-book Continue controls without a duplicate cover; title/author and status filtering; manual Reading, Saved for later, and Finished states persisted per reader, including shared copies; bounded literal in-book search with chapter/excerpt results, exact repeated-match marking, and a progress-safe return path. Empty, one-book, three-book, pinned, shared, and keyboard shelf journeys passed in isolated headless browsers | None for the UX-04 acceptance scope; physical-device and production validation remain separate release checks |
 | UX-05 | A per-book Notebook holds highlights, reflections, and explicitly saved AI explanations. Reflections use exact offsets and the existing profile-scoped note queue; chapter/search filters, source visits, remove/undo, and selected Markdown export passed headless journeys. A saved answer remained readable and exportable with the provider failing; unshare/reshare respected recipient privacy | Production and physical-device validation remain separate release checks; do not treat this as UX-06 question-conversation delivery |
-| UX-06 | **Ask** in the selection bar and **Ask about this chapter** after each chapter: a thread of up to 8 questions in the reader's language. Every line an answer shows is looked up in the book word for word, sits as a tab on the closed book's page edge, opens at its exact place, and leads back. Text past the asked passage is never sent until the reader opens the rest. Threads sync as notes with `mode: "ask"`; saving puts them in the Notebook and its export. Checked in Chrome at 320 to 1440 widths, Scroll and Pages, three themes, with real answers in English and Bangla, and with a missing helper, a cut connection and no network | A physical phone, and VoiceOver or TalkBack on one. |
+| UX-06 | **Ask** in the selection bar and **Ask about this chapter** after each chapter: a thread of up to 8 questions in the reader's language. Every line an answer shows is looked up in the book word for word, sits as a tab on the closed book's page edge, opens at its exact place, and leads back. Text past the asked passage is never sent until the reader opens the rest. Threads sync as notes with `mode: "ask"`; saving puts them in the Notebook and its export. Checked in Chrome at 320 to 1440 widths, Scroll and Pages, three themes, with real answers in English and Bangla, and with a missing helper, a cut connection and no network. Added 2026-12-24: the same question can be put to up to three models, each answer under its model's name, with the other answers' lines under the page edge and the lines two answers share marked; the admin's **AI services** card holds many API services and models, one usual model and the rest offered in Ask or not, on one daily limit | A physical phone, and VoiceOver or TalkBack on one. The answers of several models and the **AI services** card were checked in Chrome with stand-in services, not yet with two real keys. |
 
 Fresh verification: 525 tests across 56 files, typecheck, and production build passed during the status slice. Headless Playwright CLI previously checked appearance/preferences/player interactions, three themes, 390/768/1440 widths, Scroll/Pages navigation, context open/dismiss/retry/Continue, shelf filtering, and a failed highlight save followed by explicit retry and server acknowledgement. Source visits additionally passed exact Return after resize in Scroll and Pages, no progress writes during a visit, reload/exit preservation, Keep reading here adoption, and recovery from a mocked failed cross-chapter return. In-book search passed repeated-result selection and exact text marking, cross-chapter Return with unchanged server progress in Scroll and Pages, no-results, a mocked failed chapter fetch, retry, and Escape dismissal. The status slice passed a two-book browser journey for manual status changes, filter transitions, reload persistence, rollback after a mocked failed write, unchanged progress, and More actions. A separate shared-profile browser journey passed recipient persistence through reload and unshare/reshare while preserving the owner's status; its follow-up also checked recipient actions and pin/unpin. The shelf matrix passed empty upload, one-book Continue/actions, two-book filters, three-book actions, pin/unpin, and reload. A separate keyboard browser journey passed Tab, Enter, Escape, status changes, and focus recovery. Independent checks also covered short 390x600 panels. Retry/error tests deliberately mock failed requests. These are not production deployment or physical-device claims. Repeatable scripts and fixture requirements are in `e2e/README.md`; the updated Momentic journeys were not executed in this pass.
 
@@ -541,6 +552,26 @@ Acceptance:
 - [x] Default context does not include unread text beyond the chosen boundary; any broader scope is an explicit reader choice.
 - [x] Partial or failed answers are distinguishable from completed answers and can be retried locally.
 - [x] AI failure or lack of access does not disable ordinary reading, highlights, or personal notes.
+
+Added 2026-12-24, the same question to another model:
+
+- A reader who has the API Model can put a question to up to three models and turn between the answers by the models' names; a second answer counts as one more request, and the 8 of a thread count questions, not answers.
+- The admin's **AI services** card holds up to 12 API services (OpenRouter, Anthropic, OpenAI, DeepSeek, Groq, Ollama, LM Studio, or any address that answers like OpenAI's API), each with its own name, key and models.
+  One model is the usual one and answers everything; the others are offered in Ask while their **In Ask** switch is on; the daily limit is one count over all services.
+- The Notebook and its export show a question once and name the model of each answer.
+
+Where it lives: `server/api-services.ts` (how the services are kept in `openrouter.json`, and which model is the usual one), `server/openrouter.ts` (asking a picked model, the list a reader is offered, the shared count), `askModels` and `answerer` in `server/ai.ts` (who gets the choice, and who answered), `src/admin/AdminApiModel.tsx` with `ApiServiceItem.tsx`, `ApiModelPicker.tsx` and `AdminApiService.tsx` (the card), `src/reader/ask/answers.ts` and `AskModels.tsx` (the answers to one question, their names and the list of models), and `shared/modelMakers.ts` (who makes a model).
+What was built, and where it differs from the plan, is in `docs/plans/2026-12-24-ask-other-models.md`.
+Known limits: two answers show that the models differ, not which one is right; and Claude Code or Codex is in a list only as that reader's own helper, not as a model the admin offers (see [Next up](#next-up)).
+
+- [x] The same question can be answered by two models from two services, and the reader can turn between the answers.
+- [x] Each answer names its model in the card, in the Notebook and in exports.
+- [x] A key, address and model set before the update keep working with nothing to set again.
+- [x] A reader can pick only what the admin offers, and the daily limit holds across services.
+- [x] The card with several answers fits windows 700, 746 and 1000 px high and phones 320 and 390 px wide, in light, sepia and dark.
+
+The first four are ticked from the code and its unit tests (`server/openrouter.test.ts`, `src/reader/ask/useAsk.test.ts`, `src/reader/ask/AskCard.test.tsx`, `src/reader/notebookExport.test.ts`); the last was looked at in Chrome.
+The same pass asked, stopped, failed and tried again, and added, tested, renamed and took away services, with two stand-in services on the same computer.
 
 ### UX-07: Seamless reading and listening
 

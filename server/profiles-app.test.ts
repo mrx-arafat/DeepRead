@@ -68,6 +68,7 @@ const fakeLlm: Ai = {
   ensureStatus: async () => {},
   statusFor: async () => ({ active: null, providers: [] }),
   for: () => fakeLlm,
+  answerer: () => null,
   choose: async () => ({ active: null, providers: [] }),
   close() {},
 };
@@ -1167,7 +1168,7 @@ describe("DeepRead with profiles", () => {
       const mina = await addProfile(adminCookie, "Mina", "246810");
       const minaCookie = await signIn(mina.id, "246810");
 
-      expect(await json<unknown>(call("GET", "/api/admin/openrouter", adminCookie))).toEqual({
+      expect(await json<unknown>(call("GET", "/api/admin/openrouter", adminCookie))).toMatchObject({
         keySet: false,
         keySource: null,
         keyHint: null,
@@ -1184,6 +1185,10 @@ describe("DeepRead with profiles", () => {
         ["PUT", "/api/admin/openrouter", { apiKey: KEY }],
         ["POST", "/api/admin/openrouter/test"],
         ["GET", "/api/admin/openrouter/models"],
+        ["POST", "/api/admin/openrouter/services", { name: "Mine", baseUrl: "https://api.example.com/v1" }],
+        ["PUT", "/api/admin/openrouter/services/main", { name: "Mine" }],
+        ["DELETE", "/api/admin/openrouter/services/main"],
+        ["PUT", "/api/admin/openrouter/usual", { id: `main:${MODEL}` }],
       ] as Array<[string, string, unknown?]>) {
         const refused = await call(method, path, minaCookie, body);
         expect(refused.status).toBe(403);
@@ -1206,7 +1211,7 @@ describe("DeepRead with profiles", () => {
       const view = await saved.text();
       expect(view).not.toContain(KEY);
       // Nothing else on this server can answer, so the API model is what answers for the admin now.
-      expect(JSON.parse(view)).toEqual({
+      expect(JSON.parse(view)).toMatchObject({
         keySet: true,
         keySource: "admin",
         keyHint: "cdef",

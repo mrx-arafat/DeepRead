@@ -1,7 +1,9 @@
-// The API model as an AI helper: one API key and one model, which the admin chooses, answer for every reader. It is the
-// helper that needs nothing on the reader's computer, so a reader with no Claude Code or Codex still gets explanations.
-// It asks OpenRouter unless the admin points it at another OpenAI-compatible service, such as OpenAI, DeepSeek, Groq, or
-// Ollama and LM Studio on the admin's own computer; those need no code of their own, only an address.
+// The API model as an AI helper: the model the admin made the usual one answers for every reader. It is the helper that
+// needs nothing on the reader's computer, so a reader with no Claude Code or Codex still gets explanations.
+// The admin may set up several services, each with its own address, key and models (api-services.ts): OpenRouter,
+// Anthropic, or any other OpenAI-compatible one, such as OpenAI, DeepSeek, Groq, or Ollama and LM Studio on the admin's
+// own computer. The models the admin offers beside the usual one are for Ask, where a reader may put one question to
+// another model. All services share one queue and one count of each reader's day.
 // The key comes from OPENROUTER_API_KEY in .env, or from the admin page, which wins; the model likewise from
 // OPENROUTER_MODEL, and the address from OPENROUTER_BASE_URL. What the admin saves is kept in <dataDir>/openrouter.json,
 // readable by its owner only, and the key is never sent to a browser: the admin page is told only its last four
@@ -10,12 +12,39 @@
 // Like the command-line helpers it gives the model no tools, so text in a book cannot make it act on anything.
 // Anthropic's API (an address at api.anthropic.com) is asked through Anthropic's own SDK rather than Chat Completions:
 // its models think before every answer, which only the Messages API lets DeepRead keep short.
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
-import { OPENROUTER_BASE_URL } from "../shared/types.ts";
-import type { OpenRouterModel, OpenRouterPatch, OpenRouterTest, OpenRouterView } from "../shared/types.ts";
+import { makerOf, plainModelName, shortModelName } from "../shared/modelMakers.ts";
+import { MAX_ASK_MODEL_NAME_CHARS, OPENROUTER_BASE_URL } from "../shared/types.ts";
+import type { ApiServiceModel, ApiServicePatch, AskAnswerer, AskModels, NewApiService, OpenRouterModel, OpenRouterPatch, OpenRouterTest, OpenRouterView } from "../shared/types.ts";
+import {
+  canAnswer,
+  dailyLimitOf,
+  hostOf,
+  isLimit,
+  MAIN_SERVICE,
+  mainIsBare,
+  mainService,
+  MAX_DAILY_LIMIT,
+  MAX_SERVICE_MODELS,
+  MAX_SERVICE_NAME_CHARS,
+  MAX_SERVICES,
+  MODEL_SHAPE,
+  modelsOf,
+  parseBaseUrl,
+  parsePick,
+  pickId,
+  readSaved,
+  serviceById,
+  serviceIds,
+  serviceLabel,
+  usualPick,
+  usualService,
+} from "./api-services.ts";
+import type { Pick, Resolved, Saved } from "./api-services.ts";
 import { writeFileAtomic } from "./atomic-write.ts";
 import { createGate, LlmError, TASK_PROFILES } from "./llm.ts";
 import type { Llm, LlmRequest, LlmTask } from "./llm.ts";
@@ -23,16 +52,16 @@ import type { Llm, LlmRequest, LlmTask } from "./llm.ts";
 const MODELS_KEPT_MS = 60 * 60 * 1000;
 const MAX_CONCURRENT = 4;
 const TEST_TIMEOUT_MS = 30_000;
+/** How long a service may take to say what models it has, or whether it takes a key. */
+const LIST_TIMEOUT_MS = 15_000;
 const KEY_SHAPE = /^sk-or-[A-Za-z0-9_-]{16,200}$/;
 /** Other services make their keys in their own ways, so any one line of visible characters will do. */
 const OTHER_KEY_SHAPE = /^[\x21-\x7e]{1,400}$/;
-const MODEL_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/;
 const KEY_IN_TEXT = /sk-or-[A-Za-z0-9_-]{8,}/g;
 
 /** The longest each kind of answer may run to: a word card is short, a quiz is the longest. It also caps what a runaway model can cost. */
 const MAX_TOKENS: Record<LlmTask, number> = { word: 900, explain: 1800, ask: 1800, search: 120, preview: 2600, recap: 2600, quiz: 3400, closing: 300, translate: 8000, style: 3000 };
 
-const ANTHROPIC_HOST = "api.anthropic.com";
 /** Claude's thinking counts against max_tokens, so an answer gets this much more room; at low effort it is rarely used up. */
 const ANTHROPIC_THINKING_ROOM = 2_000;
 /** Claude models that take an effort level; older ones answer 400 when sent one. */
@@ -40,7 +69,7 @@ const TAKES_EFFORT = /^claude-(fable-5|mythos-5|opus-5|opus-4-[5-8]|sonnet-5|son
 /** Claude models whose declines the API can hand to another model in the same call (server-side fallback). */
 const TAKES_FALLBACK = /^claude-(fable-5-1|opus-5|sonnet-5-5)/;
 
-export type OpenRouterErrorCode = "invalid_key" | "invalid_model" | "unknown_model" | "invalid_limit" | "invalid_url" | "models_unavailable";
+export type OpenRouterErrorCode = "invalid_key" | "invalid_model" | "unknown_model" | "invalid_limit" | "invalid_url" | "invalid_name" | "service_in_use" | "too_many" | "models_unavailable";
 
 /** A change the rules do not allow, such as a model the service does not list. The message says what to do instead. */
 export class OpenRouterError extends Error {
@@ -55,18 +84,30 @@ export class OpenRouterError extends Error {
 
 export type OpenRouter = Llm & {
   describe(): Promise<OpenRouterView>;
-  /** Whether it can answer now: a model is set, and a key too unless the service is one that needs none. */
+  /** Whether the usual model can answer now: there is one, and a key too unless its service is one that needs none. */
   available(): Promise<boolean>;
-  /** Throws OpenRouterError for a key, model or address that is not acceptable. */
+  /** Changes the main service or the daily limit. Throws OpenRouterError for a key, model or address that is not acceptable. */
   save(patch: OpenRouterPatch): Promise<OpenRouterView>;
-  /** What the service offers. Throws OpenRouterError when the list cannot be had. */
-  models(): Promise<OpenRouterModel[]>;
-  /** Asks the model for one word, to show the admin whether the address, the key and the model work. */
-  test(): Promise<OpenRouterTest>;
+  /** The next four throw OpenRouterError for what is not acceptable, and null stands for a service that is not there. */
+  addService(service: NewApiService): Promise<OpenRouterView>;
+  changeService(id: string, patch: ApiServicePatch): Promise<OpenRouterView | null>;
+  removeService(id: string): Promise<OpenRouterView | null>;
+  /** Makes a model ("service:model") the one that answers everything unless a reader picks another in Ask. */
+  setUsual(pick: string): Promise<OpenRouterView>;
+  /** What a service offers: the usual model's unless told which. Throws OpenRouterError when the list cannot be had. */
+  models(service?: string): Promise<OpenRouterModel[]>;
+  /** Asks a model for one word, to show the admin whether its address, key and name work: the usual one unless told which. */
+  test(pick?: string): Promise<OpenRouterTest>;
+  /** The models a reader may choose between in Ask, or null while there is no usual one that can answer. */
+  offered(): AskModels | null;
+  /** The usual model by the name its answers carry, or null while there is none. */
+  usual(): AskAnswerer | null;
+  /** A model the admin offers, ready to answer. Throws LlmError when it is offered no longer. */
+  pick(id: string): { helper: Llm; by: AskAnswerer };
   /** Counts a request by `reader` against their day, or throws LlmError once they have used all of it. */
   admit(reader: string): void;
-  /** What the key has spent and may spend, kept for a minute; null with no key, for any service but OpenRouter, or when OpenRouter cannot say. */
-  balance(): Promise<{ used: number; limit: number | null } | null>;
+  /** What a service's key has spent and may spend, kept for a minute; null with no key, for any service but OpenRouter, or when OpenRouter cannot say. */
+  balance(service?: string): Promise<{ used: number; limit: number | null } | null>;
 };
 
 export type OpenRouterOptions = {
@@ -79,63 +120,13 @@ export type OpenRouterOptions = {
   now?: () => number;
   /** How long to wait before each new try when a provider is briefly busy. */
   retryDelaysMs?: readonly number[];
+  /** How long the one-word tests of one change may take together, for tests of a model that never answers. */
+  testTimeoutMs?: number;
 };
 
 /** A busy or failing provider behind OpenRouter often answers on the next try, from another one. Nothing else is worth trying again. */
 const RETRY_STATUSES = new Set([429, 502, 503]);
 const RETRY_DELAYS_MS = [400, 1_200] as const;
-
-/** A reader's requests a day when neither the admin nor .env says: enough to read a good deal, far from a runaway. */
-const DEFAULT_DAILY_LIMIT = 100;
-const MAX_DAILY_LIMIT = 100_000;
-
-type Saved = { apiKey?: string; model?: string; dailyLimit?: number; baseUrl?: string };
-
-const stripSlashes = (address: string): string => address.replace(/\/+$/, "");
-
-/** The address as it is kept, without a trailing slash, or null when it is not one a Chat Completions API could be at. */
-function parseBaseUrl(text: string): string | null {
-  const trimmed = text.trim();
-  let url: URL;
-  try {
-    url = new URL(trimmed);
-  } catch {
-    return null;
-  }
-  // A query or fragment would end up in the middle of every address built from this one, and credentials in the address
-  // would be kept in the clear: the key has its own place.
-  const plain = (url.protocol === "http:" || url.protocol === "https:") && !/[?#]/.test(trimmed) && url.username === "" && url.password === "";
-  // The address of the API, not of one endpoint: a pasted .../chat/completions is the most common slip.
-  return plain ? stripSlashes(`${url.origin}${url.pathname}`).replace(/\/chat\/completions$/i, "") : null;
-}
-
-/** The host of an address, which tells one service from another in words; the address itself if it has none. */
-function hostOf(address: string): string {
-  try {
-    return new URL(address).host;
-  } catch {
-    return address;
-  }
-}
-
-function readSaved(file: string): Saved {
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
-    if (typeof parsed !== "object" || parsed === null) return {};
-    const { apiKey, model, dailyLimit, baseUrl } = parsed as Record<string, unknown>;
-    const address = typeof baseUrl === "string" ? parseBaseUrl(baseUrl) : null;
-    return {
-      ...(typeof apiKey === "string" && apiKey !== "" && { apiKey }),
-      ...(typeof model === "string" && model !== "" && { model }),
-      ...(isLimit(dailyLimit) && { dailyLimit }),
-      ...(address !== null && { baseUrl: address }),
-    };
-  } catch {
-    return {};
-  }
-}
-
-const isLimit = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= MAX_DAILY_LIMIT;
 
 /** The day's counts as the last run left them. A file that is missing, unreadable or makes no sense is a day with no requests yet. */
 function readUsage(file: string): { day: string; counts: Map<string, number> } {
@@ -211,9 +202,12 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter {
   const file = join(options.dataDir, "openrouter.json");
   // Only this process writes the file, so what is in memory is what is on disk: `model` can answer without waiting for a read.
   let saved = readSaved(file);
+  // Changes go one at a time, each from what the one before it saved, so two made at once are both kept.
+  let changing: Promise<unknown> = Promise.resolve();
   const gate = createGate(MAX_CONCURRENT);
   const now = options.now ?? Date.now;
   const retryDelays = options.retryDelaysMs ?? RETRY_DELAYS_MS;
+  const testTimeoutMs = options.testTimeoutMs ?? TEST_TIMEOUT_MS;
   // Each reader's requests today are kept in <dataDir>/openrouter-usage.json, so a restart does not give anyone a fresh day.
   // What was kept for an earlier day is dropped by the first look at today.
   // SHORTCUT: one server counts for the data folder; two sharing it each count alone and the last write wins. Count in a
@@ -249,39 +243,13 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter {
       }
     });
   };
-  // The list is kept for the address it came from: another service has other models.
-  let listing: { at: number; baseUrl: string; models: OpenRouterModel[] } | null = null;
+  // A list of models is kept for the address it came from: another service has other models.
+  const listings = new Map<string, { at: number; models: OpenRouterModel[] }>();
 
-  /** What is in effect, from what `from` holds (what the admin has saved, unless a change is being weighed) and then .env. */
-  function resolved(from: Saved = saved) {
-    const fromEnv = (name: string) => env[name]?.trim() || null;
-    const apiKey = from.apiKey ?? fromEnv("OPENROUTER_API_KEY");
-    const model = from.model ?? fromEnv("OPENROUTER_MODEL");
-    const envRaw = fromEnv("OPENROUTER_BASE_URL");
-    // Read like a saved one; a value that is not an address at all is kept, so the first request says what is wrong with it.
-    const envBaseUrl = envRaw === null ? null : (parseBaseUrl(envRaw) ?? envRaw);
-    const envLimit = Number(fromEnv("OPENROUTER_DAILY_LIMIT") ?? Number.NaN);
-    const address = stripSlashes(from.baseUrl ?? envBaseUrl ?? OPENROUTER_BASE_URL);
-    return {
-      dailyLimit: from.dailyLimit ?? (isLimit(envLimit) ? envLimit : DEFAULT_DAILY_LIMIT),
-      apiKey,
-      keySource: from.apiKey ? ("admin" as const) : apiKey ? ("env" as const) : null,
-      model,
-      modelSource: from.model ? ("admin" as const) : model ? ("env" as const) : null,
-      baseUrl: address,
-      baseUrlSource: from.baseUrl ? ("admin" as const) : envBaseUrl ? ("env" as const) : null,
-      // OpenRouter alone gets the extras that only it takes, and asks for a key made the way it makes them.
-      isOpenRouter: address.toLowerCase() === OPENROUTER_BASE_URL,
-      isAnthropic: hostOf(address).toLowerCase() === ANTHROPIC_HOST,
-    };
-  }
-  type Resolved = ReturnType<typeof resolved>;
-
-  /** How the admin would name the service: OpenRouter, Anthropic, or the host of the address. */
-  const serviceOf = ({ isOpenRouter, isAnthropic, baseUrl }: Resolved): string => (isOpenRouter ? "OpenRouter" : isAnthropic ? "Anthropic" : hostOf(baseUrl));
+  const usualNow = (): Resolved => usualService(saved, env);
 
   /** Anthropic's SDK at the origin of the saved address (it adds /v1 itself), through the same fetch as everything else. */
-  const anthropicClient = ({ apiKey, baseUrl }: Resolved): Anthropic =>
+  const anthropicClient = ({ apiKey, baseUrl }: { apiKey: string | null; baseUrl: string }): Anthropic =>
     new Anthropic({ apiKey: apiKey ?? "", baseURL: new URL(baseUrl).origin, fetch: doFetch, maxRetries: 2 });
 
   /** An Anthropic SDK error in the words the reader and the admin see elsewhere on this helper. */
@@ -338,36 +306,49 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter {
   }
 
   async function describe(): Promise<OpenRouterView> {
-    const { apiKey, keySource, model, modelSource, dailyLimit, baseUrl, baseUrlSource } = resolved();
+    const { apiKey, keySource, model, modelSource, baseUrl, baseUrlSource } = mainService(saved, env);
+    const usual = usualPick(saved, env);
     return {
       keySet: apiKey !== null,
       keySource,
       keyHint: apiKey ? apiKey.slice(-4) : null,
       model,
       modelSource,
-      dailyLimit,
+      dailyLimit: dailyLimitOf(saved, env),
       usedToday: Object.fromEntries(today()),
       baseUrl,
       baseUrlSource,
+      services: serviceIds(saved, env).flatMap((id) => {
+        const service = serviceById(saved, env, id);
+        if (!service) return [];
+        const { name, apiKey: key } = service;
+        return [{ id, name, baseUrl: service.baseUrl, keySet: key !== null, keySource: service.keySource, keyHint: key ? key.slice(-4) : null, models: modelsOf(saved, env, id) }];
+      }),
+      usual: usual && pickId(usual),
+      usualName: usual && nameOf(usual),
     };
   }
 
+  const nameOf = ({ service, model }: Pick): string => modelsOf(saved, env, service).find((one) => one.id === model)?.name ?? plainModelName(model);
+
   async function listModels(config: Resolved): Promise<OpenRouterModel[]> {
     const { baseUrl, apiKey, isOpenRouter } = config;
-    if (listing && listing.baseUrl === baseUrl && Date.now() - listing.at < MODELS_KEPT_MS) return listing.models;
+    const listing = listings.get(baseUrl);
+    if (listing && Date.now() - listing.at < MODELS_KEPT_MS) return listing.models;
     try {
       if (config.isAnthropic) {
         // Anthropic's list wants its own headers and has no prices, so it comes through the SDK.
         const found: OpenRouterModel[] = [];
-        for await (const model of anthropicClient(config).models.list()) {
+        // The same time limit as the other services' lists: without one, the SDK waits ten minutes, three times over.
+        for await (const model of anthropicClient(config).models.list({}, { signal: AbortSignal.timeout(LIST_TIMEOUT_MS) })) {
           found.push({ id: model.id, name: model.display_name, free: false, promptPerMillion: null, completionPerMillion: null });
         }
-        listing = { at: Date.now(), baseUrl, models: found };
+        listings.set(baseUrl, { at: Date.now(), models: found });
         return found;
       }
       // OpenRouter's list is public, so no key goes with the request; other services may want one even for this.
       const headers: Record<string, string> = { Accept: "application/json", ...(apiKey !== null && !isOpenRouter && { Authorization: `Bearer ${apiKey}` }) };
-      const response = await doFetch(`${baseUrl}/models`, { headers, signal: AbortSignal.timeout(15_000) });
+      const response = await doFetch(`${baseUrl}/models`, { headers, signal: AbortSignal.timeout(LIST_TIMEOUT_MS) });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const body = (await response.json()) as { data?: Array<Record<string, unknown>> };
       const price = (value: unknown): number | null => {
@@ -382,57 +363,68 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter {
           const completionPerMillion = price(pricing.completion);
           return {
             id: String(model.id),
-            name: typeof model.name === "string" ? model.name : String(model.id),
+            // A name of nothing but spaces is no name: the id stands in for it, as for a model listed without one.
+            name: typeof model.name === "string" && model.name.trim() !== "" ? model.name : String(model.id),
             free: promptPerMillion === 0 && completionPerMillion === 0,
             promptPerMillion,
             completionPerMillion,
           };
         })
         .sort((a, b) => a.name.localeCompare(b.name));
-      listing = { at: Date.now(), baseUrl, models: found };
+      listings.set(baseUrl, { at: Date.now(), models: found });
       return found;
     } catch (error) {
       // An old list is better than none when the service cannot be reached for a moment.
-      if (listing && listing.baseUrl === baseUrl) return listing.models;
-      const what = isOpenRouter ? "OpenRouter models" : `models from ${serviceOf(config)}`;
+      if (listing) return listing.models;
+      const what = isOpenRouter ? "OpenRouter models" : `models from ${serviceLabel(config)}`;
       throw new OpenRouterError("models_unavailable", `The list of ${what} could not be had: ${error instanceof Error ? error.message : "unknown error"}.`);
     }
   }
 
-  async function save(patch: OpenRouterPatch): Promise<OpenRouterView> {
-    const next: Saved = { ...saved };
-    // The address goes first: the key and the model are judged by the service they will be used at.
-    if (patch.baseUrl !== undefined) {
-      if (patch.baseUrl === null) delete next.baseUrl;
-      else {
-        const address = parseBaseUrl(patch.baseUrl);
-        if (address === null) {
-          throw new OpenRouterError(
-            "invalid_url",
-            "That is not the address of an OpenAI-compatible API. It starts with http:// or https:// and stops before /chat/completions, such as https://api.openai.com/v1.",
-          );
-        }
-        next.baseUrl = address;
-      }
-    }
-    if (patch.apiKey !== undefined) {
-      const key = patch.apiKey === null ? null : patch.apiKey.trim();
-      const { isOpenRouter } = resolved(next);
-      if (key !== null && !(isOpenRouter ? KEY_SHAPE : OTHER_KEY_SHAPE).test(key)) {
-        throw new OpenRouterError(
-          "invalid_key",
-          isOpenRouter
-            ? "That is not an OpenRouter API key. It starts with sk-or- and is made by openrouter.ai/keys."
-            : "That does not look like an API key. It is one run of letters, digits and symbols, with no spaces.",
-        );
-      }
-      if (key === null) delete next.apiKey;
-      else next.apiKey = key;
-    }
-    if (patch.model !== undefined) {
-      const model = patch.model === null ? null : patch.model.trim();
-      const service = resolved(next);
-      if (model !== null && !MODEL_SHAPE.test(model)) {
+  /** Saves what `make` turns the present settings into, or keeps them as they were when it throws. */
+  function change(make: (from: Saved) => Saved | Promise<Saved>): Promise<OpenRouterView> {
+    const done = changing.then(async () => {
+      const next = await make(saved);
+      await mkdir(options.dataDir, { recursive: true });
+      await writeFileAtomic(file, `${JSON.stringify(next)}\n`, 0o600);
+      saved = next;
+      return describe();
+    });
+    changing = done.catch(() => {});
+    return done;
+  }
+
+  function checkedAddress(text: string): string {
+    const address = parseBaseUrl(text);
+    if (address !== null) return address;
+    throw new OpenRouterError(
+      "invalid_url",
+      "That is not the address of an OpenAI-compatible API. It starts with http:// or https:// and stops before /chat/completions, such as https://api.openai.com/v1.",
+    );
+  }
+
+  function checkedKey(text: string, { isOpenRouter }: { isOpenRouter: boolean }): string {
+    const key = text.trim();
+    if ((isOpenRouter ? KEY_SHAPE : OTHER_KEY_SHAPE).test(key)) return key;
+    throw new OpenRouterError(
+      "invalid_key",
+      isOpenRouter
+        ? "That is not an OpenRouter API key. It starts with sk-or- and is made by openrouter.ai/keys."
+        : "That does not look like an API key. It is one run of letters, digits and symbols, with no spaces.",
+    );
+  }
+
+  /**
+   * The name to show for a model. One the service does not list may be the admin's own, or newer than the list, so it is
+   * asked one word: it counts when it answers. A mistyped one is caught here, not at the first question a reader asks.
+   * The checker is for the models of one change: it asks for the list once and gives all their tests one time limit, so
+   * many typed names on a service that does not answer cannot hold the changes behind this one for long.
+   */
+  function modelChecker(service: Resolved): (model: string) => Promise<string> {
+    let listing: Promise<OpenRouterModel[] | null> | undefined;
+    let until: AbortSignal | undefined;
+    return async (model) => {
+      if (!MODEL_SHAPE.test(model)) {
         throw new OpenRouterError(
           "invalid_model",
           service.isOpenRouter
@@ -440,25 +432,209 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter {
             : "That is not a model name. It is the name the service gives the model, such as gpt-4o-mini or llama3.2:3b.",
         );
       }
-      if (model !== null) {
-        // A mistyped model would fail at the first question a reader asks; here it is caught while the admin is looking.
-        // A service that answers with no list at all (a proxy, say) has told us nothing about its models.
-        const offered = await listModels(service).catch(() => null);
-        if (offered && offered.length > 0 && !offered.some((one) => one.id === model)) {
-          throw new OpenRouterError("unknown_model", `${serviceOf(service)} does not list a model called ${model}. Pick one from the list.`);
+      // A service that answers with no list at all (a proxy, say) has told us nothing about its models.
+      listing ??= listModels(service).catch(() => null);
+      const listed = await listing;
+      const found = listed?.find((one) => one.id === model);
+      if (listed && listed.length > 0 && !found) {
+        until ??= AbortSignal.timeout(testTimeoutMs);
+        const tried = await tryModel({ ...service, model }, until, false);
+        if (!tried.ok) throw new OpenRouterError("unknown_model", `${serviceLabel(service)} does not list a model called ${model}, and it did not answer a test. ${tried.message}`);
+      }
+      // Every answer carries this name into the reader's note, which keeps no answer without one.
+      const name = found && found.name !== found.id ? shortModelName(found.name).replace(/\s+/g, " ").trim() : "";
+      return (name || plainModelName(model)).slice(0, MAX_ASK_MODEL_NAME_CHARS);
+    };
+  }
+
+  /** Readers tell the services apart by name, so each has one of its own. */
+  function checkedName(text: string, from: Saved, id: string | null): string {
+    const name = text.replace(/\s+/g, " ").trim();
+    if (name === "" || name.length > MAX_SERVICE_NAME_CHARS) {
+      throw new OpenRouterError("invalid_name", `Give the service a name of 1 to ${MAX_SERVICE_NAME_CHARS} characters. Readers see it in Ask.`);
+    }
+    if (serviceIds(from, env).some((other) => other !== id && serviceById(from, env, other)?.name.toLowerCase() === name.toLowerCase())) {
+      throw new OpenRouterError("invalid_name", `There is already a service called ${name}. Give this one another name.`);
+    }
+    return name;
+  }
+
+  /** Throws when the service itself says the key is wrong. Anything else it says, or no answer, is not about the key. */
+  async function assertKeyAccepted(service: Resolved): Promise<void> {
+    if (service.apiKey === null) {
+      if (canAnswer(service)) return;
+      throw new OpenRouterError("invalid_key", `${serviceLabel(service)} needs an API key.`);
+    }
+    let refused = false;
+    try {
+      if (service.isAnthropic) await anthropicClient(service).models.list({ limit: 1 }, { signal: AbortSignal.timeout(LIST_TIMEOUT_MS) });
+      else {
+        // OpenRouter lists its models to anyone, so it is asked about the key itself.
+        const response = await doFetch(`${service.baseUrl}/${service.isOpenRouter ? "key" : "models"}`, {
+          headers: { Accept: "application/json", Authorization: `Bearer ${service.apiKey}` },
+          signal: AbortSignal.timeout(LIST_TIMEOUT_MS),
+        });
+        refused = response.status === 401 || response.status === 403;
+        await response.body?.cancel().catch(() => {});
+      }
+    } catch (error) {
+      refused = error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError;
+    }
+    if (refused) throw new OpenRouterError("invalid_key", `${serviceLabel(service)} refused this key. Copy it again from the service, whole.`);
+  }
+
+  function save(patch: OpenRouterPatch): Promise<OpenRouterView> {
+    return change(async (from) => {
+      const next: Saved = { ...from };
+      // The address goes first: the key and the model are judged by the service they will be used at.
+      if (patch.baseUrl !== undefined) {
+        if (patch.baseUrl === null) delete next.baseUrl;
+        else next.baseUrl = checkedAddress(patch.baseUrl);
+        if (mainService(next, env).baseUrl !== mainService(from, env).baseUrl) {
+          // The models picked from one service mean nothing at another.
+          delete next.models;
+          // Nor is the key saved for one service sent to another: the new address gets its own, in this change or the next.
+          if (patch.apiKey === undefined) delete next.apiKey;
         }
-        next.model = model;
-      } else delete next.model;
+      }
+      if (patch.apiKey !== undefined) {
+        if (patch.apiKey === null) delete next.apiKey;
+        else next.apiKey = checkedKey(patch.apiKey, mainService(next, env));
+      }
+      if (patch.model !== undefined) {
+        if (patch.model === null) {
+          const rest = next.models?.filter((one) => one.id !== next.model) ?? [];
+          delete next.model;
+          delete next.models;
+          if (rest.length > 0) next.models = rest;
+        } else {
+          const model = patch.model.trim();
+          const name = await modelChecker(mainService(next, env))(model);
+          next.model = model;
+          next.models = [{ id: model, name, offered: true }, ...(next.models ?? []).filter((one) => one.id !== model)];
+        }
+      }
+      if (patch.dailyLimit !== undefined) {
+        if (patch.dailyLimit === null) delete next.dailyLimit;
+        else if (isLimit(patch.dailyLimit)) next.dailyLimit = patch.dailyLimit;
+        else throw new OpenRouterError("invalid_limit", `The daily limit is a whole number of requests from 0 to ${MAX_DAILY_LIMIT}; 0 means no limit.`);
+      }
+      return next;
+    });
+  }
+
+  function addService(given: NewApiService): Promise<OpenRouterView> {
+    return change(async (from) => {
+      if (serviceIds(from, env).length >= MAX_SERVICES) throw new OpenRouterError("too_many", `DeepRead keeps at most ${MAX_SERVICES} services. Take one away first.`);
+      const name = checkedName(given.name, from, null);
+      const baseUrl = checkedAddress(given.baseUrl);
+      const add = (apiKey?: string): { next: Saved; id: string } => {
+        const fields = { name, baseUrl, ...(apiKey !== undefined && { apiKey }) };
+        // The first service takes the main place, where an older version of DeepRead would look for it.
+        if (mainIsBare(from, env)) return { next: { ...from, ...fields }, id: MAIN_SERVICE };
+        const id = randomBytes(5).toString("hex");
+        return { next: { ...from, services: [...(from.services ?? []), { id, ...fields, models: [] }] }, id };
+      };
+      const bare = add();
+      const service = serviceById(bare.next, env, bare.id) as Resolved;
+      const key = given.apiKey === undefined || given.apiKey.trim() === "" ? undefined : checkedKey(given.apiKey, service);
+      await assertKeyAccepted({ ...service, apiKey: key ?? null });
+      return key === undefined ? bare.next : add(key).next;
+    });
+  }
+
+  /** The settings with one service's own fields changed, wherever that service is kept. */
+  function withService(from: Saved, id: string, fields: { name?: string; apiKey?: string | null; models?: ApiServiceModel[] }): Saved {
+    const { apiKey, ...rest } = fields;
+    const merge = <T extends { apiKey?: string }>(service: T): T => {
+      const next = { ...service, ...rest, ...(typeof apiKey === "string" && { apiKey }) };
+      if (apiKey === null) delete next.apiKey;
+      return next;
+    };
+    return id === MAIN_SERVICE ? merge(from) : { ...from, services: from.services?.map((one) => (one.id === id ? merge(one) : one)) };
+  }
+
+  async function changeService(id: string, patch: ApiServicePatch): Promise<OpenRouterView | null> {
+    if (!serviceById(saved, env, id)) return null;
+    return change(async (from) => {
+      let next = from;
+      if (patch.name !== undefined) next = withService(next, id, { name: checkedName(patch.name, from, id) });
+      if (patch.apiKey !== undefined) {
+        const service = mustFind(next, id);
+        const apiKey = patch.apiKey === null ? null : checkedKey(patch.apiKey, service);
+        if (apiKey !== null) await assertKeyAccepted({ ...service, apiKey });
+        next = withService(next, id, { apiKey });
+      }
+      return patch.models === undefined ? next : withModels(next, id, patch.models);
+    });
+  }
+
+  function mustFind(from: Saved, id: string): Resolved {
+    const service = serviceById(from, env, id);
+    if (!service) throw new OpenRouterError("invalid_name", "That service was taken away a moment ago. Load the page again.");
+    return service;
+  }
+
+  /** The settings with a service's list of models replaced. New ones are checked against what the service lists. */
+  async function withModels(from: Saved, id: string, wanted: { id: string; offered: boolean }[]): Promise<Saved> {
+    const service = mustFind(from, id);
+    if (wanted.length > MAX_SERVICE_MODELS) throw new OpenRouterError("too_many", `Pick at most ${MAX_SERVICE_MODELS} models from one service.`);
+    const known = modelsOf(from, env, id);
+    const checked = modelChecker(service);
+    const models: ApiServiceModel[] = [];
+    for (const one of wanted) {
+      if (models.some((model) => model.id === one.id)) continue;
+      models.push({ id: one.id, name: known.find((model) => model.id === one.id)?.name ?? (await checked(one.id)), offered: one.offered });
     }
-    if (patch.dailyLimit !== undefined) {
-      if (patch.dailyLimit === null) delete next.dailyLimit;
-      else if (isLimit(patch.dailyLimit)) next.dailyLimit = patch.dailyLimit;
-      else throw new OpenRouterError("invalid_limit", `The daily limit is a whole number of requests from 0 to ${MAX_DAILY_LIMIT}; 0 means no limit.`);
+    const usual = usualPick(from, env);
+    const has = (model: string): boolean => models.some((one) => one.id === model);
+    if (usual?.service === id && !has(usual.model)) {
+      throw new OpenRouterError("service_in_use", `${nameOf(usual)} is the usual model. Make another one the usual model first, then take this one away.`);
     }
-    await mkdir(options.dataDir, { recursive: true });
-    await writeFileAtomic(file, `${JSON.stringify(next)}\n`, 0o600);
-    saved = next;
-    return describe();
+    const next = withService(from, id, { models });
+    if (id === MAIN_SERVICE && service.model !== null && !has(service.model)) {
+      if (service.modelSource === "env") throw new OpenRouterError("service_in_use", `${service.model} is set in .env on the server, so it is taken away there.`);
+      if (models[0]) next.model = models[0].id;
+      else delete next.model;
+    }
+    // The first model of all has nothing to be a second opinion to: it is the usual one.
+    return usual === null && models[0] ? asUsual(next, { service: id, model: models[0].id }) : next;
+  }
+
+  /** The settings with `pick` as the usual model. The main service's own model is kept where an older version looks for it. */
+  function asUsual(from: Saved, pick: Pick): Saved {
+    const next = withService(from, pick.service, { models: modelsOf(from, env, pick.service).map((one) => (one.id === pick.model ? { ...one, offered: true } : one)) });
+    if (pick.service === MAIN_SERVICE) {
+      delete next.usual;
+      next.model = pick.model;
+    } else next.usual = pick;
+    return next;
+  }
+
+  function setUsual(id: string): Promise<OpenRouterView> {
+    return change((from) => {
+      const pick = parsePick(id);
+      const service = pick && serviceById(from, env, pick.service);
+      if (!pick || !service || !modelsOf(from, env, pick.service).some((one) => one.id === pick.model)) {
+        throw new OpenRouterError("unknown_model", "That model is not on the list any more. Load the page again.");
+      }
+      if (!canAnswer(service)) throw new OpenRouterError("invalid_key", `${service.name} needs an API key before it can answer.`);
+      return asUsual(from, pick);
+    });
+  }
+
+  async function removeService(id: string): Promise<OpenRouterView | null> {
+    if (!serviceById(saved, env, id)) return null;
+    return change((from) => {
+      const usual = usualPick(from, env);
+      if (usual?.service === id && serviceIds(from, env).length > 1) {
+        throw new OpenRouterError("service_in_use", `${nameOf(usual)} is the usual model. Make a model of another service the usual one first.`);
+      }
+      if (id !== MAIN_SERVICE) return { ...from, services: from.services?.filter((one) => one.id !== id) };
+      const { apiKey: _key, model: _model, baseUrl: _address, name: _name, models: _models, ...rest } = from;
+      if (!mainIsBare(rest, env)) throw new OpenRouterError("service_in_use", "This service is set in .env on the server, so it is taken away there.");
+      return rest;
+    });
   }
 
   function failure(error: unknown, request: LlmRequest, timeout: AbortSignal, isOpenRouter: boolean): LlmError {
@@ -499,12 +675,11 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter {
           return new LlmError("failed", `The API does not know the model ${model}. The admin can choose another on the admin page.`);
         }
     }
-    return new LlmError("failed", `The API could not answer (HTTP ${response.status})${detail ? `: ${detail}` : "."}`);
+    return new LlmError("failed", `The API could not answer (HTTP ${response.status})${detail ? `: ${detail.replace(/[.\s]*$/, ".")}` : "."}`);
   }
 
-  async function* answer(request: LlmRequest): AsyncGenerator<string, void, undefined> {
+  async function* answer(request: LlmRequest, config: Resolved): AsyncGenerator<string, void, undefined> {
     if (request.signal?.aborted) throw new LlmError("aborted", "The request was cancelled.");
-    const config = resolved();
     const { apiKey, model, baseUrl, isOpenRouter, isAnthropic } = config;
     // A service on the admin's own computer may want no key; OpenRouter and Anthropic always do.
     if (!apiKey && (isOpenRouter || isAnthropic)) throw new LlmError("cli_missing", "The API model has no API key yet. The admin sets one on the admin page.");
@@ -589,17 +764,58 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter {
     if (!wrote) throw new LlmError("failed", "The AI helper ended without giving an answer. Please try again.");
   }
 
-  async function* streamText(request: LlmRequest): AsyncGenerator<string, void, undefined> {
+  async function* streamFrom(request: LlmRequest, config: () => Resolved): AsyncGenerator<string, void, undefined> {
     const release = await gate.acquire(request.signal);
     try {
-      yield* answer(request);
+      yield* answer(request, config());
     } finally {
       release();
     }
   }
 
+  /** A helper that asks one service for one model. The same model name on another service is another model, so it is another entry in the saved answers. */
+  const helperOf = (config: () => Resolved): Llm => ({
+    streamText: (request) => streamFrom(request, config),
+    model: () => {
+      const { isOpenRouter, baseUrl, model } = config();
+      return `${isOpenRouter ? "openrouter" : hostOf(baseUrl)}:${model ?? "unset"}`;
+    },
+  });
+
+  const answererOf = (pick: Pick, { name }: Resolved): AskAnswerer => ({ id: pickId(pick), name: nameOf(pick), service: name });
+
+  function usual(): AskAnswerer | null {
+    const pick = usualPick(saved, env);
+    return pick && answererOf(pick, usualNow());
+  }
+
+  function offered(): AskModels | null {
+    const first = usual();
+    if (!first || !canAnswer(usualNow())) return null;
+    const models = serviceIds(saved, env).flatMap((id) => {
+      const service = serviceById(saved, env, id);
+      if (!service || !canAnswer(service)) return [];
+      return modelsOf(saved, env, id).flatMap((one) => {
+        const by = answererOf({ service: id, model: one.id }, service);
+        const maker = makerOf(one.id);
+        return one.offered || by.id === first.id ? [{ ...by, ...(maker !== undefined && { maker }) }] : [];
+      });
+    });
+    return { usual: first.id, models };
+  }
+
+  function pick(id: string): { helper: Llm; by: AskAnswerer } {
+    const chosen = parsePick(id);
+    const service = chosen && serviceById(saved, env, chosen.service);
+    if (!chosen || !service || !offered()?.models.some((one) => one.id === id)) {
+      throw new LlmError("cli_missing", "The admin does not offer that model any more. Pick another one.");
+    }
+    const config = { ...service, model: chosen.model };
+    return { helper: helperOf(() => config), by: answererOf(chosen, service) };
+  }
+
   function admit(reader: string): void {
-    const { dailyLimit } = resolved();
+    const dailyLimit = dailyLimitOf(saved, env);
     const counts = today();
     const used = counts.get(reader) ?? 0;
     if (dailyLimit > 0 && used >= dailyLimit) {
@@ -612,7 +828,7 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter {
     persist();
   }
 
-  let kept: { key: string; at: number; value: { used: number; limit: number | null } | null } | null = null;
+  const balances = new Map<string, { at: number; value: { used: number; limit: number | null } | null }>();
 
   /** What the key has spent and may spend, from OpenRouter; null when it cannot say. Other services have no such question. */
   async function askBalance(apiKey: string): Promise<{ used: number; limit: number | null } | null> {
@@ -627,48 +843,66 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter {
     }
   }
 
-  async function balance(): Promise<{ used: number; limit: number | null } | null> {
-    const { apiKey, isOpenRouter } = resolved();
-    if (!apiKey || !isOpenRouter) return null;
+  async function balance(id?: string): Promise<{ used: number; limit: number | null } | null> {
+    const service = id === undefined ? usualNow() : serviceById(saved, env, id);
+    if (!service?.apiKey || !service.isOpenRouter) return null;
     // The admin page asks whenever it opens or refreshes, and the answer hardly changes in a minute.
-    if (kept && kept.key === apiKey && now() - kept.at < 60_000) return kept.value;
-    const value = await askBalance(apiKey);
-    kept = { key: apiKey, at: now(), value };
+    const kept = balances.get(service.apiKey);
+    if (kept && now() - kept.at < 60_000) return kept.value;
+    const value = await askBalance(service.apiKey);
+    balances.set(service.apiKey, { at: now(), value });
     return value;
   }
 
-  async function test(): Promise<OpenRouterTest> {
-    const { model, isOpenRouter } = resolved();
+  async function test(id?: string): Promise<OpenRouterTest> {
+    const chosen = id === undefined ? null : parsePick(id);
+    const service = chosen ? serviceById(saved, env, chosen.service) : usualNow();
+    if (!service || (id !== undefined && !chosen)) return { ok: false, message: "That model is not on the list any more. Load the page again." };
+    return tryModel(chosen ? { ...service, model: chosen.model } : service);
+  }
+
+  /**
+   * Asks a model for one word, to see whether it answers. `until` is the time it has, which the tests of one change
+   * share; the balance is for the admin who asked for the test, not for a change that only needs to know it answers.
+   */
+  async function tryModel(config: Resolved, until: AbortSignal = AbortSignal.timeout(testTimeoutMs), withBalance = true): Promise<OpenRouterTest> {
     const started = Date.now();
-    const timeout = AbortSignal.timeout(TEST_TIMEOUT_MS);
     try {
       let text = "";
-      for await (const piece of streamText({ task: "word", system: "Reply with the single word: ready", user: "Are you ready?", maxTokens: 24, signal: timeout })) text += piece;
+      const request: LlmRequest = { task: "word", system: "Reply with the single word: ready", user: "Are you ready?", maxTokens: 24, signal: until };
+      for await (const piece of streamFrom(request, () => config)) text += piece;
       if (text.trim() === "") return { ok: false, message: "The model answered with nothing." };
       const ms = Date.now() - started;
-      const key = resolved().apiKey;
-      const left = key && isOpenRouter ? await askBalance(key) : null;
-      return { ok: true, model: model ?? "", ms, ...(left && { balance: left }) };
+      const left = withBalance && config.apiKey && config.isOpenRouter ? await askBalance(config.apiKey) : null;
+      return { ok: true, model: config.model ?? "", ms, ...(left && { balance: left }) };
     } catch (error) {
+      // The time limit is the test's own: "the request was cancelled" would tell the admin of a cancelling nobody did.
+      if (until.aborted) return { ok: false, message: `The model did not answer within ${Math.round(testTimeoutMs / 1000)} seconds.` };
       return { ok: false, message: error instanceof LlmError ? error.message : "The test could not be run." };
     }
   }
 
   return {
-    streamText,
-    // The same model name on another service is another model, so it is another entry in the saved answers.
-    model: () => {
-      const config = resolved();
-      return `${config.isOpenRouter ? "openrouter" : hostOf(config.baseUrl)}:${config.model ?? "unset"}`;
-    },
+    ...helperOf(usualNow),
     describe,
     available: async () => {
-      const { apiKey, model, isOpenRouter, isAnthropic } = resolved();
-      return model !== null && (apiKey !== null || !(isOpenRouter || isAnthropic));
+      const service = usualNow();
+      return service.model !== null && canAnswer(service);
     },
     save,
-    models: () => listModels(resolved()),
+    addService,
+    changeService,
+    removeService,
+    setUsual,
+    models: async (id) => {
+      const service = id === undefined ? usualNow() : serviceById(saved, env, id);
+      if (!service) throw new OpenRouterError("models_unavailable", "That service is not there any more. Load the page again.");
+      return listModels(service);
+    },
     test,
+    offered,
+    usual,
+    pick,
     admit,
     balance,
   };

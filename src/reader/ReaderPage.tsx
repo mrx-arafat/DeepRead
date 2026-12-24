@@ -7,6 +7,7 @@ import { refreshDeviceTier } from "../deviceTier.ts";
 import { APP_NAME, readerTitle, useDocumentTitle } from "../pageTitle.ts";
 import { setPrefs, usePrefs } from "../prefs.ts";
 import { chapterName, readableBlocks } from "./book.ts";
+import { useAiStatus } from "./aiStatusStore.ts";
 import { FindBar, VisitActions } from "./find/FindBar.tsx";
 import { useFind } from "./find/useFind.ts";
 import { blockInHash, copyLink, linkBookId, openLinkedPassage, passageHref, resolvePassage, shareLink } from "./passageLink.ts";
@@ -389,7 +390,8 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   );
 
   // The reader's own questions: the kept ones and, in this page's memory only, the ones not answered yet.
-  const { asks, actions: askActions } = useAsks({ bookId, lang: prefs.lang, notes: allNotes, changeWith, book, onRemoveKept: closeNote, onOpenSource: visits.openSource });
+  const askModels = useAiStatus()?.ask;
+  const { asks, actions: askActions } = useAsks({ bookId, lang: prefs.lang, notes: allNotes, changeWith, book, onRemoveKept: closeNote, onOpenSource: visits.openSource, models: askModels });
   useNoteMarks(notes, highlights, shown, asks);
 
   /**

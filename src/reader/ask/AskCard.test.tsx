@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { BookMap } from "../../../shared/bookPlace.ts";
-import { MAX_ASK_TURNS, type AskNote, type AskTurn } from "../../../shared/types.ts";
+import { MAX_ASK_TURNS, type AskModels, type AskNote, type AskTurn } from "../../../shared/types.ts";
 import { AskCard } from "./AskCard.tsx";
 
 const draft: AskNote = { id: "a1", chapterId: "c2", blockId: "c2-b1", quote: "the whale that took his leg", lang: "bn", mode: "ask", offset: 4, turns: [] };
@@ -24,9 +24,9 @@ const pages: BookMap = [
   { chapterId: "c2", start: 0.4, size: 0.6 },
 ];
 const noop = () => {};
-const render = (note: AskNote, inline = false) =>
+const render = (note: AskNote, inline = false, models?: AskModels) =>
   renderToStaticMarkup(
-    <AskCard note={note} bookId="book" inline={inline} chapterTitle={(id) => titles[id]} pages={pages} here={0.5} onTurns={noop} onSave={noop} onRemove={noop} onOpenSource={noop} onBusy={noop} />,
+    <AskCard note={note} bookId="book" inline={inline} chapterTitle={(id) => titles[id]} pages={pages} here={0.5} models={models} onTurns={noop} onSave={noop} onRemove={noop} onOpenSource={noop} onBusy={noop} />,
   );
 const count = (html: string, piece: string) => html.split(piece).length - 1;
 
@@ -72,6 +72,23 @@ describe("AskCard", () => {
     expect(html).toContain("L33 28V47");
     expect(html).toContain("L136 28V47");
     expect(render({ ...draft, turns: [{ ...turn, scope: "book" }] })).toContain("L188 28V47");
+  });
+
+  it("should show one question once with the names of the models that answered it, and the other answer's lines under the pages", () => {
+    const haiku = { id: "main:haiku", name: "Claude Haiku 4.5", service: "OpenRouter" };
+    const deepseek = { id: "s2:v3", name: "DeepSeek V3", service: "Experimental" };
+    const second: AskTurn = { ...turn, answer: "Ishmael [[1]].", sources: [turn.sources[0]!], by: deepseek, again: true };
+    const html = render({ ...draft, turns: [{ ...turn, by: haiku }, second] }, false, { usual: haiku.id, models: [haiku, deepseek, { ...haiku, id: "main:x", name: "Qwen3" }] });
+    expect(count(html, "Who tells the story?")).toBe(1);
+    expect(html).toMatch(/aria-label="Claude Haiku 4\.5" aria-pressed="false"[\s\S]*aria-label="DeepSeek V3" aria-pressed="true"/);
+    // The last answer is in view. Its one line is also in the first answer, whose two lines hang under the pages.
+    expect(count(html, 'class="ask-tab"')).toBe(1);
+    expect(count(html, 'class="ask-tab ask-tab-under"')).toBe(2);
+    expect(html).toContain('class="ask-stem-shared"');
+    expect(html).toContain("Also in Claude");
+    expect(html).toContain('aria-label="Model for your next question: Claude Haiku 4.5"');
+    // Where the admin offers one model, nothing speaks of models.
+    expect(render({ ...draft, turns: [turn] })).not.toContain("ask-name");
   });
 
   it("should keep the thread from the head beside the text, and from the card's last line in the text", () => {

@@ -81,25 +81,12 @@ export function serviceAt(address: string): ServiceInUse {
   return { id: "custom", name: "Custom", who: host, needsKey: false, local: false };
 }
 
-/** Under the card's heading: what the API Model is, said of the service it is at. */
-export function introText(service: ServiceInUse | null): string {
-  const what =
-    service === null
-      ? "An API call to an AI model."
-      : service.local
-        ? `An API call to a model in ${service.name}, on a computer of yours.`
-        : service.id === "custom"
-          ? `An API call to an AI model at ${service.who}.`
-          : `An API call to an AI model on your ${service.name} key.`;
-  return `${what} It uses nobody's Claude Code or Codex sign-in, and a reader gets it only when you give it to them.`;
-}
-
-/** What the API key row says when no key is set, which depends on whether the service needs one. */
+/** What a service says of its key when none is set, which depends on whether it needs one. */
 export function noKeyText(service: ServiceInUse): string {
-  if (service.id === "openrouter") return "None yet. Make one at openrouter.ai/keys, or set OPENROUTER_API_KEY in .env.";
-  if (service.local) return "Not needed for a model on your own computer.";
-  if (service.id === "custom") return "None. Add one if the service asks for it.";
-  return `None yet. Make one in your ${service.name} account.`;
+  if (service.id === "openrouter") return "no key yet. Make one at openrouter.ai/keys";
+  if (service.local) return "no key needed";
+  if (service.id === "custom") return "no key";
+  return `no key yet. Make one in your ${service.name} account`;
 }
 
 /**

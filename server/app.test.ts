@@ -157,6 +157,7 @@ function fakeLlm() {
     ensureStatus: async () => {},
     statusFor: async () => status(),
     for: () => llm,
+    answerer: () => null,
     async choose(id) {
       if (id === "codex") throw new LlmError("cli_missing", "Codex is not installed on this computer. Install it and sign in first.");
       state.active = id;

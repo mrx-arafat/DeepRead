@@ -222,7 +222,46 @@ export type AiStatus = {
     /** With profiles: this reader has asked the admin for it, and the admin has not answered. */
     requested?: boolean;
   }>;
+  /** The models this reader may put a question about the book to. Absent when there is nothing to choose between. */
+  ask?: AskModels;
 };
+
+/** A model that answers questions about the book, as a reader is told of it: never an address or any part of a key. */
+export type AskModel = {
+  /** A pick of the server's own making ("service:model"), or the id of a command-line helper. */
+  id: string;
+  name: string;
+  /** What the admin calls the service it is asked through. Absent for a command-line helper. */
+  service?: string;
+  /** Who makes the model and in which country, where DeepRead knows. */
+  maker?: string;
+};
+
+/** `usual` is the id of the one that answers when the reader picks none. It is always in `models`. */
+export type AskModels = { usual: string; models: AskModel[] };
+
+/** A model the admin picked from a service. Readers may choose it in Ask while it is offered. */
+export type ApiServiceModel = { id: string; name: string; offered: boolean };
+
+/** One API service on the admin page. The key itself is never sent to a browser. */
+export type ApiServiceView = {
+  id: string;
+  /** What readers see it called. */
+  name: string;
+  baseUrl: string;
+  keySet: boolean;
+  keySource: "admin" | "env" | null;
+  /** The last four characters of the key. */
+  keyHint: string | null;
+  models: ApiServiceModel[];
+  /** US dollars the key has spent and may spend, when the service is OpenRouter and it says. */
+  balance?: { used: number; limit: number | null };
+};
+
+/** `null` takes the key away. `models` is the whole list as it should be; the server gives each its name. */
+export type ApiServicePatch = { name?: string; apiKey?: string | null; models?: { id: string; offered: boolean }[] };
+
+export type NewApiService = { name: string; baseUrl: string; apiKey?: string };
 
 /** What the admin page shows of the OpenRouter helper. The key itself is never sent to a browser. */
 export type OpenRouterView = {
@@ -245,6 +284,12 @@ export type OpenRouterView = {
   baseUrl: string;
   /** Where the address in use comes from: what the admin saved wins over .env; null is the OpenRouter default. */
   baseUrlSource: "admin" | "env" | null;
+  /** Every service the admin has set up. The first is the one the fields above describe. */
+  services: ApiServiceView[];
+  /** The model that answers everything unless a reader picks another in Ask, as "service:model"; null while there is none. */
+  usual: string | null;
+  /** The name of that model. */
+  usualName: string | null;
 };
 
 /** The address the API model asks when nothing else is set. */
@@ -405,8 +450,20 @@ export type AskScope = "read" | "book";
  */
 export type AskSource = { chapterId: string; blockId: string; offset: number; quote: string; before: string; after: string; part: number };
 
-/** One question and its finished answer. "[[1]]" in `answer` is where source 1 stands, and every mark has its source. */
-export type AskTurn = { question: string; scope: AskScope; answer: string; sources: AskSource[] };
+/** Which model wrote an answer, as it was called when it answered. `id` is the pick that asks it again. */
+export type AskAnswerer = { id: string; name: string; service?: string };
+
+/**
+ * One question and its finished answer. "[[1]]" in `answer` is where source 1 stands, and every mark has its source.
+ * `by` is the model that wrote it; answers kept before DeepRead noted it have none. A turn with `again` is another
+ * model's answer to the question of the turn before it, so it is not a question of its own.
+ */
+export type AskTurn = { question: string; scope: AskScope; answer: string; sources: AskSource[]; by?: AskAnswerer; again?: true };
+
+/** The most answers one question may have, each from a model of its own. */
+export const MAX_ASK_ANSWERS = 3;
+export const MAX_ASK_MODEL_ID_CHARS = 160;
+export const MAX_ASK_MODEL_NAME_CHARS = 120;
 
 export const MAX_ASK_QUESTION_CHARS = 500;
 export const MAX_ASK_ANSWER_CHARS = 4_000;
@@ -577,6 +634,8 @@ export type AskRequest = {
   scope: AskScope;
   /** The thread so far, oldest first, as it is kept. */
   history: { question: string; answer: string }[];
+  /** The model to answer this one question, by its id in AskModels. Absent: the reader's usual one. */
+  model?: string;
   lang: LangCode;
 };
 

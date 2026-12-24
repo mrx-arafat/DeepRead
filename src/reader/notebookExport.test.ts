@@ -59,7 +59,8 @@ describe("exportNotebookMarkdown", () => {
           { chapterId: "c1", blockId: "b2", offset: 3, quote: "The table is # hard" },
           { chapterId: "c9", blockId: "b7", offset: 0, quote: "A later line" },
         ] },
-        { question: "And mind?", scope: "book", answer: "Not said.", sources: [] },
+        { question: "And mind?", scope: "book", answer: "Not said.", sources: [], by: { id: "m:a", name: "Model A" } },
+        { question: "And mind?", scope: "book", answer: "It is, once.", sources: [], by: { id: "m:b", name: "Model B" }, again: true },
       ],
     } as Note;
     const markdown = exportNotebookMarkdown({ book, entries: [ask, { ...ask, id: "a2", saved: undefined } as Note], selectedIds: new Set(["a1", "a2"]) });
@@ -68,7 +69,9 @@ describe("exportNotebookMarkdown", () => {
     expect(markdown).toContain("AI answer:\nIt is what we touch\\.\n\nOutside the book: Physics says more\\.");
     expect(markdown).toContain("Book quote (chapter: c1; block: b2; offset: 3):\n> The table is \\# hard");
     expect(markdown).toContain("Book quote (chapter: c9; block: b7; offset: 0):\n> A later line");
-    expect(markdown).toContain("Reader's question:\nAnd mind?");
+    // Two models answered this one: the question stands once, over both.
+    expect(markdown.split("Reader's question:\nAnd mind?")).toHaveLength(2);
+    expect(markdown).toMatch(/AI answer \(Model A\):\nNot said[\s\S]*AI answer \(Model B\):\nIt is, once/);
     expect(markdown).toContain("Source: chapter: c1; block: b5; offset: not recorded");
     // Asked about the chapter, so there is no passage to quote, and the one not saved is left out.
     expect(markdown.match(/### Saved question/g)).toHaveLength(1);
