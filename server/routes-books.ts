@@ -9,11 +9,12 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { findClassic } from "../shared/catalog.ts";
-import type { BookSource, CollectionsSource, SearchSection, SourceEntry, SourcePage } from "../shared/collections.ts";
+import { SourceSays } from "./sources/kept.ts";
+import type { BookSource, CollectionsSource, SourceEntry, SourcePage } from "../shared/collections.ts";
 import { loadSources } from "./sources/registry.ts";
 import { ZlibNeedsAccount } from "./sources/zlib.ts";
 import { isHighlightColor, MAX_REFLECTION_CHARS, MAX_SAVED_ANSWER_CHARS } from "../shared/types.ts";
-import type { BookUpdate, Chapter, Note, ParsedBook, ReadingProgress, ResumeContextResponse } from "../shared/types.ts";
+import type { ApiError, BookUpdate, Chapter, Note, ParsedBook, ReadingProgress, ResumeContextResponse } from "../shared/types.ts";
 import { resumeText } from "../shared/resumeText.ts";
 import type { AppEnv } from "./app-env.ts";
 import type { ParseEpub, ParsePdf, RenderCover } from "./deps.ts";
@@ -297,6 +298,8 @@ function rememberPage(key: string, page: SourcePage): void {
   searchMemory.set(key, { at: Date.now(), page });
 }
 
+type SearchSection = { source: string; displayName: string; provider: string; licence: string; total: number | null; entries: SourceEntry[]; cursor: string | null };
+
 // Merged searches, kept apart from single-source pages: a minute's worth, for turning back or retyping.
 const mergedMemory = new Map<string, { at: number; sections: SearchSection[] }>();
 
@@ -305,17 +308,30 @@ function rememberMerged(key: string, sections: SearchSection[]): void {
   mergedMemory.set(key, { at: Date.now(), sections });
 }
 
+/** How long the list of sources waits to say how many books one holds: the names matter, the number is a nicety. */
+const COUNT_WAIT_MS = 150;
+
 /** What the window is told about one source: who it is, how big, and whether adding works right now. */
 async function sourceMeta(source: BookSource): Promise<CollectionsSource> {
-  let count: number | null = null;
-  try {
-    count = (await source.count?.()) ?? null;
-  } catch {
-    count = null;
-  }
+  const late = new Promise<null>((resolve) => setTimeout(resolve, COUNT_WAIT_MS, null));
+  const count = await Promise.race([source.count?.().catch(() => null) ?? null, late]);
   const base = source.note();
   const note = count === null ? base : `${count.toLocaleString("en-US")} books. ${base ?? ""}`.trim();
-  return { name: source.name, displayName: source.displayName, provider: source.provider, licence: source.licence, note, ready: source.ready() };
+  return { name: source.name, displayName: source.displayName, provider: source.provider, licence: source.licence, note, ready: source.ready(), browses: Boolean(source.browse) };
+}
+
+/** Lets every source start on what it reads slowly. For the running server; a test never reaches out. */
+export function warmCollections(): void {
+  for (const source of collectionsSources().values()) source.warm?.();
+}
+
+const sendJson = (c: Context, value: unknown): Promise<Response> => sendJsonBody(c, jsonBody(JSON.stringify(value)));
+
+/** A source that did not answer, or that said why it will not. */
+function sourceFailed(c: Context, source: BookSource, asked: string, error: unknown): Response {
+  if (error instanceof SourceSays) return apiError(c, 503, "source_says", error.message);
+  console.warn(`${source.name} did not answer (${asked}):`, error);
+  return apiError(c, 502, "source_unreachable", `${source.displayName} did not answer. Try again in a moment.`);
 }
 
 /** Browsing and searching the Collections sources: which there are, one source's shelves, and search across them. Mounted at /api. */
@@ -325,6 +341,8 @@ export function collectionsRoutes(): Hono<AppEnv> {
 
   routes.get("/collections", async (c) => c.json(await Promise.all([...sources.values()].map(sourceMeta))));
 
+  // SHORTCUT: only windows opened before the Collections window asked each source by itself still use this. Remove it once
+  // nobody can have one of those open (any release after this one).
   routes.get("/collections/search", async (c) => {
     const query = (c.req.query("q") ?? "").trim().slice(0, 120);
     if (!query) return apiError(c, 400, "empty_query", "Type a title, an author, or a subject to search for.");
@@ -357,19 +375,34 @@ export function collectionsRoutes(): Hono<AppEnv> {
     if (!source.browse) return apiError(c, 400, "no_browse", `${source.provider} has no shelves to browse.`);
     const category = c.req.query("category") || null;
     const cursor = c.req.query("cursor") || null;
-    const page = await source.browse(category, cursor).catch((error: unknown) => {
-      console.warn(`could not browse ${source.name} (${category ?? "default"}):`, error);
-      return null;
-    });
-    if (!page) return apiError(c, 502, "source_unreachable", `DeepRead could not ask ${source.provider} just now. Try again in a moment.`);
-    return c.json({ source: source.name, entries: page.entries, cursor: page.cursor, total: page.total ?? null });
+    try {
+      const page = await source.browse(category, cursor);
+      return await sendJson(c, { source: source.name, entries: page.entries, cursor: page.cursor, total: page.total ?? null });
+    } catch (error) {
+      return sourceFailed(c, source, `shelf ${category ?? "default"}`, error);
+    }
   });
 
   routes.get("/collections/:name/shelves", async (c) => {
     const source = sources.get(c.req.param("name"));
     if (!source) return apiError(c, 404, "unknown_source", "That collection source is not offered.");
-    const shelves = (await source.shelves?.().catch(() => [])) ?? [];
-    return c.json(shelves);
+    try {
+      return await sendJson(c, (await source.shelves?.()) ?? []);
+    } catch (error) {
+      return sourceFailed(c, source, "its shelves", error);
+    }
+  });
+
+  // One book in the spotlight: what its source says it is about.
+  routes.get("/collections/:name/book/:id", async (c) => {
+    const source = sources.get(c.req.param("name"));
+    if (!source) return apiError(c, 404, "unknown_source", "That collection source is not offered.");
+    try {
+      const entry = await source.entry(c.req.param("id"));
+      return entry ? await sendJson(c, entry) : apiError(c, 404, "unknown_source_entry", "That book is not in this source.");
+    } catch (error) {
+      return sourceFailed(c, source, "one book", error);
+    }
   });
 
   routes.get("/collections/:name/search", async (c) => {
@@ -383,17 +416,13 @@ export function collectionsRoutes(): Hono<AppEnv> {
     if (remembered && Date.now() - remembered.at < SEARCH_MEMORY_MS) {
       return c.json({ source: source.name, ...remembered.page });
     }
-    const page = await source
-      .search(query, cursor)
-      .catch((error: unknown) => {
-        console.warn(`could not search ${source.name} for "${query}":`, error);
-        return null;
-      });
-    if (!page) {
-      return apiError(c, 502, "source_unreachable", `DeepRead could not ask ${source.provider} just now. Try again in a moment.`);
+    try {
+      const page = await source.search(query, cursor);
+      rememberPage(key, page);
+      return await sendJson(c, { source: source.name, entries: page.entries, cursor: page.cursor, total: page.total ?? null });
+    } catch (error) {
+      return sourceFailed(c, source, "a search", error);
     }
-    rememberPage(key, page);
-    return c.json({ source: source.name, entries: page.entries, cursor: page.cursor, total: page.total ?? null });
   });
   return routes;
 }
@@ -455,7 +484,12 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
     const classic = findClassic(requested);
     const gutenberg = sources.get("gutenberg")!;
     // For a number beyond the featured list, the feed's own page for it says what the book is called.
-    const entry = classic ? null : await gutenberg.entry(requested).catch(() => null);
+    let entry: SourceEntry | null = null;
+    try {
+      if (!classic) entry = await gutenberg.entry(requested);
+    } catch (error) {
+      return sourceFailed(c, gutenberg, "a book to add", error);
+    }
     if (!classic && !entry) return apiError(c, 404, "unknown_classic", "That book is not in the Collections sources.");
     const title = classic?.title ?? entry?.title ?? requested;
     const { library } = c.var;
@@ -477,8 +511,7 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
       try {
         bytes = classic ? await fetchBook(epubAddress(classic.id)) : await gutenberg.fetch(requested);
       } catch (error) {
-        console.warn(`could not fetch ${classic ? "classic" : "book"} ${requested}:`, error);
-        return apiError(c, 502, "source_unreachable", "DeepRead could not get this book from Project Gutenberg. Check the internet connection and try again.");
+        return sourceFailed(c, gutenberg, `the file of ${requested}`, error);
       }
       return keepBook(c, new File([bytes], `${title}.epub`), "epub", () => {}, requested);
     })();
@@ -500,7 +533,12 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
     const existingId = await library.findByCatalogId(catalogId);
     const existing = existingId ? await library.detail(existingId) : null;
     if (existing) return c.json(existing, 200);
-    const entry = await source.entry(sourceId).catch(() => null);
+    let entry: SourceEntry | null;
+    try {
+      entry = await source.entry(sourceId);
+    } catch (error) {
+      return sourceFailed(c, source, "a book to add", error);
+    }
     if (!entry) return apiError(c, 404, "unknown_source_entry", "That book is not in this source.");
     const release = await parseGate.enter();
     if (!release) {
@@ -516,15 +554,19 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
         bytes = await source.fetch(sourceId);
       } catch (error) {
         if (error instanceof ZlibNeedsAccount) return apiError(c, 400, "zlib_account_missing", error.message);
-        console.warn(`could not fetch ${name} book ${sourceId}:`, error);
-        return apiError(c, 502, "source_unreachable", `DeepRead could not get this book from ${source.provider}. Check the internet connection and try again.`);
+        return sourceFailed(c, source, `the file of ${sourceId}`, error);
       }
       // The file says what it is: an EPUB is a zip, a PDF announces itself. Anything else is declined here,
       // where an honest message is cheap, rather than deep in the parser.
       const head = Buffer.from(bytes.slice(0, 5)).toString("latin1");
       const format = bytes[0] === 0x50 && bytes[1] === 0x4b ? "epub" : head === PDF_MAGIC ? "pdf" : null;
       if (!format) return apiError(c, 415, "not_readable", `${source.provider} had this book in a format DeepRead does not read yet.`);
-      return keepBook(c, new File([bytes], `${entry.title}.${format}`), format, () => {}, catalogId);
+      const answer = await keepBook(c, new File([bytes], `${entry.title}.${format}`), format, () => {}, catalogId);
+      if (answer.status !== 422) return answer;
+      // The parser speaks to someone who chose a file of their own; here there is another edition to choose instead.
+      const { error } = (await answer.json()) as ApiError;
+      const why = error === "encrypted" ? "This file is locked." : error === "invalid" ? "This file is damaged." : "This scan has no text to read, only pictures of its pages.";
+      return apiError(c, 422, error, `${why} Try another edition.`);
     })();
     void work.then(release, release);
     return answerUpload(c, work);

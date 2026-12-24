@@ -206,17 +206,20 @@ Scanned books, where each page is a photo, are recognized locally when the serve
 #### Collections
 
 No book at hand? Click **Collections** next to **Add a book** (on a phone it sits under the search box).
-Today it holds the free classics: 14 public-domain volumes, from short modern stories to the Apostolic Fathers.
-Type three letters or more in its search box and it also looks through the whole Project Gutenberg catalogue, and any book it finds can be added the same way.
-One book at a time fills the window in its own colours, with what it is about, its author, translator, reading time, licence and source.
-Turn to the next one with the arrows, the arrow keys or a swipe, or pick any cover from the strip below, where each group runs from easier to harder English.
-Search by title, author or story.
-**Add to my books** puts the book on your shelf, and one you already have shows **In library** and opens it.
+It opens on 14 picked public-domain volumes, from short modern stories to the Apostolic Fathers, and **All shelves** lists the rest: every subject of Project Gutenberg's catalogue of more than 60,000 English books, its best known books, and the ones most downloaded from the Internet Archive.
+Type two letters or more to search Project Gutenberg, and three or more to search the Internet Archive too, by title, author or subject.
+Project Gutenberg's answers come first, because its list is kept on your server; a source that is slow or does not answer says so and never holds up the other.
+One book at a time fills the window in its own colours, with what it is about, its author, translator, licence and source.
+Turn to the next one with the arrows, the arrow keys or a swipe, or pick any cover from the strip below; Home and End go to its two ends.
+**Add to my books** puts the book on your shelf while the window stays open, so you can choose several: they are added one after another, also after you close the window, and the library tells you how they are getting on.
+A book you already have shows **Open book**.
+The address of the page keeps your place, so you can reload it, or send someone a link to a shelf, a search or a book.
 
 <table><tr><td><img src="docs/images/collections.webp" alt="The Collections window with one book in the spotlight: its title, what it is about and the Add to my books button beside a large drawn cover, and a strip of every cover below" width="900"></td></tr></table>
 
-DeepRead fetches only the book you choose, from [Project Gutenberg](https://www.gutenberg.org/), and adds it like an upload.
-Their licence line says public domain in the USA; check the rule where you live.
+DeepRead fetches only the book you choose, from [Project Gutenberg](https://www.gutenberg.org/) or the [Internet Archive](https://archive.org/), and adds it like an upload.
+The line under the button says what the source says about its rights; public domain in the USA may not be so where you live, so check the rule there.
+About once a week, the server fetches Project Gutenberg's list of books (about 21 MB) and keeps it in the data folder.
 
 For any EPUB added from now on, **...** then **Edition and sources** shows the translator, source and licence the file names.
 

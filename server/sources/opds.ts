@@ -8,6 +8,7 @@
 // like one before it is put into an address. The browser names a source and an id, never an address.
 import type { BookSource, SourceEntry, SourcePage } from "../../shared/collections.ts";
 import { acquisitionLink, readFeed, type FeedEntry } from "./atomFeed.ts";
+import { SourceSays } from "./kept.ts";
 
 /** The file sizes books really are; larger is a scan we do not want, or a mistake. */
 export const SOURCE_MAX_BYTES = 20 * 1024 * 1024;
@@ -31,6 +32,8 @@ export type OpdsConfig = {
   idPattern: RegExp;
   /** Where an id's own feed page lives under the base. */
   entryPath: (id: string) => string | null;
+  /** Finds the sentences on what the book is about in an entry's text, where the feed mixes them with everything else. */
+  summaryOf?: (text: string) => string | null;
   /** How a search begins, when the source's feed has a search at all. */
   searchPath?: (query: string) => string;
   fetcher?: typeof fetch;
@@ -81,9 +84,10 @@ export function entryToCard(entry: FeedEntry, base: URL, config: OpdsConfig, kno
   const format = file ? (file.type?.includes("pdf") ? "pdf" : file.type?.includes("epub") ? "epub" : null) : null;
   // Gutenberg's search feed says the author where other feeds put the summary ("Charles Dickens", not a sentence).
   let author = entry.author?.trim() || null;
-  let summary = entry.summary?.trim().slice(0, SUMMARY_CAP) || null;
-  if (!author && summary && summary.length <= 80 && !/[.!?]/.test(summary)) {
-    author = summary;
+  const said = entry.summary?.trim() ?? "";
+  let summary = (config.summaryOf ? config.summaryOf(said) : said.slice(0, SUMMARY_CAP)) || null;
+  if (!author && said && said.length <= 80 && !/[.!?]/.test(said)) {
+    author = said;
     summary = null;
   }
   return {
@@ -120,7 +124,7 @@ export async function fetchFrom(base: URL, address: URL, config: OpdsConfig, exp
     let size = 0;
     for await (const chunk of response.body) {
       size += chunk.byteLength;
-      if (size > SOURCE_MAX_BYTES) throw new Error(`${url.href} is larger than expected`);
+      if (size > SOURCE_MAX_BYTES) throw new SourceSays(`This book is larger than DeepRead takes from ${config.provider} (20 MB).`);
       chunks.push(chunk);
     }
     const bytes = new Uint8Array(Buffer.concat(chunks));
@@ -208,7 +212,7 @@ export function opdsSource(config: OpdsConfig): BookSource {
       const raw = feed.entries[0];
       const file = raw ? acquisitionLink(raw) : null;
       const href = file?.href;
-      if (!raw || !file || !href) throw new Error("this source does not say where its file is");
+      if (!raw || !file || !href) throw new SourceSays(`${config.provider} has no EPUB or PDF of this book.`);
       const address = safeJoin(href, where);
       if (!address) throw new Error("the file's address is not this source's");
       const wantZip = !(file.type?.includes("pdf") ?? false);

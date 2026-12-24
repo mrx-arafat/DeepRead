@@ -5,6 +5,7 @@ import { useFavicon } from "./favicon.ts";
 import { loadedReader, loadReader } from "./loadReader.ts";
 import { usePrefs } from "./prefs.ts";
 import { EditionPage } from "./library/EditionPage.tsx";
+import { COLLECTIONS_PATH } from "./library/collections/place.ts";
 import { ShortcutsSheet } from "./ShortcutsSheet.tsx";
 import { ownBookId } from "./reader/passageLink.ts";
 import { SharingPage } from "./library/SharingPage.tsx";
@@ -16,7 +17,7 @@ import { Startup } from "./profiles/Startup.tsx";
 // The library is the page most visits start on: its list is asked for now, beside the session question, not after it.
 // A visit that starts on a book asks for the reader's code instead, beside the same question.
 if (typeof location !== "undefined") {
-  if (location.pathname === "/") api.prefetchBooks();
+  if (location.pathname === "/" || location.pathname === COLLECTIONS_PATH) api.prefetchBooks();
   else if (location.pathname.startsWith("/book/")) loadReader().catch(() => {});
 }
 
@@ -53,13 +54,13 @@ function Shelf() {
     <>
       <ShortcutsSheet />
       <Switch>
-        <Route path="/" component={LibraryPage} />
         <Route path="/sharing" component={SharingPage} />
         <Route path="/edition/:bookId">{(params) => <EditionPage bookId={params.bookId} />}</Route>
         {/* One reader per book: its notes, chapters and position all belong to that book. */}
         <Route path="/book/:bookId/:chapterId?">
           {(params) => <BookRoute bookId={params.bookId} chapterId={params.chapterId ?? null} />}
         </Route>
+        {/* One route for the shelf and the Collections window over it, so opening the window leaves the shelf as it is. */}
         <Route>
           <LibraryPage />
         </Route>

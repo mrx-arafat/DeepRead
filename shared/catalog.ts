@@ -14,12 +14,6 @@ export interface Classic {
   /** What a reader may be looking for inside a volume kept whole. */
   includes?: string;
   words: number;
-  /** The Collections source a book came from, when it is not a Project Gutenberg number: "zlib", "archive". */
-  source?: string;
-  /** The book's own page on its source, when it came from a search rather than the featured list. */
-  sourceUrl?: string | null;
-  /** The source's own licence line, when it came from a search. */
-  licence?: string;
 }
 
 export interface ClassicCategory {
@@ -28,17 +22,7 @@ export interface ClassicCategory {
   books: Classic[];
 }
 
-/** A source of books in the Collections window, with its own categories. One today: the free classics. */
-export interface BookSource {
-  name: string;
-  /** Where its books come from. */
-  provider: string;
-  licence: string;
-  categories: ClassicCategory[];
-}
-
 export const UNNAMED = "not named in this edition";
-export const CLASSIC_LICENCE = "Public domain in the USA.";
 
 export const classicSource = (id: string): string => `https://www.gutenberg.org/ebooks/${id}`;
 
@@ -182,24 +166,4 @@ export const CATEGORIES: ClassicCategory[] = [
   },
 ];
 
-export const FREE_CLASSICS: BookSource = {
-  name: "Free classics",
-  provider: "Project Gutenberg",
-  licence: CLASSIC_LICENCE,
-  categories: CATEGORIES,
-};
-
 export const findClassic = (id: string): Classic | undefined => CATEGORIES.flatMap((category) => category.books).find((book) => book.id === id);
-
-/** Whether a classic matches a search query across title, author, translator, summary, or contained stories. */
-export function matchesClassic(book: Classic, query: string): boolean {
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return true;
-  const text = [book.title, book.author, book.translator ?? "", book.includes ?? "", book.summary].join("\n").toLowerCase();
-  return words.every((word) => text.includes(word));
-}
-
-/** The categories with only the books that match the query, each still in its easier-to-harder order. */
-export function filterCategories(categories: ClassicCategory[], query: string): ClassicCategory[] {
-  return categories.map((category) => ({ ...category, books: category.books.filter((book) => matchesClassic(book, query)) }));
-}

@@ -8,16 +8,24 @@ export interface SourceEntry {
   /** The id inside the source, opaque to the browser: a Gutenberg number, say. Always sent back unchanged. */
   id: string;
   title: string;
+  /** Who wrote it, named as a cover would. */
   author: string | null;
+  /** The year of the edition, when the source knows it. */
   year: number | null;
-  /** A short plain note, when the source offers one. */
+  /** What tells this edition from another of the same book: "Translated by Constance Garnett". */
+  edition?: string | null;
+  /** A few plain sentences on what it is about, when the source offers them. */
   summary: string | null;
+  /** Who says so, when that is worth knowing: "Automatic summary by Project Gutenberg". */
+  summaryBy?: string;
   /** Words, when known; zero when unknown, and the card then hides the reading time. */
   words: number;
   /** The format the server would fetch, when it is known before fetching: "epub" or "pdf". */
   format: string | null;
   /** The book's own page, linked from the card for the curious. */
   sourceUrl: string | null;
+  /** What kind of book it is, in two or three plain words each. */
+  tags?: string[];
 }
 
 /** One page of a source's answers: the entries, and how to ask for the page after. */
@@ -29,29 +37,17 @@ export interface SourcePage {
   total?: number | null;
 }
 
-/** One search page of one source, as its own route answers it. */
-export interface CollectionsResult {
-  source: string;
-  entries: SourceEntry[];
-  cursor: string | null;
-  total?: number | null;
-}
-
-/** What one search of one source answers. */
-export interface SearchSection {
-  source: string;
-  displayName: string;
-  provider: string;
-  licence: string;
-  total: number | null;
-  entries: SourceEntry[];
-  cursor: string | null;
-}
-
 /** One category of a source's shelves, with how many books sit on it. */
 export interface SourceShelf {
+  /** The source's own name for it, sent back to browse it. */
   name: string;
   count: number;
+  /** What the window calls it. */
+  label: string;
+  /** The heading it stands under among all the shelves. */
+  group?: string;
+  /** One of the few offered before all the shelves are opened. */
+  front?: boolean;
 }
 
 /** A source the Collections window may search, as the server describes itself. */
@@ -65,6 +61,8 @@ export interface CollectionsSource {
   note: string | null;
   /** Whether the server can bring this source's files right now (search works either way). */
   ready: boolean;
+  /** Whether it has shelves to look through before anything is typed. */
+  browses: boolean;
 }
 
 /** A catalogue DeepRead can search and take books from, on the server's own initiative. */
@@ -78,13 +76,15 @@ export interface BookSource {
   note(): string | null;
   /** Whether this source's files can be brought right now. */
   ready(): boolean;
+  /** Called once as the server comes up: a source with something slow to read starts on it. */
+  warm?(): void;
   /** How many books the source says it holds, when it can say cheaply. */
   count?(): Promise<number | null>;
   /** One page of answers for `query`; `cursor` is a page the source itself handed out earlier. */
   search(query: string, cursor: string | null): Promise<SourcePage>;
   /** One page of one category of the source's shelves, when the source browses by category. */
   browse?(category: string | null, cursor: string | null): Promise<SourcePage>;
-  /** The source's categories, largest first, when it has any. */
+  /** The source's categories, in the order to offer them, when it has any. */
   shelves?(): Promise<SourceShelf[]>;
   /** What the source says about one book, by its id. */
   entry(id: string): Promise<SourceEntry | null>;

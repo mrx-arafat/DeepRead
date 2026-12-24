@@ -14,10 +14,8 @@ export type UploadPhase = "sending" | "reading" | "ready";
 
 export interface UploadState {
   fileName: string;
-  /** The file's size, which the reader knows it by; the request is a little larger. Unused for a free classic. */
+  /** The file's size, which the reader knows it by; the request is a little larger. */
   size: number;
-  /** A free classic, which the server fetches: nothing is uploaded from here. */
-  classic?: boolean;
   /** 0 to 1: how much of the request the browser has sent. */
   sent: number;
   phase: UploadPhase;
@@ -54,10 +52,9 @@ function clock(ms: number): string {
 }
 
 /** A sentence for each phase only, so a screen reader hears the book move along, not every percent or second. */
-function phaseSentence(phase: UploadPhase, slow: boolean, stayed: boolean, classic?: boolean): string {
+function phaseSentence(phase: UploadPhase, slow: boolean, stayed: boolean): string {
   if (phase === "sending") return "Uploading your book.";
   if (phase === "ready") return stayed ? "On your shelf. Open it whenever you like." : `Added. Opening it in ${AUTO_OPEN_MS / 1000} seconds.`;
-  if (classic && !slow) return "Getting the book from Project Gutenberg.";
   return slow ? "Still reading. A long book can take a minute." : "Finding the chapters and cover.";
 }
 
@@ -191,7 +188,7 @@ export function UploadPanel({ upload, onCancel, onOpen, onClose, batch }: Upload
               <span aria-hidden>{"\u00a0\u00b7"}</span>{" "}
             </>
           )}
-          <span className="upload-nowrap">{upload.classic ? "Free classic" : `${formatBytes(upload.size)} ${/\.epub$/i.test(upload.fileName) ? "EPUB" : "PDF"}`}</span>
+          <span className="upload-nowrap">{`${formatBytes(upload.size)} ${/\.epub$/i.test(upload.fileName) ? "EPUB" : "PDF"}`}</span>
           <span aria-hidden>{"\u00a0\u00b7"}</span>{" "}
           <span className="upload-clock">{clock(elapsed)}</span>
         </p>
@@ -230,7 +227,7 @@ export function UploadPanel({ upload, onCancel, onOpen, onClose, batch }: Upload
                   <span className="upload-step-label">
                     <span className="upload-step-name">
                       {state === "done" && <Check size={12} strokeWidth={3} aria-hidden />}
-                      {index === 0 && upload.classic ? "Fetch" : step.label}
+                      {step.label}
                     </span>
                     {index === 0 && phase === "sending" && <span className="upload-percent">{percent}%</span>}
                   </span>
@@ -242,7 +239,7 @@ export function UploadPanel({ upload, onCancel, onOpen, onClose, batch }: Upload
 
         {/* While the countdown shows beside the buttons, the same news is only said, not shown twice. */}
         <p className={ready && !stayed ? "upload-status visually-hidden" : "upload-status"} role="status">
-          {batch ? counted : phaseSentence(phase, readingAt !== null && now - readingAt > SLOW_READ_MS, stayed, upload.classic)}
+          {batch ? counted : phaseSentence(phase, readingAt !== null && now - readingAt > SLOW_READ_MS, stayed)}
         </p>
       </div>
 

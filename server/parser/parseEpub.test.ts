@@ -191,6 +191,23 @@ describe("parseEpub", () => {
     expect(book.chapters.map(({ title, kind }) => [title, kind])).toEqual([["Opening remarks", "front"], ["Body", "body"]]);
   });
 
+  it("sets Project Gutenberg's header and licence pages apart, so a book opens on its own text", async () => {
+    const header = "<h2>The Project Gutenberg eBook of Emma</h2><p>This ebook is for the use of anyone anywhere in the United States.</p><p>*** START OF THE PROJECT GUTENBERG EBOOK EMMA ***</p>";
+    const text = `<p>${"Emma Woodhouse, handsome, clever, and rich. ".repeat(30)}</p>`;
+    const kinds = async (first: string) => {
+      const book = await read([
+        { name: "OEBPS/content.opf", data: packageXml({ items: [...chapterItems, { id: "c3", href: "c3.xhtml" }], spine: ["c1", "c2", "c3"] }) },
+        { name: "OEBPS/nav.xhtml", data: nav('<li><a href="c1.xhtml">Emma</a></li><li><a href="c2.xhtml">Volume I</a></li><li><a href="c3.xhtml">THE FULL PROJECT GUTENBERG™ LICENSE</a></li>') },
+        { name: "OEBPS/c1.xhtml", data: xhtml(first) },
+        { name: "OEBPS/c2.xhtml", data: xhtml(text) },
+        { name: "OEBPS/c3.xhtml", data: xhtml("<p>Please read this before you distribute or use this work.</p>") },
+      ]);
+      return book.chapters.map((chapter) => chapter.kind);
+    };
+    expect(await kinds(`${header}<p>There is an illustrated edition of this title.</p>`)).toEqual(["front", "body", "back"]);
+    expect(await kinds(`${header}${text}`)).toEqual(["body", "body", "back"]);
+  });
+
   it("preserves a list item starting with inline markup and links a cross-file note with its own paragraph id", async () => {
     const book = await read([
       { name: "OEBPS/content.opf", data: packageXml({ items: chapterItems, spine: ["c1", "c2"] }) },

@@ -1,4 +1,4 @@
-// The drawn covers of the free classics (classic-art/<number>.svg, made for DeepRead) and the colours that go with each.
+// The drawn covers of the featured classics (classic-art/<number>.svg, made for DeepRead) and the colours that go with each.
 // Kept as files, not inlined: the window that shows them opens on demand.
 const pictures = import.meta.glob<string>("./classic-art/*.svg", { eager: true, query: "?url&no-inline", import: "default" });
 
@@ -45,16 +45,30 @@ const MOTIFS = [
   steps(6, (i) => `M0 ${196 + i * 19}q${36 + i * 9}-${44 - i * 5} 100-6t100-${10 - i * 3}`) + "M150 158a14 14 0 1 0 .1 0",
 ];
 
-/** A cover for a book of the whole catalogue: its number picks the colours and the drawing, so it always looks the same. */
-function drawnFor(id: string): ClassicArt & { picture: string } {
-  const number = Number(id) || 0;
-  const { paper, ink } = PAIRS[number % PAIRS.length]!;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 300"><rect width="200" height="300" fill="${paper}"/><path d="${MOTIFS[number % MOTIFS.length]}" fill="none" stroke="${ink}" stroke-opacity=".42" stroke-width="2.4"/></svg>`;
-  return { paper, ink, title: "top", picture: `data:image/svg+xml,${encodeURIComponent(svg)}` };
+type Art = ClassicArt & { picture: string | undefined };
+
+/** Every pairing of colours and drawing there is, each made the first time a book wears it. */
+const drawn = new Map<number, Art>();
+
+/** A cover for a book of the whole catalogue: the letters of its key pick the colours and the drawing, so it always looks the same. */
+function drawnFor(key: string): Art {
+  // FNV-1a, its high bits, which are the well mixed ones.
+  let hash = 0x811c9dc5;
+  for (let at = 0; at < key.length; at++) hash = Math.imul(hash ^ key.charCodeAt(at), 0x01000193) >>> 0;
+  const which = Math.floor((hash / 0x100000000) * PAIRS.length * MOTIFS.length);
+  let art = drawn.get(which);
+  if (!art) {
+    const { paper, ink } = PAIRS[which % PAIRS.length]!;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 300"><rect width="200" height="300" fill="${paper}"/><path d="${MOTIFS[Math.floor(which / PAIRS.length)]}" fill="none" stroke="${ink}" stroke-opacity=".42" stroke-width="2.4"/></svg>`;
+    art = { paper, ink, title: "top", picture: `data:image/svg+xml,${encodeURIComponent(svg)}` };
+    drawn.set(which, art);
+  }
+  return art;
 }
 
-/** A book's cover drawing and colours: its own for a featured classic, one made from its number for any other book. */
-export function classicArt(id: string): ClassicArt & { picture: string | undefined } {
+/** A book's cover drawing and colours: its own for a featured classic, one made from its key ("archive:emma00aust") for any other. */
+export function classicArt(key: string): Art {
+  const id = key.startsWith("gutenberg:") ? key.slice("gutenberg:".length) : key;
   const art = ART[id];
   return art ? { ...art, picture: pictures[`./classic-art/${id}.svg`] } : drawnFor(id);
 }

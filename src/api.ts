@@ -1,7 +1,7 @@
 import type { BookPlaces, ShelfPlaces } from "../shared/search.ts";
 import type { BookReview, ReviewSettingsPatch, ReviewSettingsView, ReviewTest } from "../shared/pdf-review.ts";
 import type { NoteChange } from "../shared/notes.ts";
-import type { CollectionsResult, CollectionsSource, SearchSection, SourcePage, SourceShelf } from "../shared/collections.ts";
+import type { CollectionsSource, SourceEntry, SourcePage, SourceShelf } from "../shared/collections.ts";
 import type {
   AdminProfile,
   AdminShare,
@@ -475,19 +475,16 @@ export const api = {
   /** One search page of one source; `cursor` came from the page before it and is sent back as it came. */
   collectionsSearch: (source: string, query: string, cursor?: string, signal?: AbortSignal) => {
     const params = new URLSearchParams({ q: query, ...(cursor ? { cursor } : {}) });
-    return request<CollectionsResult>(`/api/collections/${encodeURIComponent(source)}/search?${params}`, { signal });
-  },
-  /** One query asked of every source (or of the one named): each source's own results, with its total. */
-  collectionsSearchAll: (query: string, source = "all", signal?: AbortSignal) => {
-    const params = new URLSearchParams({ q: query, source });
-    return request<{ sections: SearchSection[] }>(`/api/collections/search?${params}`, { signal });
+    return request<SourcePage>(`/api/collections/${encodeURIComponent(source)}/search?${params}`, { signal });
   },
   /** One page of one shelf of a source ("new" is its newest arrivals). */
   collectionsBrowse: (source: string, category: string | null, cursor?: string, signal?: AbortSignal) => {
     const params = new URLSearchParams({ ...(category ? { category } : {}), ...(cursor ? { cursor } : {}) });
-    return request<SourcePage & { source: string }>(`/api/collections/${encodeURIComponent(source)}/browse?${params}`, { signal });
+    return request<SourcePage>(`/api/collections/${encodeURIComponent(source)}/browse?${params}`, { signal });
   },
-  /** The categories a source browses by, largest first. */
+  /** What a source says about one of its books. */
+  collectionsBook: (source: string, id: string) => request<SourceEntry>(`/api/collections/${encodeURIComponent(source)}/book/${encodeURIComponent(id)}`),
+  /** The categories a source browses by, in the order to offer them. */
   collectionsShelves: (source: string, signal?: AbortSignal) => request<SourceShelf[]>(`/api/collections/${encodeURIComponent(source)}/shelves`, { signal }),
   /** A book from any Collections source added as an upload is: the same answers, the 202 included. */
   addFromSource: async (source: string, sourceId: string): Promise<{ book: BookDetail; alreadyHad: boolean }> => {

@@ -7,8 +7,9 @@ import { LANGUAGES } from "../shared/types.ts";
 import type { BookSummary, BookUpdate, ReadingStatus } from "../shared/types.ts";
 import { api } from "./api.ts";
 import { batchSummary, cancelBatch, dismissBatch, readBatch, startBatch, watchBatch } from "./library/batchUpload.ts";
-import { ClassicsDialog } from "./library/ClassicsDialog.tsx";
-import type { Classic } from "../shared/catalog.ts";
+import { AddsNotice } from "./library/collections/AddsNotice.tsx";
+import { CollectionsDialog } from "./library/collections/CollectionsDialog.tsx";
+import { COLLECTIONS_PATH } from "./library/collections/place.ts";
 import { Mark } from "./Mark.tsx";
 import { BookRow } from "./library/BookRow.tsx";
 import type { Mode } from "./library/BookRow.tsx";
@@ -44,12 +45,17 @@ const STATUS_FILTERS: { value: ReadingStatus | "all"; label: string }[] = [
   { value: "finished", label: "Finished" },
 ];
 
+/** Marks the page before the Collections window as this library, which closing the window can go back to. */
+const OPENED_HERE = { collections: "opened here" };
+
 /** The one row that is being edited or asked to confirm its removal. */
 type Active = { kind: "edit" | "share"; id: string } | { kind: "delete"; id: string; error: string | null };
 
 export function LibraryPage() {
-  const [, navigate] = useLocation();
-  useDocumentTitle(`Your books - ${APP_NAME}`);
+  const [path, navigate] = useLocation();
+  // The Collections window has an address of its own: a reload, a copied link and Back all find it where it was.
+  const collecting = path === COLLECTIONS_PATH;
+  useDocumentTitle(`${collecting ? "Collections" : "Your books"} - ${APP_NAME}`);
   const { lang } = usePrefs();
   const { info } = useSession();
   // Null with no profiles (nobody to show or switch) and while nobody is signed in (App shows the profiles then).
@@ -122,14 +128,13 @@ export function LibraryPage() {
     }),
     [],
   );
-  const [choosingClassic, setChoosingClassic] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const selectedFilter = useRef<HTMLButtonElement>(null);
   const uploadingNow = useRef(false);
   // A file dropped on a dialog over the shelf is not meant for the shelf.
   const showingContext = context?.reader === reader && books?.some((book) => book.id === context.book.id) === true;
-  const inDialog = active?.kind === "edit" || active?.kind === "share" || showingContext || choosingClassic;
+  const inDialog = active?.kind === "edit" || active?.kind === "share" || showingContext || collecting;
   const dragging = useFileDrop(onDrop, !inDialog);
 
   useEffect(() => {
@@ -213,6 +218,13 @@ export function LibraryPage() {
     setFocusFilterAfterStatus(false);
   }, [focusFilterAfterStatus, visibleBooks]);
 
+  function closeCollections(): void {
+    // Closed by Back, or by opening a book from it: the page has gone where it should already.
+    if (location.pathname !== COLLECTIONS_PATH) return;
+    if ((history.state as typeof OPENED_HERE | null)?.collections) history.back();
+    else navigate("/", { replace: true });
+  }
+
   function onDrop(files: FileList) {
     if (inDialog) return;
     if (uploadingNow.current || readBatch()?.running) {
@@ -244,18 +256,9 @@ export function LibraryPage() {
     );
   }
 
-  /** A free classic arrives as an upload does, except that the server fetches it, so there is nothing to send or cancel. */
-  function addClassic(classic: Classic) {
-    if (readBatch()?.running) return setError("A book is still being added. Try again when it finishes.");
-    const far = classic.source && classic.source !== "gutenberg";
-    void arrive({ fileName: `${classic.title}.epub`, size: 0, sent: 1, phase: "reading", classic: true }, () =>
-      far ? api.addFromSource(classic.source!, classic.id) : api.addClassic(classic.id),
-    );
-  }
-
   /** One book on its way onto the shelf, shown in the upload card. */
   async function arrive(
-    from: Pick<UploadState, "fileName" | "size" | "sent" | "phase" | "classic">,
+    from: Pick<UploadState, "fileName" | "size" | "sent" | "phase">,
     send: (signal: AbortSignal) => ReturnType<typeof api.uploadBook>,
   ) {
     if (uploadingNow.current) return;
@@ -293,8 +296,7 @@ export function LibraryPage() {
         addButton.current?.focus();
         return;
       }
-      // A classic has no file of the reader's to name: it goes by its title.
-      setError(addFailure(from.classic ? titleFromFileName(from.fileName) : from.fileName, err));
+      setError(addFailure(from.fileName, err));
       finish();
     }
   }
@@ -412,8 +414,11 @@ export function LibraryPage() {
   const resume = books && latestRead(books);
   const upNext = books?.find((book) => book.readingStatus === "saved" && book.id !== resume?.id);
   const finishedCount = books?.filter((book) => book.readingStatus === "finished").length ?? 0;
-  // The free classics already on the shelf, by their catalog number. A book someone else shared is not the reader's copy.
-  const ownedClassics = new Map((books ?? []).flatMap<[string, string]>((book) => (book.catalogId && !book.sharedBy ? [[book.catalogId, book.id]] : [])));
+  // The books from Collections already on the shelf, by their catalogue number. A book someone else shared is not the reader's copy.
+  const fromCollections = useMemo(
+    () => new Map((books ?? []).flatMap<[string, string]>((book) => (book.catalogId && !book.sharedBy ? [[book.catalogId, book.id]] : []))),
+    [books],
+  );
   const showResume = Boolean(resume && !query.trim() && (statusFilter === "all" || statusFilter === "reading"));
   const showUpNext = Boolean(upNext && !query.trim() && statusFilter === "all");
   // A shelf with books on it gets the sidebar; a first visit keeps the welcome.
@@ -549,10 +554,7 @@ export function LibraryPage() {
                   <button
                     type="button"
                     className="quiet-button classics-button"
-                    aria-disabled={adding || undefined}
-                    onClick={() => {
-                      if (!adding) setChoosingClassic(true);
-                    }}
+                    onClick={() => navigate(COLLECTIONS_PATH, { state: OPENED_HERE })}
                   >
                     <LibraryBig size={18} aria-hidden /> Collections
                   </button>
@@ -582,6 +584,8 @@ export function LibraryPage() {
             <button type="button" className="quiet-button" onClick={() => { dismissBatch(reader); setFocusAfterRemoval(ADD_BUTTON); }}>Dismiss</button>
           </div>
         )}
+
+        {!collecting && <AddsNotice reader={reader} />}
 
         {error && (
           <p className="inline-error" role="alert">
@@ -657,7 +661,7 @@ export function LibraryPage() {
         {storageLine}
           </section>
         )}
-        {choosingClassic && <ClassicsDialog onAdd={addClassic} onClose={() => setChoosingClassic(false)} owned={ownedClassics} />}
+        {collecting && <CollectionsDialog reader={reader} owned={fromCollections} onClose={closeCollections} />}
         {showingContext && context && <ResumeContext key={`${reader}:${context.book.id}`} book={context.book} onClose={() => setContext(null)} />}
         </div>
       </main>

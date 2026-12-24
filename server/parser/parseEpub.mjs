@@ -28,6 +28,24 @@ const TEXT_BLOCKS = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "fi
 const FRONT_MATTER = new Set(["frontmatter", "cover", "titlepage", "title-page", "copyright-page", "toc", "dedication", "epigraph", "foreword", "preface", "prologue"]);
 const BACK_MATTER = new Set(["backmatter", "afterword", "appendix", "bibliography", "colophon", "endnotes", "epilogue", "glossary", "index", "notes"]);
 
+// Project Gutenberg's EPUBs carry its header and its licence as pages of their own, which nothing in the file marks.
+const GUTENBERG_HEADER = /^this ebook is for the use of anyone anywhere/i;
+const GUTENBERG_START = /^\*{3}\s*start of (?:the|this) project gutenberg/i;
+const GUTENBERG_END = /^\*{3}\s*end of (?:the|this) project gutenberg/i;
+const GUTENBERG_NOTE_CHARS = 1000;
+const GUTENBERG_LICENCE = /\bproject gutenberg\W{0,3} licen[cs]e$/i;
+
+/** "front" for a page that holds only Gutenberg's header, "back" for its licence; undefined where the book's own text begins. */
+function gutenbergMatter(group) {
+  const { blocks } = group;
+  if (GUTENBERG_LICENCE.test((group.title ?? "").trim()) || GUTENBERG_END.test(blocks[0]?.text ?? "")) return "back";
+  if (!blocks.slice(0, 4).some((block) => GUTENBERG_HEADER.test(block.text))) return undefined;
+  const start = blocks.findIndex((block) => GUTENBERG_START.test(block.text));
+  // A caption, a note or the contents may follow the header on its page; the book's own text is longer.
+  const after = start === -1 ? 0 : blocks.slice(start + 1).reduce((sum, block) => sum + block.text.length, 0);
+  return after < GUTENBERG_NOTE_CHARS ? "front" : undefined;
+}
+
 export class EpubParseError extends Error {
   constructor(code, message) {
     super(message);
@@ -914,6 +932,7 @@ async function parseBook(filePath, options) {
           && (!entry.fragment || group.blocks.some((block) => block.fragments.includes(entry.fragment))))
           ?.types.find((type) => FRONT_MATTER.has(type) || BACK_MATTER.has(type));
         if (landmark) group.kind = FRONT_MATTER.has(landmark) ? "front" : "back";
+        else group.kind = gutenbergMatter(group) ?? group.kind;
         groups.push(group);
       }
     }

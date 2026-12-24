@@ -4,14 +4,21 @@
 // (the smallest real EPUB, so a 270 MB scan is not the first thing anyone downloads) and fetched straight from the
 // item's own archive.org server.
 import type { BookSource, SourceEntry, SourcePage, SourceShelf } from "../../shared/collections.ts";
+import { keep, SourceSays } from "./kept.ts";
+import { fold, plainAuthor, plainTitle, shortSummary } from "./plain.ts";
 
 const UA = "DeepRead/0.1 (self-hosted reading app; one book per reader request)";
 const OPEN = "mediatype:texts AND format:EPUB AND NOT access-restricted-item:true";
 const MAX_BYTES = 250 * 1024 * 1024;
 const TIMEOUT_MS = 120_000;
+/** A search someone is waiting on: past this they are better told than kept waiting. It usually answers in a second. */
+const SEARCH_MS = 8_000;
+const ASK_MS = 20_000;
+const HOUR = 60 * 60_000;
+const PAGE = 24;
 
-type ArchiveDoc = { identifier?: unknown; title?: unknown; creator?: unknown; year?: unknown; downloads?: unknown };
-type ArchiveFiles = { files?: Array<{ name?: unknown; format?: unknown; size?: unknown; private?: unknown }>; metadata?: { title?: unknown; creator?: unknown; year?: unknown } };
+type ArchiveDoc = { identifier?: unknown; title?: unknown; creator?: unknown; year?: unknown; description?: unknown; subject?: unknown };
+type ArchiveFiles = { files?: Array<{ name?: unknown; format?: unknown; size?: unknown; private?: unknown }>; metadata?: ArchiveDoc };
 
 /** A user's words as archive.org's search understands them: whole terms joined with AND, nothing else passed through. */
 function terms(query: string): string {
@@ -24,51 +31,78 @@ function terms(query: string): string {
     .join(" AND ");
 }
 
-function text(value: unknown): string | null {
-  if (typeof value === "string") return value.trim() || null;
-  if (Array.isArray(value) && typeof value[0] === "string") return value[0].trim() || null;
-  return null;
+const all = (value: unknown): string[] => (Array.isArray(value) ? value : [value]).filter((each): each is string => typeof each === "string").map((each) => each.trim()).filter(Boolean);
+
+/** Notes about the scan or the paper book ("xiv, 370 pages ; 18 cm"), not about what is in it. */
+const ABOUT_THE_SCAN = /^(?:book digitized|digitized|scanned|includes? (?:bibliograph|index)|bibliograph|addeddate|title from|originally published|reprint|\W*\d|\W*v(?:ol)?\.|[ivxlc]+,\s*\[?\d+)/i;
+
+/** An uploader's subject words, those short and plain enough to say what kind of book it is. */
+function tagsFrom(value: unknown): string[] {
+  const words = all(value).flatMap((each) => each.split(/[;,]|--/)).map((each) => each.trim());
+  const plain = words.filter((each) => /^\p{L}[\p{L} '&-]{2,23}$/u.test(each));
+  return [...new Set(plain.map((each) => each[0]!.toUpperCase() + each.slice(1)))].slice(0, 3);
 }
 
-function cardFromDoc(doc: ArchiveDoc): SourceEntry | null {
-  const id = text(doc.identifier);
-  const title = text(doc.title);
-  if (!id || !title) return null;
-  const year = typeof doc.year === "number" ? doc.year : Number(/\d{4}/.exec(text(doc.year) ?? "")?.[0] ?? Number.NaN);
+function cardFrom(id: string, doc: ArchiveDoc): SourceEntry | null {
+  const title = plainTitle(all(doc.title)[0] ?? "");
+  if (!title) return null;
+  const year = Number(/\d{4}/.exec(String(typeof doc.year === "number" ? doc.year : (all(doc.year)[0] ?? "")))?.[0]);
+  const about = shortSummary(all(doc.description).join(" "));
   return {
     id,
     title,
-    author: text(doc.creator),
-    year: Number.isFinite(year) && year > 0 ? year : null,
-    summary: null,
+    author: plainAuthor(all(doc.creator).join("; ")),
+    year: year > 0 ? year : null,
+    summary: about && !ABOUT_THE_SCAN.test(about) ? about : null,
     words: 0,
     format: "epub",
     sourceUrl: `https://archive.org/details/${encodeURIComponent(id)}`,
+    tags: tagsFrom(doc.subject),
   };
 }
 
-async function ask(url: URL): Promise<unknown> {
-  const response = await fetch(url, { signal: AbortSignal.timeout(40_000), headers: { "user-agent": UA } });
+/** Different books first: the same book scanned a dozen times would otherwise fill a page. The other scans follow. */
+export function editionsLast(entries: SourceEntry[]): SourceEntry[] {
+  const seen = new Set<string>();
+  const first: SourceEntry[] = [];
+  const again: SourceEntry[] = [];
+  for (const entry of entries) {
+    const key = `${fold(entry.title.split(/[:;(]/, 1)[0]!)}|${fold(entry.author ?? "")}`;
+    if (seen.has(key)) again.push({ ...entry, edition: entry.year ? `Another edition, ${entry.year}` : "Another edition" });
+    else first.push(entry);
+    seen.add(key);
+  }
+  return [...first, ...again];
+}
+
+async function ask(url: URL, waitMs = ASK_MS): Promise<unknown> {
+  const response = await fetch(url, { signal: AbortSignal.timeout(waitMs), headers: { "user-agent": UA } });
   if (!response.ok) throw new Error(`${url.host} answered ${response.status}`);
   return (await response.json()) as unknown;
 }
 
-/** One search or shelf page of the archive's open EPUBs; `sort` decides whether the most downloaded lead. */
-async function page(query: string, cursor: string | null, popular: boolean): Promise<SourcePage> {
+/** One page of the archive's open EPUBs, the most downloaded first: relevance alone leads with theses that mention the words. */
+async function page(query: string, cursor: string | null, waitMs: number): Promise<SourcePage> {
   const start = cursor && /^\d{1,7}$/.test(cursor) ? Number(cursor) : 0;
   const url = new URL("https://archive.org/advancedsearch.php");
   url.searchParams.set("q", query ? `${query} AND ${OPEN}` : OPEN);
-  for (const field of ["identifier", "title", "creator", "year"]) url.searchParams.append("fl[]", field);
-  url.searchParams.set("rows", "24");
-  url.searchParams.set("page", String(Math.floor(start / 24) + 1));
+  for (const field of ["identifier", "title", "creator", "year", "description", "subject"]) url.searchParams.append("fl[]", field);
+  url.searchParams.set("rows", String(PAGE));
+  url.searchParams.set("page", String(Math.floor(start / PAGE) + 1));
   url.searchParams.set("output", "json");
-  if (popular) url.searchParams.set("sort[]", "downloads desc");
-  const payload = (await ask(url)) as { response?: { numFound?: number; docs?: ArchiveDoc[]; start?: number } };
-  const docs = payload.response?.docs ?? [];
-  const total = typeof payload.response?.numFound === "number" ? payload.response!.numFound! : null;
-  const entries = docs.map(cardFromDoc).filter((entry): entry is SourceEntry => entry !== null);
-  const next = start + 24 < (total ?? Number.POSITIVE_INFINITY) && entries.length === 24 ? String(start + 24) : null;
-  return { entries, cursor: next, total };
+  url.searchParams.set("sort[]", "downloads desc");
+  const payload = (await ask(url, waitMs)) as { response?: { numFound?: number; docs?: ArchiveDoc[] } };
+  const docs = payload.response?.docs;
+  if (!docs) throw new Error("archive.org answered without a list of books");
+  const total = typeof payload.response?.numFound === "number" ? payload.response.numFound : null;
+  const entries = docs.flatMap((doc) => {
+    const id = all(doc.identifier)[0];
+    const card = id ? cardFrom(id, doc) : null;
+    return card ? [card] : [];
+  });
+  // A page can hold a nameless item that makes no card, so what the archive sent decides whether there is more.
+  const next = docs.length === PAGE && start + PAGE < (total ?? Number.POSITIVE_INFINITY) ? String(start + PAGE) : null;
+  return { entries: editionsLast(entries), cursor: next, total };
 }
 
 /** The smallest real EPUB in an item's file list: likely the plain text one, not the page scans. */
@@ -102,7 +136,7 @@ export async function fetchArchiveFile(id: string, name: string): Promise<Uint8A
     let size = 0;
     for await (const chunk of response.body) {
       size += chunk.byteLength;
-      if (size > MAX_BYTES) throw new Error("this book's scan is larger than DeepRead takes (250 MB)");
+      if (size > MAX_BYTES) throw new SourceSays("This scan is larger than DeepRead takes (250 MB). Try another edition.");
       chunks.push(chunk);
     }
     const bytes = new Uint8Array(Buffer.concat(chunks));
@@ -112,70 +146,50 @@ export async function fetchArchiveFile(id: string, name: string): Promise<Uint8A
   throw new Error("too many redirects from archive.org");
 }
 
-let counted: { at: number; total: number } | null = null;
+/** The same words asked again within ten minutes, by anyone, are answered from here. */
+const searches = keep<SourcePage>(80, HOUR / 6);
+/** Its shelf changes slowly and takes a second or more to ask for: a kept page is shown at once and renewed behind it. */
+const shelfPages = keep<SourcePage>(40, 6 * HOUR);
+const popular = (cursor: string | null): Promise<SourcePage> => shelfPages(cursor ?? "", () => page("", cursor, ASK_MS));
 
 export function archive(): BookSource {
   return {
     name: "archive",
     displayName: "Internet Archive",
     provider: "archive.org",
-    licence: "Openly downloadable scans; rights vary by upload.",
-    note: () => "More than a million openly downloadable EPUBs; scans vary in quality.",
+    licence: "Free to download. Rights differ from book to book.",
+    note: () => "Old books scanned by libraries. Some scans read better than others.",
     ready: () => true,
+    // The shelf every reader sees first, asked for before the first of them does.
+    warm: () => void popular(null).catch((error: unknown) => console.warn("the Internet Archive's shelf is not ready yet:", error)),
 
     async search(query: string, cursor: string | null): Promise<SourcePage> {
-      // Most downloaded first: relevance alone leads with theses that mention the words, not the book itself.
-      return await page(terms(query), cursor, true);
+      const asked = terms(query);
+      if (!asked) return { entries: [], cursor: null, total: 0 };
+      return await searches(`${asked.toLowerCase()}|${cursor ?? ""}`, () => page(asked, cursor, SEARCH_MS));
     },
 
-    async browse(category: string | null, cursor: string | null): Promise<SourcePage> {
-      // One shelf deserves the name: the archive's most downloaded books lead with the classics everyone starts with.
-      return await page("", cursor, category === "popular" || !category);
-    },
+    // One shelf deserves the name: the most downloaded books lead with the classics everyone starts with.
+    browse: (_shelf: string | null, cursor: string | null): Promise<SourcePage> => popular(cursor),
 
     async shelves(): Promise<SourceShelf[]> {
-      return [{ name: "popular", count: (await this.count()) ?? 0 }];
+      return [{ name: "popular", label: "Most downloaded", count: (await popular(null)).total ?? 0, front: true }];
     },
 
     async entry(id: string): Promise<SourceEntry | null> {
       if (!/^[A-Za-z0-9._-]{1,200}$/.test(id)) return null;
       const meta = (await ask(new URL(`https://archive.org/metadata/${encodeURIComponent(id)}`))) as ArchiveFiles;
-      const title = text(meta.metadata?.title);
-      if (!title) return null;
-      return {
-        id,
-        title,
-        author: text(meta.metadata?.creator),
-        year: Number(/\d{4}/.exec(text(meta.metadata?.year) ?? "")?.[0] ?? Number.NaN) || null,
-        summary: null,
-        words: 0,
-        format: "epub",
-        sourceUrl: `https://archive.org/details/${encodeURIComponent(id)}`,
-      };
+      return meta.metadata ? cardFrom(id, meta.metadata) : null;
     },
 
     async fetch(id: string): Promise<Uint8Array<ArrayBuffer>> {
       if (!/^[A-Za-z0-9._-]{1,200}$/.test(id)) throw new Error("no such book in this source");
       const epub = await pickEpub(id);
-      if (!epub) throw new Error("this archive item has no downloadable EPUB");
-      if (epub.size > MAX_BYTES) throw new Error("this book's scan is larger than DeepRead takes (250 MB)");
+      if (!epub) throw new SourceSays("The Internet Archive has no EPUB of this scan. Try another edition.");
+      if (epub.size > MAX_BYTES) throw new SourceSays("This scan is larger than DeepRead takes (250 MB). Try another edition.");
       return await fetchArchiveFile(id, epub.name);
     },
 
-    async count(): Promise<number | null> {
-      if (counted && Date.now() - counted.at < 6 * 60 * 60_000) return counted.total;
-      try {
-        const url = new URL("https://archive.org/advancedsearch.php");
-        url.searchParams.set("q", OPEN);
-        url.searchParams.set("rows", "0");
-        url.searchParams.set("output", "json");
-        const payload = (await ask(url)) as { response?: { numFound?: number } };
-        const total = typeof payload.response?.numFound === "number" ? payload.response.numFound : null;
-        if (total !== null) counted = { at: Date.now(), total };
-        return total;
-      } catch {
-        return counted?.total ?? null;
-      }
-    },
-  } as BookSource & { count(): Promise<number | null> };
+    count: async (): Promise<number | null> => (await popular(null)).total ?? null,
+  };
 }

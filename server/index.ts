@@ -18,6 +18,7 @@ import { createReviewJobs } from "./pdf-review/jobs.ts";
 import { createReviewSettings } from "./pdf-review/settings.ts";
 import { parseEpub, parsePdf } from "./parser/index.ts";
 import { createProfiles, MAX_NAME_CHARS, MAX_PASSKEY_CHARS, STRONG_PASSKEY_CHARS } from "./profiles.ts";
+import { warmCollections } from "./routes-books.ts";
 import { sessionKey } from "./session-token.ts";
 import { loadSessionSecret } from "./sessions.ts";
 import { readStorageConfig } from "./storage-config.ts";
@@ -172,6 +173,8 @@ const server = serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, (info) =
   // Books added before covers were kept get theirs now, in the background, while the app already answers.
   void addMissingCovers();
   void resumeReviews();
+  // The Collections: the big catalogue is read and the shelves asked for before anyone opens the window.
+  warmCollections();
 });
 
 async function resumeReviews() {
