@@ -72,6 +72,24 @@ describe("results from the whole catalogue", () => {
     const card = intoClassic({ id: "1342", title: "Pride and Prejudice", author: "Jane Austen", year: 1813, summary: null, words: 0, format: "epub", sourceUrl: null });
     expect(classicArt("1342").picture).toMatch(/^data:image\/svg/);
     expect(classicArt("1342").paper).not.toBe(classicArt("1343").paper);
-    expect(card).toEqual({ id: "1342", title: "Pride and Prejudice", author: "Jane Austen", translator: null, summary: "", includes: undefined, words: 0 });
+    expect(card).toEqual({
+      id: "1342",
+      title: "Pride and Prejudice",
+      author: "Jane Austen",
+      translator: null,
+      summary: "",
+      includes: undefined,
+      words: 0,
+      sourceUrl: null,
+    });
+  });
+
+  it("carry their source when they come from any other source", () => {
+    const card = intoClassic(
+      { id: "2946567:59e91d", title: "Hungry Bengal", author: "Janam Mukherjee", year: 2015, summary: null, words: 0, format: "pdf", sourceUrl: "https://zlib.bz/book/x/y.html" },
+      "zlib",
+      "Mostly copyrighted.",
+    );
+    expect(card).toMatchObject({ id: "2946567:59e91d", source: "zlib", sourceUrl: "https://zlib.bz/book/x/y.html", licence: "Mostly copyrighted." });
   });
 });

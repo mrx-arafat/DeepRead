@@ -4,7 +4,7 @@ import type { CSSProperties, KeyboardEvent, TouchEvent } from "react";
 import { Link } from "wouter";
 import { classicSource, filterCategories, FREE_CLASSICS, UNNAMED } from "../../shared/catalog.ts";
 import type { Classic } from "../../shared/catalog.ts";
-import type { SourceEntry } from "../../shared/collections.ts";
+import type { CollectionsSource, SourceEntry, SourceShelf } from "../../shared/collections.ts";
 import { api } from "../api.ts";
 import { minutes } from "../reader/book.ts";
 import { duration } from "./bookText.ts";
@@ -23,12 +23,28 @@ type Turn = "next" | "previous";
 const ALL_BOOKS = FREE_CLASSICS.categories.flatMap((category) => category.books);
 /** How far a finger travels sideways before it turns to another book. */
 const SWIPE_PX = 48;
-/** The section the search results from the whole catalogue sit under, after the curated ones. */
-const WHOLE_CATALOGUE = "From the whole catalogue";
-/** Typing this much before the catalogue is asked: three letters already say a lot and spare the network the rest. */
-const REMOTE_AT_LEAST = 3;
-/** How long typing may go on before the catalogue is asked, so it is asked once, not per letter. */
-const REMOTE_DEBOUNCE_MS = 400;
+/** Typing this much before the sources are asked: two letters say a lot and spare the network the first one. */
+const REMOTE_AT_LEAST = 2;
+/** How long typing may go on before the sources are asked, so they are asked once, not per letter. */
+const REMOTE_DEBOUNCE_MS = 350;
+/** How many of a source's shelves are offered as chips; the rest are reached by typing. */
+const SHELF_CHIPS = 12;
+
+/** One strip section the window loaded beyond the featured list: a shelf to browse or a source's search answers. */
+type ExtraSection = {
+  key: string;
+  title: string;
+  /** The source's own licence line for its results. */
+  licence?: string;
+  /** The shop window a source shelf shows, for turning to its next page. */
+  category?: string;
+  /** The words the section answers, for its search hit pages. */
+  for?: string;
+  books: Classic[];
+  cursor: string | null;
+  source: string;
+  kind: "shelf" | "hits";
+};
 
 function byline(book: Classic): string {
   if (!book.translator) return book.author;
@@ -41,9 +57,20 @@ function insideOf(book: Classic): string | null {
   return book.includes;
 }
 
-/** A result from the catalogue as a card the window already knows how to draw; words stay unknown until it is added. */
-export function intoClassic(entry: SourceEntry): Classic {
-  return { id: entry.id, title: entry.title, author: entry.author ?? "", translator: null, summary: entry.summary ?? "", includes: undefined, words: entry.words };
+/** A result from any source as a card the window already knows how to draw; words stay unknown until it is added. */
+export function intoClassic(entry: SourceEntry, source = "gutenberg", licence?: string): Classic {
+  return {
+    id: entry.id,
+    title: entry.title,
+    author: entry.author ?? "",
+    translator: null,
+    summary: entry.summary ?? "",
+    includes: undefined,
+    words: entry.words,
+    ...(source !== "gutenberg" ? { source } : {}),
+    sourceUrl: entry.sourceUrl,
+    ...(licence ? { licence } : {}),
+  };
 }
 
 /** The book's drawn cover, lettered here so its title stays real, sharp text at every size. */
@@ -62,8 +89,9 @@ function SpotCover({ book, turn }: { book: Classic; turn: Turn }) {
 }
 
 /**
- * The Collections window: one book at a time fills it, in that book's own colours, and the strip below holds the rest of
- * the source (today the free classics) by category.
+ * The Collections window: one book at a time fills it, and the strip below holds the featured shelf and the books
+ * of every source the server offers (Project Gutenberg's whole catalogue, the Internet Archive, Z-Library).
+ * Typing searches every source at once; with the box empty the sources' own shelves show instead.
  */
 export function ClassicsDialog({ onAdd, onClose, owned }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -79,9 +107,14 @@ export function ClassicsDialog({ onAdd, onClose, owned }: Props) {
   const [chosen, setChosen] = useState(() => (ALL_BOOKS.find((book) => !owned?.has(book.id)) ?? ALL_BOOKS[0])?.id);
   const [turn, setTurn] = useState<Turn>("next");
   const [query, setQuery] = useState("");
-  // The whole catalogue's answers for the query: a page of them, then more as the reader keeps turning.
-  const [far, setFar] = useState<{ for: string; books: Classic[]; cursor: string | null }>({ for: "", books: [], cursor: null });
+  const [sources, setSources] = useState<CollectionsSource[]>([]);
+  const [shelves, setShelves] = useState<SourceShelf[]>([]);
+  const [activeSource, setActiveSource] = useState("all");
+  const [activeShelf, setActiveShelf] = useState<string | null>(null);
+  // What the sources answered: shelves while the box is empty, search hits while it holds words.
+  const [extra, setExtra] = useState<ExtraSection[]>([]);
   const [hunting, setHunting] = useState(false);
+  const extending = useRef(false);
 
   useLayoutEffect(() => {
     const box = dialog.current;
@@ -93,14 +126,75 @@ export function ClassicsDialog({ onAdd, onClose, owned }: Props) {
     };
   }, []);
 
+  // The sources describe themselves once, and the two biggest shelves load in behind an empty box.
+  useEffect(() => {
+    const controller = new AbortController();
+    void api
+      .collectionsSources(controller.signal)
+      .then((list) => setSources(list))
+      .catch(() => {});
+    void api
+      .collectionsShelves("gutenberg", controller.signal)
+      .then((list) => setShelves(list))
+      .catch(() => {});
+    void api
+      .collectionsBrowse("gutenberg", "new", undefined, controller.signal)
+      .then((page) => showShelf("gutenberg", "new", "Newest arrivals", page.entries.map((entry) => intoClassic(entry, "gutenberg")), page.cursor, page.total ?? null))
+      .catch(() => {});
+    void api
+      .collectionsBrowse("archive", "popular", undefined, controller.signal)
+      .then((page) => showShelf("archive", "popular", "Most downloaded on the Internet Archive", page.entries.map((entry) => intoClassic(entry, "archive")), page.cursor, page.total ?? null))
+      .catch(() => {});
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const showShelf = (source: string, category: string, title: string, books: Classic[], cursor: string | null, total: number | null) => {
+    const section: ExtraSection = {
+      key: `shelf:${source}:${category}`,
+      title: total !== null ? `${title} - ${total.toLocaleString("en-US")} books` : title,
+      category,
+      source,
+      kind: "shelf",
+      books,
+      cursor,
+    };
+    setExtra((current) => [...current.filter((item) => item.kind === "shelf" && item.source !== source), section]);
+  };
+
+  // Choosing a shelf chip loads that shelf alone in the strip.
+  const pickShelf = (category: string, label: string) => {
+    setActiveShelf(category);
+    const controller = new AbortController();
+    void api
+      .collectionsBrowse("gutenberg", category, undefined, controller.signal)
+      .then((page) => {
+        const section: ExtraSection = {
+          key: `shelf:gutenberg:${category}`,
+          title: page.total != null ? `${label} - ${page.total.toLocaleString("en-US")} books` : label,
+          category,
+          source: "gutenberg",
+          kind: "shelf",
+          books: page.entries.map((entry) => intoClassic(entry)),
+          cursor: page.cursor,
+        };
+        setExtra([section]);
+      })
+      .catch(() => {});
+  };
+
   const matches = useMemo(() => {
     const local = filterCategories(FREE_CLASSICS.categories, query).filter((category) => category.books.length > 0);
-    // The catalogue's answers come last, under their own heading, so the curated shelf keeps its place.
     const shown = new Set(local.flatMap((category) => category.books.map((item) => item.id)));
-    const others = far.books.filter((item) => !shown.has(item.id));
-    if (others.length > 0) local.push({ name: WHOLE_CATALOGUE, subtitle: "Everything else Project Gutenberg offers", books: others });
+    const wanted = query.trim();
+    const sections = extra.filter((section) => (wanted === "" ? section.kind === "shelf" : section.kind === "hits"));
+    for (const section of sections) {
+      const books = section.books.filter((item) => !shown.has(item.id));
+      for (const item of books) shown.add(item.id);
+      if (books.length > 0) local.push({ name: section.title, subtitle: "", books });
+    }
     return local;
-  }, [query, far]);
+  }, [query, extra]);
   const books = matches.flatMap((category) => category.books);
   const index = Math.max(0, books.findIndex((book) => book.id === chosen));
   const book = books[index];
@@ -116,25 +210,38 @@ export function ClassicsDialog({ onAdd, onClose, owned }: Props) {
     if (stage.current) stage.current.scrollTop = 0;
   }, [book?.id]);
 
-  // The whole catalogue is asked once the reader stops typing, and again as they keep turning onto its last page.
-  // A search that lost the race (the reader typed on) is simply abandoned: the newer answer replaces it.
+  // Every source is asked once the reader stops typing; with the box empty the shelves stand again.
   useEffect(() => {
     const wanted = query.trim();
     if (wanted.length < REMOTE_AT_LEAST) {
-      setFar({ for: "", books: [], cursor: null });
       setHunting(false);
+      setExtra((current) => {
+        const shelvesOnly = current.filter((section) => section.kind === "shelf");
+        return shelvesOnly.length === current.length ? current : shelvesOnly;
+      });
       return;
     }
     const controller = new AbortController();
-    // Said from the first letter, so the window never claims that nothing matches before the catalogue was asked.
+    // Said from the first letter, so the window never claims that nothing matches before the sources were asked.
     setHunting(true);
     const timer = window.setTimeout(() => {
-      api.collectionsSearch("gutenberg", wanted, undefined, controller.signal)
-        .then((page) => setFar({ for: wanted, books: page.entries.map(intoClassic), cursor: page.cursor }))
-        .catch(() => {
-          // The answers of the search before are not answers to this one.
-          if (!controller.signal.aborted) setFar({ for: "", books: [], cursor: null });
+      api
+        .collectionsSearchAll(wanted, activeSource, controller.signal)
+        .then((answer) => {
+          if (controller.signal.aborted) return;
+          setExtra(
+            answer.sections.map((section) => ({
+              key: `hits:${section.source}`,
+              title: section.total !== null ? `${section.displayName} - ${section.total.toLocaleString("en-US")} matches` : section.displayName,
+              for: wanted,
+              source: section.source,
+              kind: "hits" as const,
+              books: section.entries.map((entry) => intoClassic(entry, section.source, section.licence)),
+              cursor: section.cursor,
+            })),
+          );
         })
+        .catch(() => {})
         .finally(() => {
           if (!controller.signal.aborted) setHunting(false);
         });
@@ -143,25 +250,38 @@ export function ClassicsDialog({ onAdd, onClose, owned }: Props) {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [query]);
+  }, [query, activeSource]);
 
-  // Reaching the catalogue's last answer asks for the page after, until the catalogue has no more.
+  // Reaching the last book of a section turns to its next page, when it has one.
   const onLast = index === books.length - 1;
   useEffect(() => {
+    if (!onLast || extending.current || !book) return;
     const wanted = query.trim();
-    if (!far.cursor || far.for !== wanted || !onLast) return;
+    const section = extra.find((item) =>
+      item.books.some((entry) => entry.id === book.id && (wanted === "" ? item.kind === "shelf" : item.kind === "hits" && item.for === wanted)),
+    );
+    if (!section || !section.cursor) return;
+    extending.current = true;
     const controller = new AbortController();
-    api.collectionsSearch("gutenberg", wanted, far.cursor, controller.signal)
-      .then((page) =>
-        setFar((current) => {
-          if (current.for !== wanted) return current;
-          const known = new Set(current.books.map((item) => item.id));
-          return { for: wanted, books: [...current.books, ...page.entries.map(intoClassic).filter((item) => !known.has(item.id))], cursor: page.cursor };
-        }),
-      )
-      .catch(() => {});
+    const asked = section.kind === "shelf" ? api.collectionsBrowse(section.source, section.category ?? null, section.cursor, controller.signal) : api.collectionsSearch(section.source, section.for ?? wanted, section.cursor, controller.signal);
+    void asked
+      .then((page) => {
+        setExtra((current) =>
+          current.map((item) => {
+            if (item.key !== section.key) return item;
+            const known = new Set(item.books.map((entry) => entry.id));
+            const more = page.entries.map((entry) => intoClassic(entry, item.source)).filter((entry) => !known.has(entry.id));
+            return { ...item, books: [...item.books, ...more], cursor: page.cursor };
+          }),
+        );
+      })
+      .catch(() => {})
+      .finally(() => {
+        extending.current = false;
+      });
     return () => controller.abort();
-  }, [far, onLast, query]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onLast, book?.id, extra, query]);
 
   const show = (next: Classic | undefined, way: Turn) => {
     if (!next) return;
@@ -191,8 +311,16 @@ export function ClassicsDialog({ onAdd, onClose, owned }: Props) {
   };
   const clearSearch = () => {
     setQuery("");
+    setActiveShelf(null);
     searchInput.current?.focus();
   };
+
+  const active = sources.find((source) => source.name === activeSource);
+  const sourceLine = active ? `${active.displayName} from ${active.provider}` : activeSource === "all" && sources.length > 0 ? "Every source, searched at once" : `${FREE_CLASSICS.name} from ${FREE_CLASSICS.provider}`;
+  const showingShelves = query.trim() === "" && (activeSource === "all" || activeSource === "gutenberg");
+  const bookLicence = book?.licence ?? FREE_CLASSICS.licence;
+  const bookLink = book?.sourceUrl ?? classicSource(book?.id ?? "");
+  const bookProvider = book?.source === "archive" ? "Internet Archive" : book?.source === "zlib" ? "Z-Library" : "Project Gutenberg";
 
   return (
     // Closed through the element first, so the browser hands focus back to the button that opened it.
@@ -211,16 +339,14 @@ export function ClassicsDialog({ onAdd, onClose, owned }: Props) {
       <header className="spot-header">
         <div className="spot-name">
           <h2 id={headingId}>Collections</h2>
-          <p id={sourceId}>
-            {FREE_CLASSICS.name} from {FREE_CLASSICS.provider}
-          </p>
+          <p id={sourceId}>{sourceLine}</p>
         </div>
         <div className="spot-search">
           <label className="visually-hidden" htmlFor={searchId}>
-            Search by title, author, or story
+            Search every source by title, author, or story
           </label>
           <Search size={17} aria-hidden="true" />
-          <input ref={searchInput} id={searchId} type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search" autoComplete="off" />
+          <input ref={searchInput} id={searchId} type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search every source" autoComplete="off" />
           {query && (
             <button type="button" aria-label="Clear search" onClick={clearSearch}>
               <X size={16} aria-hidden="true" />
@@ -231,6 +357,39 @@ export function ClassicsDialog({ onAdd, onClose, owned }: Props) {
           <X size={20} aria-hidden="true" />
         </button>
       </header>
+
+      {sources.length > 0 && (
+        <div className="spot-chips" role="group" aria-label="Sources">
+          <button type="button" className="spot-chip" aria-pressed={activeSource === "all"} onClick={() => setActiveSource("all")}>
+            Everything
+          </button>
+          {sources.map((source) => (
+            <button
+              key={source.name}
+              type="button"
+              className="spot-chip"
+              title={source.note ?? undefined}
+              aria-pressed={activeSource === source.name}
+              onClick={() => setActiveSource(source.name)}
+            >
+              {source.displayName}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {showingShelves && shelves.length > 0 && (
+        <div className="spot-chips spot-chips-shelves" role="group" aria-label="Shelves">
+          <button type="button" className="spot-chip" aria-pressed={activeShelf === "new" || activeShelf === null} onClick={() => pickShelf("new", "Newest arrivals")}>
+            Newest arrivals
+          </button>
+          {shelves.slice(0, SHELF_CHIPS).map((shelf) => (
+            <button key={shelf.name} type="button" className="spot-chip" aria-pressed={activeShelf === shelf.name} onClick={() => pickShelf(shelf.name, shelf.name)}>
+              {shelf.name}
+            </button>
+          ))}
+        </div>
+      )}
 
       <p className="visually-hidden" role="status">
         {book ? `Book ${index + 1} of ${books.length}: ${book.title}` : "No book matches"}
@@ -282,10 +441,13 @@ export function ClassicsDialog({ onAdd, onClose, owned }: Props) {
               )}
             </div>
             <p className="spot-terms">
-              {FREE_CLASSICS.licence}{" "}
-              <a href={classicSource(book.id)} target="_blank" rel="noreferrer">
+              {bookLicence}{" "}
+              <a href={bookLink} target="_blank" rel="noreferrer">
                 Source
-                <span className="visually-hidden"> of {book.title} on Project Gutenberg</span>
+                <span className="visually-hidden">
+                  {" "}
+                  of {book.title} on {bookProvider}
+                </span>
                 <ExternalLink size={13} aria-hidden="true" />
               </a>
             </p>
@@ -294,11 +456,11 @@ export function ClassicsDialog({ onAdd, onClose, owned }: Props) {
       ) : (
         <div className="spot-none">
           {hunting ? (
-            <h3>Looking in the whole catalogue...</h3>
+            <h3>Looking in every source...</h3>
           ) : (
             <>
               <h3>No book matches "{query.trim()}"</h3>
-              <p>Try a shorter word, an author, or the name of a story.</p>
+              <p>Try a shorter word, an author, or pick a shelf above.</p>
               <button type="button" className="spot-add" onClick={clearSearch}>
                 Show every book
               </button>
@@ -316,7 +478,7 @@ export function ClassicsDialog({ onAdd, onClose, owned }: Props) {
                 {category.books.map((item) => {
                   const { picture, paper } = classicArt(item.id);
                   return (
-                    <li key={item.id}>
+                    <li key={`${item.source ?? "gutenberg"}:${item.id}`}>
                       <button
                         type="button"
                         title={item.title}

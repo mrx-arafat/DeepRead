@@ -854,3 +854,44 @@
     justify-content: center;
   }
 }
+
+/* Source and shelf chips: a row the finger may slide sideways, high enough to tap. */
+.spot-chips {
+  flex: none;
+  display: flex;
+  gap: 0.5rem;
+  padding: 0 0.75rem 0.25rem 1.125rem;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.spot-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.spot-chip {
+  flex: none;
+  min-height: 44px;
+  padding: 0 0.875rem;
+  border: 1px solid var(--spot-ink);
+  border-radius: 99px;
+  background: transparent;
+  color: var(--spot-ink);
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  opacity: 0.82;
+}
+
+.spot-chip[aria-pressed="true"] {
+  background: var(--spot-ink);
+  color: var(--spot-paper);
+  opacity: 1;
+}
+
+.spot-chips-shelves .spot-chip {
+  border-style: dashed;
+  font-weight: 500;
+}

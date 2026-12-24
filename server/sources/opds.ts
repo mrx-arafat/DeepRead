@@ -169,6 +169,8 @@ export function opdsSource(config: OpdsConfig): BookSource {
     displayName: config.displayName,
     provider: config.provider,
     licence: config.licence,
+    note: () => null,
+    ready: () => true,
 
     async search(query: string, cursor: string | null): Promise<SourcePage> {
       if (!config.searchPath) return { entries: [], cursor: null };

@@ -1,14 +1,16 @@
 // Which sources the server offers, and how a configured one is kept honest.
 import { describe, expect, it, vi } from "vitest";
-import { gutenberg, loadSources } from "./registry.ts";
+import { loadSources } from "./registry.ts";
 
 describe("loadSources", () => {
-  it("always offers Project Gutenberg, whose ids are the numbers the featured list already uses", () => {
+  it("always offers Project Gutenberg, the Internet Archive and Z-Library", () => {
     const sources = loadSources({});
-    expect([...sources.keys()]).toEqual(["gutenberg"]);
-    const g = sources.get("gutenberg")!;
-    expect(g).toMatchObject({ name: "gutenberg", displayName: "Whole catalogue", provider: "Project Gutenberg" });
-    void gutenberg; // gutenberg() is loadSources' own ingredient; named here so the import is not lost.
+    expect([...sources.keys()]).toEqual(["gutenberg", "archive", "zlib"]);
+    expect(sources.get("gutenberg")).toMatchObject({ name: "gutenberg", displayName: "Project Gutenberg" });
+    expect(sources.get("archive")).toMatchObject({ name: "archive", displayName: "Internet Archive", ready: expect.any(Function) });
+    expect(sources.get("archive")!.ready()).toBe(true);
+    // Z-Library answers searches without an account; adding is what needs one, so ready() follows the settings.
+    expect(sources.get("zlib")!.note()).toContain("sign-in");
   });
 
   it("adds a configured OPDS library on top", () => {
@@ -17,7 +19,7 @@ describe("loadSources", () => {
         { name: "standardebooks", displayName: "Standard Ebooks", url: "https://standardebooks.org/feeds/opds/", searchPath: "?query={query}", licence: "CC0" },
       ]),
     });
-    expect([...sources.keys()]).toEqual(["gutenberg", "standardebooks"]);
+    expect([...sources.keys()]).toEqual(["gutenberg", "archive", "zlib", "standardebooks"]);
     expect(sources.get("standardebooks")?.displayName).toBe("Standard Ebooks");
   });
 
@@ -32,7 +34,7 @@ describe("loadSources", () => {
           "just a string",
         ]),
       });
-      expect([...sources.keys()]).toEqual(["gutenberg"]);
+      expect([...sources.keys()]).toEqual(["gutenberg", "archive", "zlib"]);
       expect(warn).toHaveBeenCalledTimes(4);
     } finally {
       warn.mockRestore();
@@ -42,7 +44,7 @@ describe("loadSources", () => {
   it("ignores configuration that is not JSON", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      expect([...loadSources({ DEEPREAD_OPDS_SOURCES: "{oops" }).keys()]).toEqual(["gutenberg"]);
+      expect([...loadSources({ DEEPREAD_OPDS_SOURCES: "{oops" }).keys()]).toEqual(["gutenberg", "archive", "zlib"]);
       expect(warn).toHaveBeenCalledOnce();
     } finally {
       warn.mockRestore();
