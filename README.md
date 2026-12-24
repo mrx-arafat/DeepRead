@@ -268,7 +268,7 @@ It opens at the book itself, past the title page and contents, and the next chap
 Scroll up from the start of a chapter and the one before it comes in above, without moving the text you are on, so you can re-read how the last chapter ended.
 Your place is saved as you go.
 
-Use the magnifying glass in the reader toolbar, `/`, or `Ctrl` / `⌘` + `F` to **Find in this book**.
+Use the magnifying glass in the reader toolbar (**Find**, at the foot of the screen on a phone), `/`, or `Ctrl` / `⌘` + `F` to **Find in this book**.
 A bar opens at the foot of the window and the page you are reading stays in view above it.
 The bar shows the whole book as one line: every mark is a place that has your words, the tinted part is the chapter on screen, and the dotted mark is **my page**.
 Point at a mark to read that place, and press to go there; on a phone, slide your finger along the line and lift it.
@@ -372,7 +372,7 @@ Turn it off under **Aa → Reader preferences** with **End-of-chapter notes**.
 
 ### 7. Listen
 
-Press **Listen** in the top bar.
+Press **Listen** in the top bar, or at the foot of the screen on a phone.
 DeepRead reads from the line you are looking at, chapter titles included, and marks the sentence in green and the word being spoken in a stronger green.
 The player has previous and next sentence, pause, speed (0.6x to 1.5x), voice settings and stop.
 If you scroll away, the page stays where you put it, and the player offers a way back to the voice.
@@ -401,7 +401,8 @@ The book text is never sent anywhere to be read aloud, except to your own DeepRe
 
 ### 9. Jump to a chapter
 
-The list button at the top left shows every chapter with its reading time.
+The list button at the top left (**Chapters**, at the foot of the screen on a phone) shows every chapter with its reading time.
+A chapter whose title is only a number sits under the heading it belongs to, and is named with it: "I. A Scandal in Bohemia · II."
 Front and back matter (contents, notes, index, licences) are listed but do not count toward your progress.
 After a jump, the browser's Back button returns you to the paragraph you were reading, and Forward to where you jumped.
 
@@ -409,7 +410,7 @@ After a jump, the browser's Back button returns you to the paragraph you were re
 
 ### 10. Make it yours
 
-Open **Aa** at the top right to set the page the way an e-reader does: a light, sepia or dark theme, the book's font (Literata or Atkinson), text size, line spacing, margins and justified text.
+Open **Aa** at the top right (**Display**, at the foot of the screen on a phone) to set the page the way an e-reader does: a light, sepia or dark theme, the book's font (Literata or Atkinson), text size, line spacing, margins and justified text.
 **Reader preferences** at the bottom opens a separate panel for your language (used for word meanings, explanations and translations), end-of-chapter notes and your AI helper.
 Its **Voice settings** button opens the read-aloud voice choices (see [A more natural voice](#8-a-more-natural-voice)).
 Opening one panel closes the previous one. Escape closes it, returning focus to **Aa** after settings navigation, or to the player's **Voice settings** button when opened there.
@@ -424,7 +425,7 @@ The footer under the text tells you how many minutes of the chapter are left, th
 **Layout** chooses how you move through the book: **Scroll** (the default) reads it as one long page, and **Pages** turns it a page at a time like an e-reader.
 In Pages, turn with the on-screen Previous page and Next page buttons, the arrow keys, Page Up and Page Down, Space, a flick of the mouse wheel or trackpad, a swipe, or a click in the margin beside the text.
 Every page starts on a whole line and no line is ever cut at the bottom, and each chapter opens on a page of its own.
-The top bar slides away while you read: move the pointer to the top of the window or tap the top margin to bring it back.
+The top bar slides away while you read: move the pointer to the top of the window or tap the top margin to bring it back (on a phone, a tap on bare paper does it too).
 The footer then counts the pages left in the chapter and shows how far through the book you are.
 Tapping a word still looks it up, and read-aloud turns the page as the voice reaches the next one.
 Explanation languages: Bangla (the default), Hindi, Urdu, Arabic, Spanish, French, Indonesian and Turkish.
@@ -451,9 +452,17 @@ If the admin picks **Microsoft Translator** or **Google Translate**, only that f
 
 <table><tr><td><img src="docs/images/translation.webp" alt="A chapter with Translation on: each English paragraph followed by its Bangla translation in a softer colour" width="900"></td></tr></table>
 
-DeepRead also fits a phone screen, here in the dark theme:
+On a phone, the reading tools sit at the foot of the screen, where your thumb is: **Chapters**, **Find**, **Listen**, **Notebook** and **Display**.
+They step aside as you scroll on, so the page has the whole screen; scroll up a little, or tap bare paper, to bring them back.
+The text never moves when they come and go.
+A word card, or the bar for a selected passage, opens on the side of the screen away from your word, so it never covers the word you tapped.
+An answer from the tutor opens in the page itself, under its paragraph, and scrolls with the text.
+In Chrome on Android, Back closes an open card or the search first, and leaves the book only when nothing is open.
+With no connection, one small line above the tools says that your new notes are waiting; the notebook says the rest.
 
-<table><tr><td><img src="docs/images/phone-dark.webp" alt="DeepRead on a phone in the dark theme, with a word card under the sentence" width="320"></td></tr></table>
+Here it is in the dark theme:
+
+<table><tr><td><img src="docs/images/phone-dark.webp" alt="DeepRead on a phone in the dark theme, with a word card at the foot of the screen, clear of the word" width="320"></td></tr></table>
 
 ### 11. Share a book
 

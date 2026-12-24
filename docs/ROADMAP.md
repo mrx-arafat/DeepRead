@@ -82,6 +82,8 @@ The new coverage includes keyboard page turns, margin/page interactions, phone s
 
 The visual pass covered light, sepia and dark themes across desktop, tablet and phone-sized viewports.
 The library covers, Continue card, More actions menu, long edit titles, reader starts, Pages boundaries, word cards and phone controls were checked and corrected where needed.
+On phones the reading tools have since moved from the top bar to a row at the foot of the screen (`src/reader/ReaderDock.tsx`, `src/reader/phone.css`), which steps aside while reading.
+That pass was checked at 300 to 430 px wide and sideways, with touch emulation; a physical phone, its keyboard and its selection handles are still to be checked.
 
 ### 5. Books and notes in Cloudflare R2 (commit `542e3f7`)
 

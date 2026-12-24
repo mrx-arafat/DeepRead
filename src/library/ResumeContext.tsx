@@ -69,7 +69,7 @@ export function ResumeContext({ book, onClose }: Props): ReactElement {
         </button>
       </div>
       <p className="resume-book">{book.title}</p>
-      <p className="resume-chapter">{content?.chapter?.title ?? book.progress.chapterTitle}</p>
+      <p className="resume-chapter">{book.progress.chapterTitle}</p>
       {!content && !error && <p className="resume-quiet" role="status">Finding your place...</p>}
       {error && <p className="inline-error" role="alert">{error}</p>}
       {missing && <p className="resume-quiet">The saved passage is no longer available. Open the book to find your place.</p>}

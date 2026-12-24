@@ -6,10 +6,12 @@ import { api } from "../api.ts";
 import { HighlightGroup, type HighlightChoice } from "./HighlightGroup.tsx";
 import { inline } from "./RichText.tsx";
 import { BOTTOM_EDGE, clearSpan, TOP_EDGE } from "./sentenceView.ts";
+import { useCompactReader } from "./readerViewport.ts";
 import { canSpeak, speak } from "./speech.ts";
 import { blockOf, highlighted, rangeInBlock, sentenceSpans } from "./textRanges.ts";
 import { blockText, offsetInBlock } from "./domText.ts";
 import { type AiStream, useAiStream } from "./useAiStream.ts";
+import { useDock } from "./useDock.ts";
 
 export type Lookup = {
   range: Range;
@@ -111,6 +113,7 @@ function sentencesToKeep(lookup: Lookup): Range[] {
 
 export function WordPopover({ lookup, bookId, lang, onListenFromHere, onClose, highlight }: Props) {
   const margin = useSyncExternalStore(watchMargin, hasMargin);
+  const compact = useCompactReader();
   // Taken as the card opens, so it stays put while the voice moves on to the next sentence.
   const [keep] = useState(() => sentencesToKeep(lookup));
   // In the margin level with the word, like a note, where there is one. Elsewhere under or over the word,
@@ -122,6 +125,7 @@ export function WordPopover({ lookup, bookId, lang, onListenFromHere, onClose, h
       : [offset(GAP), flip({ padding: EDGES }), shift({ crossAxis: true, padding: { ...EDGES, left: 12, right: 12 } })],
     whileElementsMounted: autoUpdate,
   });
+  const dock = useDock(compact, () => lookup.range.getBoundingClientRect(), () => keep.map((range) => range.getBoundingClientRect()));
   useLayoutEffect(() => {
     refs.setPositionReference({
       getBoundingClientRect: () => {
@@ -179,8 +183,9 @@ export function WordPopover({ lookup, bookId, lang, onListenFromHere, onClose, h
   return (
     <div
       ref={refs.setFloating}
-      style={{ ...floatingStyles, maxHeight: `calc(100dvh - ${EDGES.top + EDGES.bottom}px)` }}
+      style={dock?.style ?? { ...floatingStyles, maxHeight: `calc(100dvh - ${EDGES.top + EDGES.bottom}px)` }}
       className="popover word-popover"
+      data-dock={dock?.side}
       tabIndex={-1}
       role="dialog"
       aria-label={`Meaning of ${lookup.text}`}
@@ -213,14 +218,17 @@ export function WordPopover({ lookup, bookId, lang, onListenFromHere, onClose, h
         </p>
       )}
 
-      {canSpeak && (
-        <button type="button" className="quiet-button" onClick={onListenFromHere}>
-          <Headphones size={16} aria-hidden /> Listen from here
-        </button>
+      {(canSpeak || highlight) && (
+        <div className="word-foot" data-editing={highlight?.editing || undefined}>
+          {canSpeak && (
+            <button type="button" className="quiet-button" aria-label="Listen from here" onClick={onListenFromHere}>
+              <Headphones size={16} aria-hidden /> <span>{compact ? "Listen" : "Listen from here"}</span>
+            </button>
+          )}
+          {/* A word or a short term opens this card rather than the selection bar, so it is highlighted from here. */}
+          {highlight && <HighlightGroup {...highlight} quickAction={!compact} showPen={!compact} />}
+        </div>
       )}
-
-      {/* A word or a short term opens this card rather than the selection bar, so it is highlighted from here. */}
-      {highlight && <HighlightGroup {...highlight} />}
     </div>
   );
 }

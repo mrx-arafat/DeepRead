@@ -1,6 +1,6 @@
 import type { ChapterSummary, ParsedBook, ReadingProgress } from "../shared/types.ts";
 // Pure and free of the DOM: the library must count progress exactly as the reader's top bar does.
-import { bookPercent, readableBlocks, textFraction } from "../src/reader/book.ts";
+import { bookPercent, chapterName, readableBlocks, textFraction } from "../src/reader/book.ts";
 
 /**
  * Where a saved reading position is in the book, for the library's "Continue" line.
@@ -28,5 +28,5 @@ export function describePosition(
     endPage,
     wordCount: wordCounts[id] ?? 0,
   }));
-  return { chapterTitle: chapter.title, percent: bookPercent(summaries, chapterId, textFraction(blocks.map((block) => block.text.length), at, offset)) };
+  return { chapterTitle: chapterName({ title: book.title, chapters: summaries }, chapterId) ?? chapter.title, percent: bookPercent(summaries, chapterId, textFraction(blocks.map((block) => block.text.length), at, offset)) };
 }

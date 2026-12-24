@@ -1,0 +1,455 @@
+/* The reader on a phone, held either way (readerViewport.ts sets data-compact). */
+
+/* The bars: the book's name at the top, the tools at the foot. They slide over the text and away again (useQuietBars.ts,
+   usePages.ts), so the page itself never moves for them. */
+.reader[data-compact] {
+  --dock: 3.5rem;
+  --player: 0rem;
+  /* What stands at the foot now, for the notices that float above it. */
+  --above-foot: calc(var(--foot) + var(--player) + max(var(--dock), 2rem));
+}
+
+.reader[data-compact][data-bars="away"] {
+  --dock: 0rem;
+}
+
+.reader[data-compact]:has(.listen-bar) {
+  --player: 3.75rem;
+}
+
+.reader[data-compact] :is(.topbar, .reader-dock) {
+  transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.reader[data-compact] .topbar-away:not(:has(:focus-visible, :popover-open)) {
+  transform: translateY(calc(-100% - 3px));
+}
+
+/* The phone's own clock and signs stay on paper when the bar has gone. */
+.reader[data-compact]::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 19;
+  height: var(--safe-top);
+  background: var(--paper);
+}
+
+.reader[data-compact] .topbar-title {
+  padding-left: 0.25rem;
+}
+
+.reader[data-compact] .topbar-percent {
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+}
+
+.reader-dock {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 18;
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  height: calc(3.5rem + var(--safe-bottom));
+  padding: 0 max(0.25rem, var(--safe-right)) var(--safe-bottom) max(0.25rem, var(--safe-left));
+  border-top: 1px solid var(--rule);
+  background: var(--paper);
+}
+
+/* On top of the player or the search, and behind them when away. */
+.reader:has(:is(.listen-bar, .find-bar)) .reader-dock {
+  bottom: calc(var(--foot) + var(--player));
+  height: 3.5rem;
+  padding-bottom: 0;
+}
+
+.reader-dock-away:not(:has(:focus-visible, :popover-open)) {
+  transform: translateY(100%);
+}
+
+.reader-dock > button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1875rem;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-soft);
+  font-family: var(--font-ui);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.reader-dock > button:active,
+.reader-dock > button[aria-pressed="true"],
+.reader-dock:has(.settings:popover-open) > .settings-button {
+  color: var(--pen);
+}
+
+.reader-dock > button:focus-visible {
+  outline: 2px solid var(--pen);
+  outline-offset: -3px;
+}
+
+/* As tall as the icons beside it. */
+.reader-dock > .settings-button > :first-child {
+  font-family: var(--font-book);
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+}
+
+/* The player across the foot of the screen, where nothing shows under it. */
+.reader[data-compact] .listen-bar {
+  right: 0;
+  bottom: var(--find, 0px);
+  left: 0;
+  width: auto;
+  height: calc(3.75rem + var(--foot) - var(--find, 0px));
+  padding: 0 max(0.5rem, var(--safe-right)) 0 max(0.5rem, var(--safe-left));
+  border-width: 1px 0 0;
+  border-radius: 0;
+  box-shadow: none;
+  transform: none;
+}
+
+.reader[data-compact] .listen-controls {
+  flex-wrap: nowrap;
+  justify-content: space-evenly;
+  gap: 0;
+  height: 3.75rem;
+  max-width: 30rem;
+  width: 100%;
+  margin-inline: auto;
+}
+
+.reader[data-compact] .listen-status {
+  bottom: calc(100% + 0.5rem + var(--dock));
+}
+
+.reader[data-compact] .listen-back {
+  font-size: 0.875rem;
+}
+
+.reader[data-compact] .toast {
+  bottom: calc(var(--above-foot) + 0.75rem);
+}
+
+.reader[data-compact] :is(.reader-overlays, .note-sync:is(.note-sync--offline, .note-sync--rejected, .note-sync--storage-unavailable)) {
+  bottom: calc(var(--above-foot) + 0.5rem);
+}
+
+/* Notes waiting for a connection are safe, and a train ride can be long: one line, which goes with the bars and says the
+   rest in the notebook. */
+.reader[data-compact] .reader-overlays .note-sync--offline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0 0.25rem 0 0.875rem;
+}
+
+.reader[data-compact] .reader-overlays .note-sync--offline .note-sync__retry svg {
+  display: none;
+}
+
+.reader[data-compact] .reader-overlays .note-sync--offline .note-sync__detail {
+  display: none;
+}
+
+.reader[data-compact] .reader-overlays .note-sync--offline .note-sync__retry {
+  flex: none;
+  margin: 0;
+  padding-inline: 0.625rem;
+  border: 0;
+  background: none;
+}
+
+.reader[data-compact]:is([data-bars="away"], :has(.listen-status)) .reader-overlays .note-sync--offline {
+  display: none;
+}
+
+/* Pages: one slim line at the top, which is also the way to the tools, and one at the foot. */
+:root[data-layout="pages"]:has(.reader[data-compact]) {
+  --page-top: calc(2.75rem + var(--safe-top));
+}
+
+.reader[data-compact] .page-toolbar-reveal {
+  width: 100%;
+  min-height: calc(2.75rem + var(--safe-top));
+  padding: var(--safe-top) var(--side) 0;
+  border: 0;
+  color: var(--ink-soft);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+/* A page slides in from beside the window. A phone's browser makes room for whatever sticks out, by laying the whole
+   window out wider and taller while it does: the foot of the page moved, and the page was cut to that wrong height. */
+.reader[data-compact] {
+  overflow-x: clip;
+}
+
+@supports not (overflow-x: clip) {
+  .reader[data-compact] .page:is(.turn-next, .turn-previous) {
+    animation: none;
+  }
+}
+
+.reader[data-compact] .page-turn-dock {
+  padding-block: 0.25rem max(0.25rem, var(--safe-bottom));
+}
+
+/* A swipe turns the page: arrows beside the text while the player is open would take a fifth of its width, and the
+   whole book would be set again as listening starts and stops. */
+.reader[data-compact]:has(.listen-bar) .page-turn-controls {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reader[data-compact] :is(.topbar, .reader-dock) {
+    transition: none;
+  }
+}
+
+/* A chapter's preview or summary is part of the page, as an explanation is: it scrolls with the text or runs over the pages. */
+.reader[data-compact] .aid[data-inline] {
+  max-height: none;
+  overflow: visible;
+}
+
+.reader[data-compact] .aid[data-inline]::after {
+  content: none;
+}
+
+.reader[data-compact] .aid[data-inline] .aid-body {
+  margin-right: 0;
+  padding: 0;
+  overflow: visible;
+  mask-image: none;
+}
+
+/* What opens about the text stands across the foot of the screen, under the thumb, or across the top when the passage is
+   low on the page (useDock.ts). The text never moves for it. */
+.reader[data-compact] .popover[data-dock] {
+  position: fixed;
+  right: 0;
+  left: 0;
+  width: 100%;
+  max-width: 40rem;
+  margin-inline: auto;
+  border-width: 1px 0 0;
+  border-radius: 1.125rem 1.125rem 0 0;
+  animation: sheet-up 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.reader[data-compact] .popover[data-dock="bottom"] {
+  bottom: 0;
+  padding-bottom: calc(0.75rem + var(--safe-bottom));
+}
+
+.reader[data-compact] .popover[data-dock="top"] {
+  top: 0;
+  padding-top: calc(0.5rem + var(--safe-top));
+  border-width: 0 0 1px;
+  border-radius: 0 0 1.125rem 1.125rem;
+  animation-name: sheet-down;
+}
+
+@keyframes sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(1.5rem);
+  }
+}
+
+@keyframes sheet-down {
+  from {
+    opacity: 0;
+    transform: translateY(-1.5rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reader[data-compact] .popover[data-dock] {
+    animation: none;
+  }
+}
+
+/* The word's card: its meaning first, then listening and the four colours on one line. */
+.reader[data-compact] .word-popover {
+  padding-inline: max(1.25rem, var(--safe-left)) max(1.25rem, var(--safe-right));
+}
+
+.reader[data-compact] .word-term {
+  font-size: 1.25rem;
+}
+
+.reader[data-compact] .word-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.625rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--rule);
+}
+
+.reader[data-compact] .word-foot :is(.quiet-button, .selection-highlight) {
+  margin-top: 0;
+}
+
+.reader[data-compact] .word-foot .selection-highlight {
+  padding-top: 0;
+  border-top: 0;
+  flex-wrap: nowrap;
+  margin-right: -0.5rem;
+}
+
+/* A word already highlighted: the colours need the row, so Remove is its picture alone, and so is Listen on the narrowest phones. */
+.reader[data-compact] .word-foot .highlight-remove-word {
+  display: none;
+}
+
+.reader[data-compact] .word-foot[data-editing] :is(.quiet-button, .selection-highlight button) {
+  justify-content: center;
+  min-width: 2.75rem;
+}
+
+@media (max-width: 22rem) {
+  .reader[data-compact] .word-foot[data-editing] .quiet-button span {
+    display: none;
+  }
+}
+
+/* The bar over a selection: three plain choices, and the rest as a list with room for a thumb. */
+.reader[data-compact] .selection-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 0.5rem;
+  max-height: calc(100vh - var(--topbar));
+  padding: 0.625rem max(0.75rem, var(--safe-right)) 0.625rem max(0.75rem, var(--safe-left));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.reader[data-compact] .selection-bar :is(button, .handoff-main) {
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: 0 0.25rem;
+  border-radius: 0.625rem;
+}
+
+.reader[data-compact] .selection-bar > button {
+  gap: 0.375rem;
+  min-height: 3rem;
+  background: var(--wash);
+}
+
+.reader[data-compact] .selection-bar > button:first-child {
+  background: var(--pen);
+  color: var(--pen-ink);
+}
+
+.reader[data-compact] .selection-bar [aria-expanded="true"] .selection-chevron {
+  transform: rotate(180deg);
+}
+
+.reader[data-compact] .selection-extra:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  grid-column: 1 / -1;
+  gap: 0 0.5rem;
+}
+
+.reader[data-compact] .selection-bar .selection-extra > button,
+.reader[data-compact] .selection-bar .selection-extra .handoff-main {
+  justify-content: flex-start;
+  gap: 0.625rem;
+  padding-inline: 0.625rem;
+  font-weight: 500;
+}
+
+.reader[data-compact] .selection-extra > button svg {
+  color: var(--ink-soft);
+}
+
+/* Ask a chat, and which chat: a line of its own, so the two targets never crowd a neighbour. */
+.reader[data-compact] .selection-extra > .handoff,
+.reader[data-compact] .selection-extra > .selection-highlight,
+.reader[data-compact] .selection-extra > .selection-credit {
+  grid-column: 1 / -1;
+}
+
+.reader[data-compact] .selection-extra .handoff {
+  display: flex;
+  justify-content: space-between;
+  order: 1;
+}
+
+.reader[data-compact] .selection-extra .handoff-more {
+  width: 2.75rem;
+  border: 0;
+}
+
+.reader[data-compact] .selection-extra > .selection-highlight {
+  order: 2;
+  justify-content: center;
+  gap: 0.5rem;
+  margin: 0.375rem 0 0;
+  padding: 0.375rem 0 0;
+  border-top: 1px solid var(--rule);
+  border-left: 0;
+}
+
+.reader[data-compact] .selection-extra > .selection-credit {
+  order: 3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* An answer's last line: back to the text on the left, taking the card away on the right. */
+.reader[data-compact] .note-remove {
+  margin-left: auto;
+  margin-right: -0.625rem;
+  color: var(--ink-soft);
+}
+
+.reader[data-compact] .book-end .quiet-button {
+  text-decoration: none;
+}
+
+/* Held sideways the settings take one side, over the tools, and the page stays in view on the other. */
+@media (max-height: 30rem) and (min-width: 40.01rem) {
+  .reader[data-compact] .settings {
+    inset: auto 0 0 auto;
+    width: min(24rem, 60vw);
+    max-height: calc(100vh - var(--topbar) - 0.5rem);
+    padding: 0 max(1.25rem, var(--safe-right)) max(1.25rem, var(--safe-bottom)) 1.25rem;
+    border-width: 1px 0 0 1px;
+    border-radius: 1.25rem 0 0;
+  }
+
+  .reader[data-compact] .settings-heading {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    margin: 0 -1.25rem 0.75rem;
+    padding: 0.375rem 1.25rem;
+    border-bottom: 1px solid var(--rule);
+    background: var(--raised);
+  }
+
+  .reader[data-compact] .settings-intro {
+    display: none;
+  }
+}

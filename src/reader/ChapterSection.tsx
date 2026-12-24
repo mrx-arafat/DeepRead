@@ -80,7 +80,7 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
               ? "After the main text"
               : position
                 ? `Chapter ${position.number} of ${position.count} · about ${minutes(summary?.wordCount ?? 0)} min`
-                : `About ${minutes(summary?.wordCount ?? 0)} min`}
+                : text.chars > 0 && `About ${minutes(summary?.wordCount ?? 0)} min`}
         </p>
         <h2 id={headingId}>{titleBlock?.noteRefs?.length ? (
           <ChapterFootnotes chapterId={chapter.id} blocks={chapter.blocks} dismiss={actions.onDismiss}>

@@ -1,6 +1,6 @@
 fileType: momentic/test/v2
 id: listening-player-phone
-description: Journeys 1 and 2 on a phone - Listen from the top bar, player controls and layout, phone 390x844 light theme (stubbed speech)
+description: Journeys 1 and 2 on a phone - Listen from the row of tools at the foot of the screen, player controls and layout, phone 390x844 light theme (stubbed speech)
 viewport:
   width: 390
   height: 844
@@ -13,7 +13,7 @@ steps:
       # machine or a slow connection can take 15 s: Pause must land while the first sentence is still being read.
       code: window.__stub.wordMs = 1500; return 'slow words';
   - click:
-      css: '.topbar-tools button[aria-pressed]'
+      css: '.reader-dock button[aria-pressed]'
   - wait: 1800
   - assert: A small player bar with previous, pause, next, speed and stop controls floats near the bottom of the phone screen and the first sentence is highlighted green
   - javascript:

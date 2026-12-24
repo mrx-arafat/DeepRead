@@ -1017,6 +1017,9 @@ select {
   text-align: left;
 }
 
+.shelf-menu-panel svg {
+  flex: none;
+}
 .shelf-menu-panel a {
   color: inherit;
   text-decoration: none;
@@ -1447,7 +1450,7 @@ select {
 }
 
 .topbar-tools,
-.topbar-actions:not([popover]) {
+.topbar-actions {
   display: flex;
   align-items: center;
   gap: 0.25rem;
@@ -1541,16 +1544,6 @@ select {
   bottom: calc(9rem + var(--foot));
 }
 
-@media (max-width: 40rem) {
-  .note-sync:is(.note-sync--saved, .note-sync--saving) .note-sync__label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    clip-path: inset(50%);
-    overflow: hidden;
-  }
-}
-
 /* Reading settings: the "Aa" button opens a small panel under the right end of the top bar. */
 .settings-button {
   font-family: var(--font-book);
@@ -1614,7 +1607,7 @@ select {
 }
 
 .choice-caption {
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
 }
 
 .settings-chevron {
@@ -2005,6 +1998,11 @@ select {
   font-size: 0.9375rem;
 }
 
+/* "I.", "II." under the story they are parts of. */
+.toc-part .toc-link {
+  padding-left: 2.25rem;
+}
+
 .toc-matter + li:not(.toc-matter),
 li:not(.toc-matter) + .toc-matter {
   margin-top: 0.5rem;
@@ -2096,6 +2094,8 @@ li:not(.toc-matter) + .toc-matter {
 .notebook__chapter select { width: 100%; min-height: 2.75rem; border: 1px solid var(--rule); border-radius: var(--radius); padding: 0 0.5rem; background: var(--raised); color: var(--ink); font: inherit; }
 .notebook__export { min-height: 2.75rem; }
 .notebook__sync { padding: 0.35rem 1.25rem; border-bottom: 1px solid var(--rule); }
+/* In the notebook the message is part of the page, not a box over it. */
+.reader .notebook__sync .note-sync { position: static; width: auto; padding: 0; border: 0; background: none; box-shadow: none; }
 .notebook__sync .note-sync:is(.note-sync--saved, .note-sync--saving) .note-sync__label { position: static; width: auto; height: auto; clip-path: none; overflow: visible; }
 .notebook__undo { display: flex; gap: 0.5rem; align-items: center; padding: 0.5rem 1.25rem; background: var(--wash); font-size: 0.875rem; }
 .notebook__undo .link-button { display: inline-flex; align-items: center; gap: 0.25rem; min-height: 2.75rem; }
@@ -2165,15 +2165,21 @@ li:not(.toc-matter) + .toc-matter {
   .notebook-note__back { display: none; }
 }
 @media (max-width: 30rem) {
-  .notebook { width: 100vw; height: 100dvh; padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); border-radius: 0; }
+  .notebook { width: 100vw; height: 100dvh; padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); border: 0; border-radius: 0; }
   .notebook__tools { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .notebook__search { grid-column: 1 / -1; }
   .notebook__chapter, .notebook__export { min-width: 0; width: 100%; }
   .notebook__export { justify-content: center; padding: 0 0.4rem; font-size: 0.875rem; }
-  .notebook__filters, .notebook__group-title, .notebook__sync, .notebook__editor, .notebook__undo, .notebook__note { padding-inline: 0.75rem; }
-  .notebook__entries { padding-inline: 0 0.25rem; }
-  .notebook__kinds { gap: 0.25rem; }
-  .notebook__kinds button { min-height: 2.75rem; padding-inline: 0.5rem; }
+  .notebook__head { padding-inline: 1rem 0.375rem; }
+  .notebook__tools, .notebook__filters, .notebook__group-title, .notebook__sync, .notebook__editor, .notebook__undo, .notebook__note { padding-inline: 1rem; }
+  .notebook__entries { padding-inline: 0.25rem; }
+  /* One line that slides sideways, not two. */
+  .notebook__kinds { flex: 1 1 100%; flex-wrap: nowrap; gap: 0.25rem; min-width: 0; margin-inline: -1rem; padding-inline: 1rem; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .notebook__kinds::-webkit-scrollbar { display: none; }
+  .notebook__kinds button { flex: none; min-height: 2.75rem; padding-inline: 0.625rem; }
+  .notebook__kinds button:focus-visible { outline-offset: -2px; }
+  /* Worth a line only when there is something to know. */
+  .notebook__sync:has(.note-sync--saved) { display: none; }
 
   /* The list is the point of the page, and search, status and filters held the top half of a phone screen with the
      entries scrolling in what was left. The whole list view scrolls as one instead: the controls go up out of the way,
@@ -2498,33 +2504,18 @@ li:not(.toc-matter) + .toc-matter {
   font-size: 0.8125rem;
 }
 
-@media (max-width: 40rem) {
-  .page-turn-dock {
-    grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem;
-    gap: 0.75rem;
-  }
+.reader[data-compact] .page-turn-dock {
+  grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem;
+  gap: 0.75rem;
+}
 
-  .page-turn-dock .page-turn-button {
-    padding: 0;
-    width: 2.75rem;
-  }
+.reader[data-compact] .page-turn-dock .page-turn-button {
+  padding: 0;
+  width: 2.75rem;
+}
 
-  .page-turn-label {
-    display: none;
-  }
-
-  /* Listening retains the side arrows while its player occupies the footer. */
-  :root[data-layout="pages"] .reader:has(.listen-bar) .page {
-    padding-inline: 3.5rem;
-  }
-
-  .page-turn-controls:not(.page-turn-dock) .page-turn-previous {
-    left: 0.25rem;
-  }
-
-  .page-turn-controls:not(.page-turn-dock) .page-turn-next {
-    right: 0.25rem;
-  }
+.reader[data-compact] .page-turn-label {
+  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -3737,189 +3728,85 @@ h5[data-block] {
   }
 }
 
-/* Keep the title and the three everyday controls in a single row. */
-@media (max-width: 40rem) {
-  .topbar {
-    gap: 0;
-    padding-inline: 0.25rem;
-  }
+/* A phone, held either way (readerViewport.ts). Keep the title and the everyday controls in a single row. */
+.reader[data-compact] .topbar {
+  gap: 0;
+  padding-inline: 0.25rem;
+}
 
-  .topbar-title {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    padding: 0 0.375rem;
-    line-height: 1.25;
-  }
+.reader[data-compact] .topbar-title {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0 0.375rem;
+  line-height: 1.25;
+}
 
-  .topbar-book,
-  .topbar-chapter {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
+.reader[data-compact] .topbar-book,
+.reader[data-compact] .topbar-chapter {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
-  .topbar-book {
-    font-size: 0.9375rem;
-  }
+.reader[data-compact] .topbar-book {
+  font-size: 0.9375rem;
+}
 
-  .topbar-chapter {
-    font-size: 0.8125rem;
-  }
+.reader[data-compact] .topbar-chapter {
+  font-size: 0.8125rem;
+}
 
-  .topbar-dot {
-    display: none;
-  }
+.reader[data-compact] .topbar-dot {
+  display: none;
+}
 
-  .topbar-tools {
-    gap: 0;
-  }
+/* Pinned in pixels, not rem: 44px is all a touch target needs, and the title needs the row more. */
+.reader[data-compact] .topbar > .icon-button {
+  width: 44px;
+  height: 44px;
+}
 
-  /* Pinned in pixels, not rem: 44px is all a touch target needs, and at a large text size four buttons that grew with
-     the font (66px at 150%) left the book's title about 80px of the row. */
-  .topbar > .icon-button,
-  .topbar-tools > .icon-button {
-    width: 44px;
-    height: 44px;
-  }
+/* An explanation belongs to the same scroll as its passage. */
+.reader[data-compact] .note[data-inline] {
+  display: block;
+  max-height: none;
+  padding: 0.5rem 1rem 0.875rem;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
 
-  .topbar:has(.topbar-actions:popover-open) .topbar-more {
-    background: var(--wash);
-    color: var(--ink);
-  }
+.reader[data-compact] .note[data-inline] .note-head {
+  padding-top: 0;
+}
 
-  .topbar-actions:popover-open {
-    position: fixed;
-    inset: calc(var(--topbar) + 0.5rem) max(0.5rem, var(--safe-right)) auto auto;
-    display: grid;
-    width: min(23rem, calc(100% - 1rem - var(--safe-left) - var(--safe-right)));
-    max-height: calc(100dvh - var(--topbar) - var(--safe-bottom) - 1rem);
-    margin: 0;
-    padding: 0.5rem;
-    border-radius: 0.875rem;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    color: var(--ink);
-  }
+.reader[data-compact] .note[data-inline] .note-body {
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  mask-image: none;
+}
 
-  .topbar-context {
-    display: grid;
-    gap: 0.25rem;
-    margin-bottom: 0.375rem;
-    padding: 0.5rem 0.625rem 0.75rem;
-    border-bottom: 1px solid var(--rule);
-    overflow-wrap: anywhere;
-    color: var(--ink-soft);
-    font-size: 0.875rem;
-  }
-  .topbar-context strong {
-    color: var(--ink);
-    font-size: 1.0625rem;
-    line-height: 1.3;
-  }
+.reader[data-compact] .note[data-inline] .note-quote {
+  margin-bottom: 0.75rem;
+}
 
-  .topbar-actions > :is(.icon-button, .topbar-listen) {
-    display: flex;
-    justify-content: flex-start;
-    width: 100%;
-    gap: 0.625rem;
-    padding: 0 0.625rem;
-    border: 0;
-    border-radius: 0.5rem;
-    color: var(--ink);
-    font: inherit;
-    text-align: start;
-  }
+.reader[data-compact] .note[data-inline] .note-body:not(:empty) + .note-foot {
+  margin-top: 0.875rem;
+}
 
-  .topbar-actions > .note-sync {
-    order: 1;
-    margin-top: 0.375rem;
-    padding: 0.625rem;
-    border-top: 1px solid var(--rule);
-  }
+.reader[data-compact] .note[data-inline][data-folded] > :is(.note-body, .note-foot, .inline-error) {
+  display: none;
+}
 
-  .topbar-actions .note-sync .note-sync__label {
-    position: static;
-    width: auto;
-    height: auto;
-    clip-path: none;
-  }
+.reader[data-compact] .note-collapse[aria-expanded="true"] svg {
+  rotate: 180deg;
+}
 
-  /* An explanation belongs to the same scroll as its passage. */
-  .note[data-inline] {
-    display: block;
-    max-height: none;
-    padding: 0.5rem 1rem 0.875rem;
-    overflow: visible;
-    overflow-wrap: anywhere;
-  }
-
-  .note[data-inline] .note-head {
-    padding-top: 0;
-  }
-
-  .note[data-inline] .note-body {
-    margin: 0;
-    padding: 0;
-    overflow: visible;
-    mask-image: none;
-  }
-
-  .note[data-inline] .note-quote {
-    margin-bottom: 0.75rem;
-  }
-
-  .note[data-inline] .note-body:not(:empty) + .note-foot {
-    margin-top: 0.875rem;
-  }
-
-  .note[data-inline][data-folded] > :is(.note-body, .note-foot, .inline-error) {
-    display: none;
-  }
-
-  .note-collapse[aria-expanded="true"] svg {
-    rotate: 180deg;
-  }
-
-  .selection-bar {
-    width: max-content;
-    max-height: calc(100dvh - var(--topbar) - var(--safe-bottom) - 1.5rem);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-
-  .selection-bar:has(.selection-extra:not([hidden])) {
-    width: min(23rem, calc(100vw - 1.5rem));
-  }
-
-  .selection-extra:not([hidden]) {
-    display: flex;
-    flex: 0 0 100%;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 0.125rem;
-    padding-top: 0.25rem;
-    border-top: 1px solid var(--rule);
-  }
-
-  .selection-bar .selection-highlight {
-    flex-wrap: wrap;
-  }
-
-  .selection-bar .selection-credit {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  .selection-bar [aria-expanded="true"] .selection-chevron {
-    rotate: 180deg;
-  }
-
-  .note-source {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.375rem;
-    min-height: 2.75rem;
-    font-size: 0.875rem;
-  }
+.reader[data-compact] .note-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.75rem;
+  font-size: 0.875rem;
 }
 
 /* Touch screens and phone-width windows: every control a finger aims at is at least 44px, and the player's buttons
@@ -3953,24 +3840,6 @@ h5[data-block] {
 
   .listen-controls {
     gap: 0.5rem;
-  }
-}
-
-/* Share the available width between the six player controls on small phones. */
-@media (max-width: 24rem) {
-  .listen-bar {
-    width: min(21rem, calc(100% - var(--safe-left) - var(--safe-right) - 0.5rem));
-    padding-inline: 0.125rem;
-  }
-
-  .listen-controls {
-    justify-content: space-evenly;
-    flex-wrap: wrap;
-    gap: 0;
-  }
-
-  .listen-rate {
-    margin: 0;
   }
 }
 
@@ -6184,7 +6053,8 @@ p[data-block] + .block-translation:is(:lang(ar), :lang(ur)) {
   .settings {
     inset: auto 0 0;
     width: 100%;
-    max-height: calc(100dvh - var(--topbar) - 0.5rem);
+    /* Low enough that the page stays in view above: a change of size, font or paper shows on the book's own text. */
+    max-height: max(60vh, 19rem);
     padding: 1rem 1.25rem max(1.25rem, env(safe-area-inset-bottom));
     border-radius: 1.25rem 1.25rem 0 0;
   }

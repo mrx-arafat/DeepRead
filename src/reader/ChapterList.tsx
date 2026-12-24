@@ -2,7 +2,7 @@ import { Bookmark, Trash2, Undo2, X } from "lucide-react";
 import { useLayoutEffect, useRef, type MouseEvent } from "react";
 import { Link } from "wouter";
 import type { BookDetail, BookmarkNote } from "../../shared/types.ts";
-import { kindOf, minutes } from "./book.ts";
+import { chapterName, kindOf, minutes } from "./book.ts";
 
 type Props = {
   book: BookDetail;
@@ -78,7 +78,7 @@ export function ChapterList({ book, currentId, onClose, bookmarks, canRestore, o
       <ol ref={list}>
         {book.chapters.map((item) => (
           // Front and back matter stay one tap away, but quieter and without a reading time.
-          <li key={item.id} className={kindOf(item) === "body" ? undefined : "toc-matter"}>
+          <li key={item.id} className={kindOf(item) !== "body" ? "toc-matter" : chapterName(book, item.id) !== item.title ? "toc-part" : undefined}>
             <Link
               href={`/book/${book.id}/${item.id}`}
               className="toc-link"

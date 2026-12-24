@@ -112,6 +112,9 @@
 .book-table {
   margin-bottom: 1.5rem;
   overflow-x: auto;
+  /* A phone's text may break a long word anywhere; in a table that squeezes every column to a few letters ("Erroman-goan").
+     Here the words stay whole and a wide table scrolls. */
+  overflow-wrap: break-word;
 }
 
 .book-table table {

@@ -9,7 +9,7 @@ import { ChapterText, type TextActions } from "./ChapterText.tsx";
 vi.mock("../prefs.ts", () => ({ useReadingLayout: () => "scroll" }));
 
 const actions: TextActions = {
-  onWord: () => {}, onSelect: () => {}, onDismiss: () => {}, onCloseNote: () => {}, onSaveAnswer: () => {},
+  onWord: () => {}, onSelect: () => {}, onDismiss: () => {}, onBlank: () => {}, onCloseNote: () => {}, onSaveAnswer: () => {},
   onKeepAnswer: () => {},
   onDeeper: () => {}, handoffFor: () => null, onSent: () => {}, onChooseHandoff: () => {}, onSaveReflection: () => {}, onCloseSent: () => {}, onSaveSent: () => {},
 };

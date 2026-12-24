@@ -15,7 +15,7 @@ const book: BookDetail = {
 };
 const noop = () => {};
 const actions: TextActions = {
-  onWord: noop, onSelect: noop, onDismiss: noop, onCloseNote: noop, onSaveAnswer: noop, onKeepAnswer: noop,
+  onWord: noop, onSelect: noop, onDismiss: noop, onBlank: noop, onCloseNote: noop, onSaveAnswer: noop, onKeepAnswer: noop,
   onDeeper: noop, handoffFor: () => null, onSent: noop, onChooseHandoff: noop, onSaveReflection: noop, onCloseSent: noop, onSaveSent: noop,
 };
 const render = (chapter: Chapter) => renderToStaticMarkup(

@@ -15,7 +15,9 @@ export type HighlightChoice = {
  * already highlighted, the swatches to change its colour and a button to remove it. Each colour is named, and the
  * chosen one is ticked, so none of it rests on telling colours apart.
  */
-export function HighlightGroup({ color, editing, onPick, onRemove, quickAction = true }: HighlightChoice & { quickAction?: boolean }) {
+export function HighlightGroup({ color, editing, onPick, onRemove, quickAction = true, showPen = true, removable = true }: HighlightChoice & { quickAction?: boolean; showPen?: boolean; removable?: boolean }) {
+  // With no Highlight button to say which colour it marks with, a tick would read as "already highlighted".
+  const ticked = editing || showPen ? color : null;
   return (
     <div className="selection-highlight" role="group" aria-label={editing ? "Change highlight" : "Highlight"}>
       {!editing && quickAction && (
@@ -30,18 +32,18 @@ export function HighlightGroup({ color, editing, onPick, onRemove, quickAction =
           className="selection-swatch"
           data-color={choice}
           aria-label={`Highlight ${choice}`}
-          aria-pressed={choice === color}
+          aria-pressed={choice === ticked}
           title={`Highlight ${choice}`}
           onClick={() => onPick(choice)}
         >
           <span className="selection-swatch-dot" aria-hidden>
-            {choice === color && <Check size={14} strokeWidth={3} />}
+            {choice === ticked && <Check size={14} strokeWidth={3} />}
           </span>
         </button>
       ))}
-      {editing && (
+      {editing && removable && (
         <button type="button" aria-label="Remove highlight" title="Remove highlight" onClick={onRemove}>
-          <Eraser size={16} aria-hidden /> Remove
+          <Eraser size={16} aria-hidden /> <span className="highlight-remove-word">Remove</span>
         </button>
       )}
     </div>

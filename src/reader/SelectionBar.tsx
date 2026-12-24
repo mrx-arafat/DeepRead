@@ -1,5 +1,5 @@
 import { autoUpdate, flip, inline, offset, shift, useFloating } from "@floating-ui/react";
-import { Bookmark, ChevronDown, Gift, Link as LinkIcon, Share2, Headphones, Highlighter, PencilLine } from "lucide-react";
+import { Bookmark, ChevronDown, Eraser, Gift, Headphones, Highlighter, Languages, Layers, Lightbulb, Link as LinkIcon, MessageCircleQuestion, PencilLine, Share2 } from "lucide-react";
 import { useId, useLayoutEffect, useState, type KeyboardEvent } from "react";
 import { LANGUAGES, type ExplainMode, type LangCode } from "../../shared/types.ts";
 import { useHelperCredit } from "./aiStatusStore.ts";
@@ -8,6 +8,7 @@ import { HandoffControl } from "./HandoffControl.tsx";
 import { HighlightGroup, type HighlightChoice } from "./HighlightGroup.tsx";
 import { canSpeak } from "./speech.ts";
 import { blockOf } from "./textRanges.ts";
+import { useDock } from "./useDock.ts";
 
 type Props = {
   range: Range;
@@ -34,6 +35,8 @@ type Props = {
 
 // The end handle hangs about 24px below the last selected line on Android and iOS.
 const TOUCH_HANDLE_CLEARANCE = 32;
+// A phone's bar while it shows only its first row, with a little air.
+const BAR_ROOM = 88;
 
 /** Left and Right move between the buttons, as in any toolbar. The chat link is one of them. */
 function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
@@ -61,6 +64,17 @@ export function SelectionBar({ range, compact, lang, autoFocus, touch, onExplain
     ],
     whileElementsMounted: autoUpdate,
   });
+  const dock = useDock(
+    compact,
+    () => {
+      const box = range.getBoundingClientRect();
+      return { top: box.top, bottom: box.bottom + (touch ? TOUCH_HANDLE_CLEARANCE : 0) };
+    },
+    () => [],
+    BAR_ROOM,
+  );
+  // Opened up, the bar may lie over the passage: the reader has chosen it, and asked for the rest of the list.
+  const docked = dock && { ...dock.style, maxHeight: undefined };
   useLayoutEffect(() => {
     refs.setPositionReference({
       getBoundingClientRect: () => range.getBoundingClientRect(),
@@ -83,8 +97,9 @@ export function SelectionBar({ range, compact, lang, autoFocus, touch, onExplain
   return (
     <div
       ref={refs.setFloating}
-      style={floatingStyles}
+      style={docked ?? floatingStyles}
       className="popover selection-bar"
+      data-dock={dock?.side}
       role="toolbar"
       aria-label={onReflect ? "Explain, highlight, or reflect on selected text" : highlight ? "Explain or highlight selected text" : "Explain selected text"}
       // Keep the text selected while a button is pressed.
@@ -92,11 +107,16 @@ export function SelectionBar({ range, compact, lang, autoFocus, touch, onExplain
       onKeyDown={moveFocus}
     >
       <button type="button" onClick={() => onExplain("simple")}>
-        Explain
+        {compact && <MessageCircleQuestion size={18} aria-hidden />} Explain
       </button>
       {compact && highlight && !highlight.editing && (
         <button type="button" aria-label={`Highlight in ${highlight.color}`} onClick={() => highlight.onPick(highlight.color)}>
-          <Highlighter size={16} aria-hidden /> Highlight
+          <Highlighter size={18} aria-hidden /> Highlight
+        </button>
+      )}
+      {compact && highlight?.editing && (
+        <button type="button" aria-label="Remove highlight" onClick={highlight.onRemove}>
+          <Eraser size={18} aria-hidden /> Remove
         </button>
       )}
       {compact && (
@@ -106,13 +126,13 @@ export function SelectionBar({ range, compact, lang, autoFocus, touch, onExplain
       )}
       <div id={actionsId} className="selection-extra" hidden={compact && !expanded}>
         <button type="button" onClick={() => onExplain("deep")}>
-          Deep dive
+          {compact && <Layers size={18} aria-hidden />} Deep dive
         </button>
         <button type="button" onClick={() => onExplain("example")}>
-          Example
+          {compact && <Lightbulb size={18} aria-hidden />} Example
         </button>
         <button type="button" onClick={() => onExplain("native")}>
-          In {LANGUAGES[lang]}
+          {compact && <Languages size={18} aria-hidden />} In {LANGUAGES[lang]}
         </button>
         {handoff && onSent && onChooseHandoff && <HandoffControl link={handoff} where="bar" onChoose={onChooseHandoff} onSent={onSent} />}
         {canSpeak && (
@@ -124,7 +144,7 @@ export function SelectionBar({ range, compact, lang, autoFocus, touch, onExplain
         {onBookmark && <button type="button" onClick={onBookmark}><Bookmark size={16} aria-hidden /> Bookmark</button>}
         <button type="button" onClick={onCopyLink}><LinkIcon size={16} aria-hidden /> Copy link</button>
         <button type="button" onClick={onShare}><Share2 size={16} aria-hidden /> Share</button>
-        {highlight && <HighlightGroup {...highlight} quickAction={!compact} />}
+        {highlight && <HighlightGroup {...highlight} quickAction={!compact} removable={!compact} />}
         {credit && (
           <p className="selection-credit">
             <Gift size={13} aria-hidden /> {credit}

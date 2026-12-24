@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { ChapterAidRequest, LangCode } from "../../shared/types.ts";
 import { useDeviceTier } from "../deviceTier.ts";
 import { trackPanel } from "./panelMax.ts";
+import { useCompactReader } from "./readerViewport.ts";
 import { RichText } from "./RichText.tsx";
 import { useAiStream } from "./useAiStream.ts";
 
@@ -41,16 +42,18 @@ export function ChapterAid({ kind, bookId, chapterId, lang }: Props) {
   const panelRef = useRef<HTMLElement>(null);
 
   const tier = useDeviceTier();
+  // On a phone it is part of the page, like an answer (NoteCard): no box that scrolls inside a page that scrolls.
+  const inline = useCompactReader();
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!open || inline) return;
     const panel = panelRef.current;
     if (!panel) return;
     // Every open card shares one scroll listener and one pass per frame (panelMax.ts). The light tier follows the window size alone.
     return trackPanel(panel, tier !== "low");
-  }, [open, tier]);
+  }, [inline, open, tier]);
 
   return (
-    <section ref={panelRef} className="aid" aria-label={copy.title} data-closed={!open || undefined}>
+    <section ref={panelRef} className="aid" aria-label={copy.title} data-closed={!open || undefined} data-inline={inline || undefined}>
       <header className="aid-head">
         <h3 className="aid-title">{copy.title}</h3>
         {!open ? (

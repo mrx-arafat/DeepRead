@@ -50,6 +50,8 @@ export function FindBar({ find, position, reading }: { find: Find; position: Rea
       // A pinch also makes the view smaller than the window, and has no keyboard to stand on.
       const lifted = !viewport || viewport.scale > 1.01 ? 0 : Math.max(0, Math.round(window.innerHeight - viewport.height - viewport.offsetTop));
       box.style.setProperty("--keyboard", `${lifted}px`);
+      // Shorter than any phone's keyboard is a browser's own bar sliding, not typing.
+      box.toggleAttribute("data-typing", lifted > 120);
       root.setProperty("--find", `${box.offsetHeight + (parseFloat(getComputedStyle(box).bottom) || 0) - lifted}px`);
     };
     measure();

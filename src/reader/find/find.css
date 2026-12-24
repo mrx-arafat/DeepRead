@@ -325,6 +325,7 @@
 .find-said kbd {
   color: var(--ink);
   font-family: inherit;
+  white-space: nowrap;
 }
 
 .visit-actions {
@@ -452,13 +453,26 @@
     order: 2;
   }
 
-  /* Narrow enough to share one row with the count on most phones. */
+  .find-clear {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+
+  .find-field {
+    padding-right: 0;
+  }
+
+  /* Narrow enough to share one row with the count on every phone: a long count takes two short lines beside the arrows
+     instead of a row of its own, so the bar keeps its height as the reader types. */
   .find-scope button {
-    padding-inline: 0.625rem;
+    min-height: 2.75rem;
+    padding-inline: 0.5rem;
+    font-size: 0.875rem;
   }
 
   .find-steps {
-    margin-left: auto;
+    flex: 1 1 0;
+    min-width: 7.5rem;
   }
 
   .find-steps .icon-button {
@@ -467,10 +481,15 @@
   }
 
   .find-count {
+    flex: 1;
     min-width: 0;
+    font-size: 0.8125rem;
+    line-height: 1.2;
+    white-space: normal;
   }
 
   .find-map {
+    height: 2.75rem;
     margin-inline: 1rem;
   }
 
@@ -531,6 +550,37 @@
   .find-book-count {
     grid-row: 1 / 3;
     grid-column: 3;
+  }
+}
+
+/* A finger's sizes on a wider screen as well: a tablet, or a phone held sideways. */
+@media (pointer: coarse) {
+  .find-clear {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+
+  .find-field {
+    padding-right: 0;
+  }
+
+  .find-scope button {
+    min-height: 2.75rem;
+  }
+
+  .find-map {
+    height: 2.75rem;
+  }
+}
+
+/* While the phone's keyboard is up there is room for the words, the count and a little of the page, no more. */
+@media (max-height: 48rem) {
+  .find-bar[data-typing]:not([data-all]) :is(.find-map, .find-foot) {
+    display: none;
+  }
+
+  .find-bar[data-typing]:not([data-all]) {
+    padding-bottom: 0.5rem;
   }
 }
 

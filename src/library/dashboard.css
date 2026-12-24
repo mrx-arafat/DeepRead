@@ -400,6 +400,9 @@
   .library[data-shelf] .library-tally { margin: 0; font-size: 0.8125rem; }
   .library[data-shelf] .library-views { margin-left: auto; padding: 0; border: 0; }
   .library[data-shelf] .library-body:not([data-view="list"]) .shelf { grid-template-columns: repeat(auto-fill, minmax(min(9.5rem, 45%), 1fr)); gap: 1.5rem 1rem; margin-top: 0.75rem; border: 0; }
+  /* As wide as its words, not as the cover: each opens towards the middle of the screen. */
+  .library-body[data-view="grid"] .shelf-menu-panel { width: 13rem; right: auto; }
+  .library-body[data-view="grid"] .shelf-item:nth-child(even) .shelf-menu-panel { right: 0; left: auto; }
   .library[data-shelf] .shelf-description { margin-top: 0.625rem; }
   .library[data-shelf] .shelf-description h3 { font-size: 0.9375rem; }
   .library[data-shelf] .shelf-description p { font-size: 0.8125rem; }

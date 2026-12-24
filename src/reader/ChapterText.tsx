@@ -19,6 +19,8 @@ export type TextActions = CardActions & {
   onWord: (lookup: Lookup) => void;
   onSelect: (lookup: Lookup) => void;
   onDismiss: () => void;
+  /** A press on the text that met no word: what is open closes, and on a phone the bars come or go. */
+  onBlank: () => void;
   /** The card of a passage handed to an outside chat from the bar: closed, or its answer pasted and kept. */
   onCloseSent: () => void;
   onSaveSent: (sent: SentPassage, text: string) => void;
@@ -244,7 +246,7 @@ const EMPTY_NOTES: QuestionNote[] = [];
  * same height (useChunkWindow), so a chapter of thousands of paragraphs costs what is near the reader.
  */
 export function ChapterText({ blocks, footnoteBlocks = blocks, hasSourcePages = true, pageLabels, notes, bookId, chapterId, actions, translation, openAt, ahead, sent = null }: Props) {
-  const { onWord, onSelect, onDismiss } = actions;
+  const { onWord, onSelect, onDismiss, onBlank } = actions;
   const container = useRef<HTMLDivElement>(null);
   const params = TIER_PARAMS[useDeviceTier()];
   // The cursor moves through the chapter's blocks in book order, so it can step into a chunk that is still a placeholder.
@@ -317,6 +319,7 @@ export function ChapterText({ blocks, footnoteBlocks = blocks, hasSourcePages = 
     }
     const block = word && blockOf(word.startContainer);
     if (word && block?.dataset.block) onWord({ range: word, text: word.toString(), chapterId, blockId: block.dataset.block });
+    else if (via === "mouse") onBlank();
     else onDismiss();
   }
 

@@ -5,8 +5,8 @@ import type { HighlightColor } from "../../shared/types.ts";
 import { HighlightGroup } from "./HighlightGroup.tsx";
 
 describe("HighlightGroup", () => {
-  const html = (color: HighlightColor, editing: boolean) =>
-    renderToStaticMarkup(createElement(HighlightGroup, { color, editing, onPick: () => {}, onRemove: () => {} }));
+  const html = (color: HighlightColor, editing: boolean, parts: { quickAction?: boolean; removable?: boolean } = {}) =>
+    renderToStaticMarkup(createElement(HighlightGroup, { color, editing, onPick: () => {}, onRemove: () => {}, ...parts }));
   /** Each button's name, and whether it is pressed, in order. */
   const buttons = (markup: string) =>
     [...markup.matchAll(/<button[^>]*>/g)].map(([tag]) => {
@@ -34,5 +34,10 @@ describe("HighlightGroup", () => {
       "Remove highlight",
     ]);
     expect(html("pink", true)).toContain('aria-label="Change highlight"');
+  });
+
+  it("should still offer Remove without the Highlight button, as on a phone's word card, unless Remove is shown elsewhere", () => {
+    expect(buttons(html("pink", true, { quickAction: false }))).toContain("Remove highlight");
+    expect(buttons(html("pink", true, { quickAction: false, removable: false }))).not.toContain("Remove highlight");
   });
 });

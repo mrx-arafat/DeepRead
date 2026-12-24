@@ -68,6 +68,8 @@ steps:
         need(r.left >= 0 && r.right <= innerWidth, 'selection bar must fit the phone width');
         return JSON.stringify({ rect: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] });
   - click:
+      css: '.selection-bar button[aria-expanded="false"]'
+  - click:
       css: '.selection-bar button[aria-label="Listen from here"]'
   - wait: 1000
   - javascript:

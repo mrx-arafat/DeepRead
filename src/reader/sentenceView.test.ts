@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clearSpan, placeInView, scrollTopFor } from "./sentenceView.ts";
+import { clearSpan, dockFor, placeInView, scrollTopFor } from "./sentenceView.ts";
 
 const WINDOW = 900;
 const VIEW = { top: 64, bottom: 836 };
@@ -50,5 +50,22 @@ describe("clearSpan", () => {
 
   it("should cover only the word when the card fits on neither side of a long sentence", () => {
     expect(clearSpan({ top: 300, bottom: 330 }, [{ top: 80, bottom: 820 }], 300, VIEW)).toEqual({ top: 300, bottom: 330 });
+  });
+});
+
+describe("where a phone's card stands", () => {
+  const screen = { top: 0, bottom: 568 };
+
+  it("should stand at the foot of the screen, clear of the word's sentence", () => {
+    expect(dockFor({ top: 100, bottom: 126 }, [{ top: 74, bottom: 180 }], screen)).toEqual({ side: "bottom", room: 388 });
+  });
+
+  it("should move to the top when the word is too low for a card under it", () => {
+    expect(dockFor({ top: 420, bottom: 446 }, [{ top: 394, bottom: 500 }], screen)).toEqual({ side: "top", room: 394 });
+  });
+
+  it("should never cover the word, even mid-screen in a sentence that fills the page", () => {
+    // Neither side has room for the sentence: the card takes the bigger side of the word alone, and scrolls inside it.
+    expect(dockFor({ top: 300, bottom: 340 }, [{ top: 60, bottom: 560 }], screen)).toEqual({ side: "top", room: 300 });
   });
 });

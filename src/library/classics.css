@@ -1,12 +1,14 @@
 /* A book's edition page (EditionPage.tsx). */
 .edition {
   max-width: 40rem;
-  margin: 0 auto;
-  padding: 2rem 1.25rem;
   overflow-wrap: anywhere;
 }
 
-.edition a {
+.edition .admin-head {
+  margin-bottom: 1.25rem;
+}
+
+.edition dd a {
   color: var(--pen);
 }
 

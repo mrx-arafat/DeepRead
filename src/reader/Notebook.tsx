@@ -1,6 +1,7 @@
 import { BookOpenText, Download, Search, Undo2, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import { MAX_REFLECTION_CHARS, type BookDetail, type Note, type ReflectionNote } from "../../shared/types.ts";
+import { chapterName } from "./book.ts";
 import { exportNotebookMarkdown } from "./notebookExport.ts";
 import { entryKind, entryNoun, entryPreview, entryText, groupByChapter, keptEntries, type EntryKind } from "./notebookEntries.ts";
 import { EntryTag, NotebookNote } from "./NotebookNote.tsx";
@@ -78,15 +79,19 @@ export function Notebook({ book, entries, initialDraft, removed, syncState, acti
     return byKind;
   }, [matching]);
   const visible = useMemo(() => (kind === "all" ? matching : matching.filter((note) => entryKind(note) === kind)), [matching, kind]);
-  const groups = useMemo(() => groupByChapter(visible, book.chapters), [visible, book.chapters]);
+  // Here a chapter stands without the contents around it, so one called only "II." says which story it is in.
+  const named = useMemo(() => book.chapters.map((chapter) => ({ ...chapter, title: chapterName(book, chapter.id) ?? chapter.title })), [book]);
+  const groups = useMemo(() => groupByChapter(visible, named), [visible, named]);
   const allVisibleSelected = visible.every((note) => selectedIds.has(note.id));
-  const chapters = useMemo(() => new Map(book.chapters.map((chapter) => [chapter.id, chapter.title])), [book.chapters]);
+  const chapters = useMemo(() => new Map(named.map((chapter) => [chapter.id, chapter.title])), [named]);
   const open = kept.find((note) => note.id === openId) ?? null;
 
   useEffect(() => {
     const box = dialog.current;
     box?.showModal();
     if (initialDraft) editor.current?.focus();
+    // On a touch screen the search would bring up the keyboard over the notes the reader came for.
+    else if (window.matchMedia("(pointer: coarse)").matches) box?.focus({ preventScroll: true });
     else search.current?.focus();
     return () => { if (box?.open) box.close(); };
   }, [initialDraft]);
@@ -142,7 +147,7 @@ export function Notebook({ book, entries, initialDraft, removed, syncState, acti
   }
 
   function exportSelected() {
-    const markdown = exportNotebookMarkdown({ book, entries: kept, selectedIds });
+    const markdown = exportNotebookMarkdown({ book: { ...book, chapters: named }, entries: kept, selectedIds });
     const url = URL.createObjectURL(new Blob([markdown], { type: "text/markdown;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url;
@@ -207,17 +212,18 @@ export function Notebook({ book, entries, initialDraft, removed, syncState, acti
   }
 
   return (
-    <dialog ref={dialog} className="notebook" data-view={open ? "note" : "list"} aria-labelledby="notebook-title" onClose={onClose} onClick={closeOnBackdrop}>
+    <dialog ref={dialog} className="notebook" tabIndex={-1} data-view={open ? "note" : "list"} aria-labelledby="notebook-title" onClose={onClose} onClick={closeOnBackdrop}>
       <header className="notebook__head">
         <div><h2 id="notebook-title">Notebook</h2><p>{book.title}</p></div>
         <button type="button" className="icon-button" aria-label="Close notebook" onClick={() => dialog.current?.close()}><X size={20} aria-hidden /></button>
       </header>
-      <div className="notebook__tools">
+      {/* With nothing in it yet there is nothing to search, filter or export. */}
+      {kept.length > 0 && <div className="notebook__tools">
         <label className="notebook__search"><Search size={18} aria-hidden /><span className="visually-hidden">Search notebook</span><input ref={search} type="search" placeholder="Search your notebook" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-        <label className="notebook__chapter"><span className="visually-hidden">Filter by chapter</span><select value={chapterId} onChange={(event) => setChapterId(event.target.value)}><option value="">All chapters</option>{book.chapters.map((chapter) => <option key={chapter.id} value={chapter.id}>{chapter.title}</option>)}</select></label>
+        <label className="notebook__chapter"><span className="visually-hidden">Filter by chapter</span><select value={chapterId} onChange={(event) => setChapterId(event.target.value)}><option value="">All chapters</option>{named.map((chapter) => <option key={chapter.id} value={chapter.id}>{chapter.title}</option>)}</select></label>
         <button type="button" className="quiet-button notebook__export" disabled={selectedIds.size === 0} onClick={exportSelected}><Download size={18} aria-hidden /> {selectedIds.size === kept.length ? "Export all" : `Export ${selectedIds.size} selected`}</button>
-      </div>
-      <div className="notebook__sync"><NoteSyncStatus state={syncState} onRetry={actions.retry} onDiscard={actions.discard} /></div>
+      </div>}
+      {(kept.length > 0 || syncState.phase !== "saved") && <div className="notebook__sync"><NoteSyncStatus state={syncState} onRetry={actions.retry} onDiscard={actions.discard} /></div>}
       {removed && <div className="notebook__undo" role="status">Entry removed. <button type="button" className="link-button" onClick={actions.restore}><Undo2 size={16} aria-hidden /> Undo</button></div>}
       {draft && <form className="notebook__editor" onSubmit={save}>
         <div className="notebook__editor-head"><h3>{editId ? "Edit reflection" : "New reflection"}</h3><button type="button" className="icon-button" aria-label="Cancel reflection" onClick={cancelDraft}><X size={18} aria-hidden /></button></div>

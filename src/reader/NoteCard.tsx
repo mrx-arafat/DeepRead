@@ -12,7 +12,7 @@ import { pin } from "./mountRegistry.ts";
 import { footTop } from "./paging.ts";
 import { trackPanel, updatePanels } from "./panelMax.ts";
 import { PasteAnswer } from "./PasteAnswer.tsx";
-import { useCompactReader } from "./readerViewport.ts";
+import { topbarBottom, useCompactReader } from "./readerViewport.ts";
 import { parseSections, RichText } from "./RichText.tsx";
 import { rangeInBlock } from "./textRanges.ts";
 import { useAiStream } from "./useAiStream.ts";
@@ -59,7 +59,8 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
   const { lang } = note;
   const layout = useReadingLayout();
   const compact = useCompactReader();
-  const inline = compact && layout === "scroll";
+  // On a phone the answer is part of the page: it scrolls with the text, or runs on over the next pages.
+  const inline = compact;
   // Folded unless it is the newest card, until the reader opens or folds it themselves. A saved card goes off the page
   // with its chunk when the reader is far away (the chunk window), so the choice is remembered by note, not by card.
   const [unfolded, setUnfoldedNow] = useState<boolean | null>(() => folds.get(note.id) ?? null);
@@ -117,12 +118,12 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
     if (!panel) return;
     if (inline) {
       if (!takeFreshNote(note.id)) return;
-      const top = document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0;
+      const top = topbarBottom();
       const bottom = footTop();
       const panelTop = panel.getBoundingClientRect().top;
       // Leave the passage in view when there is already room to start reading the answer.
       if (panelTop < top || panelTop > bottom - 144) {
-        panel.scrollIntoView({ block: "start", behavior: tier === "low" ? "auto" : scrollBehavior() });
+        panel.scrollIntoView({ block: "start", behavior: tier === "low" || layout === "pages" ? "auto" : scrollBehavior() });
       }
       return;
     }
@@ -137,7 +138,7 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
       updatePanels();
     }
     return stop;
-  }, [inline, open, tier, note.id]);
+  }, [inline, layout, open, tier, note.id]);
 
   function returnToPassage() {
     const source = panelRef.current?.closest(".row")?.querySelector<HTMLElement>("[data-block]");
@@ -145,10 +146,17 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
     const firstLine = note.quote.split(/\s*\n\s*/)[0] ?? "";
     const offset = note.offset ?? Math.max(0, blockText(source).indexOf(firstLine));
     const range = rangeInBlock(note.blockId, { start: offset, end: offset + 1 });
-    const top = document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0;
+    const top = topbarBottom();
     source.focus({ preventScroll: true });
     window.scrollBy({ top: (range?.getBoundingClientRect().top ?? source.getBoundingClientRect().top) - top - 16, behavior: scrollBehavior() });
   }
+
+  // At the end of the card on a phone, well away from the fold button a thumb aims at.
+  const remove = (
+    <button type="button" className="icon-button note-remove" aria-label="Remove note" title="Remove note" onClick={(event) => actions.onCloseNote(note.id, event.detail === 0)}>
+      {inline ? <Trash2 size={18} aria-hidden /> : <X size={16} aria-hidden />}
+    </button>
+  );
 
   return (
     <aside
@@ -167,9 +175,7 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
               <ChevronDown size={18} aria-hidden />
             </button>
           )}
-          <button type="button" className="icon-button" aria-label="Remove note" title="Remove note" onClick={(event) => actions.onCloseNote(note.id, event.detail === 0)}>
-            {inline ? <Trash2 size={16} aria-hidden /> : <X size={16} aria-hidden />}
-          </button>
+          {!inline && remove}
         </div>
       </header>
       <blockquote className="note-quote">{note.quote}</blockquote>
@@ -237,6 +243,7 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
               <ArrowUp size={16} aria-hidden /> Back to passage
             </button>
           )}
+          {inline && remove}
         </footer>
       )}
       {sentTo && (

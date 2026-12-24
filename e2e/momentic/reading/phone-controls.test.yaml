@@ -1,6 +1,6 @@
 fileType: momentic/test/v2
 id: dr-read-phone-controls
-description: "Journeys 5, 6 and 7 at phone 390: which top bar controls a phone reader actually has, touch target sizes, whether the top bar names the book and the chapter, and whether text size and theme can be changed in Aa and language in Reader preferences."
+description: "Journeys 5, 6 and 7 at phone 390: which controls a phone reader has in the top bar and in the row of tools at the foot of the screen, touch target sizes, whether the top bar names the book and the chapter, and whether text size and theme can be changed in Aa and language in Reader preferences."
 viewport: "390, 844"
 steps:
   - module: ./modules/open-book.module.yaml
@@ -18,7 +18,7 @@ steps:
       environment: browser
       saveAs: PHONE_CONTROLS
       code: |-
-        const all = Array.from(document.querySelectorAll('.topbar button, .topbar a, .topbar select, .topbar-percent, .topbar-title, #reading-settings button')).filter((el) => el.getClientRects().length);
+        const all = Array.from(document.querySelectorAll('.topbar button, .topbar a, .topbar select, .topbar-percent, .topbar-title, .reader-dock > button, .reader-dock .settings-button, #reading-settings button')).filter((el) => el.getClientRects().length);
         return JSON.stringify(all.map((el) => { const cs = getComputedStyle(el); const b = el.getBoundingClientRect(); return { cls: el.className, label: el.getAttribute('aria-label') || (el.textContent || '').trim().slice(0, 30), display: cs.display, w: Math.round(b.width), h: Math.round(b.height), x: Math.round(b.x) }; }));
   - click:
       css: '#reading-settings button[aria-label="Larger text"]'
@@ -45,6 +45,8 @@ steps:
   - assertVisually:
       that: The reading column fills the phone screen with comfortable side margins and no horizontal scrolling or clipped words
       timeout: 20000
+  # The tools step aside on the way down, and a small scroll up brings them back.
+  - scrollUp: 60
   - click:
       css: button[aria-label="Reading settings"]
   - click:
@@ -61,6 +63,7 @@ steps:
       const where = JSON.parse(env.PHONE_WHERE);
       if (where.bookCut) failures.push(`the book title "${where.book}" is cut off in the top bar`);
       if (where.chapterWidth < 60) failures.push('the top bar does not show which chapter is being read');
+      for (const label of ['Chapters', 'Find in this book', 'Listen', 'Notebook', 'Reading settings']) if (!by(label) || by(label).w === 0) failures.push(`"${label}" is not in the row of tools`);
       for (const label of ['Smaller text', 'Larger text']) if (!by(label) || by(label).w === 0) failures.push(`"${label}" is not available on a phone`);
       const prefs = JSON.parse(env.PHONE_PREFERENCES);
       if (!prefs.open || prefs.appearanceOpen || prefs.language !== 'Spanish' || prefs.w < 44 || prefs.h < 44) failures.push(`the language picker is not usable in Reader preferences: ${JSON.stringify(prefs)}`);

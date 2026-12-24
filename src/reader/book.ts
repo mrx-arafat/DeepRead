@@ -35,6 +35,25 @@ export function chapterPosition(chapters: ChapterSummary[], chapterId: string): 
   return index < 0 ? undefined : { number: index + 1, count: text.length };
 }
 
+// Nothing but a number: "I.", "12".
+const BARE_NUMBER = /^(?:[ivxlc]+|\d+)\.?$/i;
+/** A section this short is a heading of its own ("PART ONE"), and the numbered ones after it are its parts. */
+const HEADING_WORDS = 200;
+
+/**
+ * A chapter's name away from its place in the contents. One that is only a number says nothing there, so it takes the
+ * name of the heading it stands under: "A Scandal in Bohemia · II.".
+ */
+export function chapterName(book: { title: string; chapters: ChapterSummary[] }, chapterId: string): string | undefined {
+  const at = book.chapters.findIndex((chapter) => chapter.id === chapterId);
+  const own = book.chapters[at]?.title;
+  if (own === undefined || !BARE_NUMBER.test(own.trim())) return own;
+  const over = book.chapters.slice(0, at).findLast((chapter) => !BARE_NUMBER.test(chapter.title.trim()));
+  // The first chapter of a novel stands under its title page, which is no name for it.
+  if (!over || kindOf(over) !== "body" || over.wordCount > HEADING_WORDS || normalize(over.title) === normalize(book.title)) return own;
+  return `${over.title} · ${own}`;
+}
+
 /** Where a book with no saved place opens: its first section of real reading, past the title page and contents. */
 export function openingChapter(chapters: ChapterSummary[]): ChapterSummary | undefined {
   return chapters.find((chapter) => kindOf(chapter) === "body") ?? chapters[0];

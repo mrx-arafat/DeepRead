@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronLeft, ChevronRight, Ellipsis, Headphones, Keyboard, List, NotebookPen, Search, SlidersHorizontal } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Headphones, Keyboard, List, NotebookPen, Search, SlidersHorizontal } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { LANGUAGES, type BookDetail, type ExplainMode, type Note, type QuestionNote } from "../../shared/types.ts";
@@ -6,7 +6,7 @@ import { api, NOT_REACHABLE, OFFLINE, unreachable } from "../api.ts";
 import { refreshDeviceTier } from "../deviceTier.ts";
 import { APP_NAME, readerTitle, useDocumentTitle } from "../pageTitle.ts";
 import { setPrefs, usePrefs } from "../prefs.ts";
-import { readableBlocks } from "./book.ts";
+import { chapterName, readableBlocks } from "./book.ts";
 import { FindBar, VisitActions } from "./find/FindBar.tsx";
 import { useFind } from "./find/useFind.ts";
 import { blockInHash, copyLink, linkBookId, openLinkedPassage, passageHref, resolvePassage, shareLink } from "./passageLink.ts";
@@ -24,6 +24,7 @@ import { ChapterList } from "./ChapterList.tsx";
 import { ChapterSection } from "./ChapterSection.tsx";
 import type { TextActions } from "./ChapterText.tsx";
 import { ListenBar } from "./ListenBar.tsx";
+import { ReaderDock } from "./ReaderDock.tsx";
 import { NoteSyncStatus } from "./NoteSyncStatus.tsx";
 import { NoticeToast } from "./NoticeToast.tsx";
 import { Notebook, type NotebookDraft } from "./Notebook.tsx";
@@ -46,9 +47,12 @@ import { useNaturalVoice } from "./useNaturalVoice.ts";
 import { useNoteMarks } from "./useNoteMarks.ts";
 import { useNotes } from "./useNotes.ts";
 import { usePages } from "./usePages.ts";
+import { useBackCloses } from "./useBackCloses.ts";
+import { onBarePaper, useQuietBars } from "./useQuietBars.ts";
 import { blockAtTop, eyeLine, useReadingPosition } from "./useReadingPosition.ts";
 import { WordPopover, type Lookup } from "./WordPopover.tsx";
 import { overlayOpen } from "../overlayOpen.ts";
+import "./phone.css";
 
 type Props = { bookId: string; chapterId: string | null };
 
@@ -60,7 +64,6 @@ const ICON = {
   search: <Search size={20} aria-hidden />,
   keys: <Keyboard size={20} aria-hidden />,
   listen: <Headphones size={18} aria-hidden />,
-  more: <Ellipsis size={22} aria-hidden />,
   tools: <SlidersHorizontal size={17} aria-hidden />,
   previous: <ChevronLeft size={22} aria-hidden />,
   next: <ChevronRight size={22} aria-hidden />,
@@ -80,7 +83,6 @@ function pagesLeftText(pages: number): string {
 
 /** The page's heading, and its tab title, when the book or a chapter could not be opened (the message says why). */
 const BOOK_ERROR_HEADING = "This book can't be opened";
-const READER_TOOLS = "reader-tools";
 
 /** The book read start to finish as one flow: chapters follow each other as the reader scrolls. */
 export function ReaderPage({ bookId, chapterId }: Props) {
@@ -125,6 +127,8 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   const noteNeedsAttention = Boolean(book && syncState.phase !== "saved" && syncState.phase !== "saving" && !nothingWaiting);
   const turning = prefs.layout === "pages";
   const pages = usePages(turning, Boolean(book && flow.start), Boolean(word || selection));
+  const quiet = useQuietBars(compact && !turning && Boolean(book));
+  const barsAway = (turning ? pages.barAway : quiet.away) && !tocOpen;
   // Whether the admin lets readers show translations: asked once for the page, for the Aa menu. Null until known.
   const [readersTranslate, setReadersTranslate] = useState<boolean | null>(null);
   // Whether the admin lets readers hand a passage to an outside chat (Open in ChatGPT): null until known, and offered meanwhile.
@@ -216,8 +220,6 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   const { active: listenActive, stop: stopListen } = listen;
   const listenButton = useRef<HTMLButtonElement>(null);
   const notebookButton = useRef<HTMLButtonElement>(null);
-  const moreButton = useRef<HTMLButtonElement>(null);
-  const toolsPanel = useRef<HTMLElement>(null);
   const playButton = useRef<HTMLButtonElement>(null);
   const focusPlayer = useRef(false);
 
@@ -239,7 +241,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   const findButton = useRef<HTMLButtonElement>(null);
   const find = useFind({
     book, chapters: flow.chapters, position, mark: sourceTarget, onMark: setSourceTarget,
-    onClosed: () => (compact ? moreButton.current : findButton.current)?.focus({ preventScroll: true }),
+    onClosed: () => findButton.current?.focus({ preventScroll: true }),
   });
   const finding = find.open;
 
@@ -283,13 +285,41 @@ export function ReaderPage({ bookId, chapterId }: Props) {
     setWord(null);
     setSelection(null);
   }, []);
+  const cardOpen = word !== null || selection !== null;
+  useBackCloses(cardOpen ? "card" : finding ? "find" : null, cardOpen ? dismiss : find.close);
 
   // Stopping from inside the player must not drop a keyboard reader's focus into the page body.
   const stopListening = useCallback(() => {
     const inPlayer = playButton.current?.closest(".listen-bar")?.contains(document.activeElement);
     stopListen();
-    if (inPlayer) (compact ? moreButton.current : listenButton.current)?.focus({ preventScroll: true });
-  }, [compact, stopListen]);
+    if (inPlayer) listenButton.current?.focus({ preventScroll: true });
+  }, [stopListen]);
+
+  // A tap on bare paper brings a phone's bars, or sends them away. One that closed a card has done its work.
+  const toggleBars = turning ? pages.toggleToolbar : quiet.toggle;
+  const bars = useRef({ cardOpen, toggle: toggleBars });
+  bars.current = { cardOpen, toggle: toggleBars };
+  const cardAtPress = useRef(false);
+  const blank = useCallback(() => {
+    dismiss();
+    if (compact && !cardAtPress.current) bars.current.toggle();
+  }, [compact, dismiss]);
+  useEffect(() => {
+    if (!compact) return;
+    const onPress = () => {
+      cardAtPress.current = bars.current.cardOpen;
+    };
+    // In Pages the window's own press handler decides what the margins do.
+    const onClick = (event: MouseEvent) => {
+      if (!turning && onBarePaper(event.target) && window.getSelection()?.isCollapsed !== false) blank();
+    };
+    window.addEventListener("pointerdown", onPress, true);
+    window.addEventListener("click", onClick);
+    return () => {
+      window.removeEventListener("pointerdown", onPress, true);
+      window.removeEventListener("click", onClick);
+    };
+  }, [blank, compact, turning]);
 
   // Escape closes the topmost thing: a popover first, then the search, then the player.
   // The chapter list is a modal dialog that closes itself and puts focus back, so it is left to do that.
@@ -448,6 +478,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
       onWord: handleWord,
       onSelect: handleSelect,
       onDismiss: dismiss,
+      onBlank: blank,
       onCloseNote: closeNote,
       onSaveAnswer: saveAnswer,
       onKeepAnswer: keepAnswer,
@@ -459,7 +490,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
       onCloseSent: closeSent,
       onSaveSent: saveSent,
     }),
-    [handleWord, handleSelect, dismiss, closeNote, saveAnswer, keepAnswer, deeper, noteHandoff, sentNotice, chooseHandoff, saveNoteReflection, closeSent, saveSent],
+    [handleWord, handleSelect, dismiss, blank, closeNote, saveAnswer, keepAnswer, deeper, noteHandoff, sentNotice, chooseHandoff, saveNoteReflection, closeSent, saveSent],
   );
 
   const selectionDraft = useMemo<NotebookDraft | null>(() => {
@@ -600,10 +631,20 @@ export function ReaderPage({ bookId, chapterId }: Props) {
     return true;
   }
 
+  function openNotebook() {
+    setNotebookDraft(null);
+    setNotebookOpen(true);
+  }
+
+  function toggleListening() {
+    if (listen.active) stopListening();
+    else listenFromView();
+  }
+
   const pageError = error ?? flow.error;
   // The player and the search stand where the footer and the page's own buttons are.
   const footTaken = listen.active || finding;
-  const currentTitle = book?.chapters.find((item) => item.id === position.chapterId)?.title;
+  const currentTitle = book && position.chapterId ? chapterName(book, position.chapterId) : undefined;
   // The tab and the history menu name the book and the chapter being read, so several tabs do not look alike.
   // Memoized: it segments both titles into letters, and the reader re-renders as the reading position moves.
   const documentTitle = useMemo(
@@ -632,14 +673,16 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   }
 
   return (
-    <div className="reader">
-      <header className={pages.barAway && !tocOpen ? "topbar topbar-away" : "topbar"}>
+    <div className="reader" data-compact={compact || undefined} data-bars={compact && (barsAway || finding) ? "away" : undefined}>
+      <header className={barsAway ? "topbar topbar-away" : "topbar"}>
         <Link href="/" className="icon-button" aria-label="Back to your books" title="Back to your books">
           {ICON.back}
         </Link>
-        <button type="button" className="icon-button" aria-label="Chapters" title="Chapters" aria-expanded={tocOpen} onClick={() => setTocOpen(true)}>
-          {ICON.chapters}
-        </button>
+        {!compact && (
+          <button type="button" className="icon-button" aria-label="Chapters" title="Chapters" aria-expanded={tocOpen} onClick={() => setTocOpen(true)}>
+            {ICON.chapters}
+          </button>
+        )}
         {/* Put the hover title on the spans so a screen reader hears the book name once. */}
         <h1 className="topbar-title">
           <span className="topbar-book" title={[book?.title, currentTitle].filter(Boolean).join(" · ")}>{book?.title ?? ""}</span>
@@ -650,84 +693,46 @@ export function ReaderPage({ bookId, chapterId }: Props) {
             </span>
           )}
         </h1>
-        {book && !compact && (
+        {book && (
           <span className="topbar-percent" aria-hidden>
             {position.percent}%
           </span>
         )}
-        <div className="topbar-tools">
-          {compact && book && (
-            <button ref={moreButton} type="button" className="icon-button topbar-more" popoverTarget={READER_TOOLS} aria-label="More reading tools" title="More reading tools">
-              {ICON.more}
-            </button>
-          )}
-          <section
-            ref={toolsPanel}
-            id={READER_TOOLS}
-            className={compact ? "popover topbar-actions" : "topbar-actions"}
-            popover={compact ? "auto" : undefined}
-            aria-label={compact ? "Book details and reading tools" : undefined}
-          >
-            {compact && book && (
-              <div className="topbar-context">
-                <strong dir="auto">{book.title}</strong>
-                {currentTitle && <p dir="auto">{currentTitle}</p>}
-                <p>{position.percent}% read</p>
-              </div>
-            )}
-            {book && (syncState.phase === "saved" || syncState.phase === "saving") && <NoteSyncStatus state={syncState} onRetry={retryNotes} onDiscard={discardRejectedNotes} />}
-            {book && (
-              <button ref={notebookButton} type="button" className="icon-button" aria-label="Notebook" title="Notebook" onClick={() => {
-                if (compact) toolsPanel.current?.hidePopover();
-                setNotebookDraft(null);
-                setNotebookOpen(true);
-              }}>
-                {ICON.notebook}
-                {compact && "Notebook"}
+        {!compact && (
+          <div className="topbar-tools">
+            <section className="topbar-actions">
+              {book && (syncState.phase === "saved" || syncState.phase === "saving") && <NoteSyncStatus state={syncState} onRetry={retryNotes} onDiscard={discardRejectedNotes} />}
+              {book && (
+                <button ref={notebookButton} type="button" className="icon-button" aria-label="Notebook" title="Notebook" onClick={openNotebook}>
+                  {ICON.notebook}
+                </button>
+              )}
+              {book && (
+                <button ref={findButton} type="button" className="icon-button" aria-label="Find in this book" title="Find in this book (/)" aria-keyshortcuts="/ Control+f Meta+f" aria-expanded={finding} onClick={() => (finding ? find.close() : find.show())}>
+                  {ICON.search}
+                </button>
+              )}
+              <button type="button" className="icon-button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" aria-keyshortcuts="?" onClick={openShortcuts}>
+                {ICON.keys}
               </button>
-            )}
-            {book && (
-              <button ref={findButton} type="button" className="icon-button" aria-label="Find in this book" title="Find in this book (/)" aria-keyshortcuts="/ Control+f Meta+f" aria-expanded={finding} onClick={() => {
-                if (compact) toolsPanel.current?.hidePopover();
-                if (finding && !compact) find.close();
-                else find.show();
-              }}>
-                {ICON.search}
-                {compact && "Find in this book"}
-              </button>
-            )}
-            <button type="button" className="icon-button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" aria-keyshortcuts="?" onClick={() => {
-              if (compact) {
-                toolsPanel.current?.hidePopover();
-                // The sheet gives focus back to where it was: the tools button, not one inside the closed menu.
-                moreButton.current?.focus({ preventScroll: true });
-              }
-              openShortcuts();
-            }}>
-              {ICON.keys}
-              {compact && "Keyboard shortcuts"}
-            </button>
-            {canSpeak && (
-              <button
-                ref={listenButton}
-                type="button"
-                className="quiet-button topbar-listen"
-                title={listen.active ? "Stop listening" : "Listen to this book"}
-                aria-label={listen.active ? "Stop listening" : "Listen"}
-                onClick={() => {
-                  if (listen.active) stopListening();
-                  else listenFromView();
-                  if (compact) toolsPanel.current?.hidePopover();
-                }}
-                aria-pressed={listen.active}
-              >
-                {ICON.listen}
-                {compact && listen.active ? "Stop listening" : "Listen"}
-              </button>
-            )}
-          </section>
-          <ReadingSettings prefs={prefs} readersTranslate={readersTranslate} readersHandoff={readersHandoff} />
-        </div>
+              {canSpeak && (
+                <button
+                  ref={listenButton}
+                  type="button"
+                  className="quiet-button topbar-listen"
+                  title={listen.active ? "Stop listening" : "Listen to this book"}
+                  aria-label={listen.active ? "Stop listening" : "Listen"}
+                  onClick={toggleListening}
+                  aria-pressed={listen.active}
+                >
+                  {ICON.listen}
+                  Listen
+                </button>
+              )}
+            </section>
+            <ReadingSettings prefs={prefs} readersTranslate={readersTranslate} readersHandoff={readersHandoff} />
+          </div>
+        )}
         {book && (
           <div
             className="reading-progress"
@@ -741,6 +746,21 @@ export function ReaderPage({ bookId, chapterId }: Props) {
           </div>
         )}
       </header>
+
+      {compact && book && (
+        <ReaderDock
+          away={barsAway || finding}
+          listen={canSpeak ? { active: listen.active, button: listenButton, onPress: toggleListening } : undefined}
+          findButton={findButton}
+          finding={finding}
+          notebookButton={notebookButton}
+          tocOpen={tocOpen}
+          onChapters={() => setTocOpen(true)}
+          onFind={find.show}
+          onNotebook={openNotebook}
+          settings={<ReadingSettings label="Display" prefs={prefs} readersTranslate={readersTranslate} readersHandoff={readersHandoff} />}
+        />
+      )}
 
       {finding && book && <FindBar find={find} position={position} reading={bookId} />}
 
@@ -777,7 +797,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
         removed={removed}
         syncState={syncState}
         actions={{ saveReflection, remove: removeNote, restore: restoreNote, openSource: openNotebookSource, retry: retryNotes, discard: discardRejectedNotes }}
-        onClose={() => { setNotebookOpen(false); setNotebookDraft(null); (compact ? moreButton.current : notebookButton.current)?.focus({ preventScroll: true }); }}
+        onClose={() => { setNotebookOpen(false); setNotebookDraft(null); notebookButton.current?.focus({ preventScroll: true }); }}
       />}
 
       <main className="page" style={{ paddingBottom: listen.active ? "calc(9rem + var(--foot))" : finding ? "calc(4rem + var(--foot))" : undefined }}>
@@ -838,7 +858,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
                   <p>You have reached the end of {book.title}.</p>
                   <div className="book-end-actions">
                     <FinishBook bookId={book.id} status={book.readingStatus} />
-                    <Link href="/" className="button">
+                    <Link href="/" className="quiet-button">
                       <ArrowLeft size={18} aria-hidden /> Back to your books
                     </Link>
                   </div>
@@ -851,7 +871,13 @@ export function ReaderPage({ bookId, chapterId }: Props) {
 
       {turning && book && (
         <>
-          {pages.barAway && (
+          {pages.barAway && compact && (
+            <button type="button" className="page-toolbar-reveal" aria-label="Reading tools" onClick={pages.showToolbar}>
+              <span>{currentTitle}</span>
+              {ICON.tools}
+            </button>
+          )}
+          {pages.barAway && !compact && (
             <div className="page-toolbar-reveal">
               <span title={currentTitle ?? undefined}>{currentTitle}</span>
               <button type="button" className="quiet-button" onClick={pages.showToolbar}>
@@ -882,6 +908,8 @@ export function ReaderPage({ bookId, chapterId }: Props) {
         <footer className="reading-footer" aria-hidden>
           <p className="reading-footer-line">
             <span>{position.completed ? "End of the book" : timeLeft(position.minutesLeft)}</span>
+            {/* A wider window has it in the top bar, which is always there. */}
+            {compact && <span>{position.percent}%</span>}
           </p>
         </footer>
       )}

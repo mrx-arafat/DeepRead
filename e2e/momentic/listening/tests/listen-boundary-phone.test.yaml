@@ -15,7 +15,7 @@ steps:
       environment: browser
       code: window.__stub.wordMs = 25; return 'fast words';
   - click:
-      css: '.topbar-tools button[aria-pressed]'
+      css: '.reader-dock button[aria-pressed]'
   # Reading leaves a reader's pause after the last paragraph and after the title, so wait until the next chapter's first sentence is read.
   - javascript:
       environment: browser

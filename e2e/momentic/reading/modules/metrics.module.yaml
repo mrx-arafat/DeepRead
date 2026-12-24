@@ -20,7 +20,7 @@ steps:
           }
         }
         const perLine = Array.from(lines.values()).sort((a, b) => a - b);
-        const controls = Array.from(document.querySelectorAll('.topbar button, .topbar a, .topbar select')).map((el) => ({ label: el.getAttribute("aria-label") || el.textContent.trim().slice(0, 20), disabled: !!el.disabled, ...r(el) }));
+        const controls = Array.from(document.querySelectorAll('.topbar button, .topbar a, .topbar select, .reader-dock > button')).map((el) => ({ label: el.getAttribute("aria-label") || el.textContent.trim().slice(0, 20), disabled: !!el.disabled, ...r(el) }));
         const over = Array.from(document.querySelectorAll('.topbar *, .chapter *')).filter((el) => el.getBoundingClientRect().right > innerWidth + 1 && getComputedStyle(el).position !== 'fixed').slice(0, 6).map((el) => el.tagName + '.' + el.className + ' right=' + Math.round(el.getBoundingClientRect().right));
         const title = q('.topbar-title');
         return JSON.stringify({

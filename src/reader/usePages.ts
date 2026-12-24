@@ -21,6 +21,7 @@ export type Pages = {
   /** The top bar has slid away while the reader reads. */
   barAway: boolean;
   showToolbar: () => void;
+  toggleToolbar: () => void;
   canNext: boolean;
   canPrevious: boolean;
   next: () => void;
@@ -37,14 +38,14 @@ const SWIPE = 50;
 const BAR_INTRO_MS = 2500;
 
 // Everything a reader acts on: a press there is never a page turn.
-const CONTROLS =
-  "a, button, input, select, textarea, label, summary, [contenteditable], [data-block], .note, .tip, .aid, .topbar, .listen-bar, .find-bar, .toast, dialog, [popover], .book-end, .page-turn-controls, .page-toolbar-reveal";
+export const CONTROLS =
+  "a, button, input, select, textarea, label, summary, [contenteditable], [data-block], .note, .tip, .aid, .topbar, .reader-dock, .listen-bar, .find-bar, .toast, dialog, [popover], .book-end, .page-turn-controls, .page-toolbar-reveal";
 
 // Where a wheel or a swipe belongs to the control under it, not to the page: a slider, the menus, the player.
-const OWN_GESTURES = "input, select, textarea, dialog, [popover], .topbar, .listen-bar, .find-bar, .page-turn-controls, .page-toolbar-reveal";
+const OWN_GESTURES = "input, select, textarea, dialog, [popover], .topbar, .reader-dock, .listen-bar, .find-bar, .page-turn-controls, .page-toolbar-reveal";
 
 /** The Aa menu or the chapter list is open, or `target` is a control that takes the gesture itself. */
-function gestureTaken(target: EventTarget | null): boolean {
+export function gestureTaken(target: EventTarget | null): boolean {
   if (overlayOpen()) return true;
   return target instanceof Element && target.closest(OWN_GESTURES) !== null;
 }
@@ -103,9 +104,10 @@ export function usePages(on: boolean, ready: boolean, paused: boolean): Pages {
 
   const showToolbar = useCallback(() => {
     setBarAway(false);
-    // The reveal button disappears; hand focus to a visible toolbar control.
-    document.querySelector<HTMLButtonElement>(".topbar button")?.focus({ preventScroll: true });
+    // The reveal button disappears; hand focus to a visible toolbar control (a phone's are in the dock).
+    document.querySelector<HTMLButtonElement>(".topbar button, .reader-dock > button")?.focus({ preventScroll: true });
   }, []);
+  const toggleToolbar = useCallback(() => setBarAway((away) => !away), []);
 
   const settle = useCallback(() => {
     const frame = pageFrame();
@@ -144,7 +146,7 @@ export function usePages(on: boolean, ready: boolean, paused: boolean): Pages {
     window.scrollTo({ top: scroll, behavior: "instant" });
     setBarAway(true);
     // A reader turning pages from the bar (after the Aa menu, say) is back to reading: the bar may go.
-    if (document.activeElement instanceof HTMLElement && document.activeElement.closest(".topbar")) document.activeElement.blur();
+    if (document.activeElement instanceof HTMLElement && document.activeElement.closest(".topbar, .reader-dock")) document.activeElement.blur();
     const page = document.querySelector<HTMLElement>("main.page");
     if (!page) return;
     // Restarted on every turn, so quick turns each get their slide.
@@ -328,5 +330,5 @@ export function usePages(on: boolean, ready: boolean, paused: boolean): Pages {
     };
   }, [on, ready, settle, next, previous]);
 
-  return { end, left, barAway, showToolbar, canNext, canPrevious, next, previous };
+  return { end, left, barAway, showToolbar, toggleToolbar, canNext, canPrevious, next, previous };
 }

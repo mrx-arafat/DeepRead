@@ -9,6 +9,8 @@ steps:
       text: Before you read
       timeout: 15000
   - scrollDown: 1600
+  # The tools step aside on the way down, and a small scroll up brings them back.
+  - scrollUp: 60
   - wait: 2600
   - module: ./modules/settings-state.module.yaml
   - javascript: setVariable('PAGE_START', env.PAGE)

@@ -110,7 +110,8 @@ export function linesIn(from: number, to: number): Box[] {
             if (box.bottom >= from && box.top <= to) pieces.push({ top: box.top, bottom: box.bottom });
             return NodeFilter.FILTER_REJECT;
           }
-          if (pagesMode && node.matches(".aid:not([data-closed]), .note:not([data-folded])")) {
+          // On a phone an answer or a preview runs on over the pages like the text (data-inline); its buttons stay whole.
+          if (pagesMode && node.matches(".aid:not([data-closed], [data-inline]), .note:not([data-folded], [data-inline]), :is(.aid, .note)[data-inline] :is(button, .handoff)")) {
             const box = node.getBoundingClientRect();
             const visible = box.bottom >= from && box.top <= to && box.right > column.left && box.left < column.right;
             if (visible) pieces.push({ top: box.top, bottom: box.bottom });

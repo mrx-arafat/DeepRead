@@ -415,7 +415,7 @@ function TranslationSwitch({ prefs, blocked }: { prefs: Prefs; blocked: boolean 
  * `readersTranslate` is whether the admin lets readers show translations, null until known.
  * Memoized: the reader re-renders as the reading position moves, and these panels change only with their props.
  */
-export const ReadingSettings = memo(function ReadingSettings({ prefs, readersTranslate, readersHandoff }: { prefs: Prefs; readersTranslate: boolean | null; readersHandoff: boolean | null }) {
+export const ReadingSettings = memo(function ReadingSettings({ label, prefs, readersTranslate, readersHandoff }: { /** A name under the Aa, in a phone's dock. */ label?: string; prefs: Prefs; readersTranslate: boolean | null; readersHandoff: boolean | null }) {
   const [open, setOpen] = useState(false);
   const { info } = useSession();
   // With profiles, the admin's own profile sees every helper as theirs; a reader sees which the admin has given them.
@@ -427,8 +427,9 @@ export const ReadingSettings = memo(function ReadingSettings({ prefs, readersTra
   const handoffName = HANDOFF_TARGETS[prefs.handoff].name;
   return (
     <>
-      <button type="button" className="icon-button settings-button" popoverTarget={PANEL} aria-label="Reading settings" title="Reading settings">
-        Aa
+      <button type="button" className={label ? "settings-button" : "icon-button settings-button"} popoverTarget={PANEL} aria-label="Reading settings" title="Reading settings">
+        <span aria-hidden>Aa</span>
+        {label && <span>{label}</span>}
       </button>
       <section
         id={PANEL}

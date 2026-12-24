@@ -6,6 +6,7 @@ import {
   repeatedChapterTitle,
   bookPercent,
   chapterMinutesLeft,
+  chapterName,
   chapterPosition,
   headingTags,
   indexAtLine,
@@ -22,6 +23,30 @@ const section = (id: string, wordCount: number, kind?: ChapterSummary["kind"]): 
   startPage: 1,
   endPage: 1,
   wordCount,
+});
+
+describe("chapterName", () => {
+  const named = (id: string, title: string, wordCount: number, kind?: ChapterSummary["kind"]) => ({ ...section(id, wordCount, kind), title });
+  const book = {
+    title: "The Adventures of Sherlock Holmes",
+    chapters: [
+      named("c1", "The Adventures of Sherlock Holmes", 9),
+      named("c2", "1", 3000),
+      named("c3", "I. A Scandal in Bohemia", 5),
+      named("c4", "I.", 3434),
+      named("c5", "II.", 4005),
+      named("c6", "II. The Red-Headed League", 9109),
+      named("c7", "III.", 500),
+    ],
+  };
+
+  it("gives a chapter that is only a number the name of the heading it stands under", () => {
+    expect(chapterName(book, "c5")).toBe("I. A Scandal in Bohemia · II.");
+  });
+
+  it("keeps a title of its own, and a number under a title page or after a whole chapter", () => {
+    expect(["c6", "c2", "c7", "none"].map((id) => chapterName(book, id))).toEqual(["II. The Red-Headed League", "1", "III.", undefined]);
+  });
 });
 
 describe("indexAtLine", () => {

@@ -37,3 +37,20 @@ export function clearSpan(word: Box, keep: Box[], card: number, view: Box): Box 
   }
   return word;
 }
+
+export type Dock = { side: "top" | "bottom"; room: number };
+
+// A meaning with its example, listening and the colours, on a narrow phone.
+const CARD_ROOM = 290;
+
+/**
+ * Where a card about `word` stands on a phone: across the foot of the screen, or across its top when the word is too low
+ * for that. `room` is how tall it may grow before it would touch the word, so the word is never covered and the text
+ * never moves. The sentences in `keep` stay clear too where the card has room without them.
+ */
+export function dockFor(word: Box, keep: Box[], view: Box, wanted: number = CARD_ROOM): Dock {
+  const span = clearSpan(word, keep, wanted, view);
+  const below = view.bottom - span.bottom;
+  const above = span.top - view.top;
+  return below >= wanted || below >= above ? { side: "bottom", room: below } : { side: "top", room: above };
+}

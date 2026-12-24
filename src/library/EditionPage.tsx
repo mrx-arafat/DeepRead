@@ -1,3 +1,4 @@
+import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import type { BookDetail } from "../../shared/types.ts";
@@ -24,9 +25,15 @@ export function EditionPage({ bookId }: { bookId: string }) {
 
   const edition = book?.edition;
   return (
-    <main className="edition">
-      <Link href="/">Back to your books</Link>
-      <h1>Edition and sources</h1>
+    <main className="admin edition">
+      <header className="admin-head">
+        <div className="admin-title">
+          <Link href="/" className="admin-home" aria-label="Back to your books" title="Back to your books">
+            <ArrowLeft size={20} aria-hidden />
+          </Link>
+          <h1>Edition and sources</h1>
+        </div>
+      </header>
       {error && <p className="inline-error" role="alert">{error}</p>}
       {book && (
         <>
