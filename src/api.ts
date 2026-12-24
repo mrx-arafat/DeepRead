@@ -1,4 +1,4 @@
-import type { SearchResponse } from "../shared/search.ts";
+import type { BookPlaces, ShelfPlaces } from "../shared/search.ts";
 import type { BookReview, ReviewSettingsPatch, ReviewSettingsView, ReviewTest } from "../shared/pdf-review.ts";
 import type { NoteChange } from "../shared/notes.ts";
 import type { CollectionsResult, CollectionsSource, SearchSection, SourcePage, SourceShelf } from "../shared/collections.ts";
@@ -447,9 +447,12 @@ export const api = {
     keptBook<Chapter>(`/api/books/${bookId}/chapters/${chapterId}`, { signal }, (chapter, reader) => {
       for (const { image } of chapter.blocks) if (image) void keepPicture(`/api/books/${encodeURIComponent(bookId)}/${image.src}`, reader);
     }),
-  /** Passages in one book, or with none named in every book the reader can open. */
-  search: (query: string, bookId: string | undefined, signal?: AbortSignal) =>
-    request<SearchResponse>(`/api/search?${new URLSearchParams({ q: query, ...(bookId ? { book: bookId } : {}) })}`, { signal }),
+  /** Every place in one book that holds the words. */
+  searchBook: (bookId: string, query: string, signal?: AbortSignal) =>
+    request<BookPlaces>(`/api/search/books/${bookId}?${new URLSearchParams({ q: query })}`, { signal }),
+  /** Which of the reader's books hold the words: one part of the shelf, the one after the book `after`. */
+  searchShelf: (query: string, after: string | null, signal?: AbortSignal) =>
+    request<ShelfPlaces>(`/api/search/books?${new URLSearchParams({ q: query, ...(after ? { after } : {}) })}`, { signal }),
   getResumeContext: (bookId: string, progress: ReadingProgress, signal?: AbortSignal) => {
     const query = new URLSearchParams({ chapterId: progress.chapterId, blockId: progress.blockId, offset: String(progress.offset ?? 0) });
     return request<ResumeContextResponse>(`/api/books/${bookId}/resume?${query}`, { signal });

@@ -1,5 +1,5 @@
 // The address of a passage, /book/<id>/<chapter>#<block>, and opening one without moving the saved place: the reader
-// arrives on a source visit (useReadingPosition), with "Return to your place" and "Keep reading here". A copied link
+// arrives on a source visit (useReadingPosition), with "Back to my page" and "Read from here". A copied link
 // and a search result in another book both arrive this way.
 import type { BookDetail, Chapter } from "../../shared/types.ts";
 import { openingChapter } from "./book.ts";
@@ -71,7 +71,7 @@ export async function openLinkedPassage(
     : { chapterId: openingChapter(book.chapters)?.id ?? chapterId, blockId: BOOK_START, offset: 0 };
   const { passageMark: _mark, ...state } = history.state ?? {};
   history.replaceState(
-    { ...state, place: { chapterId, blockId, offset: mark.offset }, readingDetour: { bookId: book.id, returnTo } },
+    { ...state, place: { chapterId, blockId, offset: mark.offset }, landed: true, readingDetour: { bookId: book.id, returnTo } },
     "",
     location.pathname + location.search,
   );

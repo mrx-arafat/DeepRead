@@ -1,48 +1,66 @@
 import { setImmediate as yieldNow } from "node:timers/promises";
 import { Hono } from "hono";
-import { matcher, parseQuery, searchChapter } from "../shared/search.ts";
-import type { SearchResponse, SearchResult } from "../shared/search.ts";
+import { eachPlace, MARK_PARTS, matcher, parseQuery, placesIn, searchableLength } from "../shared/search.ts";
+import type { BookPlaces, Matcher, SearchQuery, ShelfPlaces } from "../shared/search.ts";
+import { reviewPending } from "../shared/pdf-review.ts";
+import type { ParsedBook } from "../shared/types.ts";
 import type { AppEnv } from "./app-env.ts";
 import { apiError, bookNotFound, invalidId } from "./http.ts";
 import { LibraryClosedError } from "./library.ts";
 import type { Library } from "./library.ts";
-import { reviewPending } from "../shared/pdf-review.ts";
 import { isReadableBookId } from "./shares.ts";
 
-export const MAX_RESULTS = 100;
-/** Across every book, so one long book does not crowd out the rest. */
-export const MAX_RESULTS_PER_BOOK = 20;
-const TIME_LIMIT_MS = 3_000;
+/** How long one part of a shelf's answer may take. The reader sees these books while the next part is looked through. */
+const PART_MS = 1_000;
 // Books read at once: a store over the network waits less, and no more than this many are held for the scan.
 const BATCH = 6;
 
+/** Every place in one book the reader can open; null when it is not one. */
+export async function searchBook(library: Library, bookId: string, query: SearchQuery): Promise<BookPlaces | null> {
+  // The book being read, so it is kept: the next letter typed finds it in memory.
+  const book = await library.book(bookId);
+  if (!book) return null;
+  const match = matcher(query);
+  const found: BookPlaces = { places: [], total: 0 };
+  for (const chapter of book.chapters) placesIn(chapter, match, found);
+  return found;
+}
+
+/** How often a book holds the words, and in which of its `MARK_PARTS` equal parts. */
+function countIn(book: ParsedBook, match: Matcher): { count: number; marks: number[] } {
+  const lengths = book.chapters.map(searchableLength);
+  const whole = Math.max(1, lengths.reduce((sum, length) => sum + length, 0));
+  const marks = new Set<number>();
+  let count = 0;
+  let above = 0;
+  for (const [index, chapter] of book.chapters.entries()) {
+    eachPlace(chapter, match, (_block, _text, _at, before) => {
+      count += 1;
+      marks.add(Math.min(MARK_PARTS - 1, Math.floor(((above + before) / whole) * MARK_PARTS)));
+    });
+    above += lengths[index]!;
+  }
+  return { count, marks: [...marks] };
+}
+
 /**
- * A plain scan of the stored text of the books on this reader's shelf, their own and those shared with them: the shelf
- * itself says which those are, so a search sees exactly what the reader can open. No index.
+ * One part of a search through the stored text of the books on this reader's shelf, their own and those shared with
+ * them: the shelf itself says which those are, so a search sees exactly what the reader can open. No index.
+ * It goes through the books by id, from the one after `after`, so a book added or removed between two parts neither
+ * hides another nor shows it twice.
  */
-export async function searchShelf(library: Library, query: string, bookId: string | null, signal?: AbortSignal, timeLimit = TIME_LIMIT_MS): Promise<SearchResponse | null> {
-  const parsed = parseQuery(query);
-  const books = bookId === null ? await library.list() : [await library.detail(bookId)].filter((book) => book !== null);
-  if (bookId !== null && books.length === 0) return null;
-  const results: SearchResult[] = [];
-  if (!parsed) return { results, stopped: null, searched: 0, books: books.length };
-  const match = matcher(parsed);
-  const perBook = bookId === null ? MAX_RESULTS_PER_BOOK : MAX_RESULTS;
-  const deadline = performance.now() + timeLimit;
-  let stopped: SearchResponse["stopped"] = null;
-  let searched = 0;
-  // Out of time, or nobody is waiting for the answer any more. The first book is searched whatever the clock says.
-  const over = () => signal?.aborted || (searched > 0 && performance.now() >= deadline);
-  for (let at = 0; at < books.length && stopped !== "time"; at += BATCH) {
-    if (results.length >= MAX_RESULTS) {
-      stopped = "limit";
+export async function searchShelf(library: Library, query: SearchQuery, after: string | null, signal?: AbortSignal, partMs = PART_MS): Promise<ShelfPlaces> {
+  const waiting = (await library.list()).sort((a, b) => (a.id < b.id ? -1 : 1)).filter(({ id }) => after === null || id > after);
+  const match = matcher(query);
+  const deadline = performance.now() + partMs;
+  const part: ShelfPlaces = { books: [], next: null, searched: 0, unread: 0 };
+  for (let at = 0; at < waiting.length; at += BATCH) {
+    // Nobody is waiting for the answer any more, or this part has taken its time: the first books always count.
+    if (at > 0 && (signal?.aborted || performance.now() >= deadline)) {
+      part.next = waiting[at - 1]!.id;
       break;
     }
-    if (over()) {
-      stopped = "time";
-      break;
-    }
-    const batch = books.slice(at, at + BATCH);
+    const batch = waiting.slice(at, at + BATCH);
     const texts = await Promise.all(
       batch.map((summary) =>
         library.book(summary.id, true).catch((error: unknown) => {
@@ -54,39 +72,41 @@ export async function searchShelf(library: Library, query: string, bookId: strin
       ),
     );
     for (const [index, book] of texts.entries()) {
-      const summary = batch[index]!;
+      const { id, title, author, hasCover, coverAt, review } = batch[index]!;
+      part.searched += 1;
       // A book still being checked after its upload is not open to reading yet.
-      if (!book || reviewPending(summary.review)) continue;
-      if (over()) {
-        stopped = "time";
-        break;
+      if (!book || reviewPending(review)) {
+        part.unread += 1;
+        continue;
       }
-      searched += 1;
-      const found: SearchResult[] = [];
-      const limit = Math.min(perBook, MAX_RESULTS - results.length);
-      for (const chapter of book.chapters) {
-        if (searchChapter(summary, chapter, match, limit, found)) {
-          stopped = "limit";
-          break;
-        }
-      }
-      results.push(...found);
+      const found = countIn(book, match);
+      if (found.count > 0) part.books.push({ id, title, author, hasCover, ...(coverAt === undefined ? {} : { coverAt }), ...found });
       // Other readers' requests are answered between books.
       await yieldNow();
     }
   }
-  return { results, stopped, searched, books: books.length };
+  return part;
 }
 
 export function searchRoutes(): Hono<AppEnv> {
   const routes = new Hono<AppEnv>();
-  routes.get("/", async (c) => {
-    const query = c.req.query("q") ?? "";
-    const bookId = c.req.query("book") ?? null;
-    if (bookId !== null && !isReadableBookId(bookId)) return invalidId(c);
-    if (!parseQuery(query)) return apiError(c, 400, "invalid_query", "Type at least two characters to look for.");
-    const found = await searchShelf(c.var.library, query, bookId, c.req.raw.signal);
+  routes.use("*", async (c, next) => {
+    await next();
     c.header("Cache-Control", "private, no-store");
+  });
+  routes.get("/books", async (c) => {
+    const query = parseQuery(c.req.query("q") ?? "");
+    const after = c.req.query("after") ?? null;
+    if (!query) return apiError(c, 400, "invalid_query", "Type at least two characters to look for.");
+    if (after !== null && !isReadableBookId(after)) return invalidId(c);
+    return c.json(await searchShelf(c.var.library, query, after, c.req.raw.signal));
+  });
+  routes.get("/books/:id", async (c) => {
+    const query = parseQuery(c.req.query("q") ?? "");
+    const id = c.req.param("id");
+    if (!isReadableBookId(id)) return invalidId(c);
+    if (!query) return apiError(c, 400, "invalid_query", "Type at least two characters to look for.");
+    const found = await searchBook(c.var.library, id, query);
     return found ? c.json(found) : bookNotFound(c);
   });
   return routes;

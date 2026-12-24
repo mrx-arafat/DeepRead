@@ -9,6 +9,7 @@ import { takeFreshNote } from "./freshNote.ts";
 import type { HandoffLink as Link, HandoffTarget } from "./handoff.ts";
 import { HandoffControl } from "./HandoffControl.tsx";
 import { pin } from "./mountRegistry.ts";
+import { footTop } from "./paging.ts";
 import { trackPanel, updatePanels } from "./panelMax.ts";
 import { PasteAnswer } from "./PasteAnswer.tsx";
 import { useCompactReader } from "./readerViewport.ts";
@@ -117,8 +118,7 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
     if (inline) {
       if (!takeFreshNote(note.id)) return;
       const top = document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0;
-      const dock = document.querySelector(".listen-bar, .reading-footer");
-      const bottom = dock?.getBoundingClientRect().top ?? window.innerHeight;
+      const bottom = footTop();
       const panelTop = panel.getBoundingClientRect().top;
       // Leave the passage in view when there is already room to start reading the answer.
       if (panelTop < top || panelTop > bottom - 144) {

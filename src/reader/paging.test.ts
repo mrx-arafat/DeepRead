@@ -152,7 +152,7 @@ describe("showOnPage", () => {
     const scrollTo = vi.fn();
     vi.stubGlobal("document", {
       documentElement: {},
-      querySelector: () => ({ getBoundingClientRect: () => ({ top: 650 }) }),
+      querySelectorAll: () => [{ getBoundingClientRect: () => ({ top: 650 }) }],
     });
     vi.stubGlobal("window", { innerHeight: 720, scrollY: 100, scrollTo });
     vi.stubGlobal("getComputedStyle", () => ({ scrollPaddingTop: "60px" }));

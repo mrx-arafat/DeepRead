@@ -206,7 +206,7 @@ describe("DeepRead API", () => {
     for (const path of ["", "/chapters/c1", "/notes", "/cover"]) {
       expect((await app.request(`/api/books/${id}${path}`)).status, path).toBe(404);
     }
-    expect((await app.request(`/api/search?q=words&book=${id}`)).status).toBe(404);
+    expect((await app.request(`/api/search/books/${id}?q=words`)).status).toBe(404);
   });
 
   describe("a book that takes long to read", () => {

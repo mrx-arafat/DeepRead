@@ -13,6 +13,7 @@
   --select: #efe0c2;
   --side: #f4f0e9;
   --backdrop: #e9e4da;
+  --find-line: #ebe5da;
   --cover-edge: rgb(0 0 0 / 0.1);
 }
 :root[data-theme="sepia"]:has(.library, .profiles-page) {
@@ -45,6 +46,7 @@
   --select: #3a2f1c;
   --side: #100f0c;
   --backdrop: #080706;
+  --find-line: #37312a;
   --cover-edge: rgb(255 255 255 / 0.09);
 }
 .library { max-width: 76rem; padding: calc(1.75rem + var(--safe-top)) 2rem 5rem; }

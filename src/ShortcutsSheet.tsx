@@ -20,6 +20,12 @@ const GROUPS: [string, Row[]][] = [
     [["/", "Ctrl + K", "⌘ + K"], "Find a book"],
     [["Esc"], "Clear the book search"],
   ]],
+  ["Find in a book", [
+    [["/", "Ctrl + F", "⌘ + F"], "Open the search"],
+    [["Enter", "Shift + Enter"], "Go to the next or the previous place"],
+    [["F3", "Ctrl + G", "⌘ + G"], "Next place, also from the book text; with Shift, the previous one"],
+    [["Esc"], "Back to my page, then close the search"],
+  ]],
   ["In the book text", [
     [["↑", "↓"], "Move between paragraphs"],
     [["←", "→"], "Move word by word"],
@@ -77,7 +83,7 @@ function Sheet({ onClose }: { onClose: () => void }) {
 
   return (
     <dialog ref={dialog} className="shortcuts" aria-labelledby="shortcuts-title" onClose={onClose} onClick={closeOnBackdrop}>
-      <header className="book-search__head">
+      <header className="shortcuts__head">
         <h2 id="shortcuts-title">Keyboard shortcuts</h2>
         <button type="button" className="icon-button" aria-label="Close shortcuts" onClick={() => dialog.current?.close()}><X size={20} aria-hidden /></button>
       </header>

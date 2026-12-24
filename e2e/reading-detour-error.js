@@ -15,7 +15,7 @@ async (page) => {
   await page.locator('[data-block=c3-b3]').waitFor({ state: 'visible' });
   const route = `**/api/books/${bookId}/chapters/c4`;
   await page.route(route, request => request.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'unavailable', message: 'Chapter temporarily unavailable' } }) }));
-  await page.getByRole('button', { name: 'Return to your place', exact: true }).click();
+  await page.getByRole('button', { name: 'Back to my page', exact: true }).click();
   await page.getByRole('button', { name: 'Back to passage', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Back to passage', exact: true }).click();
   await page.getByRole('region', { name: 'Source visit' }).waitFor();

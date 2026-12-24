@@ -6,27 +6,47 @@ export const MAX_SEARCH_QUERY_LENGTH = 120;
 
 export type SearchQuery = { include: string[]; exclude: string[] };
 
-export type SearchResult = {
-  bookId: string;
-  bookTitle: string;
+/** One place the words are at. The book it is in is named once, around the list. */
+export type FoundPlace = {
   chapterId: string;
-  chapterTitle: string;
   blockId: string;
   /** UTF-16 character offset in the block's text, not the excerpt. */
   offset: number;
+  length: number;
+  /** How far into its chapter's text it is, 0 to 1. */
+  within: number;
   excerpt: string;
+  /** Where the found words start in `excerpt`. */
   matchStart: number;
-  matchLength: number;
 };
 
-export type SearchResponse = {
-  results: SearchResult[];
-  /** Why matches are missing: more than are shown, or the time ran out. Null when these are all of them. */
-  stopped: "limit" | "time" | null;
-  /** Books looked through, of how many the search covers. */
-  searched: number;
-  books: number;
+/** What one book holds: every place up to `MAX_PLACES`, and how many there are in all. */
+export type BookPlaces = { places: FoundPlace[]; total: number };
+
+/** One book of the shelf that holds the words, with enough to draw where in it they are. */
+export type BookHits = {
+  id: string;
+  title: string;
+  author: string | null;
+  hasCover: boolean;
+  coverAt?: string;
+  count: number;
+  /** The parts of the book that hold a match, of the `MARK_PARTS` equal parts its text is cut into. */
+  marks: number[];
 };
+
+/** One part of the shelf's answer. Asked again with `next` until it is null, every book has been looked through. */
+export type ShelfPlaces = {
+  books: BookHits[];
+  next: string | null;
+  /** Books looked through for this part, and those of them whose text could not be read. */
+  searched: number;
+  unread: number;
+};
+
+/** One book's places are listed up to here; past it the reader is told how many there are. */
+export const MAX_PLACES = 1_000;
+export const MARK_PARTS = 240;
 
 /** Null when there is nothing to look for: no word or phrase of two characters or more (-words alone find nothing). */
 export function parseQuery(input: string): SearchQuery | null {
@@ -71,26 +91,70 @@ export function matcher({ include, exclude }: SearchQuery): Matcher {
   };
 }
 
-function excerptAround(text: string, offset: number, length: number): Pick<SearchResult, "excerpt" | "matchStart" | "matchLength"> {
-  const context = Math.max(0, Math.floor((180 - length) / 2));
-  const start = Math.max(0, offset - context);
-  const end = Math.min(text.length, offset + length + context);
-  const prefix = start ? "..." : "";
-  return {
-    excerpt: `${prefix}${text.slice(start, end)}${end < text.length ? "..." : ""}`,
-    matchStart: prefix.length + offset - start,
-    matchLength: length,
-  };
+/** The terms as patterns of their own, to mark every one of them in a paragraph that matches. */
+export function wordsIn(query: SearchQuery): Matcher {
+  const matches = matcher(query);
+  const patterns = query.include.map((term) => new RegExp(source(term), "giu"));
+  return (text) =>
+    matches(text).length === 0
+      ? []
+      : patterns.flatMap((pattern) => [...text.matchAll(pattern)].map((match) => ({ offset: match.index, length: match[0].length }))).sort((a, b) => a.offset - b.offset);
 }
 
-/** Adds the chapter's matches to `into` until it holds `limit`. True when there were more than fit. */
-export function searchChapter(book: { id: string; title: string }, chapter: Chapter, match: Matcher, limit: number, into: SearchResult[]): boolean {
-  for (const block of chapter.blocks) {
-    if (block.hidden || block.type === "image") continue;
-    for (const { offset, length } of match(block.text)) {
-      if (into.length >= limit) return true;
-      into.push({ bookId: book.id, bookTitle: book.title, chapterId: chapter.id, chapterTitle: chapter.title, blockId: block.id, offset, ...excerptAround(block.text, offset, length) });
-    }
+const EXCERPT = 160;
+/** How far an excerpt gives way to end between two words. */
+const SLACK = 24;
+
+/** The words around a match, cut between words, with "…" where the paragraph goes on. */
+export function excerptAround(text: string, offset: number, length: number): Pick<FoundPlace, "excerpt" | "matchStart"> {
+  const around = Math.max(SLACK, Math.floor((EXCERPT - length) / 2));
+  let start = Math.max(0, offset - around);
+  let end = Math.min(text.length, offset + length + around);
+  if (start > 0) {
+    const space = text.slice(start, Math.min(offset, start + SLACK)).search(/\s/);
+    if (space >= 0) start += space + 1;
   }
-  return false;
+  if (end < text.length) {
+    const from = Math.max(offset + length, end - SLACK);
+    const space = text.slice(from, end).search(/\s\S*$/);
+    if (space >= 0) end = from + space;
+  }
+  const before = start > 0 ? "…" : "";
+  return { excerpt: `${before}${text.slice(start, end)}${end < text.length ? "…" : ""}`, matchStart: before.length + offset - start };
+}
+
+/** The paragraphs a search reads: what the reader can see as text. */
+const readable = (chapter: Chapter) => chapter.blocks.filter((block) => !block.hidden && block.type !== "image");
+
+/** How many characters of a chapter a search reads. */
+export const searchableLength = (chapter: Chapter): number => readable(chapter).reduce((sum, block) => sum + block.text.length, 0);
+
+/** How far into its chapter's text a place is, 0 to 1, counted the way a found place is. */
+export function withinChapter(chapter: Chapter, blockId: string, offset: number): number {
+  let before = 0;
+  for (const block of chapter.blocks) {
+    const read = block.hidden || block.type === "image" ? 0 : block.text.length;
+    if (block.id === blockId) return (before + Math.min(offset, read)) / Math.max(1, searchableLength(chapter));
+    before += read;
+  }
+  return 0;
+}
+
+/** Calls `each` for every place the chapter matches, in reading order, with how much of its text comes before it. */
+export function eachPlace(chapter: Chapter, match: Matcher, each: (blockId: string, text: string, at: { offset: number; length: number }, before: number) => void): void {
+  let before = 0;
+  for (const { id, text } of readable(chapter)) {
+    for (const at of match(text)) each(id, text, at, before + at.offset);
+    before += text.length;
+  }
+}
+
+/** Adds the chapter's places to `into`: listed up to `MAX_PLACES`, counted past it. */
+export function placesIn(chapter: Chapter, match: Matcher, into: BookPlaces): void {
+  const length = Math.max(1, searchableLength(chapter));
+  eachPlace(chapter, match, (blockId, text, { offset, length: long }, before) => {
+    into.total += 1;
+    if (into.places.length >= MAX_PLACES) return;
+    into.places.push({ chapterId: chapter.id, blockId, offset, length: long, within: Math.round((before / length) * 1e4) / 1e4, ...excerptAround(text, offset, long) });
+  });
 }

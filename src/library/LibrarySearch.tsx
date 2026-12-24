@@ -1,15 +1,14 @@
 import { Search, TextSearch, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useLocation } from "wouter";
-import { BookSearch } from "../reader/BookSearch.tsx";
-import { passageHref } from "../reader/passageLink.ts";
+import { findIn } from "../reader/find/findState.ts";
 import { overlayOpen } from "../overlayOpen.ts";
+import { InsideBooks } from "./InsideBooks.tsx";
 
 /** Search stays above changing results so typing never moves the field away. */
 export function LibrarySearch({ query, onQuery, count }: { query: string; onQuery: (query: string) => void; count: number }) {
   const input = useRef<HTMLInputElement>(null);
-  const [inside, setInside] = useState(false);
-  const [, navigate] = useLocation();
+  // What to search the books for, while that window is open: again after Back from a book opened out of it.
+  const [inside, setInside] = useState(() => (typeof history === "undefined" ? null : (findIn(history.state)?.q ?? null)));
   useEffect(() => {
     function focusSearch(event: KeyboardEvent) {
       if (event.defaultPrevented || event.altKey || overlayOpen()) return;
@@ -37,7 +36,7 @@ export function LibrarySearch({ query, onQuery, count }: { query: string; onQuer
           className="library-search-inside"
           aria-label="Inside books: search the text of every book"
           title="Inside books: search the text of every book"
-          onClick={() => setInside(true)}
+          onClick={() => setInside(query)}
         >
           <TextSearch size={18} aria-hidden />
           <span className="library-search-inside-label">Inside books</span>
@@ -48,16 +47,7 @@ export function LibrarySearch({ query, onQuery, count }: { query: string; onQuer
         <p id="library-search-help">Search by title or author</p>
         <p className="library-search-count" role="status">{query.trim() ? `${count} ${count === 1 ? "book" : "books"} found` : `${count} ${count === 1 ? "book" : "books"}`}</p>
       </div>
-      {inside && (
-        <BookSearch
-          initialQuery={query}
-          onClose={() => setInside(false)}
-          onPick={(result) => {
-            navigate(passageHref(result.bookId, result.chapterId, result.blockId), { state: { passageMark: { offset: result.offset, matchLength: result.matchLength } } });
-            return true;
-          }}
-        />
-      )}
+      {inside !== null && <InsideBooks initialQuery={inside} onClose={() => setInside(null)} />}
     </section>
   );
 }

@@ -15,7 +15,7 @@ describe("searching without the server", () => {
       (id) => (id === "c1" ? chapter(id, "The old house stood.") : undefined),
       (id) => (id === "c2" ? Promise.resolve(chapter(id, "A red old house.")) : Promise.reject(new Error("offline"))),
     );
-    expect(found.results.map((result) => result.blockId)).toEqual(["c1-b1"]);
+    expect(found.places.map((place) => place.blockId)).toEqual(["c1-b1"]);
     expect(found.chapters).toEqual({ searched: 2, total: 3 });
   });
 });

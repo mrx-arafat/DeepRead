@@ -3,12 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { matcher, parseQuery } from "../shared/search.ts";
+import { excerptAround, matcher, parseQuery, wordsIn } from "../shared/search.ts";
 import type { ParsedBook, PublicProfile } from "../shared/types.ts";
 import { createLibrary } from "./library.ts";
 import type { Library } from "./library.ts";
 import { linkBookId, ownBookId } from "../src/reader/passageLink.ts";
-import { searchShelf } from "./routes-search.ts";
+import { searchBook, searchShelf } from "./routes-search.ts";
 import { createShares, readerShelf, sharedBookId } from "./shares.ts";
 import { createLocalStore, scopedStore } from "./storage.ts";
 
@@ -25,6 +25,20 @@ describe("search queries", () => {
     expect(match("The soul of a man's heart is an artist's.")).toEqual([]);
     expect(match("The soul alone.")).toEqual([]);
     expect(matcher(parseQuery("soul")!)("Soul to soul")).toHaveLength(2);
+  });
+
+  it("should mark every found word of a paragraph that holds them all, and none of one that does not", () => {
+    const words = wordsIn(parseQuery("soul heart")!);
+    expect(words("Heart and soul, soul and mind")).toEqual([{ offset: 0, length: 5 }, { offset: 10, length: 4 }, { offset: 16, length: 4 }]);
+    expect(words("Soul alone")).toEqual([]);
+  });
+
+  it("should cut an excerpt between words and point at the match in it", () => {
+    const text = `${"before ".repeat(40)}treasure${" after".repeat(40)}`;
+    const { excerpt, matchStart } = excerptAround(text, text.indexOf("treasure"), 8);
+    expect(excerpt.slice(matchStart, matchStart + 8)).toBe("treasure");
+    expect(excerpt).toMatch(/^…before .* after…$/);
+    expect(excerptAround("A treasure.", 2, 8)).toEqual({ excerpt: "A treasure.", matchStart: 2 });
   });
 });
 
@@ -62,16 +76,53 @@ describe("search across a shelf", () => {
     const kept = await add(libraries.get("alice")!, "Private");
     await shares.add("alice", lent, "bob");
 
-    const found = await searchShelf(shelf, "soul", null);
-    expect(found?.results.map((result) => result.bookTitle).sort()).toEqual(["Bobs own", "Lent"]);
-    expect(found?.results.find((result) => result.bookTitle === "Lent")?.bookId).toBe(sharedBookId("alice", lent));
-    expect(await searchShelf(shelf, "soul", sharedBookId("alice", kept))).toBeNull();
+    const soul = parseQuery("soul")!;
+    const found = await searchShelf(shelf, soul, null);
+    expect(found.books.map((book) => book.title).sort()).toEqual(["Bobs own", "Lent"]);
+    expect(found.books.find((book) => book.title === "Lent")?.id).toBe(sharedBookId("alice", lent));
+    expect((await searchBook(shelf, sharedBookId("alice", lent), soul))?.total).toBe(1);
+    expect(await searchBook(shelf, sharedBookId("alice", kept), soul)).toBeNull();
     // A bare id of someone else's book is not a book of this reader's.
-    expect(await searchShelf(shelf, "soul", kept)).toBeNull();
+    expect(await searchBook(shelf, kept, soul)).toBeNull();
 
     await shares.remove("alice", lent, "bob");
-    expect((await searchShelf(shelf, "soul", null))?.results.map((result) => result.bookTitle)).toEqual(["Bobs own"]);
-    expect(await searchShelf(shelf, "soul", sharedBookId("alice", lent))).toBeNull();
+    expect((await searchShelf(shelf, soul, null)).books.map((book) => book.title)).toEqual(["Bobs own"]);
+    expect(await searchBook(shelf, sharedBookId("alice", lent), soul)).toBeNull();
+  });
+
+  it("should reach every book, part by part, however little time a part has", async () => {
+    const library = createLibrary(dir);
+    const titles = Array.from({ length: 14 }, (_, index) => `Book ${index}`);
+    for (const title of titles) await add(library, title);
+    const seen: string[] = [];
+    let after: string | null = null;
+    let parts = 0;
+    do {
+      const part = await searchShelf(library, parseQuery("soul")!, after, undefined, 0);
+      seen.push(...part.books.map((book) => book.title));
+      after = part.next;
+      parts += 1;
+    } while (after !== null);
+    expect(seen.sort()).toEqual(titles.sort());
+    expect(parts).toBe(3);
+  });
+
+  it("should say where in the book each place is, and count past the ones it lists", async () => {
+    const library = createLibrary(dir);
+    const uploadPath = await library.newUploadPath("Long");
+    await writeFile(uploadPath, "%PDF-Long");
+    const block = (id: string, text: string) => ({ id, type: "paragraph" as const, text, page: 1 });
+    const chapter = (id: string, blocks: ReturnType<typeof block>[]) => ({ id, title: id, startPage: 1, endPage: 1, blocks });
+    const chapters = [chapter("c1", [block("c1-b0", "x".repeat(50)), block("c1-b1", `soul ${"y".repeat(45)}`)]), chapter("c2", [block("c2-b0", "soul ".repeat(1_200))])];
+    const { id } = await library.add({ uploadPath, sha256: createHash("sha256").update("Long").digest("hex"), parsed: { ...parsed("Long"), chapters }, cover: null });
+    const found = (await searchBook(library, id, parseQuery("soul")!))!;
+    expect(found.places[0]).toMatchObject({ chapterId: "c1", blockId: "c1-b1", offset: 0, length: 4, within: 0.5 });
+    expect(found.places).toHaveLength(1_000);
+    expect(found.total).toBe(1_201);
+    const [book] = (await searchShelf(library, parseQuery("soul")!, null)).books;
+    expect(book).toMatchObject({ id, count: 1_201 });
+    // The first match is 50 of 6,100 characters in: the second of 240 parts. The next is where the second chapter starts.
+    expect(book!.marks.slice(0, 2)).toEqual([1, 3]);
   });
 });
 

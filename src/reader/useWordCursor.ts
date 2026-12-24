@@ -1,5 +1,5 @@
 import { useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
-import { inPages, showOnPage } from "./paging.ts";
+import { footTop, inPages, showOnPage } from "./paging.ts";
 import { setHighlight, stepWord, type Span } from "./textRanges.ts";
 import { blockText, offsetInBlock, rangeWithin } from "./domText.ts";
 import { ensureMounted } from "./mountRegistry.ts";
@@ -33,7 +33,7 @@ function reveal(range: Range) {
   else {
     const footer = document.querySelector(".reading-footer");
     const fade = footer ? parseFloat(getComputedStyle(footer, "::before").height) || 0 : 0;
-    const bottom = footer ? footer.getBoundingClientRect().top - fade : window.innerHeight - 24;
+    const bottom = footer ? footer.getBoundingClientRect().top - fade : footTop() - 24;
     if (rect.bottom > bottom) window.scrollBy(0, rect.bottom - bottom + (footer ? 24 : 72));
   }
 }

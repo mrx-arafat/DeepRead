@@ -1,0 +1,571 @@
+/* Find in the book: a bar at the foot of the window, with the whole book as one line and every found place a mark on
+   it. The page being read stays in view above it. FindBar.tsx writes --find, how much of the window the bar takes. */
+
+.find-bar {
+  position: fixed;
+  z-index: 26;
+  right: max(1rem, var(--safe-right));
+  bottom: calc(1.25rem + var(--safe-bottom) + var(--keyboard, 0px));
+  left: max(1rem, var(--safe-left));
+  display: flex;
+  flex-direction: column;
+  max-width: 57.5rem;
+  max-height: calc(100vh - var(--topbar) - 2.5rem);
+  margin-inline: auto;
+  border: 1px solid var(--rule);
+  border-radius: 1rem;
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.08),
+    0 12px 40px rgb(0 0 0 / 0.2);
+  animation: find-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Paper under the bar's lower half, so no line of the book shows beneath it. */
+.find-under {
+  position: fixed;
+  z-index: 14;
+  inset: auto 0 0;
+  height: calc(var(--foot) - 3rem);
+  background: linear-gradient(to bottom, transparent, var(--paper) 3rem);
+  pointer-events: none;
+}
+
+@keyframes find-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem);
+  }
+}
+
+.find-top {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex: none;
+  padding: 0.75rem 0.75rem 0;
+}
+
+.find-field {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 0.625rem;
+  min-width: 0;
+  height: 2.75rem;
+  padding-inline: 0.875rem 0.25rem;
+  border-radius: 0.625rem;
+  background: var(--wash);
+  color: var(--ink-soft);
+}
+
+:root[data-theme="dark"] .find-field,
+:root[data-theme="dark"] .find-scope {
+  background: var(--paper);
+}
+
+.find-field:focus-within {
+  outline: 2px solid var(--pen);
+}
+
+.find-field > svg {
+  flex: none;
+}
+
+.find-field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  /* Smaller, and an iPhone zooms the page as the field is tapped. */
+  font-size: 1.0625rem;
+}
+
+.find-field input::placeholder {
+  color: var(--ink-soft);
+  opacity: 1;
+}
+
+.find-clear {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.find-clear:hover {
+  color: var(--ink);
+}
+
+.find-scope {
+  display: flex;
+  flex: none;
+  padding: 0.1875rem;
+  border-radius: 0.625rem;
+  background: var(--wash);
+}
+
+.find-scope button {
+  min-height: 2.375rem;
+  padding: 0 0.875rem;
+  border: 0;
+  border-radius: 0.4375rem;
+  background: none;
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.find-scope button[aria-pressed="true"] {
+  background: var(--raised);
+  color: var(--ink);
+  font-weight: 650;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.2);
+}
+
+.find-steps {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+
+.find-count {
+  min-width: 5.75rem;
+  margin-right: 0.375rem;
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.find-count[data-stale] {
+  color: var(--ink-faint);
+}
+
+.find-bar .icon-button {
+  border-radius: 0.625rem;
+}
+
+/* The book as a line. */
+
+.find-map {
+  position: relative;
+  flex: none;
+  height: 2.5rem;
+  margin: 0.75rem 1.25rem 1.25rem;
+  border-radius: 0.25rem;
+  cursor: pointer;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.find-map[aria-disabled="true"] {
+  cursor: default;
+}
+
+.find-map:focus-visible {
+  outline-offset: 0.375rem;
+}
+
+.find-marks {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.find-line {
+  fill: var(--find-line);
+}
+
+.find-chapter {
+  fill: var(--find-chapter);
+}
+
+.find-marks path {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.find-dividers {
+  stroke: var(--raised);
+  stroke-width: 1px;
+}
+
+.find-places {
+  stroke: var(--find-mark);
+  stroke-width: 2px;
+}
+
+.find-pin,
+.find-pointer {
+  position: absolute;
+  top: -0.25rem;
+  bottom: -0.25rem;
+  left: var(--at);
+  width: 4px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: var(--ink);
+  box-shadow: 0 0 0 3px var(--raised);
+  pointer-events: none;
+}
+
+.find-pin {
+  transition: left 240ms cubic-bezier(0.3, 0.9, 0.3, 1);
+}
+
+.find-pointer {
+  width: 2px;
+  margin-left: -1px;
+  opacity: 0.6;
+}
+
+.find-home {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--at);
+  border-left: 2px dotted var(--pen);
+  color: var(--pen);
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.find-home > span {
+  position: absolute;
+  top: 100%;
+  left: 0;
+}
+
+.find-tip {
+  --tip: min(26rem, 100%);
+
+  position: absolute;
+  z-index: 1;
+  bottom: calc(100% + 0.625rem);
+  left: clamp(0px, calc(var(--at) - var(--tip) / 2), calc(100% - var(--tip)));
+  width: var(--tip);
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
+  background: var(--ink);
+  color: var(--paper);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.3);
+  pointer-events: none;
+}
+
+.find-tip b {
+  display: block;
+  overflow: hidden;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.find-excerpt {
+  font-family: var(--font-book);
+  line-height: 1.5;
+}
+
+.find-excerpt mark {
+  background: none;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline 2px;
+  text-underline-offset: 0.2em;
+}
+
+.find-foot {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 1rem;
+  min-height: 3.75rem;
+  padding: 0 0.75rem 0.75rem 1.25rem;
+}
+
+.find-said {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+}
+
+.find-here {
+  display: grid;
+}
+
+.find-here b {
+  overflow: hidden;
+  color: var(--ink);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.find-said kbd {
+  color: var(--ink);
+  font-family: inherit;
+}
+
+.visit-actions {
+  display: flex;
+  flex: none;
+  gap: 0.5rem;
+}
+
+.visit-actions > button {
+  min-height: 2.75rem;
+  border-radius: 0.625rem;
+}
+
+/* Every one of the reader's books: a row for each that has the words, with its own line. */
+
+.find-shelf-view {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.625rem 0.625rem 0;
+}
+
+.find-bar[data-all] .find-top {
+  padding-top: 0.75rem;
+}
+
+.find-bar[data-all] .find-foot {
+  min-height: 3.25rem;
+  padding-top: 0.5rem;
+}
+
+.find-book {
+  display: grid;
+  grid-template-columns: 2.25rem 13rem minmax(0, 1fr) 3rem;
+  align-items: center;
+  gap: 1rem;
+  width: 100%;
+  padding: 0.4375rem 0.625rem;
+  border: 0;
+  border-radius: 0.625rem;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.find-book:hover,
+.find-book:focus-visible {
+  background: var(--wash);
+}
+
+.find-book:disabled {
+  cursor: progress;
+}
+
+.find-book:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Too small to read the title on: the row says it. */
+.find-book .cover-face {
+  visibility: hidden;
+}
+
+.find-book-name {
+  min-width: 0;
+}
+
+.find-book-name > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.find-book-name b {
+  font-family: var(--font-book);
+  font-weight: 600;
+}
+
+.find-book-name small {
+  min-height: 1.25rem;
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+}
+
+.find-lane {
+  display: block;
+  height: 2rem;
+}
+
+.find-book-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  text-align: right;
+}
+
+@media (max-width: 40rem) {
+  .find-bar {
+    right: 0;
+    bottom: var(--keyboard, 0px);
+    left: 0;
+    max-height: calc(100vh - var(--topbar) - 1rem);
+    padding-bottom: var(--safe-bottom);
+    border-width: 1px 0 0;
+    border-radius: 1.125rem 1.125rem 0 0;
+  }
+
+  .find-top {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .find-field {
+    flex-basis: calc(100% - 3.25rem);
+  }
+
+  .find-close {
+    order: 1;
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+
+  .find-scope,
+  .find-steps {
+    order: 2;
+  }
+
+  /* Narrow enough to share one row with the count on most phones. */
+  .find-scope button {
+    padding-inline: 0.625rem;
+  }
+
+  .find-steps {
+    margin-left: auto;
+  }
+
+  .find-steps .icon-button {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+
+  .find-count {
+    min-width: 0;
+  }
+
+  .find-map {
+    margin-inline: 1rem;
+  }
+
+  .find-foot {
+    flex-wrap: wrap;
+    gap: 0.5rem 0.75rem;
+    min-height: 3.25rem;
+    padding-left: 1rem;
+  }
+
+  .find-said {
+    flex-basis: 100%;
+  }
+
+  /* One line instead of two: the page needs the room more. */
+  .find-here {
+    grid-template-columns: minmax(0, auto) auto;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  /* A swipe turns the page here; the arrows at its sides would stand on the text. */
+  .reader:has(.find-bar):not(:has(.listen-bar)) .page-turn-controls {
+    display: none;
+  }
+
+  .visit-actions {
+    width: 100%;
+  }
+
+  .visit-actions > button {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding-inline: 0.5rem;
+    font-size: 0.9375rem;
+    white-space: nowrap;
+  }
+
+  .find-book {
+    grid-template-columns: 2.25rem minmax(0, 1fr) 2.75rem;
+    gap: 0.125rem 0.75rem;
+  }
+
+  .find-book .cover {
+    grid-row: 1 / 3;
+  }
+
+  .find-book-name small {
+    display: none;
+  }
+
+  .find-lane {
+    grid-row: 2;
+    grid-column: 2;
+    height: 1.5rem;
+  }
+
+  .find-book-count {
+    grid-row: 1 / 3;
+    grid-column: 3;
+  }
+}
+
+/* A phone held sideways: every line of the book above the bar counts. */
+@media (max-height: 30rem) {
+  .find-bar {
+    bottom: calc(0.375rem + var(--safe-bottom) + var(--keyboard, 0px));
+  }
+
+  .find-top {
+    padding-top: 0.5rem;
+  }
+
+  .find-map {
+    margin-top: 0.5rem;
+  }
+
+  .find-foot {
+    min-height: 3.25rem;
+    padding-bottom: 0.5rem;
+  }
+}
+
+@media (max-height: 30rem) and (max-width: 40rem) {
+  .find-bar {
+    bottom: var(--keyboard, 0px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .find-bar {
+    animation: none;
+  }
+
+  .find-pin {
+    transition: none;
+  }
+}

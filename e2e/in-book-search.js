@@ -23,49 +23,49 @@ async (page) => {
     await page.reload();
     await page.getByRole('link', { name: /Continue reading The Problems of Philosophy/ }).click();
     await page.getByRole('button', { name: 'Find in this book' }).click();
-    const search = page.getByRole('searchbox', { name: 'Search text' });
+    const search = page.getByRole('textbox', { name: 'Find in this book' });
     assert(await search.evaluate(element => element === document.activeElement), 'Search should focus its input');
     await search.fill('Bismarck');
-    await page.getByRole('button', { name: 'Search', exact: true }).click();
-    await page.getByRole('status').filter({ hasText: `${matches.length} matches` }).waitFor();
-    const rows = page.locator('.book-search__result');
-    assert(await rows.count() === matches.length, 'All repeated occurrences should be listed');
-    await rows.nth(1).click();
-    await page.getByRole('region', { name: 'Source visit' }).waitFor();
-    await page.waitForFunction(offset => [...(CSS.highlights.get('dr-search') || [])].some(range => range.toString().toLowerCase() === 'bismarck' && range.startOffset === offset), matches[1].offset);
+    await page.locator('.find-count').filter({ hasText: `${matches.length} places` }).waitFor();
+    // The first Enter goes to the first place after the reader's page, the second to the repeated occurrence.
+    await search.press('Enter');
+    await page.locator('.find-count').filter({ hasText: `1 of ${matches.length}` }).waitFor();
+    await search.press('Enter');
+    await page.locator('.find-count').filter({ hasText: `2 of ${matches.length}` }).waitFor();
+    await page.getByRole('button', { name: 'Back to my page' }).waitFor();
+    await page.waitForFunction(offset => [...(CSS.highlights.get('dr-found-now') || [])].some(range => range.toString().toLowerCase() === 'bismarck' && range.startOffset === offset), matches[1].offset);
     const visited = await page.evaluate(() => ({
       place: history.state?.place,
       returnTo: history.state?.readingDetour?.returnTo,
-      highlighted: [...(CSS.highlights.get('dr-search') || [])].map(range => ({ text: range.toString(), offset: range.startOffset })),
+      highlighted: [...(CSS.highlights.get('dr-found-now') || [])].map(range => ({ text: range.toString(), offset: range.startOffset })),
     }));
     assert(visited.place?.chapterId === 'c7' && visited.place?.blockId === matches[1].blockId, 'Selected repeated result should land in its own block');
     assert(visited.returnTo?.chapterId === saved.chapterId && visited.returnTo?.blockId === saved.blockId, 'Search should remember the previous reading place');
     assert(visited.highlighted.some(mark => mark.text.toLowerCase() === 'bismarck' && mark.offset === matches[1].offset), 'The selected occurrence should be marked in the text');
     await page.waitForTimeout(1500);
     assert((await progress()).blockId === saved.blockId, 'Searching must not overwrite saved progress');
-    await page.getByRole('button', { name: 'Return to your place' }).click();
-    await page.getByRole('region', { name: 'Source visit' }).waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'Back to my page' }).click();
+    await page.getByRole('button', { name: 'Back to my page' }).waitFor({ state: 'hidden' });
     const returned = await page.evaluate(() => history.state?.place);
     assert(returned?.chapterId === visited.returnTo.chapterId && returned?.blockId === visited.returnTo.blockId && returned?.offset === visited.returnTo.offset, 'Return should restore the exact prior place');
     assert((await progress()).blockId === saved.blockId, 'Returning must preserve server progress');
   }
-  await page.getByRole('button', { name: 'Find in this book' }).click();
-  await page.getByRole('searchbox', { name: 'Search text' }).fill('zzunlikelyphrasezz');
-  await page.getByRole('button', { name: 'Search', exact: true }).click();
-  await page.getByText('No passages found.').waitFor();
-  await page.keyboard.press('Escape');
-  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  const bar = page.getByRole('region', { name: 'Find in this book' });
+  const field = page.getByRole('textbox', { name: 'Find in this book' });
+  await field.fill('zzunlikelyphrasezz');
+  await page.getByText('This book does not have').waitFor();
+  await field.press('Escape');
+  await bar.waitFor({ state: 'hidden' });
 
-  await page.route('**/api/search?*', route => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'unavailable', message: 'Search fixture unavailable' }) }));
-  await page.getByRole('button', { name: 'Find in this book' }).click();
-  await page.getByRole('searchbox', { name: 'Search text' }).fill('knowledge');
-  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await page.route('**/api/search/books/**', route => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'unavailable', message: 'Search fixture unavailable' }) }));
+  await page.keyboard.press('/');
+  await field.fill('knowledge');
   await page.getByRole('button', { name: 'Try again' }).waitFor();
-  await page.unroute('**/api/search?*');
+  await page.unroute('**/api/search/books/**');
   await page.getByRole('button', { name: 'Try again' }).click();
-  await page.getByRole('status').filter({ hasText: /matches/ }).waitFor();
-  await page.getByRole('button', { name: 'Close search' }).click();
-  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  await page.locator('.find-count').filter({ hasText: /places/ }).waitFor();
+  await page.getByRole('button', { name: 'Close the search' }).click();
+  await bar.waitFor({ state: 'hidden' });
   assert(errors.length === 0, `Reader threw: ${errors.join('; ')}`);
   return 'In-book repeated-result search, exact highlight, Scroll/Pages return, saved-progress protection, empty/error/retry states passed';
 }

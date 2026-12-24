@@ -70,13 +70,18 @@ export function inPages(): boolean {
   return document.documentElement.dataset.layout === "pages" && document.querySelector(".reader") !== null;
 }
 
-/** Where the page is in the window: under the top margin, down to the footer or the player, whichever is higher. */
+/** Where the free part of the window ends: at the footer, the player or the search, whichever is highest. */
+export function footTop(): number {
+  const tops = [...document.querySelectorAll(".listen-bar, .reading-footer, .find-bar")].map((box) => box.getBoundingClientRect().top);
+  return Math.min(window.innerHeight, ...tops);
+}
+
+/** Where the page is in the window: under the top margin, down to what stands at its foot. */
 export function pageFrame(): Box {
   // The stylesheet puts the page's top margin in scroll-padding-top, so a jump to a chapter lands on it too.
   const top = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
-  const below = document.querySelector(".listen-bar, .reading-footer")?.getBoundingClientRect().top ?? window.innerHeight;
   // A little paper between the last line and the footer, as on a printed page.
-  return { top, bottom: Math.min(window.innerHeight, below) - 10 };
+  return { top, bottom: footTop() - 10 };
 }
 
 /**

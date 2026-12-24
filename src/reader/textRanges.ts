@@ -265,7 +265,7 @@ export function rangeInBlock(blockId: string, span: Span): Range | null {
 // Where marks overlap, a later one here is painted over an earlier one: a word looked up inside the sentence
 // being read keeps its own mark, passages with notes lie under everything passing, and the reader's own
 // highlights lie under all of it, so the sentence and word being read aloud still show on a highlighted passage.
-const LAYERS = [...HIGHLIGHT_COLORS.map(highlightMark), "dr-note", "dr-note-active", "dr-sentence", "dr-spoken", "dr-word", "dr-cursor"];
+const LAYERS = [...HIGHLIGHT_COLORS.map(highlightMark), "dr-note", "dr-note-active", "dr-search", "dr-found", "dr-sentence", "dr-spoken", "dr-found-now", "dr-word", "dr-cursor"];
 
 /** The named mark a highlight colour is painted with, styled by its own `::highlight(dr-hl-<colour>)` rule. */
 export function highlightMark(color: HighlightColor): string {

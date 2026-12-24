@@ -47,7 +47,7 @@ async (page) => {
     assert((await progress()).blockId === saved.blockId, 'Server progress must remain at the saved block');
 
     await page.setViewportSize({ width: width === 390 ? 768 : 390, height: 844 });
-    await page.getByRole('button', { name: 'Return to your place', exact: true }).click();
+    await page.getByRole('button', { name: 'Back to my page', exact: true }).click();
     await page.getByRole('region', { name: 'Source visit' }).waitFor({ state: 'hidden' });
     const restored = await page.evaluate(() => ({
       place: history.state?.place,

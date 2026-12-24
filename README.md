@@ -233,7 +233,7 @@ When you have books saved for later, the first one not in **Continue reading** a
 Click either to open it right there.
 **Where I left off** opens an optional dialog over the shelf with a short passage before your saved position and the nearest saved highlight before that position in the same chapter, when one exists.
 It uses the book's own text and makes no AI request. Close it to stay on the shelf, or press **Continue** to read without a detour.
-When it shows a highlight, **View highlight in book** opens that exact passage. **Return to your place** brings back your saved line, even after changing screen size or reading layout. DeepRead holds your saved progress during the visit; **Keep reading here** deliberately adopts the new location instead.
+When it shows a highlight, **View highlight in book** opens that exact passage. **Back to my page** brings back your saved line, even after changing screen size or reading layout. DeepRead holds your saved progress during the visit; **Read from here** deliberately adopts the new location instead.
 At the beginning of a chapter there may be no preceding passage yet; if the saved passage is missing, DeepRead says so.
 Under each cover and in the list, a thin line and label show how far you are, with the time left, or **New** and the time it takes to read for a book you have not opened.
 Under **All books**, a short line shows how many books are on your shelf and how many you have finished.
@@ -265,11 +265,18 @@ It opens at the book itself, past the title page and contents, and the next chap
 Scroll up from the start of a chapter and the one before it comes in above, without moving the text you are on, so you can re-read how the last chapter ended.
 Your place is saved as you go.
 
-Use the magnifying glass in the reader toolbar to **Find in this book**, or switch to **All books** to search every book you can open, your own and those shared with you.
-On the library page the same search is the **Inside books** button at the right end of the search box.
+Use the magnifying glass in the reader toolbar, `/`, or `Ctrl` / `⌘` + `F` to **Find in this book**.
+A bar opens at the foot of the window and the page you are reading stays in view above it.
+The bar shows the whole book as one line: every mark is a place that has your words, the tinted part is the chapter on screen, and the dotted mark is **my page**.
+Point at a mark to read that place, and press to go there; on a phone, slide your finger along the line and lift it.
+`Enter` or the arrows go to the next place after the page you are on, and the found words are marked in the text.
+**Back to my page** (or `Esc`) brings back the line you were reading, with your saved progress as it was; **Read from here** makes the found place your new one.
+**All books** shows the same line for every book you can open, your own and those shared with you, and pressing a line opens that book at that place.
+On the library page the same list is the **Inside books** button at the right end of the search box.
 Several words find the paragraphs that hold all of them, `"an exact phrase"` finds it as written, and `-word` leaves out paragraphs with a word starting that way.
-Results show the book, the chapter and a short excerpt; choosing one marks the match in the text. **Return to your place** restores the line you were reading in that book without replacing saved progress, or **Keep reading here** makes the found passage your new place.
-A search shows at most 100 passages (20 from one book across all books) and stops after a few seconds, saying so. It is a plain scan of the book text, not an AI answer. If DeepRead's server cannot be reached, **Find in this book** still searches the chapters this device has, and says how many that was.
+The line shows the first 1,000 places of a book and says so when there are more.
+It is a plain scan of the book text, not an AI answer.
+If DeepRead's server cannot be reached, **Find in this book** still searches the chapters this device has, and says how many that was.
 
 <table><tr><td><img src="docs/images/reader.webp" alt="The reading view in the sepia theme at the start of a chapter: a centred chapter title, a Before you read box and the book text in one column" width="900"></td></tr></table>
 
@@ -347,7 +354,7 @@ Older question notes remain readable; opening one does not silently regenerate o
 
 <table><tr><td><img src="docs/images/notebook.webp" alt="The Notebook: filters for All, Highlights, Answers and Reflections, entries grouped by chapter as short rows, and a saved explanation open in full beside the list" width="900"></td></tr></table>
 
-**Bookmarks and links.** Select a passage and choose **Bookmark** to keep your place there as well. Bookmarks are listed under their chapters in the chapter list and in the Notebook; opening one is a visit, so your saved place stays until you press **Keep reading here**, and both lists let you remove one and undo.
+**Bookmarks and links.** Select a passage and choose **Bookmark** to keep your place there as well. Bookmarks are listed under their chapters in the chapter list and in the Notebook; opening one is a visit, so your saved place stays until you press **Read from here**, and both lists let you remove one and undo.
 **Copy link** gives the paragraph's address (`/book/<id>/<chapter>#<block>`), and **Share** opens your device's share sheet, or copies the link where there is none. The link opens that paragraph, marked for a moment, for anyone who can already read the book on this DeepRead; anyone else is told it is not available. It does not share the book.
 
 ### 6. Before and after a chapter
@@ -476,6 +483,10 @@ The rules behind sharing are under [Sharing a book](#sharing-a-book).
 | `Enter` | Looks up the word, or opens the Explain bar for the selection |
 | `Shift` + `←` `→` | Selects a passage word by word |
 | `Esc` | Closes the word card or the Explain bar and returns you to your place; with nothing open, stops listening |
+| `/`, `Ctrl` / `⌘` + `F` | Finds in this book |
+| `Enter`, `Shift` + `Enter` | In the search, goes to the next or the previous place |
+| `F3`, `Ctrl` / `⌘` + `G` | Goes to the next place from the book text as well; with `Shift`, to the previous one |
+| `Esc` | In the search, goes back to my page, then closes the search |
 | `?` | Shows every key, also from the keyboard button in the reader toolbar |
 
 ## Install it, and read offline

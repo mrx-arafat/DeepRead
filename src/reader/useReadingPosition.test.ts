@@ -10,7 +10,7 @@ import { blockAtTop, detourIn, interpolatedOffset, keepingLine, placeIn, useRead
 const hooks = vi.hoisted(() => ({
   refs: [] as Array<{ current: unknown }>, states: [] as unknown[], effects: [] as Array<{ dependencies?: unknown[]; effect: () => void | (() => void); cleanup?: () => void; changed: boolean; layout: boolean }>,
   refAt: 0, stateAt: 0, effectAt: 0,
-  pages: false,
+  pages: false, footTop: 800,
   navigate: vi.fn(),
 }));
 vi.mock("react", () => {
@@ -36,7 +36,7 @@ vi.mock("wouter", () => ({ useLocation: () => ["/book/book/c1", hooks.navigate] 
 vi.mock("react-dom", () => ({ flushSync: (change: () => void) => change() }));
 vi.mock("wouter/use-browser-location", () => ({ useHistoryState: () => history.state }));
 vi.mock("../api.ts", () => ({ api: { saveProgress: vi.fn().mockResolvedValue({}) } }));
-vi.mock("./paging.ts", () => ({ inPages: () => hooks.pages, pageFrame: () => ({ top: 50, bottom: 750 }) }));
+vi.mock("./paging.ts", () => ({ inPages: () => hooks.pages, pageFrame: () => ({ top: 50, bottom: 750 }), footTop: () => hooks.footTop }));
 
 describe("interpolatedOffset", () => {
   it("takes the share of the block that lies above the eye line, and the ends for a block wholly on one side", () => {
@@ -139,7 +139,7 @@ function reader(initialState: unknown = detourState()) {
     get visibilityState() { return visibilityState; },
     getElementById: () => null,
     querySelectorAll: (selector: string) => selector === "[data-chapter]" ? chapters : [],
-    querySelector: (selector: string) => selector === "#book-end-title" ? bookEnd : selector.startsWith("[data-block=") ? blocks.find((block) => selector.includes(`"${block.dataset.block}"`)) ?? null : selector.startsWith("[data-chapter=") ? chapters[0] : null,
+    querySelector: (selector: string) => selector === "#book-end-title" ? bookEnd : selector.startsWith("[data-block=") ? blocks.find((block) => selector.includes(`"${block.dataset.block}"`)) ?? null : selector.startsWith("[data-chapter=") ? chapters.find((chapter) => selector.includes(`"${chapter.dataset.chapter}"`)) ?? null : null,
     addEventListener: documentEvents.addEventListener.bind(documentEvents), removeEventListener: documentEvents.removeEventListener.bind(documentEvents),
     createRange: () => {
       let text: FakeText;
@@ -182,7 +182,11 @@ function reader(initialState: unknown = detourState()) {
     hideSource: () => { blocks = [returnBlock]; },
     mountReturn: () => { blocks = [sourceBlock, returnBlock]; return true; },
     showReturnChapter: () => { blocks = [returnBlock]; chapters = [section("c2")]; },
+    showSourceChapter: () => { blocks = [sourceBlock]; chapters = [section("c1")]; },
     clearChapters: () => { blocks = []; chapters = []; },
+    clearText: () => { blocks = []; },
+    wheel: () => windowEvents.dispatchEvent(new Event("wheel")),
+    lineOnScreen: (block: FakeBlock, offset: number) => block.top + Math.floor(offset / columns) * 20 - scrollY,
     currentOffset: () => Math.max(0, Math.floor((scrollY + (hooks.pages ? 52 : 96) - returnBlock.top) / 20) * columns),
   };
 }
@@ -190,7 +194,7 @@ function reader(initialState: unknown = detourState()) {
 describe("useReadingPosition detours", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    hooks.refs = []; hooks.states = []; hooks.effects = []; hooks.pages = false;
+    hooks.refs = []; hooks.states = []; hooks.effects = []; hooks.pages = false; hooks.footTop = 800;
     hooks.navigate.mockReset();
     vi.mocked(api.saveProgress).mockClear();
     resetPlaces();
@@ -645,11 +649,39 @@ describe("useReadingPosition detours", () => {
     page.showReturnChapter();
     const secondChapter = { ...page.chapter, id: "c2" };
     page.render(secondChapter, "c2");
-    expect(page.currentOffset()).toBe(80);
+    // Under the reader's line (96), with a fifth of the window above it for the words that lead up to it.
+    expect(page.lineOnScreen(page.returnBlock, 80)).toBe(96 + 141);
     expect(page.render(secondChapter, "c2").visitPlace({ ...elsewhere, offset: 120 })).toBe(true);
     expect(detourIn(history.state, "book")?.returnTo).toEqual({ chapterId: "c1", blockId: "source", offset: 60 });
     vi.advanceTimersByTime(2000);
     expect(api.saveProgress).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])("should go to a passage in another chapter once its text is there, unless the reader moves on first (%s)", (moves) => {
+    const page = reader({ place: source });
+    page.returnBlock.chapterId = "c2";
+    page.missingReturn();
+    page.render();
+    page.scroll(980);
+    page.render().visitPlace({ chapterId: "c2", blockId: "return", offset: 80 });
+    page.clearChapters();
+    page.render(undefined, "c2");
+    page.showReturnChapter();
+    page.clearText();
+    page.render({ ...page.chapter, id: "c2" });
+    // The page also scrolls by itself, as the last chapter leaves it or a page is snapped to its lines.
+    if (moves) page.wheel();
+    page.scroll(700);
+    page.showReturnChapter();
+    vi.advanceTimersByTime(60);
+    expect(page.lineOnScreen(page.returnBlock, 80)).toBe(moves ? 2080 - 700 : 96 + 141);
+  });
+
+  it("should land a found passage above a search bar that takes most of a short window", () => {
+    hooks.footTop = 165;
+    const page = reader({ place: returnTo });
+    page.render().visitPlace({ chapterId: "c1", blockId: "source", offset: 0 });
+    expect(page.lineOnScreen(page.sourceBlock, 0) + 28).toBeLessThan(165);
   });
 
   it("should leave reading progress untouched when a search result cannot be opened", () => {
@@ -722,5 +754,76 @@ describe("useReadingPosition detours", () => {
     vi.advanceTimersByTime(2000);
     page.hide(); page.leave(); page.unmount();
     expect(api.saveProgress).not.toHaveBeenCalled();
+  });
+
+  it("should land on a found passage without taking the search field's focus, and hold it there through a resize", () => {
+    const page = reader({ place: source });
+    page.render();
+    expect(page.render().visitPlace(returnTo, { focus: false })).toBe(true);
+    expect(page.returnBlock.focus).not.toHaveBeenCalled();
+    expect(page.lineOnScreen(page.returnBlock, 80)).toBe(96 + 141);
+    page.render();
+    vi.advanceTimersByTime(400);
+    expect(placeIn(history.state)).toEqual(returnTo);
+    page.resize(30);
+    expect(page.lineOnScreen(page.returnBlock, 80)).toBe(96 + 141);
+  });
+
+  it("should give the reader their page back when Back leaves a passage in the same chapter, and save nothing else", () => {
+    const page = reader({ place: source });
+    page.render();
+    page.scroll(980);
+    vi.advanceTimersByTime(2000);
+    const mine = placeIn(history.state)!;
+    const before = history.state;
+    expect(page.render().visitPlace(returnTo)).toBe(true);
+    const visiting = page.render();
+    vi.advanceTimersByTime(400);
+    vi.mocked(api.saveProgress).mockClear();
+    // The browser's Back: its page of history is in place before anything on this page hears of it.
+    history.replaceState(before, "");
+    visiting.backFromVisit();
+    page.render();
+    vi.advanceTimersByTime(2000);
+    expect(page.lineOnScreen(page.sourceBlock, mine.offset)).toBe(96);
+    expect(placeIn(history.state)).toEqual(mine);
+    expect(api.saveProgress).not.toHaveBeenCalled();
+  });
+
+  it.each([100, 2000])("should not take a passage in another chapter for the reader's page while Back is still opening theirs (%s ms)", (opening) => {
+    const page = reader({ place: source });
+    page.returnBlock.chapterId = "c2";
+    page.missingReturn();
+    page.render();
+    page.scroll(980);
+    vi.advanceTimersByTime(2000);
+    const mine = placeIn(history.state)!;
+    const before = history.state;
+    expect(page.render().visitPlace({ chapterId: "c2", blockId: "return", offset: 80 })).toBe(true);
+    page.showReturnChapter();
+    const secondChapter = { ...page.chapter, id: "c2" };
+    const visiting = page.render(secondChapter, "c2");
+    vi.advanceTimersByTime(2000);
+    vi.mocked(api.saveProgress).mockClear();
+    history.replaceState(before, "");
+    visiting.backFromVisit();
+    // The address says chapter one, and chapter two is still what the page shows.
+    page.render(secondChapter, "c1");
+    vi.advanceTimersByTime(opening);
+    page.showSourceChapter();
+    page.render(page.chapter, "c1");
+    vi.advanceTimersByTime(2000);
+    expect(placeIn(history.state)).toEqual(mine);
+    expect(page.lineOnScreen(page.sourceBlock, mine.offset)).toBe(96);
+    expect(api.saveProgress).not.toHaveBeenCalled();
+  });
+
+  it("should return to the page the reader was on before a phone's keyboard moved it", () => {
+    const page = reader({ place: source });
+    page.render();
+    const held = page.render().placeNow();
+    page.scroll(1400);
+    expect(page.render().visitPlace(returnTo, { from: held })).toBe(true);
+    expect(detourIn(history.state, "book")?.returnTo).toEqual(held);
   });
 });

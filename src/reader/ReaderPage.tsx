@@ -7,8 +7,8 @@ import { refreshDeviceTier } from "../deviceTier.ts";
 import { APP_NAME, readerTitle, useDocumentTitle } from "../pageTitle.ts";
 import { setPrefs, usePrefs } from "../prefs.ts";
 import { readableBlocks } from "./book.ts";
-import { BookSearch } from "./BookSearch.tsx";
-import type { SearchResult } from "../../shared/search.ts";
+import { FindBar, VisitActions } from "./find/FindBar.tsx";
+import { useFind } from "./find/useFind.ts";
 import { blockInHash, copyLink, linkBookId, openLinkedPassage, passageHref, resolvePassage, shareLink } from "./passageLink.ts";
 import { isBookmark } from "../../shared/notes.ts";
 import { useSession } from "../profiles/session.tsx";
@@ -31,7 +31,7 @@ import { notebookSource, type NotebookSource } from "./notebookSource.ts";
 import { listenBlocks } from "./listenBlocks.ts";
 import { lookupTipDone, markLookupTipDone } from "./lookupTip.ts";
 import { FinishBook } from "./FinishBook.tsx";
-import { ensureMounted, pin, subscribeMounts } from "./mountRegistry.ts";
+import { blockElement, ensureMounted, pin, subscribeMounts } from "./mountRegistry.ts";
 import { ReadingSettings } from "./ReadingSettings.tsx";
 import { useCompactReader } from "./readerViewport.ts";
 import { SelectionBar } from "./SelectionBar.tsx";
@@ -99,7 +99,6 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   const book = waiting ? null : detail;
   const [error, setError] = useState<string | null>(null);
   const [tocOpen, setTocOpen] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
   const [notebookOpen, setNotebookOpen] = useState(false);
   const [notebookDraft, setNotebookDraft] = useState<NotebookDraft | null>(null);
   const [sourceTarget, setSourceTarget] = useState<NotebookSource | null>(null);
@@ -237,17 +236,31 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   }, [word]);
 
   const visiting = position.detour !== null;
+  const findButton = useRef<HTMLButtonElement>(null);
+  const find = useFind({
+    book, chapters: flow.chapters, position, mark: sourceTarget, onMark: setSourceTarget,
+    onClosed: () => (compact ? moreButton.current : findButton.current)?.focus({ preventScroll: true }),
+  });
+  const finding = find.open;
 
   // Painted again as chunks of text come and go on the page (the chunk window), straight from the signal: no render.
   useEffect(() => {
     if (!sourceTarget || !visiting) return;
-    const paint = () => setHighlight("dr-search", rangeInBlock(sourceTarget.blockId, { start: sourceTarget.offset, end: sourceTarget.offset + sourceTarget.matchLength }));
+    // Among the found words, the one the reader is at has to stand out more than a passage visited by itself.
+    const name = finding ? "dr-found-now" : "dr-search";
+    const paint = () => setHighlight(name, rangeInBlock(sourceTarget.blockId, { start: sourceTarget.offset, end: sourceTarget.offset + sourceTarget.matchLength }));
     paint();
     const unsubscribe = subscribeMounts(paint);
     return () => {
       unsubscribe();
-      setHighlight("dr-search", null);
+      setHighlight(name, null);
     };
+  }, [sourceTarget, flow.chapters, visiting, finding]);
+
+  // A browser that cannot mark words in the text (Safari before 17.2) shows the paragraph for a moment instead.
+  useEffect(() => {
+    if (!sourceTarget || !visiting || "highlights" in CSS) return;
+    blockElement(sourceTarget.blockId)?.animate([{ background: "var(--found)" }, { background: "transparent" }], { duration: 2_500, easing: "ease-in" });
   }, [sourceTarget, flow.chapters, visiting]);
 
   // The text a word card or the bar is about, and the passage being visited, stay on the page while they are open:
@@ -278,20 +291,21 @@ export function ReaderPage({ bookId, chapterId }: Props) {
     if (inPlayer) (compact ? moreButton.current : listenButton.current)?.focus({ preventScroll: true });
   }, [compact, stopListen]);
 
-  // Escape closes the topmost thing: a popover first, then the player.
+  // Escape closes the topmost thing: a popover first, then the search, then the player.
   // The chapter list is a modal dialog that closes itself and puts focus back, so it is left to do that.
+  const onEscape = useEffectEvent(() => {
+    if (tocOpen || overlayOpen()) return;
+    if (word || selection) dismiss();
+    else if (finding) find.escape();
+    else if (listenActive) stopListening();
+  });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || tocOpen || overlayOpen()) return;
-      if (word || selection) {
-        dismiss();
-      } else if (listenActive) {
-        stopListening();
-      }
+      if (event.key === "Escape") onEscape();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [dismiss, word, selection, tocOpen, listenActive, stopListening]);
+  }, []);
 
   // A press anywhere outside the word card or the Explain bar closes it, like any popover: the margin, a gap
   // between paragraphs, a title, the top bar. A press on the book text is left to ChapterText, which opens the
@@ -549,7 +563,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
     const blockId = blockInHash(location.hash);
     const linkedChapter = location.pathname.split("/")[3];
     // Back and Forward come here too: those pages of history have their state, and no address keeps its #.
-    if (!blockId || !book || history.state !== null) return position.backFromLink();
+    if (!blockId || !book || history.state !== null) return position.backFromVisit();
     const held = position.holdForLink();
     if (!held) return;
     const signal = opening.current.signal;
@@ -563,7 +577,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
       (chapter) => {
         if (signal.aborted) return;
         const passage = chapter && resolvePassage(chapter, blockId);
-        if (!passage || !position.visitPlace(passage, true)) return giveUp("That passage is not in this book any more.");
+        if (!passage || !position.visitPlace(passage, { replace: true })) return giveUp("That passage is not in this book any more.");
         setSourceTarget(passage);
         setBriefMark(passage);
       },
@@ -577,16 +591,6 @@ export function ReaderPage({ bookId, chapterId }: Props) {
     return () => window.removeEventListener("popstate", changed, true);
   }, []);
 
-  function openSearchResult(result: SearchResult): boolean {
-    if (result.bookId !== bookId) {
-      navigate(passageHref(result.bookId, result.chapterId, result.blockId), { state: { passageMark: { offset: result.offset, matchLength: result.matchLength } } });
-      return true;
-    }
-    const opened = position.visitPlace({ chapterId: result.chapterId, blockId: result.blockId, offset: result.offset });
-    if (opened) setSourceTarget({ chapterId: result.chapterId, blockId: result.blockId, offset: result.offset, matchLength: result.matchLength });
-    return opened;
-  }
-
   async function openNotebookSource(note: Note): Promise<boolean> {
     const chapter = await loadChapter(bookId, note.chapterId);
     const source = notebookSource(note, chapter);
@@ -597,6 +601,8 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   }
 
   const pageError = error ?? flow.error;
+  // The player and the search stand where the footer and the page's own buttons are.
+  const footTaken = listen.active || finding;
   const currentTitle = book?.chapters.find((item) => item.id === position.chapterId)?.title;
   // The tab and the history menu name the book and the chapter being read, so several tabs do not look alike.
   // Memoized: it segments both titles into letters, and the reader re-renders as the reading position moves.
@@ -681,9 +687,10 @@ export function ReaderPage({ bookId, chapterId }: Props) {
               </button>
             )}
             {book && (
-              <button type="button" className="icon-button" aria-label="Find in this book" title="Find in this book" onClick={() => {
+              <button ref={findButton} type="button" className="icon-button" aria-label="Find in this book" title="Find in this book (/)" aria-keyshortcuts="/ Control+f Meta+f" aria-expanded={finding} onClick={() => {
                 if (compact) toolsPanel.current?.hidePopover();
-                setSearchOpen(true);
+                if (finding && !compact) find.close();
+                else find.show();
               }}>
                 {ICON.search}
                 {compact && "Find in this book"}
@@ -735,19 +742,16 @@ export function ReaderPage({ bookId, chapterId }: Props) {
         )}
       </header>
 
-      {(noteNeedsAttention || position.detour) && (
+      {finding && book && <FindBar find={find} position={position} reading={bookId} />}
+
+      {(noteNeedsAttention || (position.detour && !finding)) && (
         <div className="reader-overlays">
           {noteNeedsAttention && <NoteSyncStatus state={syncState} onRetry={retryNotes} onDiscard={discardRejectedNotes} />}
-          {position.detour && (
+          {position.detour && !finding && (
             <section className="reading-detour" aria-label="Source visit">
               <p>Visiting a passage</p>
               {position.detourError && <p className="inline-error" role="alert">{position.detourError}</p>}
-              <div className="reading-detour__actions">
-                <button type="button" className="button" onClick={position.returnToPlace} disabled={position.returning}>
-                  <ArrowLeft size={16} aria-hidden /> {position.returning ? "Returning..." : "Return to your place"}
-                </button>
-                <button type="button" className="quiet-button" onClick={position.stayHere} disabled={position.returning}>Keep reading here</button>
-              </div>
+              <VisitActions position={position} onReadHere={position.stayHere} />
             </section>
           )}
         </div>
@@ -766,7 +770,6 @@ export function ReaderPage({ bookId, chapterId }: Props) {
         onRemoveBookmark={removeNote}
         onRestore={restoreNote}
       />}
-      {searchOpen && book && <BookSearch book={book} onClose={() => setSearchOpen(false)} onPick={openSearchResult} />}
       {notebookOpen && book && <Notebook
         book={book}
         entries={allNotes}
@@ -777,7 +780,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
         onClose={() => { setNotebookOpen(false); setNotebookDraft(null); (compact ? moreButton.current : notebookButton.current)?.focus({ preventScroll: true }); }}
       />}
 
-      <main className="page" style={{ paddingBottom: listen.active ? "9rem" : undefined }}>
+      <main className="page" style={{ paddingBottom: listen.active ? "calc(9rem + var(--foot))" : finding ? "calc(4rem + var(--foot))" : undefined }}>
         {!book || !flow.start ? (
           <p className="page-wait">Opening the chapter...</p>
         ) : (
@@ -856,11 +859,11 @@ export function ReaderPage({ bookId, chapterId }: Props) {
               </button>
             </div>
           )}
-          <nav className={`page-turn-controls${listen.active ? "" : " reading-footer page-turn-dock"}`} aria-label="Page navigation">
+          <nav className={`page-turn-controls${footTaken ? "" : " reading-footer page-turn-dock"}`} aria-label="Page navigation">
             <button type="button" className="page-turn-button page-turn-previous" aria-label="Previous page" title="Previous page (←)" aria-keyshortcuts="ArrowLeft PageUp" disabled={!pages.canPrevious} onClick={pages.previous}>
               {ICON.previous}<span className="page-turn-label">Previous</span>
             </button>
-            {!listen.active && (
+            {!footTaken && (
               <div className="page-turn-status">
                 <p>{position.completed ? "End of the book" : pages.left !== null ? pagesLeftText(pages.left) : "Reading chapter"}</p>
                 <span>{position.percent}% of book</span>
@@ -875,7 +878,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
       )}
 
       {/* Scroll mode keeps its quiet time estimate; Pages includes progress in its navigation dock. */}
-      {book && !listen.active && !turning && (
+      {book && !footTaken && !turning && (
         <footer className="reading-footer" aria-hidden>
           <p className="reading-footer-line">
             <span>{position.completed ? "End of the book" : timeLeft(position.minutesLeft)}</span>

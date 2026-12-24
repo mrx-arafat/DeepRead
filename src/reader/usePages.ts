@@ -38,10 +38,10 @@ const BAR_INTRO_MS = 2500;
 
 // Everything a reader acts on: a press there is never a page turn.
 const CONTROLS =
-  "a, button, input, select, textarea, label, summary, [contenteditable], [data-block], .note, .tip, .aid, .topbar, .listen-bar, .toast, dialog, [popover], .book-end, .page-turn-controls, .page-toolbar-reveal";
+  "a, button, input, select, textarea, label, summary, [contenteditable], [data-block], .note, .tip, .aid, .topbar, .listen-bar, .find-bar, .toast, dialog, [popover], .book-end, .page-turn-controls, .page-toolbar-reveal";
 
 // Where a wheel or a swipe belongs to the control under it, not to the page: a slider, the menus, the player.
-const OWN_GESTURES = "input, select, textarea, dialog, [popover], .topbar, .listen-bar, .page-turn-controls, .page-toolbar-reveal";
+const OWN_GESTURES = "input, select, textarea, dialog, [popover], .topbar, .listen-bar, .find-bar, .page-turn-controls, .page-toolbar-reveal";
 
 /** The Aa menu or the chapter list is open, or `target` is a control that takes the gesture itself. */
 function gestureTaken(target: EventTarget | null): boolean {
@@ -299,7 +299,8 @@ export function usePages(on: boolean, ready: boolean, paused: boolean): Pages {
     const resized = new ResizeObserver(schedule);
     const changed = new MutationObserver(schedule);
     if (page) {
-      resized.observe(page);
+      // With its padding, which grows as the player or the search opens over the foot of the page.
+      resized.observe(page, { box: "border-box" });
       // Streamed chapter aids can change the page boundary between ResizeObserver deliveries.
       changed.observe(page, { subtree: true, childList: true, characterData: true });
     }

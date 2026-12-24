@@ -117,7 +117,7 @@ async (page) => {
     })(),
   }));
   assert(source.highlight?.blockId === 'c3-b4' && source.highlight.offset === reflectionOffset && source.highlight.text === quote, 'Open passage must mark the saved second occurrence exactly');
-  await page.getByRole('button', { name: 'Return to your place' }).click();
+  await page.getByRole('button', { name: 'Back to my page' }).click();
   await page.getByRole('region', { name: 'Source visit' }).waitFor({ state: 'hidden' });
   assert(JSON.stringify(await progress()) === JSON.stringify(beforeVisit), 'Return must preserve the reading progress from before the source visit');
 

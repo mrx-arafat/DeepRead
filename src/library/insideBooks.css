@@ -1,0 +1,84 @@
+.inside-books {
+  width: min(57.5rem, calc(100vw - 2rem));
+  max-width: none;
+  /* Hung from the top: it grows downwards with what is found, and the field stays where it is. */
+  max-height: min(44rem, calc(100vh - 8rem));
+  margin: 5rem auto auto;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: 1rem;
+  background: var(--raised);
+  color: var(--ink);
+  overflow: hidden;
+}
+
+.inside-books[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.inside-books::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+
+.inside-books-top {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: none;
+  padding: 0.75rem 0.75rem 0;
+}
+
+.inside-books .icon-button {
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 0.625rem;
+}
+
+/* The field shows its own ring; the library's ring for every input would be a second one inside it. */
+.library .inside-books .find-field input:focus-visible {
+  outline: 0;
+}
+
+.inside-books-status {
+  flex: none;
+  padding: 0.75rem 1.25rem;
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+}
+
+.inside-books-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.625rem;
+  border-top: 1px solid var(--rule);
+}
+
+.inside-books-list:empty {
+  display: none;
+}
+
+@media (max-width: 40rem) {
+  .inside-books {
+    width: 100vw;
+    height: 100%;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .inside-books-top {
+    padding-top: calc(0.75rem + var(--safe-top));
+  }
+
+  .inside-books-status {
+    padding-inline: 1rem;
+  }
+
+  .inside-books-list {
+    padding-bottom: calc(0.625rem + var(--safe-bottom));
+  }
+}

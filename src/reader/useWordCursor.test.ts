@@ -6,7 +6,7 @@ vi.mock("react", () => ({
   useRef: (current: unknown) => ({ current }),
   useState: (value: unknown) => [value, vi.fn()],
 }));
-vi.mock("./paging.ts", () => ({ inPages: () => false, showOnPage: vi.fn() }));
+vi.mock("./paging.ts", () => ({ footTop: () => 720, inPages: () => false, showOnPage: vi.fn() }));
 vi.mock("./mountRegistry.ts", () => ({ ensureMounted: vi.fn() }));
 vi.mock("./textRanges.ts", () => ({
   setHighlight: vi.fn(),

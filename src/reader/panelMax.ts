@@ -4,6 +4,7 @@
 // (a write between two reads makes the second lay the whole page out again), the footer is looked up once, and a card
 // is written only when its value changes. Above 28rem the card's own cap rules and the value no longer matters, so it
 // is clamped there: only the few cards near the bottom of the window change as the page moves.
+import { footTop } from "./paging.ts";
 
 /** The tallest cap any card has (the answer cards' 28rem; the chapter companions' is 26rem), in rem. */
 const CAP_REM = 28;
@@ -27,8 +28,7 @@ export function updatePanels(): void {
   if (panels.size === 0) return;
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
   const cap = Math.ceil(CAP_REM * rem);
-  const footerTop = document.querySelector(".reading-footer")?.getBoundingClientRect().top ?? window.innerHeight;
-  const bottom = Math.min(window.innerHeight, footerTop) - MARGIN_PX;
+  const bottom = footTop() - MARGIN_PX;
   const changed: Array<[HTMLElement, number]> = [];
   for (const panel of panels) {
     const value = Math.min(cap, Math.max(MIN_PX, bottom - panel.getBoundingClientRect().top));

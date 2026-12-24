@@ -22,6 +22,12 @@
   --marker: #ffe94a;
   --marker-spoken: #cdf3c2;
   --marker-voice: #7fcf6c;
+  --found: #fff1a8;
+  --found-now: #ffcf1f;
+  --found-now-ink: #17181c;
+  --find-mark: #a87400;
+  --find-line: #e6e8ec;
+  --find-chapter: #c9d3f7;
   --danger: #b3261e;
   --live: #1a7f37;
 
@@ -59,6 +65,8 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
+  /* What the foot of the window is taken up by: the home indicator, or the search while it is open (FindBar.tsx). */
+  --foot: max(var(--safe-bottom), var(--find, 0px));
   /* The reader's top bar, the notch above it included. */
   --topbar: calc(3.25rem + var(--safe-top));
   --radius: 4px;
@@ -83,6 +91,12 @@
   --marker: #f5d64a;
   --marker-spoken: #d6e7b8;
   --marker-voice: #8cc275;
+  --found: #f7dd86;
+  --found-now: #f0b323;
+  --found-now-ink: #3b2d1f;
+  --find-mark: #966300;
+  --find-line: #e5d9bf;
+  --find-chapter: #c5cbe0;
   --danger: #9f2a1d;
   --live: #1a7f37;
 }
@@ -125,6 +139,12 @@
   --marker: #6b5f0c;
   --marker-spoken: #1c4226;
   --marker-voice: #2a6236;
+  --found: #4d440c;
+  --found-now: #f2c94c;
+  --found-now-ink: #15171b;
+  --find-mark: #f2c94c;
+  --find-line: #363c47;
+  --find-chapter: #46527c;
   --danger: #ff8a80;
   --live: #2ea043;
 
@@ -239,6 +259,19 @@ a {
 ::highlight(dr-search) {
   background-color: var(--pen-wash);
   color: var(--pen);
+}
+
+/* Words the search found, and the one the reader is at: the marks on the search's own line, on the page. */
+::highlight(dr-found) {
+  background-color: var(--found);
+  color: var(--ink);
+  text-decoration: underline 1.5px var(--find-mark);
+  text-underline-offset: 0.2em;
+}
+
+::highlight(dr-found-now) {
+  background-color: var(--found-now);
+  color: var(--found-now-ink);
 }
 
 /* The reader's own highlights: a highlighter wash in the colour they chose, lying under every other mark. Tuned per
@@ -1436,23 +1469,23 @@ select {
   position: fixed;
   z-index: 25;
   right: 1rem;
-  bottom: calc(3.5rem + var(--safe-bottom));
+  bottom: calc(3.5rem + var(--foot));
   display: grid;
   gap: 0.5rem;
   width: min(27rem, calc(100vw - 2rem));
-  max-height: calc(100dvh - var(--topbar) - 4rem - var(--safe-bottom));
+  max-height: calc(100dvh - var(--topbar) - 4rem - var(--foot));
   overflow: auto;
 }
 
 .reader:has(.listen-bar) .reader-overlays {
-  bottom: calc(9rem + var(--safe-bottom));
-  max-height: calc(100dvh - var(--topbar) - 9.5rem - var(--safe-bottom));
+  bottom: calc(9rem + var(--foot));
+  max-height: calc(100dvh - var(--topbar) - 9.5rem - var(--foot));
 }
 
 .note-sync:is(.note-sync--offline, .note-sync--rejected, .note-sync--storage-unavailable) {
   position: fixed;
   z-index: 25;
-  inset: auto 1rem calc(3.5rem + var(--safe-bottom)) auto;
+  inset: auto 1rem calc(3.5rem + var(--foot)) auto;
   width: min(27rem, calc(100vw - 2rem));
   padding: 1rem;
   border: 1px solid var(--ink-faint);
@@ -1477,15 +1510,9 @@ select {
   font-size: 0.875rem;
 }
 
-.reading-detour__actions {
-  display: flex;
+.reading-detour .visit-actions {
   flex-wrap: wrap;
-  gap: 0.5rem;
   margin-top: 0.5rem;
-}
-
-.reading-detour__actions > button {
-  min-height: 2.75rem;
 }
 
 .note-sync__detail {
@@ -1511,7 +1538,7 @@ select {
 }
 
 .reader:has(.listen-bar) .note-sync:is(.note-sync--offline, .note-sync--rejected, .note-sync--storage-unavailable) {
-  bottom: calc(9rem + var(--safe-bottom));
+  bottom: calc(9rem + var(--foot));
 }
 
 @media (max-width: 40rem) {
@@ -1985,29 +2012,7 @@ li:not(.toc-matter) + .toc-matter {
   border-top: 1px solid var(--rule);
 }
 
-.book-search {
-  width: min(42rem, calc(100vw - 2rem - var(--safe-left) - var(--safe-right)));
-  max-width: none;
-  height: min(42rem, calc(100dvh - 2rem - var(--safe-top) - var(--safe-bottom)));
-  max-height: none;
-  padding: 0;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius);
-  background: var(--paper);
-  color: var(--ink);
-  overflow: hidden;
-}
-
-.book-search[open] {
-  display: flex;
-  flex-direction: column;
-}
-
-.book-search::backdrop {
-  background: rgb(0 0 0 / 0.35);
-}
-
-.book-search__head {
+.shortcuts__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2017,44 +2022,9 @@ li:not(.toc-matter) + .toc-matter {
   border-bottom: 1px solid var(--rule);
 }
 
-.book-search__head h2 {
+.shortcuts__head h2 {
   font-size: 1rem;
   font-weight: 600;
-}
-
-.book-search__form {
-  display: grid;
-  /* minmax(0, ...): the input's own width must not stretch the column, or Search is pushed past the dialog's edge. */
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0.5rem;
-  padding: 1rem 1.25rem;
-  border-bottom: 1px solid var(--rule);
-}
-
-.book-search__form label {
-  font-size: 0.875rem;
-  font-weight: 600;
-}
-
-.book-search__input-row {
-  display: flex;
-  gap: 0.5rem;
-}
-
-.book-search__input-row input {
-  min-width: 0;
-  flex: 1;
-  padding: 0.625rem 0.75rem;
-  border: 1px solid var(--ink-faint);
-  border-radius: var(--radius);
-  background: var(--raised);
-  color: var(--ink);
-  font: inherit;
-}
-
-.book-search__input-row .button {
-  flex: none;
-  gap: 0.375rem;
 }
 
 .shortcuts {
@@ -2096,87 +2066,6 @@ li:not(.toc-matter) + .toc-matter {
   background: var(--raised);
   font: inherit;
   font-size: 0.8125rem;
-}
-
-.book-search__help {
-  color: var(--ink-soft);
-  font-size: 0.8125rem;
-}
-
-.book-search__scope {
-  display: flex;
-  gap: 1.25rem;
-  border: 0;
-  padding: 0;
-  font-size: 0.875rem;
-}
-
-.book-search__scope label {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  min-height: 2rem;
-  font-weight: 400;
-}
-
-.book-search__body {
-  min-height: 0;
-  flex: 1;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.book-search__status,
-.book-search__empty,
-.book-search__body > .inline-error {
-  padding: 0.75rem 1.25rem;
-  color: var(--ink-soft);
-  font-size: 0.875rem;
-}
-
-.book-search__status:empty {
-  display: none;
-}
-
-.book-search__results {
-  list-style: none;
-  padding: 0 0 1rem;
-}
-
-.book-search__result {
-  display: grid;
-  gap: 0.25rem;
-  width: 100%;
-  min-height: 3rem;
-  padding: 0.75rem 1.25rem;
-  border: 0;
-  border-bottom: 1px solid var(--rule);
-  background: transparent;
-  color: var(--ink);
-  text-align: left;
-  cursor: pointer;
-}
-
-.book-search__result:hover,
-.book-search__result:focus-visible {
-  background: var(--wash);
-}
-
-.book-search__chapter {
-  color: var(--pen);
-  font-size: 0.8125rem;
-  font-weight: 600;
-}
-
-.book-search__excerpt {
-  overflow-wrap: anywhere;
-  line-height: 1.5;
-}
-
-.book-search__excerpt mark {
-  background: var(--pen-wash);
-  color: var(--pen);
-  font-weight: 700;
 }
 
 .notebook {
@@ -2317,12 +2206,6 @@ li:not(.toc-matter) + .toc-matter {
 
   .notebook__list-head .link-button {
     min-width: 2.75rem;
-  }
-}
-
-@media (max-width: 30rem) {
-  .book-search__input-row .button {
-    padding-inline: 0.75rem;
   }
 }
 
@@ -3700,7 +3583,7 @@ h5[data-block] {
 
   position: fixed;
   left: 50%;
-  bottom: calc(1.25rem + var(--safe-bottom));
+  bottom: calc(1.25rem + var(--foot));
   z-index: 25;
   display: grid;
   gap: 0.25rem;
@@ -3797,7 +3680,7 @@ h5[data-block] {
 .toast {
   position: fixed;
   left: 50%;
-  bottom: calc(1.25rem + var(--safe-bottom));
+  bottom: calc(1.25rem + var(--foot));
   z-index: 30;
   display: flex;
   align-items: center;
@@ -3816,7 +3699,7 @@ h5[data-block] {
 }
 
 .reader:has(.listen-bar) .toast {
-  bottom: calc(8.5rem + var(--safe-bottom));
+  bottom: calc(8.5rem + var(--foot));
 }
 
 .toast-undo {
@@ -6612,7 +6495,6 @@ select,
   }
 
   .shelf-dialog[open],
-  .book-search[open],
   .notebook[open],
   .original-page-dialog[open] {
     animation: sheet-in 0.2s ease-out;
@@ -6659,7 +6541,7 @@ select,
 }
 
 /* Light reading (slower phones): panels appear at once, as the rest of the page does. */
-:root[data-tier="low"] :is(.shelf-dialog, .book-search, .notebook, .original-page-dialog, .toc)[open],
+:root[data-tier="low"] :is(.shelf-dialog, .notebook, .original-page-dialog, .toc)[open],
 :root[data-tier="low"] dialog[open]::backdrop,
 :root[data-tier="low"] :is(.shelf-menu-panel, .profile-menu-panel) {
   animation: none;

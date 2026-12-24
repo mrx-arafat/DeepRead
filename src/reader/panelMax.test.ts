@@ -30,7 +30,7 @@ describe("panelMax", () => {
     });
     vi.stubGlobal("document", {
       documentElement: {},
-      querySelector: () => { footerQueries++; return { getBoundingClientRect: () => ({ top: 800 }) }; },
+      querySelectorAll: () => { footerQueries++; return [{ getBoundingClientRect: () => ({ top: 800 }) }]; },
     });
     vi.stubGlobal("getComputedStyle", () => ({ fontSize: "16px" }));
     vi.stubGlobal("requestAnimationFrame", (run: () => void) => { frames.set(++id, run); return id; });
