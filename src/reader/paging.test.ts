@@ -43,6 +43,35 @@ describe("chaptersIn", () => {
 describe("figure paging", () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it("keeps the card after a run whole when a page has room for it, and lets a longer one run on", () => {
+    class Card {
+      readonly bottom: number;
+      constructor(bottom: number) { this.bottom = bottom; }
+      matches(selector: string) { return selector === ".run-card"; }
+      getBoundingClientRect() { return { top: 200, bottom: this.bottom, left: 0, right: 600, width: 600, height: this.bottom - 200 }; }
+    }
+    let card = new Card(500);
+    vi.stubGlobal("Element", Card);
+    vi.stubGlobal("NodeFilter", { SHOW_ELEMENT: 1, SHOW_TEXT: 4, FILTER_REJECT: 2, FILTER_SKIP: 3 });
+    vi.stubGlobal("window", { innerHeight: 560 });
+    vi.stubGlobal("getComputedStyle", () => ({ scrollPaddingTop: "50px" }));
+    let answer = 0;
+    vi.stubGlobal("document", {
+      documentElement: { dataset: { layout: "pages" } },
+      querySelector: (selector: string) => selector === "main.page" ? { querySelectorAll: () => [card] } : {},
+      querySelectorAll: () => [],
+      createRange: () => ({}),
+      createTreeWalker: (_root: unknown, _what: number, filter: { acceptNode(node: Card): number }) => ({
+        nextNode() { answer = filter.acceptNode(card); return null; },
+      }),
+    });
+    expect(linesIn(50, 550)).toEqual([{ top: 200, bottom: 500 }]);
+    // 600 px on a page of 500: its own lines and buttons are measured instead.
+    card = new Card(800);
+    expect(linesIn(50, 550)).toEqual([]);
+    expect(answer).toBe(3);
+  });
+
   it("measures a figure without text as a whole page item", () => {
     class ElementBox {
       readonly figure: boolean;

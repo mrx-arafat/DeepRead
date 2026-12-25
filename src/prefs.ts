@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { DEFAULT_LANG, HIGHLIGHT_COLORS, LANGUAGES, type HighlightColor, type LangCode } from "../shared/types.ts";
 import { deviceTier, refreshDeviceTier } from "./deviceTier.ts";
 import { HANDOFF_TARGET_IDS, type HandoffTarget } from "./reader/handoff.ts";
+import { PACE } from "./reader/speed/pace.ts";
 
 /** The page colours, as on an e-reader: white paper, warm sepia paper, or light text on black. */
 export const THEMES = ["light", "sepia", "dark"] as const;
@@ -18,6 +19,8 @@ export const LAYOUTS = ["scroll", "pages"] as const;
 export const VOICES = ["device", "natural"] as const;
 /** Lighter reading for slower phones: Auto follows the device, On and Off force it. */
 export const LIGHT_READING = ["auto", "on", "off"] as const;
+/** Reading as usual, or practising to read faster: a mark that sets the pace, first sentences only, or a few words at a time. */
+export const READING_MODES = ["normal", "pacer", "skim", "flash"] as const;
 
 export type Prefs = {
   lang: LangCode;
@@ -42,6 +45,10 @@ export type Prefs = {
   lightReading: (typeof LIGHT_READING)[number];
   /** Where a deep dive is handed to from the selection bar (Open in ChatGPT): a chat that opens with the prompt, or Copy only. */
   handoff: HandoffTarget;
+  /** The way of reading chosen in the Aa menu. Pacer and Flash only run once the reader starts them. */
+  readingMode: (typeof READING_MODES)[number];
+  /** Speed-reading pace, in words a minute. */
+  pace: number;
 };
 
 export const FONT_SIZES = { min: 15, max: 26 } as const;
@@ -73,6 +80,8 @@ export function readPrefs(saved: unknown, prefersDark: boolean): Prefs {
     translation: false,
     lightReading: "auto",
     handoff: "chatgpt",
+    readingMode: "normal",
+    pace: PACE.start,
   };
   const merged = { ...defaults, ...(typeof saved === "object" && saved !== null ? saved : {}) } as Prefs;
   // Own keys only: `in` would take an inherited name such as "toString" for a language.
@@ -94,6 +103,11 @@ export function readPrefs(saved: unknown, prefersDark: boolean): Prefs {
   merged.translation = typeof merged.translation === "boolean" ? merged.translation : defaults.translation;
   merged.lightReading = oneOf(LIGHT_READING, merged.lightReading, defaults.lightReading);
   merged.handoff = oneOf(HANDOFF_TARGET_IDS, merged.handoff, defaults.handoff);
+  merged.readingMode = oneOf(READING_MODES, merged.readingMode, defaults.readingMode);
+  // Any number is brought to a pace the control can show: on its step, within its range.
+  merged.pace = Number.isFinite(merged.pace)
+    ? Math.min(PACE.max, Math.max(PACE.min, Math.round(merged.pace / PACE.step) * PACE.step))
+    : defaults.pace;
   return merged;
 }
 

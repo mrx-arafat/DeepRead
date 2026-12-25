@@ -39,6 +39,8 @@ import { blockElement, ensureMounted, pin, subscribeMounts } from "./mountRegist
 import { ReadingSettings } from "./ReadingSettings.tsx";
 import { useCompactReader } from "./readerViewport.ts";
 import { SelectionBar } from "./SelectionBar.tsx";
+import { SpeedBars, SpeedStage } from "./speed/SpeedReading.tsx";
+import { useSpeedReading } from "./speed/useSpeedReading.ts";
 import { canSpeak } from "./speech.ts";
 import { blockOf, rangeInBlock, setHighlight } from "./textRanges.ts";
 import { offsetInBlock } from "./domText.ts";
@@ -80,8 +82,8 @@ function timeLeft(minutes: number | null): string {
 
 /** The same, counted in pages, for a reader turning them. */
 function pagesLeftText(pages: number): string {
-  if (pages === 0) return "Last page in chapter";
-  return pages === 1 ? "1 page left in chapter" : `About ${pages} pages left in chapter`;
+  if (pages === 0) return "Last page";
+  return pages === 1 ? "1 page left" : `About ${pages} pages left`;
 }
 
 /** The page's heading, and its tab title, when the book or a chapter could not be opened (the message says why). */
@@ -130,7 +132,6 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   const turning = prefs.layout === "pages";
   const pages = usePages(turning, Boolean(book && flow.start), Boolean(word || selection));
   const quiet = useQuietBars(compact && !turning && Boolean(book));
-  const barsAway = (turning ? pages.barAway : quiet.away) && !tocOpen;
   // Whether the admin lets readers show translations: asked once for the page, for the Aa menu. Null until known.
   const [readersTranslate, setReadersTranslate] = useState<boolean | null>(null);
   // Whether the admin lets readers hand a passage to an outside chat (Open in ChatGPT): null until known, and offered meanwhile.
@@ -291,6 +292,10 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   }, []);
   const cardOpen = word !== null || selection !== null;
   useBackCloses(cardOpen ? "card" : finding ? "find" : null, cardOpen ? dismiss : find.close);
+  const speed = useSpeedReading({ prefs, bookId, chapters: flow.chapters, blocks, nextChapter, listen, busy: cardOpen || tocOpen || notebookOpen, finding });
+  // A run of speed reading keeps its bar: Pause and Leave are on it.
+  const barsAway = (turning ? pages.barAway : quiet.away) && !tocOpen && !speed.running;
+  const aa = <ReadingSettings label={compact ? "Display" : undefined} prefs={prefs} readersTranslate={readersTranslate} readersHandoff={readersHandoff} speed={speed.panel} />;
 
   // Stopping from inside the player must not drop a keyboard reader's focus into the page body.
   const stopListening = useCallback(() => {
@@ -325,13 +330,13 @@ export function ReaderPage({ bookId, chapterId }: Props) {
     };
   }, [blank, compact, turning]);
 
-  // Escape closes the topmost thing: a popover first, then the search, then the player.
+  // Escape closes the topmost thing: a popover first, then the search, then a run of speed reading or its card, then the player.
   // The chapter list is a modal dialog that closes itself and puts focus back, so it is left to do that.
   const onEscape = useEffectEvent(() => {
     if (tocOpen || overlayOpen()) return;
     if (word || selection) dismiss();
     else if (finding) find.escape();
-    else if (listenActive) stopListening();
+    else if (!speed.escape() && listenActive) stopListening();
   });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -683,63 +688,67 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   return (
     <div className="reader" data-compact={compact || undefined} data-bars={compact && (barsAway || finding) ? "away" : undefined}>
       <header className={barsAway ? "topbar topbar-away" : "topbar"}>
-        <Link href="/" className="icon-button" aria-label="Back to your books" title="Back to your books">
-          {ICON.back}
-        </Link>
-        {!compact && (
-          <button type="button" className="icon-button" aria-label="Chapters" title="Chapters" aria-expanded={tocOpen} onClick={() => setTocOpen(true)}>
-            {ICON.chapters}
-          </button>
-        )}
-        {/* Put the hover title on the spans so a screen reader hears the book name once. */}
-        <h1 className="topbar-title">
-          <span className="topbar-book" title={[book?.title, currentTitle].filter(Boolean).join(" · ")}>{book?.title ?? ""}</span>
-          {currentTitle && (
-            <span className="topbar-chapter" aria-hidden title={[book?.title, currentTitle].filter(Boolean).join(" · ")}>
-              <span className="topbar-dot"> {"\u00b7"} </span>
-              {currentTitle}
-            </span>
-          )}
-        </h1>
-        {book && (
-          <span className="topbar-percent" aria-hidden>
-            {position.percent}%
-          </span>
-        )}
-        {!compact && (
-          <div className="topbar-tools">
-            <section className="topbar-actions">
-              {book && (syncState.phase === "saved" || syncState.phase === "saving") && <NoteSyncStatus state={syncState} onRetry={retryNotes} onDiscard={discardRejectedNotes} />}
-              {book && (
-                <button ref={notebookButton} type="button" className="icon-button" aria-label="Notebook" title="Notebook" onClick={openNotebook}>
-                  {ICON.notebook}
-                </button>
-              )}
-              {book && (
-                <button ref={findButton} type="button" className="icon-button" aria-label="Find in this book" title="Find in this book (/)" aria-keyshortcuts="/ Control+f Meta+f" aria-expanded={finding} onClick={() => (finding ? find.close() : find.show())}>
-                  {ICON.search}
-                </button>
-              )}
-              <button type="button" className="icon-button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" aria-keyshortcuts="?" onClick={openShortcuts}>
-                {ICON.keys}
+        {speed.bar ? <SpeedBars speed={speed} place="top" settings={compact ? null : aa} title={book?.title} /> : (
+          <>
+            <Link href="/" className="icon-button" aria-label="Back to your books" title="Back to your books">
+              {ICON.back}
+            </Link>
+            {!compact && (
+              <button type="button" className="icon-button" aria-label="Chapters" title="Chapters" aria-expanded={tocOpen} onClick={() => setTocOpen(true)}>
+                {ICON.chapters}
               </button>
-              {canSpeak && (
-                <button
-                  ref={listenButton}
-                  type="button"
-                  className="quiet-button topbar-listen"
-                  title={listen.active ? "Stop listening" : "Listen to this book"}
-                  aria-label={listen.active ? "Stop listening" : "Listen"}
-                  onClick={toggleListening}
-                  aria-pressed={listen.active}
-                >
-                  {ICON.listen}
-                  Listen
-                </button>
+            )}
+            {/* Put the hover title on the spans so a screen reader hears the book name once. */}
+            <h1 className="topbar-title">
+              <span className="topbar-book" title={[book?.title, currentTitle].filter(Boolean).join(" · ")}>{book?.title ?? ""}</span>
+              {currentTitle && (
+                <span className="topbar-chapter" aria-hidden title={[book?.title, currentTitle].filter(Boolean).join(" · ")}>
+                  <span className="topbar-dot"> {"\u00b7"} </span>
+                  {currentTitle}
+                </span>
               )}
-            </section>
-            <ReadingSettings prefs={prefs} readersTranslate={readersTranslate} readersHandoff={readersHandoff} />
-          </div>
+            </h1>
+            {book && (
+              <span className="topbar-percent" aria-hidden>
+                {position.percent}%
+              </span>
+            )}
+            {!compact && (
+              <div className="topbar-tools">
+                <section className="topbar-actions">
+                  {book && (syncState.phase === "saved" || syncState.phase === "saving") && <NoteSyncStatus state={syncState} onRetry={retryNotes} onDiscard={discardRejectedNotes} />}
+                  {book && (
+                    <button ref={notebookButton} type="button" className="icon-button" aria-label="Notebook" title="Notebook" onClick={openNotebook}>
+                      {ICON.notebook}
+                    </button>
+                  )}
+                  {book && (
+                    <button ref={findButton} type="button" className="icon-button" aria-label="Find in this book" title="Find in this book (/)" aria-keyshortcuts="/ Control+f Meta+f" aria-expanded={finding} onClick={() => (finding ? find.close() : find.show())}>
+                      {ICON.search}
+                    </button>
+                  )}
+                  <button type="button" className="icon-button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" aria-keyshortcuts="?" onClick={openShortcuts}>
+                    {ICON.keys}
+                  </button>
+                  {canSpeak && (
+                    <button
+                      ref={listenButton}
+                      type="button"
+                      className="quiet-button topbar-listen"
+                      title={listen.active ? "Stop listening" : "Listen to this book"}
+                      aria-label={listen.active ? "Stop listening" : "Listen"}
+                      onClick={toggleListening}
+                      aria-pressed={listen.active}
+                    >
+                      {ICON.listen}
+                      Listen
+                    </button>
+                  )}
+                </section>
+                {aa}
+              </div>
+            )}
+          </>
         )}
         {book && (
           <div
@@ -766,10 +775,12 @@ export function ReaderPage({ bookId, chapterId }: Props) {
           onChapters={() => setTocOpen(true)}
           onFind={find.show}
           onNotebook={openNotebook}
-          settings={<ReadingSettings label="Display" prefs={prefs} readersTranslate={readersTranslate} readersHandoff={readersHandoff} />}
+          settings={aa}
+          bar={speed.bar && <SpeedBars speed={speed} place="dock" settings={aa} />}
         />
       )}
 
+      <SpeedStage speed={speed} />
       {finding && book && <FindBar find={find} position={position} reading={bookId} />}
 
       {(noteNeedsAttention || (position.detour && !finding)) && (
@@ -807,7 +818,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
         onClose={() => { setNotebookOpen(false); setNotebookDraft(null); notebookButton.current?.focus({ preventScroll: true }); }}
       />}
 
-      <main className="page" style={{ paddingBottom: listen.active ? "calc(9rem + var(--foot))" : finding ? "calc(4rem + var(--foot))" : undefined }}>
+      <main className="page" inert={speed.flash} style={{ paddingBottom: listen.active ? "calc(9rem + var(--foot))" : finding ? "calc(4rem + var(--foot))" : undefined }}>
         {!book || !flow.start ? (
           <p className="page-wait">Opening the chapter...</p>
         ) : (
@@ -845,6 +856,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
                 translateNow={chapter.id === (position.chapterId ?? flow.start?.id)}
                 onTranslationRefused={refuseTranslation}
                 sent={sent?.chapterId === chapter.id ? sent : null}
+                under={speed.under?.chapterId === chapter.id ? speed.under : null}
               />
             ))}
             {flow.nextError ? (
@@ -880,13 +892,13 @@ export function ReaderPage({ bookId, chapterId }: Props) {
 
       {turning && book && (
         <>
-          {pages.barAway && compact && (
+          {pages.barAway && !speed.running && compact && (
             <button type="button" className="page-toolbar-reveal" aria-label="Reading tools" onClick={pages.showToolbar}>
               <span>{currentTitle}</span>
               {ICON.tools}
             </button>
           )}
-          {pages.barAway && !compact && (
+          {pages.barAway && !speed.running && !compact && (
             <div className="page-toolbar-reveal">
               <span title={currentTitle ?? undefined}>{currentTitle}</span>
               <button type="button" className="quiet-button" onClick={pages.showToolbar}>
@@ -900,7 +912,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
             </button>
             {!footTaken && (
               <div className="page-turn-status">
-                <p>{position.completed ? "End of the book" : pages.left !== null ? pagesLeftText(pages.left) : "Reading chapter"}</p>
+                <p>{position.completed ? "End of the book" : pages.left !== null ? <>{pagesLeftText(pages.left)}<span className="page-turn-where"> in chapter</span></> : "Reading chapter"}</p>
                 <span>{position.percent}% of book</span>
                 <span className="page-turn-track" aria-hidden><span style={{ width: `${position.percent}%` }} /></span>
               </div>

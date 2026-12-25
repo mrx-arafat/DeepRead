@@ -4,6 +4,7 @@ import type { BookMap } from "../../../shared/bookPlace.ts";
 import { MAX_ASK_ANSWERS, MAX_ASK_QUESTION_CHARS, MAX_ASK_TURNS, type AskModels, type AskNote, type AskScope, type AskSource, type AskTurn } from "../../../shared/types.ts";
 import { useDeviceTier } from "../../deviceTier.ts";
 import { scrollBehavior } from "../../motion.ts";
+import { AIR, bringIn } from "../bringIn.ts";
 import { takeFreshNote } from "../freshNote.ts";
 import { clearBottom, inPages, showOnPage } from "../paging.ts";
 import { trackPanel, updatePanels } from "../panelMax.ts";
@@ -56,22 +57,9 @@ const NEAR_LIMIT = 50;
 const SAID_MS = 2000;
 /** The most room a card beside the text takes, in rem: as in ask.css. */
 const MOST_REM = 42;
-/** The room kept between the window's bars and what is brought into view, in px. */
-const AIR = 8;
 /** The gap a card beside the text keeps above the foot of the window, in px: as in panelMax.ts. */
 const FOOT_AIR = 12;
 const waiting = (scope: AskScope) => (scope === "book" ? "Leafing through the whole book" : "Leafing through the pages you have read");
-
-/** Moves the page by the least that shows all of `element` between the window's bars, or its top when it is taller than that. */
-function bringIn(element: Element, behavior: ScrollBehavior): void {
-  const box = element.getBoundingClientRect();
-  const over = box.top - AIR - topbarBottom();
-  const under = box.bottom + AIR - clearBottom();
-  if (over >= 0 && under <= 0) return;
-  // A book in pages is turned to the page it is on, never moved by a part of one.
-  if (inPages()) showOnPage(box);
-  else window.scrollBy({ top: over < 0 ? over : Math.min(under, over), behavior });
-}
 
 /**
  * The reader's own questions about a passage, each with its answer from the book, the book's page edge with the place

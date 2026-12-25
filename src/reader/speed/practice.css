@@ -1,0 +1,329 @@
+/*
+ * Speed practice: the card a run ends in (RunCard.tsx), in the page under the last paragraph read, and the small chart of
+ * the runs in the Aa panel (PracticeChart.tsx). Both use the app's own inks, buttons and settings rows. What is theirs
+ * alone is here.
+ */
+
+/* The green of a right answer: the words "Right answer" on an option, and the chart's dots. The app's own green (--live)
+   is a light and not an ink: on the card it is 3.9:1 in sepia and 4.4:1 in dark. These are 5:1 or more as text on an
+   option, and 4.4:1 or more as a dot on the panel and on the picked run's wash, in each theme. */
+.run-card,
+.practice {
+  --run-right: #1a7f37;
+}
+
+:root[data-theme="sepia"] :is(.run-card, .practice) {
+  --run-right: #17692e;
+}
+
+:root[data-theme="dark"] :is(.run-card, .practice) {
+  --run-right: #7fcf8f;
+}
+
+/* The card */
+
+.run-card {
+  /* A row of the page is laid out bottom-up on a small screen, to put its cards under the paragraph (.row in styles.css):
+     this one goes under them all, wherever it stands in the row. */
+  order: -1;
+  margin: 0.25rem 0 1.75rem;
+  padding: 1rem 1.25rem 1.125rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--wash);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 1.0625rem;
+  font-style: normal;
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: start;
+  overflow-wrap: break-word;
+  /* Pages: never cut in two by the edge of a page. */
+  break-inside: avoid;
+}
+
+.run-card-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0;
+  text-wrap: balance;
+}
+
+/* The title takes the keyboard's place when the card changes, so that reading goes on from it. It is not a control,
+   and shows no ring. */
+.run-card-title:focus {
+  outline: none;
+}
+
+.run-card-line {
+  margin: 0.25rem 0 0.875rem;
+  color: var(--ink-soft);
+  text-wrap: pretty;
+}
+
+/* A failure, in the server's own words: 5.7:1 or more on the card in each theme. */
+.run-card-line[data-failed] {
+  color: var(--danger);
+}
+
+.run-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* Every button of the card is as high as a finger, the quiet ones and the link too. */
+.run-card-actions :is(.button, .quiet-button, .link-button) {
+  min-height: 2.75rem;
+}
+
+.run-card-actions :is(.button, .quiet-button) {
+  padding: 0 1rem;
+  font-weight: 600;
+}
+
+/* On the card's wash the hairline --rule is lost: a quiet button's edge and an option's are the faint ink, 4.7:1 or more
+   on the wash and on the option's own paper in each theme. */
+.run-card-actions .quiet-button {
+  border-color: var(--ink-faint);
+}
+
+.run-card-actions .quiet-button:hover {
+  background: var(--raised);
+}
+
+.run-card-actions .link-button {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.9375rem;
+}
+
+/* The room is on the button before it: a link that falls to its own line starts where the lines above do. */
+.run-card-actions > :has(+ .link-button) {
+  margin-right: 0.5rem;
+}
+
+/* One question */
+
+.run-card-count {
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+}
+
+.run-card-question {
+  margin: 0.125rem 0 0.75rem;
+  font-size: 1.1875rem;
+  line-height: 1.35;
+  text-wrap: pretty;
+}
+
+.run-options {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The option's words on the left and, once answered, what it was on the right. Where the two do not fit on one line
+   (a phone, a long option) the second goes under the first. */
+.run-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.125rem 0.75rem;
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.5rem 0.875rem;
+  border: 1px solid var(--ink-faint);
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--ink);
+  font-size: 1rem;
+  line-height: 1.4;
+  text-align: start;
+  cursor: pointer;
+}
+
+.run-option > span {
+  min-width: 0;
+}
+
+.run-option:hover:not([aria-disabled]) {
+  border-color: var(--pen);
+}
+
+.run-option[aria-disabled] {
+  cursor: default;
+}
+
+/* Answered. The right option and the reader's own are named in words (.run-option-note); the heavier edge, the bold and
+   the green only add to the words. The second pixel of the edge is drawn inside the first, so no text moves. */
+.run-option[data-mark="right"] {
+  border-color: var(--run-right);
+  box-shadow: inset 0 0 0 1px var(--run-right);
+  font-weight: 700;
+}
+
+.run-option[data-mark="picked"] {
+  box-shadow: inset 0 0 0 1px var(--ink-faint);
+}
+
+.run-option-note {
+  flex: none;
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.run-option[data-mark="right"] .run-option-note {
+  color: var(--run-right);
+}
+
+/* Why the right answer is right. The paragraph is on the page before the answer, empty, and takes no room then. */
+.run-card-why {
+  color: var(--ink-soft);
+  text-wrap: pretty;
+}
+
+.run-card-why:not(:empty) {
+  margin-top: 0.75rem;
+}
+
+.run-card-why strong {
+  color: var(--ink);
+}
+
+.run-card-why + .run-card-actions {
+  margin-top: 0.75rem;
+}
+
+.run-card-why:empty + .run-card-actions {
+  margin-top: 0.25rem;
+}
+
+/* The chart */
+
+.practice-picked {
+  margin-bottom: 0.375rem;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.practice :is(.practice-none, .practice-key) {
+  text-wrap: pretty;
+}
+
+.practice-none {
+  margin-top: 0;
+}
+
+.practice-key {
+  margin-top: 0.25rem;
+}
+
+/* The runs side by side, sharing the panel's width, each a button as tall as the chart: the line's part of it on top,
+   4.5rem high, and the dots under that. Three layers, kept to the chart: a run's wash, the line over it, and each run's
+   own mark over the line. */
+.practice-plot {
+  position: relative;
+  display: flex;
+  isolation: isolate;
+}
+
+.practice-run {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 7rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  cursor: pointer;
+}
+
+.practice-run:hover {
+  background: var(--wash);
+}
+
+.practice-run[aria-pressed="true"] {
+  background: var(--pen-wash);
+}
+
+/* Inside the column, clear of its neighbours. */
+.practice-run:focus-visible {
+  outline-offset: -2px;
+}
+
+.practice-line {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 4.5rem;
+  overflow: visible;
+  pointer-events: none;
+}
+
+/* Drawn in a square that is stretched to the chart's shape: the line keeps its own width whatever that shape is. */
+.practice-line polyline {
+  fill: none;
+  stroke: var(--pen);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+/* A run's place on the line: --down is how far down the line's 4.5rem it is, out of 100. Its ring is the colour of what
+   is under it, so the line stops short of the mark. */
+.practice-point {
+  position: absolute;
+  z-index: 2;
+  top: calc(var(--down) * 0.045rem);
+  left: 50%;
+  width: 0.8125rem;
+  height: 0.8125rem;
+  margin: -0.40625rem 0 0 -0.40625rem;
+  border: 2px solid var(--raised);
+  border-radius: 50%;
+  background: var(--pen);
+}
+
+.practice-run:hover .practice-point {
+  border-color: var(--wash);
+}
+
+.practice-run[aria-pressed="true"] .practice-point {
+  border-color: var(--pen-wash);
+}
+
+/* A dot for each question, a right answer filled: told apart by being filled, not by a colour. */
+.practice-dots {
+  position: absolute;
+  right: 0;
+  bottom: 0.5rem;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1875rem;
+}
+
+.practice-dot {
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border: 1.5px solid var(--run-right);
+  border-radius: 50%;
+}
+
+.practice-dot[data-filled] {
+  background: var(--run-right);
+}

@@ -43,7 +43,7 @@ export const CONTROLS =
   "a, button, input, select, textarea, label, summary, [contenteditable], [data-block], .note, .tip, .aid, .topbar, .reader-dock, .listen-bar, .find-bar, .toast, dialog, [popover], .book-end, .page-turn-controls, .page-toolbar-reveal";
 
 // Where a wheel or a swipe belongs to the control under it, not to the page: a slider, the menus, the player.
-const OWN_GESTURES = "input, select, textarea, dialog, [popover], .topbar, .reader-dock, .listen-bar, .find-bar, .page-turn-controls, .page-toolbar-reveal";
+const OWN_GESTURES = "input, select, textarea, dialog, [popover], .topbar, .reader-dock, .listen-bar, .find-bar, .page-turn-controls, .page-toolbar-reveal, .flash-stage";
 
 /** The Aa menu or the chapter list is open, or `target` is a control that takes the gesture itself. */
 export function gestureTaken(target: EventTarget | null): boolean {

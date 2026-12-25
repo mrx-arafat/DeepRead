@@ -1,0 +1,461 @@
+/* The bar for reading at a chosen speed (SpeedBar.tsx). It fills the reader's top bar or a phone's dock, which keep their
+   own height, edges and safe areas, so nothing moves when it takes the place of what was in them. */
+.speed-bar {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+
+/* The Aa panels open inside this bar, so its rules name its own buttons and leave theirs alone. */
+.speed-bar .speed-bar-button,
+.speed-bar .topbar-tools > .icon-button {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+.speed-bar[data-place="top"] :is(.speed-bar-button, .speed-bar-leave):hover:not(:disabled) {
+  background: var(--pen-wash);
+  color: var(--pen);
+}
+
+.speed-bar[data-place="top"] {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+/* With room for it the middle stays in the middle, whatever the words on either side of it come to. */
+@media (min-width: 48rem) {
+  .speed-bar[data-place="top"] {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+}
+
+.speed-bar .speed-bar-leave {
+  justify-self: start;
+  flex: none;
+}
+
+.speed-bar .quiet-button.speed-bar-leave {
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0 0.75rem 0 0.6875rem;
+  border-color: transparent;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* With a mouse the bar's own buttons are 2.5rem wide: the cross and the Aa stand exactly where the arrow and the Aa were. */
+@media (pointer: fine) {
+  .speed-bar[data-place="top"] .speed-bar-leave {
+    margin-left: -0.125rem;
+  }
+
+  .speed-bar[data-place="top"] .topbar-tools {
+    margin-right: -0.125rem;
+  }
+}
+
+.speed-bar-moves {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 0.25rem;
+}
+
+.speed-bar .speed-bar-play {
+  width: 3.25rem;
+  background: var(--pen);
+  color: var(--pen-ink);
+}
+
+.speed-bar[data-place] .speed-bar-play:is(:hover, :active):not(:disabled) {
+  background: var(--pen);
+  color: var(--pen-ink);
+  filter: brightness(1.12);
+}
+
+.speed-bar-end {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.speed-bar-line {
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The time left comes only where there is room for it beside the speed. */
+.speed-bar-end > .speed-bar-line {
+  display: none;
+  margin-right: 0.5rem;
+}
+
+.speed-bar-stepper {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+/* A finger held on a button must not select the number beside it. */
+.speed-bar :is(.speed-bar-stepper, .speed-bar-moves) {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.speed-bar[data-place] .speed-bar-stepper > .speed-bar-button[aria-disabled="true"] {
+  background: transparent;
+  color: var(--ink-soft);
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* The unit under its number, on one line. The width is the same for every speed. */
+.speed-bar-value {
+  display: grid;
+  flex: 0 1 5.25rem;
+  justify-items: center;
+  min-width: 0;
+  text-align: center;
+}
+
+.speed-bar-number {
+  width: 3.1ch;
+  font-size: 1.125rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.speed-bar-unit {
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+  line-height: 1.1;
+}
+
+@media (min-width: 60rem) {
+  .speed-bar-end > .speed-bar-line {
+    display: block;
+  }
+
+  .speed-bar[data-place="top"] .speed-bar-note > .link-button {
+    width: auto;
+    white-space: nowrap;
+  }
+}
+
+/* Room for the unit beside the number. */
+@media (min-width: 66rem) {
+  .speed-bar[data-place="top"] .speed-bar-value {
+    display: flex;
+    align-items: baseline;
+    flex: none;
+    gap: 0.375rem;
+  }
+
+  .speed-bar[data-place="top"] .speed-bar-unit {
+    font-size: 0.9375rem;
+    white-space: nowrap;
+  }
+}
+
+/* A line that takes the place of the time and the speed. */
+.speed-bar-note {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.25rem;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 0.9375rem;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+/* "Back to the mark" on two lines and "Try again" on one, until there is room for either on one. */
+.speed-bar-note > .link-button {
+  flex: none;
+  width: 5rem;
+  min-height: 2.75rem;
+  padding: 0 0.5rem;
+  line-height: inherit;
+}
+
+.speed-bar .speed-bar-done {
+  justify-content: center;
+  min-width: 6rem;
+}
+
+/* In a phone's dock */
+
+.speed-bar[data-place="dock"] {
+  justify-content: space-between;
+  width: 100%;
+}
+
+/* On a phone held sideways the controls stay together, as the player's do. */
+.speed-bar[data-place="dock"]:is([data-mode="pacer"], [data-mode="flash"]):not([data-quiet]) {
+  max-width: 30rem;
+  margin-inline: auto;
+}
+
+/* At 320px the six buttons and the number take all there is: no gaps, Play no wider than the rest, and widths in px, so
+   that larger text in the browser grows the number and not the buttons. */
+.speed-bar[data-place="dock"] .speed-bar-moves {
+  gap: 0;
+}
+
+.speed-bar[data-place="dock"] .speed-bar-button {
+  width: 44px;
+}
+
+/* The narrowest phones have room for "a minute" under the number: a screen reader still hears of words. */
+@media (max-width: 23.24rem) {
+  .speed-bar[data-place="dock"] .speed-bar-words {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@media (min-width: 23.25rem) {
+  .speed-bar[data-place="dock"] .speed-bar-moves {
+    gap: 0.25rem;
+  }
+
+  .speed-bar[data-place="dock"] .speed-bar-play {
+    width: 3.25rem;
+  }
+
+  .speed-bar[data-place="dock"] .speed-bar-note > .link-button {
+    width: auto;
+    white-space: nowrap;
+  }
+}
+
+.speed-bar[data-place="dock"] .speed-bar-note {
+  flex: 1;
+  justify-content: space-between;
+  padding-left: 0.5rem;
+}
+
+.speed-bar[data-place="dock"] .speed-bar-end:has(.speed-bar-note) {
+  flex: 1;
+}
+
+.speed-bar[data-place="dock"] .speed-bar-done {
+  min-width: 7.5rem;
+  margin-right: 0.5rem;
+}
+
+/* While the mark moves, the whole dock is one quiet line that pauses. */
+.speed-bar[data-quiet] .speed-bar-moves {
+  flex: 1;
+  align-self: stretch;
+}
+
+.speed-bar-pause {
+  flex: 1;
+  align-self: stretch;
+  padding: 0 0.75rem;
+  border: 0;
+  background: none;
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+  cursor: pointer;
+}
+
+/* The dock's buttons touch, so the ring of one lies inside it. Play keeps its ring outside: it would not show on the pen. */
+.speed-bar[data-place="dock"] :is(.speed-bar-button, .speed-bar-leave, .speed-bar-pause, .settings-button):focus-visible {
+  outline-offset: -3px;
+}
+
+.speed-bar[data-place="dock"] .speed-bar-play:focus-visible {
+  z-index: 1;
+  outline-offset: 2px;
+}
+
+/* Aa as it is in the dock (phone.css), where it is one of five. */
+.speed-bar[data-place="dock"] .settings-button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1875rem;
+  width: calc((100vw - 0.5rem) / 5);
+  height: 3.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-soft);
+  font-family: var(--font-ui);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.speed-bar[data-place="dock"] .settings-button > :first-child {
+  font-family: var(--font-book);
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+}
+
+.speed-bar[data-place="dock"] .settings-button:active {
+  color: var(--pen);
+}
+
+.reader-dock:has(.settings:popover-open) .speed-bar .settings-button {
+  color: var(--pen);
+}
+
+/* A phone's top bar has only the line of text: its buttons are in the dock. */
+.reader[data-compact] .speed-bar[data-place="top"] {
+  display: flex;
+  justify-content: center;
+}
+
+.reader[data-compact] .speed-bar[data-place="top"] :is([role="status"], .speed-bar-leave, .speed-bar-moves, .speed-bar-stepper, .speed-bar-done, .topbar-tools, .speed-bar-note > .link-button) {
+  display: none;
+}
+
+.reader[data-compact] .speed-bar[data-place="top"] .speed-bar-line {
+  display: block;
+  margin: 0;
+}
+
+/* In Pages the bars stay for as long as a run lasts, and a phone's page starts higher than its bar ends: the bar is then
+   as high as the page's own margin, or it would lie over the first line. */
+:root[data-layout="pages"] .reader[data-compact] .topbar:has(.speed-bar:not([data-mode="skim"])) {
+  height: var(--page-top);
+}
+
+/* On a touch screen hover stays after a tap, and a button pressed again and again would stay grey. */
+@media (hover: none) {
+  .speed-bar[data-place] .speed-bar-button:not(.speed-bar-play):hover:not(:active) {
+    background: transparent;
+    color: var(--ink-soft);
+  }
+
+  .speed-bar[data-place] .speed-bar-play:hover:not(:active) {
+    filter: none;
+  }
+}
+
+/* Flash (FlashStage.tsx): an empty page over the book, under the bars. It runs behind them to the window's edges, so no
+   text of the book shows where they slide away. */
+.flash-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 17;
+  display: grid;
+  /* The words keep their place whatever comes under them, a little above the middle to leave a sentence its room. */
+  grid-template: minmax(0, 2fr) auto minmax(0, 3fr) / minmax(0, 1fr);
+  padding: var(--topbar) calc(1rem + var(--safe-right)) calc(3.5rem + var(--safe-bottom)) calc(1rem + var(--safe-left));
+  background: var(--paper);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* One line high for good. A longer group is set smaller inside it, on the same baseline: the line keeps the full size. */
+.flash-line {
+  position: relative;
+  grid-row: 2;
+  height: 1.3em;
+  margin: 2.75rem 0;
+  color: var(--ink);
+  font-family: var(--book-face);
+  font-size: min(calc(var(--book-size) * 1.95), 9vw);
+  line-height: 1.3;
+  text-align: center;
+}
+
+.flash-words {
+  display: inline-block;
+  max-width: 100%;
+  /* As large as fits on one line. What would be too small to read (a web address) breaks into more lines instead. They
+     go upwards, and the margin keeps them from pushing the last one down. */
+  margin-top: -4rem;
+  font-size: max(1rem, min(1em, calc((100vw - 2rem - var(--safe-left) - var(--safe-right)) / var(--ems))));
+  line-height: 1.2;
+  overflow-wrap: break-word;
+}
+
+/* The two short lines that hold the eye in place. */
+.flash-line::before,
+.flash-line::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  width: 2px;
+  height: 1.375rem;
+  margin-left: -1px;
+  background: var(--rule);
+}
+
+.flash-line::before {
+  bottom: calc(100% + 1.375rem);
+}
+
+.flash-line::after {
+  top: calc(100% + 1.375rem);
+}
+
+.flash-sentence {
+  grid-row: 3;
+  align-self: start;
+  justify-self: center;
+  max-width: 35rem;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--ink-soft);
+  font-family: var(--book-face);
+  font-size: calc(var(--book-size) - 1px);
+  line-height: 1.6;
+  text-align: center;
+  text-wrap: pretty;
+}
+
+/* A phone held sideways: the words go up and draw in, so that the sentence has room for four lines above the bar. */
+@media (max-height: 26rem) {
+  .flash-stage {
+    grid-template-rows: minmax(0, 1fr) auto minmax(0, 8fr);
+  }
+
+  .flash-line {
+    margin: 1.5rem 0;
+    font-size: calc(var(--book-size) * 1.6);
+  }
+
+  .flash-line::before,
+  .flash-line::after {
+    height: 0.75rem;
+  }
+
+  .flash-line::before {
+    bottom: calc(100% + 0.625rem);
+  }
+
+  .flash-line::after {
+    top: calc(100% + 0.625rem);
+  }
+
+  .flash-sentence {
+    max-width: 42rem;
+    font-size: min(calc(var(--book-size) - 1px), 1.0625rem);
+    line-height: 1.45;
+  }
+}

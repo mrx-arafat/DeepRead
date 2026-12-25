@@ -319,6 +319,16 @@ describe("DeepRead API", () => {
     lang: "bn",
     ...extra,
   });
+  /** The reader read all three paragraphs of the sample book's first chapter at speed and asks what stayed. */
+  const checkBody = (id: string, extra: Record<string, unknown> = {}) => ({
+    bookId: id,
+    chapterId: "c1",
+    kind: "check",
+    lang: "bn",
+    from: { blockId: "c1-b1", start: 0 },
+    to: { blockId: "c1-b3", start: 28 },
+    ...extra,
+  });
 
   describe("library", () => {
     it("should keep manually corrected reading status independent of progress", async () => {
@@ -1593,6 +1603,58 @@ describe("DeepRead API", () => {
       expect(outOfRange.status).toBe(502);
     });
 
+    it("should ask 3 questions on only the text between two places of a chapter, through the quiz helper and its cache", async () => {
+      const id = await addBook(longBook());
+      const question = (n: number) => ({ question: `Q${n}?`, options: ["a", "b", "c", "d"], answer: 1, why: "Because." });
+      const asked: LlmRequest[] = [];
+      llm.state.script = (request, call) => {
+        asked.push(request);
+        // Two questions are too few and are asked for again; of four, the first three are kept.
+        return [JSON.stringify((call === 1 ? [1, 2] : [1, 2, 3, 4]).map(question))];
+      };
+      // From just after "c1-b3:" to just after "c1-b5:".
+      const check = () =>
+        send("POST", "/api/ai/chapter", { bookId: id, chapterId: "c1", kind: "check", lang: "bn", from: { blockId: "c1-b3", start: 6 }, to: { blockId: "c1-b5", start: 6 } });
+
+      const first = await check();
+      expect(first.status).toBe(200);
+      expect(await first.json()).toEqual({ kind: "check", questions: [question(1), question(2), question(3)] });
+      expect(asked.map((request) => request.task)).toEqual(["quiz", "quiz"]);
+      const { user } = asked[0]!;
+      expect(user).toContain('"""\nthe tide went out');
+      expect(user).toContain("c1-b4:");
+      expect(user).toContain('c1-b5:\n"""');
+      for (const outside of ["c1-b2:", "c1-b3:", "c1-b6:"]) expect(user).not.toContain(outside);
+
+      expect(await (await check()).json()).toEqual({ kind: "check", questions: [question(1), question(2), question(3)] });
+      expect(llm.state.calls).toBe(2);
+
+      // A run from the chapter's top names the chapter's title, which the reader's app reads like a block.
+      const top = await send("POST", "/api/ai/chapter", { bookId: id, chapterId: "c1", kind: "check", lang: "bn", from: { blockId: "chapter-title-c1", start: 0 }, to: { blockId: "c1-b2", start: 6 } });
+      expect(top.status).toBe(200);
+      expect(asked.at(-1)!.user).toContain('"""\n## Chapter 1\n\nc1-b1:');
+    });
+
+    it("should leave the middle out of a run that is longer than 3 questions need", async () => {
+      const book = sampleBook("Long Run");
+      book.chapters[0]!.blocks.push(
+        { id: "c1-b4", type: "paragraph", text: "START-MARK " + "word ".repeat(10_000), page: 2 },
+        { id: "c1-b5", type: "paragraph", text: "word ".repeat(10_000) + "END-MARK", page: 2 },
+      );
+      const id = await addBook(book);
+      let user = "";
+      llm.state.script = (request) => {
+        user = request.user;
+        return [JSON.stringify(Array.from({ length: 3 }, () => ({ question: "Q?", options: ["a", "b", "c", "d"], answer: 0, why: "Because." })))];
+      };
+      const check = await send("POST", "/api/ai/chapter", checkBody(id, { from: { blockId: "c1-b4", start: 0 }, to: { blockId: "c1-b5", start: 50_008 } }));
+      expect(check.status).toBe(200);
+      expect(user).toContain("START-MARK");
+      expect(user).toContain("END-MARK");
+      expect(user).toContain("The middle of this part was left out");
+      expect(user.length).toBeLessThan(62_000);
+    });
+
     describe("closing line", () => {
       const askClosing = (id: string, extra: Record<string, unknown> = {}) =>
         send("POST", "/api/ai/chapter", { bookId: id, chapterId: "c1", kind: "closing", lang: "bn", ...extra });
@@ -1850,6 +1912,11 @@ describe("DeepRead API", () => {
         ["/api/ai/chapter", "unknown kind", { bookId: id, chapterId: "c1", kind: "poem", lang: "bn" }, 400, "invalid_kind"],
         ["/api/ai/chapter", "bad refresh", { bookId: id, chapterId: "c1", kind: "recap", lang: "bn", refresh: "yes" }, 400, "invalid_request"],
         ["/api/ai/chapter", "unknown lang", { bookId: id, chapterId: "c1", kind: "recap", lang: "zz" }, 400, "invalid_lang"],
+        ["/api/ai/chapter", "a check that names no places", checkBody(id, { from: undefined }), 400, "invalid_request"],
+        ["/api/ai/chapter", "a check from a block that is not in the chapter", checkBody(id, { from: { blockId: "c2-b1", start: 0 } }), 400, "passage_not_found"],
+        ["/api/ai/chapter", "a check that ends past the end of its block", checkBody(id, { to: { blockId: "c1-b3", start: 29 } }), 400, "passage_not_found"],
+        ["/api/ai/chapter", "a check that ends before it starts", checkBody(id, { from: { blockId: "c1-b3", start: 0 }, to: { blockId: "c1-b1", start: 5 } }), 400, "passage_not_found"],
+        ["/api/ai/chapter", "a check on too little text to ask about", checkBody(id), 400, "too_little_text"],
         ["/api/ai/ask", "blank question", askBody(id, { question: " " }), 400, "invalid_request"],
         ["/api/ai/ask", "a question longer than a note keeps", askBody(id, { question: "why ".repeat(126) }), 400, "invalid_request"],
         ["/api/ai/ask", "no quote", askBody(id, { quote: undefined }), 400, "invalid_request"],

@@ -38,6 +38,13 @@ const GROUPS: [string, Row[]][] = [
     [["→", "↓", "Page Down", "Space"], "Next page"],
     [["←", "↑", "Page Up", "Shift + Space"], "Previous page"],
   ]],
+  ["Speed reading", [
+    [["Space"], "Pause the mark, or go on"],
+    [["←", "→"], "Back or on by one sentence"],
+    [["↑", "↓"], "Faster or slower"],
+    [["Enter"], "In Skim, bring back the paragraph the word cursor is in"],
+    [["Esc"], "Leave, then close the result"],
+  ]],
 ];
 
 /** The list of keys, opened by `?` from any page of the shelf. */

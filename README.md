@@ -40,9 +40,10 @@ The explanation appears beside the paragraph you are reading, and you keep going
 | Understand a passage | The passage in simple words, in context, with its deeper meaning and hard words, pinned beside the paragraph like a teacher's note ([Explain a passage](#5-explain-a-passage)) |
 | Ask what you really want to know | An answer to your own question, in your language, with the lines of the book it comes from one tap away, and nothing from the pages you have not read ([Ask the book](#6-ask-the-book)) |
 | Listen instead of read | The book read aloud with the sentence and word marked, in your browser's voice or an optional natural voice that works offline ([Listen](#8-listen), [A more natural voice](#9-a-more-natural-voice)) |
+| Practise reading faster | A pace mark, a skim view and a flash view at the speed you set, with three questions after a run to show what stayed ([Read faster](#10-read-faster)) |
 | Never lose your place | Every book opens on the line you stopped at, on any device, and the shelf shows how far you are ([Your library](#2-your-library)) |
 | Read with other people | A profile for each reader, and books you can share with them, read only, each with their own place and notes ([Read together](#read-together-profiles-and-sharing)) |
-| Read the way you like | Light, sepia or dark, two fonts, text size, margins, and scrolling or pages ([Make it yours](#11-make-it-yours)) |
+| Read the way you like | Light, sepia or dark, two fonts, text size, margins, and scrolling or pages ([Make it yours](#12-make-it-yours)) |
 | Keep it your own | Your books on your computer or in your own Cloudflare R2 bucket, and AI help from your own Claude Code or Codex, or an API key ([AI helpers](#ai-helpers), [Cloudflare R2](#keep-your-books-in-cloudflare-r2)) |
 
 It suits one person on one computer.
@@ -275,7 +276,7 @@ Contents, notes and index pages do not count.
 Jumping ahead from the chapter list moves your place, and the percentage with it: it says where you are in the book, not how much you have read.
 
 **More actions.**
-The **...** button on a cover lets you pin the book to the top, edit its title and author or choose a different cover picture, share it with other profiles (see [Share a book](#12-share-a-book)), or remove it.
+The **...** button on a cover lets you pin the book to the top, edit its title and author or choose a different cover picture, share it with other profiles (see [Share a book](#13-share-a-book)), or remove it.
 **Pin to top** moves a book into a **Pinned** row above **Your books**, the one you pinned last first, and **Unpin** puts it back.
 Pins are yours alone, even on a book someone shared with you, and they follow you to any device that opens this DeepRead.
 A book someone shared with you shows their picture in a small circle at the top corner of its cover (point at it to see their name), and only lets you take it off your shelf.
@@ -463,7 +464,36 @@ Choosing **This device** again lets go of the natural voice and its memory.
 The code for it (kokoro-js, pinned to one version) comes from jsDelivr and the voice model from Hugging Face, and only that download uses the network.
 The book text is never sent anywhere to be read aloud, except to your own DeepRead server's voice box when it has one.
 
-### 10. Jump to a chapter
+### 10. Read faster
+
+Open **Aa** (**Display** on a phone) and pick a **Reading mode**.
+**Normal** is reading as always.
+The other three are for practice, and nothing about them is on the page until you choose one.
+
+| Mode | What it does |
+| --- | --- |
+| **Pacer** | A mark moves through the page a few words at a time, at the speed you set, and the page follows it |
+| **Skim** | The first sentence of each paragraph stays dark and the rest steps back, so you can run down a chapter for its main points; press a paragraph to read it whole |
+| **Flash** | The words come one small group at a time in the middle of an empty page, so your eyes stay still; pause to see the whole sentence |
+
+For Pacer and Flash, set the speed (100 to 800 words a minute) and press **Start here**: it begins at the line you are looking at.
+While it runs, the bar holds pause, one sentence back or forward, the speed and **Leave**, in the place of the usual tools.
+A press on the page pauses it too.
+The speed is a true one: a long word or the end of a sentence gets a little more of the time, and the total stays what you set.
+
+**Find my speed** times your own reading: read as you always do down to the line that says so, then press **Done**.
+After a run DeepRead shows how fast it was and, with an AI helper, offers three questions on only the text you just read.
+Your answers decide the next speed it suggests: faster when most are right, slower when most are wrong.
+**Your practice**, under the speed in **Aa**, shows your last runs with the speed and the answers of each.
+The runs are kept in this browser, for each reader, and nowhere else.
+
+Very high speeds cost understanding: [a review of the research on speed reading](https://www.psychologicalscience.org/publications/journals/pspi/speed_reading.html) found no way round that trade.
+That is why the questions are there, and why the suggestion follows your answers and not the clock.
+
+Pacer and Skim need a browser from the last few years (Safari 17.2 or later); Flash works in all of them.
+Listen and the reading modes do not run together: starting one stops the other.
+
+### 11. Jump to a chapter
 
 The list button at the top left (**Chapters**, at the foot of the screen on a phone) shows every chapter with its reading time.
 A chapter whose title is only a number sits under the heading it belongs to, and is named with it: "I. A Scandal in Bohemia · II."
@@ -472,7 +502,7 @@ After a jump, the browser's Back button returns you to the paragraph you were re
 
 <table><tr><td><img src="docs/images/chapters.webp" alt="The chapter list" width="900"></td></tr></table>
 
-### 11. Make it yours
+### 12. Make it yours
 
 Open **Aa** at the top right (**Display**, at the foot of the screen on a phone) to set the page the way an e-reader does: a light, sepia or dark theme, the book's font (Literata or Atkinson), text size, line spacing, margins and justified text.
 **Reader preferences** at the bottom opens a separate panel for your language (used for word meanings, explanations and translations), end-of-chapter notes and your AI helper.
@@ -528,7 +558,7 @@ Here it is in the dark theme:
 
 <table><tr><td><img src="docs/images/phone-dark.webp" alt="DeepRead on a phone in the dark theme, with a word card at the foot of the screen, clear of the word" width="320"></td></tr></table>
 
-### 12. Share a book
+### 13. Share a book
 
 With profiles on (see [Read together](#read-together-profiles-and-sharing)), you can lend a book to the people you read with.
 Open the **...** menu under its cover, choose **Share**, and turn on the switch beside each person.
@@ -549,7 +579,7 @@ The **Sharing** page, in the profile menu, lists the books you share and with wh
 
 The rules behind sharing are under [Sharing a book](#sharing-a-book).
 
-### 13. By keyboard
+### 14. By keyboard
 
 | Key | Does |
 | --- | --- |
@@ -563,6 +593,11 @@ The rules behind sharing are under [Sharing a book](#sharing-a-book).
 | `Enter`, `Shift` + `Enter` | In the search, goes to the next or the previous place |
 | `F3`, `Ctrl` / `⌘` + `G` | Goes to the next place from the book text as well; with `Shift`, to the previous one |
 | `Esc` | In the search, goes back to my page, then closes the search |
+| `Space` | In Pacer and Flash, pauses and goes on |
+| `←` `→` | In Pacer and Flash, one sentence back or forward |
+| `↑` `↓` | In Pacer and Flash, faster or slower |
+| `Esc` | In Pacer and Flash, ends the run and shows how it went |
+| `Enter` | In Skim, brings back the whole paragraph the word cursor is in |
 | `?` | Shows every key, also from the keyboard button in the reader toolbar |
 
 ## Install it, and read offline
@@ -882,7 +917,7 @@ Two things to know before you turn it on:
 By default DeepRead has one library and no sign-in.
 That suits one person on one computer, and it stays that way until you turn profiles on.
 If several people read on the same DeepRead, such as a family, a class or a book club, you can give each of them a profile, like "Who's watching?" on a streaming service.
-Everyone picks their own picture, types their own code, and reads in their own library, and anyone can [share a book](#12-share-a-book) with the others.
+Everyone picks their own picture, types their own code, and reads in their own library, and anyone can [share a book](#13-share-a-book) with the others.
 
 ### Turn profiles on
 
@@ -945,7 +980,7 @@ A profile can carry a small badge beside its name, such as **Editor** or **Kid**
 
 ### Sharing a book
 
-How to share a book is in [Share a book](#12-share-a-book).
+How to share a book is in [Share a book](#13-share-a-book).
 These are the rules behind it:
 
 - Only a book's owner can change it, rename it or share it.
@@ -1214,6 +1249,9 @@ The note at the end of a chapter is `POST /api/ai/chapter` with `kind: "closing"
 The prompt gets the chapter, the next chapter's title and opening words, and one of five sentence frames chosen by the chapter's place in the book, so two chapters in a row never open the same way.
 `checkClosing` in [`server/prompts.ts`](server/prompts.ts) refuses a reply with praise words, an exclamation mark, emoji, markdown, no "you", more than two sentences or more than 55 words; a refused reply is asked for once more, then the server answers 502 `closing_invalid` and the page shows its own note from [`src/reader/closingPresets.ts`](src/reader/closingPresets.ts).
 
+The questions after a run of speed reading are the same route with `kind: "check"` and two places, `from` and `to`, each a block id and an offset in its text.
+The server cuts the text between them out of the chapter itself, refuses fewer than 100 words, and answers with exactly three questions, checked and cached like the chapter quiz and counted as one request.
+
 A reader's own question is `POST /api/ai/ask`, answered by [`server/ask.ts`](server/ask.ts), and nothing in it is trusted because the model said so.
 The server cuts the book at the end of the asked passage before anything is sent, so while the rest of the book is shut the model never sees what comes after it.
 Text of up to 120,000 characters is sent whole.
@@ -1359,6 +1397,7 @@ To work against the data folder instead, put `DEEPREAD_STORAGE=local` in front, 
 | `src/reader/helperState.ts`, `aiStatusStore.ts`, `helperCredit.ts` | The AI helper list in Reader preferences, and whose AI it says is answering |
 | `src/admin/AiAccessDialog.tsx`, `AdminApiModel.tsx`, `ApiServiceItem.tsx`, `ApiModelPicker.tsx`, `AdminApiService.tsx` | The admin's switches for what each reader may use, and the AI services card: each service with its key and models, the usual model and the In Ask switches, adding a model or a service, the limit and the test |
 | `src/library/` | The shelf: covers, the book menu, the Share dialog and the Sharing page; `ResumeContext.tsx` and `resumeText.ts` show a read-only reminder before the saved position; `bookText.ts` filters titles and authors; `shelfCache.ts` keeps each reader's last shelf in memory, so coming back to the library shows it at once while it is brought up to date |
+| `src/reader/speed/` | Reading faster: how long each group of words gets, the mark that moves through the page, Skim, Flash, the questions after a run and the practice history |
 | `src/reader/speech.ts`, `natural*.ts`, `voicing.ts` | Reading aloud: the device voice, the natural voice, and where the pauses fall |
 | `public/`, `scripts/make-icons.mjs` | The icon: `favicon.svg` is the source, and the script draws the PNG sizes from it |
 | `src/favicon.ts`, `src/Mark.tsx` | DeepRead's mark, a D that goes inward level by level: the tab icon on the ground of the reader's theme, swapped in while the app runs, and the same mark in the pages |

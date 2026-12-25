@@ -34,8 +34,23 @@ describe("readPrefs", () => {
       translation: false,
       lightReading: "auto",
       handoff: "chatgpt",
+      readingMode: "normal",
+      pace: 250,
     });
     expect(readPrefs({ highlight: "pink" }, false).highlight).toBe("pink");
+  });
+
+  it("should read normally unless a speed-reading mode DeepRead offers was chosen", () => {
+    // Prefs saved before speed reading have neither key.
+    expect(readPrefs({ theme: "dark", layout: "pages" }, false)).toMatchObject({ readingMode: "normal", pace: 250 });
+    for (const readingMode of ["pacer", "skim", "flash"]) expect(readPrefs({ readingMode }, false).readingMode).toBe(readingMode);
+    expect(readPrefs({ readingMode: "rsvp" }, false).readingMode).toBe("normal");
+    expect(readPrefs({ readingMode: true }, false).readingMode).toBe("normal");
+  });
+
+  it("should bring a saved pace to a speed the control offers: within 100 to 800, on a step of 10", () => {
+    const paces = [320, 254, 255, 37, 5000, -40, "fast", null, Number.NaN, Number.POSITIVE_INFINITY];
+    expect(paces.map((pace) => readPrefs({ pace }, false).pace)).toEqual([320, 250, 260, 100, 800, 100, 250, 250, 250, 250]);
   });
 
   it("should open deep dives in ChatGPT unless another chat the bar knows was chosen", () => {

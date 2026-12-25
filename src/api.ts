@@ -35,12 +35,14 @@ import type {
   ProfileUpdate,
   PublicProfile,
   QuickTranslation,
+  QuizQuestion,
   ReadingProgress,
   ReadingStatus,
   ResumeContextResponse,
   Session,
   SessionInfo,
   SharingOverview,
+  SpeedCheckRequest,
   StorageView,
   TranslationSettings,
   TranslationTest,
@@ -585,6 +587,18 @@ export const api = {
       throw new ApiFailure("closing_invalid", "The closing line did not come back as text.", 502);
     }
     return aid.text.trim();
+  },
+  /**
+   * The questions after a run of speed reading, on the text between two places of a chapter: the server cuts that text
+   * itself. Sent whole like the closing line, and anything but a list of questions rejects with a sentence to show.
+   */
+  speedCheck: async (stretch: SpeedCheckRequest, signal?: AbortSignal): Promise<QuizQuestion[]> => {
+    const body: ChapterAidRequest = { ...stretch, kind: "check" };
+    const aid = await request<ChapterAid | undefined>("/api/ai/chapter", { ...json("POST", body), signal });
+    if (aid?.kind !== "check" || !Array.isArray(aid.questions) || aid.questions.length === 0) {
+      throw new ApiFailure("quiz_invalid", "The questions did not come back. Please try again.", 502);
+    }
+    return aid.questions;
   },
   aiStatus: () => request<AiStatus>("/api/ai/providers"),
   chooseAi: (id: AiProviderId) => request<AiStatus>("/api/ai/provider", json("PUT", { id })),

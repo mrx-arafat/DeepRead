@@ -10,6 +10,8 @@ import { HANDOFF_TARGET_IDS, HANDOFF_TARGETS, type HandoffTarget } from "./hando
 import { helperRows } from "./helperState.ts";
 import type { Viewer } from "./helperState.ts";
 import { checkServerVoice, enableNatural, NATURAL_DOWNLOAD_MB, useNaturalState } from "./natural.ts";
+import { SpeedSettings } from "./speed/SpeedSettings.tsx";
+import type { SpeedPanel } from "./speed/useSpeedReading.ts";
 import { keepingPlace } from "./useChapterTranslation.ts";
 import { keepingLine } from "./useReadingPosition.ts";
 
@@ -415,7 +417,7 @@ function TranslationSwitch({ prefs, blocked }: { prefs: Prefs; blocked: boolean 
  * `readersTranslate` is whether the admin lets readers show translations, null until known.
  * Memoized: the reader re-renders as the reading position moves, and these panels change only with their props.
  */
-export const ReadingSettings = memo(function ReadingSettings({ label, prefs, readersTranslate, readersHandoff }: { /** A name under the Aa, in a phone's dock. */ label?: string; prefs: Prefs; readersTranslate: boolean | null; readersHandoff: boolean | null }) {
+export const ReadingSettings = memo(function ReadingSettings({ label, prefs, readersTranslate, readersHandoff, speed }: { /** A name under the Aa, in a phone's dock. */ label?: string; prefs: Prefs; readersTranslate: boolean | null; readersHandoff: boolean | null; /** Starts speed reading from the panel: the same object for as long as the page is open. */ speed: SpeedPanel }) {
   const [open, setOpen] = useState(false);
   const { info } = useSession();
   // With profiles, the admin's own profile sees every helper as theirs; a reader sees which the admin has given them.
@@ -441,6 +443,7 @@ export const ReadingSettings = memo(function ReadingSettings({ label, prefs, rea
       >
         <PanelHeading title="Appearance" />
         <p className="settings-intro">Make yourself comfortable. Changes save automatically.</p>
+        <SpeedSettings mode={prefs.readingMode} pace={prefs.pace} speed={speed} />
         <Choice
           name="theme"
           legend="Theme"

@@ -1,9 +1,9 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Block } from "../../shared/types.ts";
 import { parseGlossaryEntry, parseSections, RichText } from "./RichText.tsx";
-import { quoteSpans, sentenceSpans, stepWord, termSpan, wordAt } from "./textRanges.ts";
+import { quoteSpans, sentenceSpans, setHighlight, stepWord, termSpan, wordAt } from "./textRanges.ts";
 
 const cut = (text: string, span: { start: number; end: number } | null) => span && text.slice(span.start, span.end);
 
@@ -325,5 +325,18 @@ describe("RichText", () => {
     expect(html(`${first}**Hard words:**\n- doubt - not be sure`, true)).toContain(`<dd>not be sure${dots}</dd>`);
     expect(html(`${first}**Deeper mea`, true)).toContain(`<span>Deeper mea</span>${dots}</h3>`);
     expect(html(`${first}**In context:** Russell asks.`)).not.toContain("writing");
+  });
+});
+
+describe("setHighlight", () => {
+  it("should paint softened text under the reader's highlights and the pacer's mark under a word looked up", () => {
+    const painted = new Map<string, { priority: number }>();
+    vi.stubGlobal("CSS", { highlights: painted });
+    vi.stubGlobal("Highlight", class { priority = 0; });
+    const order = ["dr-soft", "dr-hl-pink", "dr-note", "dr-spoken", "dr-pace", "dr-word"];
+    for (const name of order) setHighlight(name, {} as Range);
+    vi.unstubAllGlobals();
+    expect([...painted].sort(([, a], [, b]) => a.priority - b.priority).map(([name]) => name)).toEqual(order);
+    expect(painted.get("dr-soft")!.priority).toBeGreaterThanOrEqual(0);
   });
 });

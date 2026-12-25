@@ -1,0 +1,165 @@
+/* Speed reading where it joins the reader: the choice of a way to read in the Aa panel, and what stands in the page
+   around a timed reading. The bars are in speed-bar.css, the run's card and the chart in practice.css. */
+
+/* The Aa panel */
+
+/* Four ways to read, each a small drawing of a page over its name. */
+.speed-modes > label {
+  min-height: 4.25rem;
+}
+
+.speed-mode-icon {
+  flex: none;
+  width: 1.625rem;
+  height: 1.625rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+/* The lines of the page that the eye is not on. */
+.speed-mode-icon .rest {
+  opacity: 0.35;
+}
+
+/* The line, or the few words, that the eye is on. */
+.speed-mode-icon .mark {
+  stroke-width: 5;
+}
+
+.speed-mode-icon .lead {
+  stroke-width: 2.6;
+}
+
+/* A way to read that this browser cannot show: as faint as the app's other controls that cannot be pressed. Why is
+   said in words under the choice. */
+.speed-modes > label:has(:disabled) {
+  color: var(--ink-faint);
+  opacity: 0.5;
+  cursor: default;
+}
+
+.speed-modes > label:has(:disabled):hover {
+  background: transparent;
+}
+
+.speed-modes input:disabled {
+  cursor: default;
+}
+
+/* A hint is one or two short lines: never a last line of one word. */
+:is(.speed-settings, .speed-pace) .settings-hint {
+  text-wrap: pretty;
+}
+
+/* "Speed" on the left, the number with its unit on the right, on one baseline. */
+.speed-pace .speed-pace-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.speed-pace .speed-pace-value {
+  float: none;
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+
+.speed-pace-value b {
+  color: var(--ink);
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+/* Slower, the slider, Faster. The buttons reach into the panel's padding, so their signs line up with the text. */
+.speed-pace-row {
+  display: grid;
+  grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 0.125rem -0.625rem 0;
+}
+
+.speed-pace-row .icon-button {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+.speed-pace-row [aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.speed-pace-row [aria-disabled="true"]:hover {
+  background: transparent;
+  color: var(--ink-soft);
+}
+
+.speed-pace-row + .settings-hint {
+  margin-top: 0;
+}
+
+.speed-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-top: 0.875rem;
+}
+
+.speed-actions > button {
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: 0 0.5rem;
+}
+
+/* Why a run did not start, under the button that was pressed. Empty until then, and no room kept for it. */
+.speed-pace .speed-refused {
+  color: var(--ink);
+}
+
+.speed-pace .speed-refused:empty {
+  margin: 0;
+}
+
+/* In the page */
+
+/* The line a timed reading goes down to: its words in the pen's colour between two rules of it. In the app's own face,
+   whatever the block above it is. */
+.speed-stop {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.25rem 0 1.75rem;
+  color: var(--pen);
+  font-family: var(--font-ui);
+  font-size: 0.9375rem;
+  font-style: normal;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0;
+  text-indent: 0;
+  white-space: nowrap;
+}
+
+.speed-stop::before,
+.speed-stop::after {
+  content: "";
+  flex: 1;
+  height: 2px;
+  background: currentColor;
+}
+
+/* Only there to keep a press on the stage from the page under it: the stage lays itself out. */
+.flash-holder {
+  display: contents;
+}
+
+/* While a mark moves or waits, the arrows and Space work the mark: the frame round a paragraph then says nothing about
+   what they do in the text. */
+.reader:has(.speed-bar:is([data-mode="pacer"], [data-mode="flash"])) [data-block]:focus-visible::after {
+  content: none;
+}

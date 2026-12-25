@@ -226,6 +226,15 @@ describe("chunk window", () => {
     expect(html).toContain('data-note="n1"');
   });
 
+  it("should keep the chunk of a block the page puts something under, and stand that thing last in the block's row", () => {
+    refreshDeviceTier({ override: "on" });
+    const under = { blockId: "b90", node: <p>Stop here</p> };
+    const html = renderToStaticMarkup(<ChapterText blocks={many(100)} notes={[]} bookId="shared-book" chapterId="c1" actions={actions} under={under} />);
+    const row = html.split('<div class="row">').find((part) => part.includes("row-under"));
+    expect(row).toContain('data-block="b90"');
+    expect(row).toMatch(/<div class="row-under"><p>Stop here<\/p><\/div><\/div>/);
+  });
+
   it.each(["https://example.com/tracker.png", "../source.pdf", "figures/../../secret.png", "data:image/svg+xml,<svg/>", "javascript:alert(1)"])("refuses untrusted figure source %s", (src) => {
     expect(render([{ ...figure, image: { ...figure.image!, src } }])).not.toContain("<img");
   });

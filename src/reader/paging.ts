@@ -94,6 +94,12 @@ export function pageFrame(): Box {
   return { top, bottom: footTop() - 10 };
 }
 
+/** How tall a piece one page can show whole. */
+export function pageRoom(): number {
+  const { top, bottom } = pageFrame();
+  return bottom - top;
+}
+
 /**
  * The lines of the book's column that reach into `from` to `to` (window coordinates): every line of text, in
  * paragraphs, headings and the boxes between them, but not the notes beside the column on a wide screen.
@@ -121,13 +127,19 @@ export function linesIn(from: number, to: number): Box[] {
             return NodeFilter.FILTER_REJECT;
           }
           // On a phone an answer or a preview runs on over the pages like the text (data-inline); its buttons stay whole.
-          if (pagesMode && node.matches(".aid:not([data-closed], [data-inline]), .note:not([data-folded], [data-inline]), :is(.aid, .note)[data-inline] :is(button, .handoff)")) {
+          if (pagesMode && node.matches(".run-card button, .aid:not([data-closed], [data-inline]), .note:not([data-folded], [data-inline]), :is(.aid, .note)[data-inline] :is(button, .handoff)")) {
             const box = node.getBoundingClientRect();
             const visible = box.bottom >= from && box.top <= to && box.right > column.left && box.left < column.right;
             if (visible) pieces.push({ top: box.top, bottom: box.bottom });
             return NodeFilter.FILTER_REJECT;
           }
           const box = node.getBoundingClientRect();
+          // The card after a run of speed reading is whole too, if a page has room for it. A longer one runs on over the
+          // pages like the text, or no turn would get past it; its buttons stay whole.
+          if (pagesMode && node.matches(".run-card") && box.bottom >= from && box.top <= to && box.bottom - box.top <= pageRoom()) {
+            pieces.push({ top: box.top, bottom: box.bottom });
+            return NodeFilter.FILTER_REJECT;
+          }
           // An element with no box of its own (display: contents) may still hold laid-out text.
           if (box.width === 0 && box.height === 0) return NodeFilter.FILTER_SKIP;
           const outside = box.bottom < from || box.top > to || box.right <= column.left || box.left >= column.right;

@@ -260,6 +260,7 @@ The first release should combine reading comfort with returning to a book; the n
 | UX-07 | Seamless reading and listening | After first release | Medium | UX-01 controls; position regression coverage |
 | UX-08 | Optional reflection and saved vocabulary | Later | Medium | UX-05; existing chapter aid and word lookup |
 | UX-09 | Connections between ideas | Exploratory, last | To assess | A useful notebook across multiple books |
+| UX-10 | Practise reading faster | Asked for by the owner, 2026-12-25 | Medium | UX-01 settings; Listen's sentence handling; the chapter quiz |
 
 - [ ] UX-01: Reading comfort and contextual controls.
 - [x] UX-02: Save confidence and recovery.
@@ -270,6 +271,7 @@ The first release should combine reading comfort with returning to a book; the n
 - [ ] UX-07: Seamless reading and listening.
 - [ ] UX-08: Optional reflection and saved vocabulary.
 - [ ] UX-09: Connections between ideas, subject to reader evidence.
+- [ ] UX-10: Practise reading faster. Built; a physical phone and a screen reader remain.
 
 ### Implementation checkpoint: 2026-10-07
 
@@ -635,6 +637,35 @@ Acceptance before expanding:
 - [ ] Each side has clear provenance and respects access changes or missing sources.
 - [ ] Suggested connections remain distinct from reader-authored conclusions.
 - [ ] Reader observation demonstrates that connections help recall or understanding before investing in a larger discovery interface.
+
+### UX-10: Practise reading faster
+
+**Reader outcome:** "I can practise reading faster in my own book, and see whether I still understood it."
+
+Added 2026-12-25:
+
+- **Aa** (**Display** on a phone) has a **Reading mode**: Normal, Pacer, Skim and Flash.
+  Nothing about it is on the page until a reader chooses one, and then its controls stand in the place of the usual bar.
+- **Pacer** moves a mark through the page and the page follows, **Flash** shows the same words in one place, and **Skim** keeps the first sentence of each paragraph dark.
+- **Find my speed** times the reader's own reading.
+  After a run a card in the page says how fast it was and asks three questions on only the text of that run; the answers, not the clock, decide the next speed it suggests.
+- **Your practice** keeps the last 60 runs in this browser, for each reader.
+
+Where it lives: `src/reader/speed/` (`pace.ts` how long each group of words gets, `usePacer.ts` the mark, `useSpeedReading.ts` the one hook the reader page mounts, `SpeedSettings.tsx`, `SpeedBar.tsx`, `FlashStage.tsx`, `RunCard.tsx`, `PracticeChart.tsx`, `skim.ts`, `practice.ts`), `speedCheckPrompt` in `server/prompts.ts`, and the `"check"` kind in `server/routes-ai.ts`.
+What was built, and where it differs from the plan, is in `docs/plans/2026-12-25-speed-reading.md`.
+Known limits: research finds that very high speeds cost understanding, so the feature measures practice and promises no speed; Pacer and Skim need `CSS.highlights` (Safari 17.2 or later); the practice history does not follow a reader to another device; and the questions need an AI helper.
+
+- [x] The mode is chosen in the settings, and Normal leaves the page as it was.
+- [x] The measured speed of a run is the speed that was set, within about 1%.
+- [x] The mark is never under a bar or past the edge of a page, in Scroll and Pages.
+- [x] A run can be started, paused, moved, ended and checked with the keyboard alone.
+- [x] The questions come only from the text of the run, and a failed helper can be tried again.
+- [ ] Pressing the page, holding the speed buttons and reading a whole chapter are checked on a physical phone.
+- [ ] A run and its questions are checked with VoiceOver or TalkBack.
+- [ ] The questions of the live helper's model are judged on a real book.
+
+The first four were looked at in Chrome, at desktop width and in frames of 390 x 672, 320 x 568 and 600 x 320, between them covering light, sepia and dark.
+The fifth is ticked from the server's tests (`server/app.test.ts`) and a stand-in helper on the same computer.
 
 ### Shared design and engineering constraints
 

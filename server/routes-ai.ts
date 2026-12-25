@@ -2,16 +2,20 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
-import { AI_PROVIDERS, LANGUAGES, MAX_ASK_ANSWER_CHARS, MAX_ASK_MODEL_ID_CHARS, MAX_ASK_QUESTION_CHARS, MAX_ASK_TURNS } from "../shared/types.ts";
+import { AI_PROVIDERS, CHECK_QUESTIONS, LANGUAGES, MAX_ASK_ANSWER_CHARS, MAX_ASK_MODEL_ID_CHARS, MAX_ASK_QUESTION_CHARS, MAX_ASK_TURNS, MIN_CHECK_WORDS } from "../shared/types.ts";
 import type {
   AskAnswerer,
   AskRequest,
   Chapter,
   ChapterAid,
   ChapterAidKind,
+  LangCode,
   ParsedBook,
   QuizQuestion,
+  TextPlace,
 } from "../shared/types.ts";
+import { listenBlocks } from "../src/reader/listenBlocks.ts";
+import { countWords } from "../src/reader/speed/pace.ts";
 import { buildChapterText, buildPassage, cacheKey } from "./ai-inputs.ts";
 import type { AppEnv } from "./app-env.ts";
 import { answerQuestion, askPassage } from "./ask.ts";
@@ -39,7 +43,7 @@ import type { Accounts } from "./deps.ts";
 import type { StoredProfile } from "./profiles.ts";
 import { completeText, LlmError } from "./llm.ts";
 import type { Llm } from "./llm.ts";
-import { chapterAidPrompt, checkClosing, closingPrompt, explainPrompt } from "./prompts.ts";
+import { chapterAidPrompt, checkClosing, closingPrompt, explainPrompt, speedCheckPrompt } from "./prompts.ts";
 import type { Prompt } from "./prompts.ts";
 import { parseQuiz, validateQuiz } from "./quiz.ts";
 import { bookHome } from "./routes-translation.ts";
@@ -54,9 +58,11 @@ const QUIZ_RETRY_HINT =
 const CLOSING_RETRY_HINT =
   "\n\nYour last reply broke a rule. Reply with only the one or two plain sentences asked for: no praise, no exclamation marks, no markdown, at most 45 words, and the word \"you\" in it.";
 const OPENING_WORDS = 120;
+/** A longer stretch of text loses its middle before a check is asked on it: 3 questions do not need a whole long run. */
+const MAX_CHECK_CHARS = 60_000;
 
 // A Record type makes this list exhaustive: adding a kind to the contract fails to compile until handled here.
-const AID_KINDS: Record<ChapterAidKind, true> = { preview: true, recap: true, quiz: true, closing: true };
+const AID_KINDS: Record<ChapterAidKind, true> = { preview: true, recap: true, quiz: true, closing: true, check: true };
 
 const isAidKind = (value: unknown): value is ChapterAidKind =>
   typeof value === "string" && Object.hasOwn(AID_KINDS, value);
@@ -180,14 +186,50 @@ function askStream(c: Context, by: () => AskAnswerer | null, answer: (signal: Ab
   });
 }
 
-/** Asks for the quiz, and once more if the reply is not valid; null means both replies were unusable. */
-async function generateQuiz(llm: Llm, prompt: Prompt, signal: AbortSignal): Promise<QuizQuestion[] | null> {
+/** With a `count`, the first that many of the questions, or null when there are fewer; with none, the questions as they are. */
+function counted(questions: QuizQuestion[] | null, count: number | undefined): QuizQuestion[] | null {
+  if (!questions || count === undefined) return questions;
+  return questions.length >= count ? questions.slice(0, count) : null;
+}
+
+/** Asks for the quiz, and once more if the reply is not valid (or has fewer than `count` questions); null means both replies were unusable. */
+async function generateQuiz(llm: Llm, prompt: Prompt, signal: AbortSignal, count?: number): Promise<QuizQuestion[] | null> {
   for (const hint of ["", QUIZ_RETRY_HINT]) {
     const reply = await completeText(llm, { task: "quiz", system: prompt.system, user: prompt.user + hint, signal });
-    const questions = parseQuiz(reply);
+    const questions = counted(parseQuiz(reply), count);
     if (questions) return questions;
   }
   return null;
+}
+
+/**
+ * Questions that arrive whole: from the cache unless a fresh set is asked for, else from the helper, and only a set that
+ * passes the quiz checks is cached or sent. The chapter quiz and the check after a run of speed reading both end here.
+ */
+async function quizAid(
+  c: Context,
+  library: Library,
+  helper: Llm,
+  bookId: string,
+  ask: { kind: "quiz" | "check"; key: string; prompt: Prompt; refresh: boolean; count?: number },
+): Promise<Response> {
+  const { kind, key, prompt, count } = ask;
+  if (!ask.refresh) {
+    const hit = await library.readCache(bookId, key);
+    const questions = counted(isRecord(hit) ? validateQuiz(hit.questions) : null, count);
+    if (questions) return c.json({ kind, questions } satisfies ChapterAid);
+  }
+  try {
+    const questions = await generateQuiz(helper, prompt, c.req.raw.signal, count);
+    if (!questions) {
+      return apiError(c, 502, "quiz_invalid", "The AI did not produce a usable quiz. Please try again.");
+    }
+    await library.writeCache(bookId, key, { questions });
+    return c.json({ kind, questions } satisfies ChapterAid);
+  } catch (error) {
+    if (error instanceof LlmError) return modelFailure(c, error);
+    throw error;
+  }
 }
 
 /** Asks for the closing line, and once more if the reply breaks a rule; null means both replies were unusable. */
@@ -272,6 +314,69 @@ async function closingAid(c: Context, library: Library, helper: Llm, bookId: str
     if (error instanceof LlmError) return modelFailure(c, error);
     throw error;
   }
+}
+
+/** A place in the text as the reader's app sends it, or null when it is not one. */
+function readPlace(value: unknown): TextPlace | null {
+  if (!isRecord(value)) return null;
+  const blockId = readString(value, "blockId", MAX_ID_FIELD);
+  const { start } = value;
+  return blockId && typeof start === "number" && Number.isSafeInteger(start) && start >= 0 ? { blockId, start } : null;
+}
+
+/**
+ * The chapter's text from `from` up to `to`, cut here and never taken from the reader's app. The places are in the blocks
+ * the reader's app walks (listenBlocks: the chapter's title, then its text). Null when a place is not in the chapter, or
+ * `to` comes before `from`.
+ */
+function stretchText(chapter: Chapter, from: TextPlace, to: TextPlace): string | null {
+  const blocks = listenBlocks([chapter]);
+  const first = blocks.findIndex((block) => block.id === from.blockId);
+  const last = blocks.findIndex((block) => block.id === to.blockId);
+  if (first === -1 || last < first || (first === last && to.start < from.start)) return null;
+  if (from.start > blocks[first]!.text.length || to.start > blocks[last]!.text.length) return null;
+  return blocks
+    .slice(first, last + 1)
+    .map((block, at, stretch) => {
+      const text = block.text.slice(at === 0 ? from.start : 0, at === stretch.length - 1 ? to.start : undefined).trim();
+      return text && block.type === "heading" ? `## ${text}` : text;
+    })
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/** `text`, without its middle when it is longer than a check needs (as buildChapterText does for a whole chapter). */
+function checkText(text: string): string {
+  if (text.length <= MAX_CHECK_CHARS) return text;
+  return [
+    text.slice(0, MAX_CHECK_CHARS / 2),
+    "[... The middle of this part was left out because it is too long to send. ...]",
+    text.slice(-MAX_CHECK_CHARS / 2),
+  ].join("\n\n");
+}
+
+/**
+ * The questions after a run of speed reading: CHECK_QUESTIONS of them, on only the text of the run. A place that is not in
+ * the chapter is refused, as /ask refuses a passage it cannot find, never answered from more of the chapter than was read.
+ */
+async function checkAid(
+  c: Context,
+  library: Library,
+  helper: Llm,
+  bookId: string,
+  { book, chapter }: Located,
+  ask: { from: TextPlace; to: TextPlace; lang: LangCode; refresh: boolean },
+): Promise<Response> {
+  const text = stretchText(chapter, ask.from, ask.to);
+  if (text === null) {
+    return apiError(c, 400, "passage_not_found", "The text of this run was not found in the chapter. Start a new run, then check again.");
+  }
+  if (countWords(text) < MIN_CHECK_WORDS) {
+    return apiError(c, 400, "too_little_text", `That is too little text to ask questions about. Read at least ${MIN_CHECK_WORDS} words, then check again.`);
+  }
+  const prompt = speedCheckPrompt({ bookTitle: book.title, chapterTitle: chapter.title, text: checkText(text), language: LANGUAGES[ask.lang] }, CHECK_QUESTIONS);
+  const key = cacheKey({ task: "check", lang: ask.lang, chapterId: chapter.id, model: helper.model("quiz"), prompt });
+  return quizAid(c, library, helper, bookId, { kind: "check", key, prompt, refresh: ask.refresh, count: CHECK_QUESTIONS });
 }
 
 /**
@@ -388,6 +493,13 @@ export function aiRoutes(deps: { llm: Ai; accounts?: Accounts; styles?: StyleKee
     }
     if (!isLangCode(lang)) return apiError(c, 400, "invalid_lang", LANG_HELP);
     if (typeof refresh !== "boolean") return invalidBody(c, "refresh must be true or false.");
+    if (kind === "check") {
+      const from = readPlace(body.from);
+      const to = readPlace(body.to);
+      if (!from || !to) return invalidBody(c, "a check needs from and to, each {blockId, start} with start a whole number, 0 or more.");
+      const read = await locate(c, library, bookId, chapterId);
+      return read instanceof Response ? read : checkAid(c, library, helper, bookId, read, { from, to, lang, refresh });
+    }
 
     const found = await locate(c, library, bookId, chapterId);
     if (found instanceof Response) return found;
@@ -411,22 +523,7 @@ export function aiRoutes(deps: { llm: Ai; accounts?: Accounts; styles?: StyleKee
       });
     }
 
-    if (!refresh) {
-      const hit = await library.readCache(bookId, key);
-      const questions = isRecord(hit) ? validateQuiz(hit.questions) : null;
-      if (questions) return c.json({ kind: "quiz", questions } satisfies ChapterAid);
-    }
-    try {
-      const questions = await generateQuiz(helper, prompt, c.req.raw.signal);
-      if (!questions) {
-        return apiError(c, 502, "quiz_invalid", "The AI did not produce a usable quiz. Please try again.");
-      }
-      await library.writeCache(bookId, key, { questions });
-      return c.json({ kind: "quiz", questions } satisfies ChapterAid);
-    } catch (error) {
-      if (error instanceof LlmError) return modelFailure(c, error);
-      throw error;
-    }
+    return quizAid(c, library, helper, bookId, { kind, key, prompt, refresh });
   });
 
   // The reader's own question about the book (docs/plans/2026-12-24-ask-the-book.md). With the scope "read" the answer may

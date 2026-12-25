@@ -5,7 +5,7 @@ import { askHere, type AskActions } from "./ask/useAsks.ts";
 import { chapterPosition, kindOf, minutes, readableBlocks, repeatedChapterTitle } from "./book.ts";
 import { ChapterAid } from "./ChapterAid.tsx";
 import { ChapterClosing } from "./ChapterClosing.tsx";
-import { ChapterText, formattedText, type TextActions } from "./ChapterText.tsx";
+import { ChapterText, formattedText, type TextActions, type UnderBlock } from "./ChapterText.tsx";
 import { ChapterFootnotes } from "./Footnotes.tsx";
 import type { SentPassage } from "./HandoffCard.tsx";
 import { titleId } from "./listenBlocks.ts";
@@ -40,6 +40,8 @@ type Props = {
   ahead?: boolean;
   /** A passage of this chapter handed to an outside chat, waiting for its answer; null for the other chapters, so the memo holds. */
   sent?: SentPassage | null;
+  /** What the page puts under one block of this chapter; null for the other chapters, so the memo holds. */
+  under?: UnderBlock | null;
 };
 
 // Below this (about three minutes), a section is read faster than a preview of it, and a box before and after it
@@ -52,7 +54,7 @@ const ASK_MIN_WORDS = 50;
  * One chapter as the book flows past: where it sits, its title, a preview, the text, a recap and a closing line.
  * Memoized: scrolling and popovers re-render the reader, and a long book must not re-render every chapter with it.
  */
-export const ChapterSection = memo(function ChapterSection({ chapter, book, notes, highlights, lang, actions, asks, askActions, onDismissTip, translate, translateNow = false, onTranslationRefused, ahead, sent = null }: Props) {
+export const ChapterSection = memo(function ChapterSection({ chapter, book, notes, highlights, lang, actions, asks, askActions, onDismissTip, translate, translateNow = false, onTranslationRefused, ahead, sent = null, under = null }: Props) {
   const blocks = useMemo(() => readableBlocks(chapter), [chapter]);
   const translationEligibility = useChapterTranslationEligibility(book.id, chapter.id, lang, translate, translateNow);
   const translation = useChapterTranslation(book.id, chapter.id, lang, translationEligibility.eligible && blocks.length > 0, onTranslationRefused);
@@ -147,6 +149,7 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
         openAt={openAt}
         ahead={ahead}
         sent={sent}
+        under={under}
       />
       {aids && <ChapterAid kind="recap" bookId={book.id} chapterId={chapter.id} lang={lang} />}
       {/* Every chapter with some text to ask about, also one too short for a preview and a summary; and any that has questions already. */}

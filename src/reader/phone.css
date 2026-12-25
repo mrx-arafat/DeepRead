@@ -209,6 +209,19 @@
   padding-block: 0.25rem max(0.25rem, var(--safe-bottom));
 }
 
+/* On the narrowest phones "About 46 pages left in chapter" took two lines, and the strip stood out above the bar that
+   comes over it. A screen reader still hears of the chapter. */
+@media (max-width: 23.24rem) {
+  .reader[data-compact] .page-turn-where {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
 /* A swipe turns the page: arrows beside the text while the player is open would take a fifth of its width, and the
    whole book would be set again as listening starts and stops. */
 .reader[data-compact]:has(.listen-bar) .page-turn-controls {

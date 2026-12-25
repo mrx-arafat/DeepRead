@@ -605,7 +605,15 @@ export type ExplainRequest = {
   lang: LangCode;
 };
 
-export type ChapterAidKind = "preview" | "recap" | "quiz" | "closing";
+/** "check": the questions after a run of speed reading, on only the text of that run. */
+export type ChapterAidKind = "preview" | "recap" | "quiz" | "closing" | "check";
+
+/** A place in a chapter's text: a block the reader's app shows, and how far into its text. */
+export type TextPlace = { blockId: string; start: number };
+
+/** A check asks this many questions, and is not made on less text than this many words. */
+export const CHECK_QUESTIONS = 3;
+export const MIN_CHECK_WORDS = 100;
 
 export type QuizQuestion = {
   question: string;
@@ -620,6 +628,8 @@ export type ChapterAid =
   | { kind: "preview"; text: string }
   | { kind: "recap"; text: string }
   | { kind: "quiz"; questions: QuizQuestion[] }
+  /** Exactly CHECK_QUESTIONS of them. */
+  | { kind: "check"; questions: QuizQuestion[] }
   /** The quiet line at the end of a main chapter: plain text, one or two sentences, always English. */
   | { kind: "closing"; text: string };
 
@@ -639,14 +649,25 @@ export type AskRequest = {
   lang: LangCode;
 };
 
+/**
+ * The text a check asks about, by its place and never as text: the server cuts it from the chapter itself. It runs from
+ * `from` up to `to`, where the reading stopped, and both are in the chapter named.
+ */
+export type SpeedCheckRequest = {
+  bookId: string;
+  chapterId: string;
+  from: TextPlace;
+  to: TextPlace;
+  lang: LangCode;
+};
+
 export type ChapterAidRequest = {
   bookId: string;
   chapterId: string;
-  kind: ChapterAidKind;
   lang: LangCode;
   /** Ignore the cached answer and generate a fresh one. */
   refresh?: boolean;
-};
+} & ({ kind: Exclude<ChapterAidKind, "check"> } | ({ kind: "check" } & Pick<SpeedCheckRequest, "from" | "to">));
 
 export type SpeechBoundary = {
   /** Milliseconds from the start of the audio. */

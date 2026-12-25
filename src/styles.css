@@ -318,6 +318,24 @@ a {
   color: var(--ink);
 }
 
+/* Skim: all but a paragraph's first sentence steps back into fainter ink. A highlight can change a colour but never an
+   opacity, so the faint ink is a colour of its own: 5.2:1 on white paper, 5.8:1 on sepia and 5.6:1 on dark, where the
+   ink itself is 17.7:1, 11.5:1 and 12.9:1. It has to lie under every other mark, the reader's highlights too (the order
+   is in textRanges.ts): a mark that sets a colour then brings the ink back, so the faint ink is only ever on paper or
+   on the pen's wash, never on a highlighter's colour. */
+::highlight(dr-soft) {
+  color: var(--ink-faint);
+}
+
+/* Pacer: the words to read now, as a block of the pen's colour with the pen's ink on it (8.8:1 light, 9.5:1 sepia,
+   8.9:1 dark). Every other mark is a wash of highlighter, so this one is told apart by brightness and not by hue: its
+   background is 4.5:1 or more against each of theirs in light and sepia, and 3.1:1 or more in dark. Only the search's
+   current word in dark is as bright, amber where this is blue: the two are not to be on the page together. */
+::highlight(dr-pace) {
+  background-color: var(--pen);
+  color: var(--pen-ink);
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -1870,7 +1888,9 @@ select {
   cursor: pointer;
 }
 
-.segmented > label:has(:checked) {
+/* Under the pointer too: the choice that is on keeps its colour. */
+.segmented > label:has(:checked),
+.segmented > label:has(:checked):hover:not(:disabled) {
   background: var(--pen-wash);
   color: var(--pen);
   font-weight: 600;
@@ -6356,6 +6376,12 @@ p[data-block]:has(+ .block-translation) {
    between the paragraph and its notes. A wide screen's row is a plain block, where order does nothing. */
 .row > [data-block] {
   order: 1;
+}
+
+/* What the page itself puts under a block (the card after a run of speed reading, the line to read down to) comes
+   after everything that belongs to the block: at the foot of that stack. On a wide screen it is last in the row. */
+.row > .row-under {
+  order: -1;
 }
 
 /* The chapter title's, under the title in the same centred head: smaller, and without its small capitals. */

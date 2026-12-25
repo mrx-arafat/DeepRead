@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useEffectEvent, useMemo, useRef, type CSSProperties, type MouseEvent } from "react";
+import { Fragment, memo, useEffect, useEffectEvent, useMemo, useRef, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { noteRefsIn } from "../../shared/footnotes.ts";
 import type { AskNote, Block, LangCode, QuestionNote } from "../../shared/types.ts";
 import { TIER_PARAMS, useDeviceTier } from "../deviceTier.ts";
@@ -29,6 +29,16 @@ export type TextActions = CardActions & {
   onSaveSent: (sent: SentPassage, text: string) => void;
 };
 
+/**
+ * Something of the page's own that stands in the text under one block, after everything that belongs to the block: the
+ * card after a run of speed reading, the line to read down to. The same object for as long as it is the same thing, so
+ * the rows hold.
+ */
+export type UnderBlock = { blockId: string; node: ReactNode };
+
+/** A press on what stands under a block is its own: not one on bare paper, which brings a phone's bars or turns a page. */
+const keepPress = (event: MouseEvent): void => event.stopPropagation();
+
 type Props = {
   hasSourcePages?: boolean;
   blocks: Block[];
@@ -56,6 +66,8 @@ type Props = {
   ahead?: boolean;
   /** A passage of this chapter handed to an outside chat from the bar, shown as a card beside its block until the answer is pasted. */
   sent?: SentPassage | null;
+  /** What the page puts under one block of this chapter; null for the other chapters. */
+  under?: UnderBlock | null;
 };
 
 // How long a touch selection must rest before the bar offers explanations: the handles may still be moving.
@@ -187,6 +199,8 @@ type ChunkProps = {
   ask: AskRow | undefined;
   /** The passage handed to a chat, when its block is in this chunk. */
   sent: SentPassage | null;
+  /** What the page puts under one of this chunk's blocks. */
+  under: UnderBlock | null;
   bookId: string;
   actions: TextActions;
   translation: Translation | undefined;
@@ -204,7 +218,7 @@ function sameRows(previous: ChunkProps, next: ChunkProps): boolean {
   if (previous.bookId !== next.bookId || previous.actions !== next.actions || previous.tabbable !== next.tabbable || previous.windowed !== next.windowed || previous.attach !== next.attach) return false;
   if (previous.notes.length !== next.notes.length || previous.notes.some((note, at) => note !== next.notes[at])) return false;
   if (previous.ask !== next.ask || previous.asks.length !== next.asks.length || previous.asks.some((note, at) => note !== next.asks[at])) return false;
-  if (previous.sent !== next.sent) return false;
+  if (previous.sent !== next.sent || previous.under !== next.under) return false;
   if ((previous.latestNoteId !== next.latestNoteId) && (previous.notes.length > 0 || next.notes.length > 0)) return false;
   if (previous.translation === next.translation) return true;
   if (!previous.translation || !next.translation || previous.translation.lang !== next.translation.lang) return false;
@@ -212,7 +226,7 @@ function sameRows(previous: ChunkProps, next: ChunkProps): boolean {
 }
 
 /** The rows of one chunk: each block, the notes on it, and its translation under it. */
-const TextChunk = memo(function TextChunk({ chunk, hasSourcePages, pageLabels, tags, charsBefore, notes, latestNoteId, asks, ask, sent, bookId, actions, translation, tabbable, windowed, attach }: ChunkProps) {
+const TextChunk = memo(function TextChunk({ chunk, hasSourcePages, pageLabels, tags, charsBefore, notes, latestNoteId, asks, ask, sent, under, bookId, actions, translation, tabbable, windowed, attach }: ChunkProps) {
   return (
     <div ref={attach} className="text-chunk" data-chunk={chunk.key} data-window={windowed ? "" : undefined}>
       {chunk.blocks.map((block, at) => {
@@ -241,6 +255,8 @@ const TextChunk = memo(function TextChunk({ chunk, hasSourcePages, pageLabels, t
               </p>
             ) : null}
             {block.format === "footnote" && <FootnoteBacklinks block={block} />}
+            {/* Last, so it stands under the block on a wide screen; a small one's row puts it at its foot (.row-under). */}
+            {under?.blockId === block.id && <div className="row-under" onClick={keepPress}>{under.node}</div>}
           </div>
         );
       })}
@@ -272,7 +288,7 @@ const EMPTY_ASKS: AskNote[] = [];
  * On a phone only the chunks of rows near the reader are on the page; the rest hold their place as empty boxes of the
  * same height (useChunkWindow), so a chapter of thousands of paragraphs costs what is near the reader.
  */
-export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true, pageLabels, notes, asks = EMPTY_ASKS, askActions, bookId, chapterId, actions, translation, openAt, ahead, sent = null }: Props) {
+export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true, pageLabels, notes, asks = EMPTY_ASKS, askActions, bookId, chapterId, actions, translation, openAt, ahead, sent = null, under = null }: Props) {
   const { onWord, onSelect, onDismiss, onBlank } = actions;
   const container = useRef<HTMLDivElement>(null);
   const params = TIER_PARAMS[useDeviceTier()];
@@ -330,14 +346,16 @@ export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true,
   // The chunks with a card that is not saved yet stay on the page (it streams, and would ask again), the handed-off
   // passage's card like a note's, and an ask's draft, which holds what the reader has typed. A saved card is only text:
   // its chunk comes and goes with the window, which keeps a book with many notes as light as one without. (An ask whose
-  // answer is coming is pinned by useAsks.)
+  // answer is coming is pinned by useAsks.) What the page puts under a block stays too: it is there to be found again.
   const sentChunk = sent ? chunkOfBlock.get(sent.blockId) : undefined;
+  const underChunk = under ? chunkOfBlock.get(under.blockId) : undefined;
   const noteChunks = useMemo(() => {
     const keys = pinnedForNotes(notesByChunk);
     if (sentChunk) keys.add(sentChunk);
+    if (underChunk) keys.add(underChunk);
     for (const [key, list] of asksByChunk) if (list.some((note) => note.turns.length === 0)) keys.add(key);
     return keys;
-  }, [notesByChunk, sentChunk, asksByChunk]);
+  }, [notesByChunk, sentChunk, underChunk, asksByChunk]);
   const chunkWindow = useChunkWindow({ container, bookId, chapterId, chunks, noteChunks, params, openAt, ahead, translated: translation !== undefined });
   const latestNoteId = notes.at(-1)?.id;
 
@@ -449,6 +467,7 @@ export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true,
             asks={asksByChunk.get(chunk.key) ?? EMPTY_ASKS}
             ask={askRow}
             sent={sentChunk === chunk.key ? sent : null}
+            under={underChunk === chunk.key ? under : null}
             bookId={bookId}
             actions={actions}
             translation={translation}
