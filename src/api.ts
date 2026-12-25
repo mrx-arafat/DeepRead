@@ -606,9 +606,12 @@ export const api = {
   requestAi: (id: AiProviderId) => request<AiStatus>("/api/ai/request", json("POST", { id })),
   /** What readers have asked the admin for, oldest first. */
   aiRequests: () => request<AiRequest[]>("/api/admin/ai-requests"),
-  /** Gives the reader the helper they asked for, at once. Rejects with 409 when this server does not have it. */
-  approveAiRequest: (profileId: string, helper: AiProviderId) =>
-    request<AdminProfile>(`/api/admin/ai-requests/${profileId}/${helper}/approve`, { method: "POST" }),
+  /**
+   * Gives the reader the helper they asked for, at once. Rejects with 409 when this server does not have it. The API Model
+   * is given by sharing services, so there `services` says which: at least one.
+   */
+  approveAiRequest: (profileId: string, helper: AiProviderId, services?: string[]) =>
+    request<AdminProfile>(`/api/admin/ai-requests/${profileId}/${helper}/approve`, services ? json("POST", { services }) : { method: "POST" }),
   /** Turns the request down without giving anything. */
   declineAiRequest: (profileId: string, helper: AiProviderId) =>
     request<AdminProfile>(`/api/admin/ai-requests/${profileId}/${helper}`, { method: "DELETE" }),
@@ -620,6 +623,11 @@ export const api = {
   adminPdfReview: () => request<ReviewSettingsView>("/api/admin/pdf-review"),
   savePdfReview: (patch: ReviewSettingsPatch) => request<ReviewSettingsView>("/api/admin/pdf-review", json("PUT", patch)),
   testPdfReview: () => request<ReviewTest>("/api/admin/pdf-review/test", { method: "POST" }),
+  /** Shares one API service with one reader, which also answers their request for the API Model. */
+  shareService: (profileId: string, service: string) =>
+    request<AdminProfile>(`/api/admin/profiles/${profileId}/services/${encodeURIComponent(service)}`, { method: "PUT" }),
+  stopSharingService: (profileId: string, service: string) =>
+    request<AdminProfile>(`/api/admin/profiles/${profileId}/services/${encodeURIComponent(service)}`, { method: "DELETE" }),
   adminApiModel: () => request<OpenRouterAdminView>("/api/admin/openrouter"),
   saveApiModel: (patch: OpenRouterPatch) => request<OpenRouterAdminView>("/api/admin/openrouter", json("PUT", patch)),
   addApiService: (service: NewApiService) => request<OpenRouterAdminView>("/api/admin/openrouter/services", json("POST", service)),

@@ -33,9 +33,9 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
 
   // Every route after this reads c.var.library, the books of whoever is signed in; with profiles, nobody gets no further.
   app.use("/api/*", readerGuard(deps));
-  if (deps.accounts) app.route("/api/admin", adminRoutes(deps.accounts, deps.llm));
-  // The admin's OpenRouter key and model: only with profiles on, where there is an admin to hold them (with one library, .env does it).
-  if (deps.accounts && deps.openrouter) app.route("/api/admin/openrouter", openrouterRoutes({ openrouter: deps.openrouter, llm: deps.llm }));
+  if (deps.accounts) app.route("/api/admin", adminRoutes(deps.accounts, deps.llm, deps.openrouter));
+  // The admin's API services: only with profiles on, where there is an admin to hold them (with one library, .env does it).
+  if (deps.accounts && deps.openrouter) app.route("/api/admin/openrouter", openrouterRoutes({ openrouter: deps.openrouter, llm: deps.llm, profiles: deps.accounts.profiles }));
   // Whether readers may have chapters translated, and by which service: only with profiles on (with one library, the reader may).
   if (deps.accounts && deps.translation) app.route("/api/admin/translation", translationAdminRoutes({ ...deps.translation, llm: deps.llm }));
   // Whether readers get the button that opens a deep dive in an outside chat: only with profiles on (with one library, they do).

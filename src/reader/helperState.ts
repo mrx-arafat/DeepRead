@@ -21,10 +21,12 @@ export type HelperRow = {
 /** Who the admin is to a reader: their name when the server gave it, so a gift is from someone. */
 const whoGives = (status: AiStatus): string => status.owner ?? "the admin";
 
-function missingNote(id: AiProviderId, detail: string | undefined, viewer: Viewer, owner: string): string {
+function missingNote(id: AiProviderId, detail: string | undefined, theirs: boolean, viewer: Viewer, owner: string): string {
   if (id === "openrouter") {
     if (viewer === "admin") return `Not set up yet: ${detail ?? "needs an API key"}. Set it up on the admin page.`;
     if (viewer === "single") return "Not set up: add OPENROUTER_API_KEY and OPENROUTER_MODEL to .env.";
+    // Theirs, and nothing shared with them can answer just now. Which service, and why, is the admin's business.
+    if (theirs) return `Not available right now. Ask ${owner}.`;
     return `${owner[0]?.toUpperCase()}${owner.slice(1)} has not set it up yet.`;
   }
   return viewer === "reader" ? "Not installed on this server." : "Not installed on this computer.";
@@ -36,7 +38,7 @@ export function helperRows(status: AiStatus, viewer: Viewer): HelperRow[] {
   return status.providers.map((provider): HelperRow => {
     const { id, name } = provider;
     const help = AI_PROVIDER_HELP[id];
-    if (!provider.installed) return { id, name, help, state: "missing", note: missingNote(id, provider.detail, viewer, owner) };
+    if (!provider.installed) return { id, name, help, state: "missing", note: missingNote(id, provider.detail, provider.allowed !== false, viewer, owner) };
     if (provider.allowed === false) {
       return provider.requested
         ? { id, name, help, state: "asked", note: `Asked ${owner}. Waiting for the answer.` }

@@ -40,7 +40,7 @@ type SharedDeps = {
   renderCover: RenderCover;
   /** The AI helper that answers, and which ones can. */
   llm: Ai;
-  /** The admin's OpenRouter key and model, which answer for readers whose computer has no helper of its own. */
+  /** The admin's API services, each of which answers the readers it is shared with. */
   openrouter?: OpenRouter;
   quickTranslate: QuickTranslate;
   /** Chapter translation: the admin's choice and the services that translate. Absent: DeepRead has none, and its addresses are unknown. */

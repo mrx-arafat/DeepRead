@@ -7,11 +7,12 @@ import type { AppEnv } from "./app-env.ts";
 import { adminOnly, apiError, invalidBody, readJsonObject } from "./http.ts";
 import { OpenRouterError } from "./openrouter.ts";
 import type { OpenRouter } from "./openrouter.ts";
+import type { Profiles } from "./profiles.ts";
 
 const NOTHING_TO_CHANGE =
   'send JSON like {"apiKey": "sk-or-...", "model": "vendor/model-name", "dailyLimit": 100, "baseUrl": "https://api.openai.com/v1"}; null takes away what was saved.';
 
-const SERVICE_GONE = "That service is not there any more. Load the page again.";
+export const serviceNotFound = (c: Context): Response => apiError(c, 404, "not_found", "That service is not there any more. Load the page again.");
 
 /** The change to a service in a request body, or what is wrong with it. */
 function readServicePatch(body: Record<string, unknown>): ApiServicePatch | string {
@@ -35,16 +36,19 @@ function readServicePatch(body: Record<string, unknown>): ApiServicePatch | stri
 }
 
 /**
- * The admin's side of the API model: the services with their addresses, keys and models, which model is the usual one
- * for every reader, and the means to try them. Only the admin reaches these, also while viewing as someone
- * else, and the key is only ever received here, never sent back.
+ * The admin's side of the API model: the services with their addresses, keys and models, which model is the usual one,
+ * and the means to try them. Who may use a service is on the profiles (routes-admin.ts). Only the admin reaches these,
+ * also while viewing as someone else, and the key is only ever received here, never sent back.
  */
-export function openrouterRoutes(deps: { openrouter: OpenRouter; llm: Ai }): Hono<AppEnv> {
-  const { openrouter, llm } = deps;
+export function openrouterRoutes(deps: { openrouter: OpenRouter; llm: Ai; profiles: Pick<Profiles, "forgetService"> }): Hono<AppEnv> {
+  const { openrouter, llm, profiles } = deps;
   const routes = new Hono<AppEnv>();
   const jsonLimit = bodyLimit({ maxSize: 16 * 1024, onError: (c) => invalidBody(c, "the body is too large.") });
 
   routes.use("*", async (c, next) => (c.var.session?.actor.admin ? next() : adminOnly(c)));
+
+  // For the changes that can put another service where a shared one stood: that one is the admin's alone until they share it.
+  const forget = (service: string): Promise<void> => profiles.forgetService(service);
 
   async function view(): Promise<OpenRouterAdminView> {
     const [described, status, balance] = await Promise.all([openrouter.describe(), llm.status(), openrouter.balance()]);
@@ -60,7 +64,7 @@ export function openrouterRoutes(deps: { openrouter: OpenRouter; llm: Ai }): Hon
   /** Makes a change and answers with the page's new view, or with what the change got wrong. */
   async function changed(c: Context<AppEnv>, change: () => Promise<OpenRouterView | null>): Promise<Response> {
     try {
-      if (!(await change())) return apiError(c, 404, "not_found", SERVICE_GONE);
+      if (!(await change())) return serviceNotFound(c);
     } catch (error) {
       if (error instanceof OpenRouterError) return apiError(c, 400, error.code, error.message);
       throw error;
@@ -86,7 +90,7 @@ export function openrouterRoutes(deps: { openrouter: OpenRouter; llm: Ai }): Hon
       patch.dailyLimit = value;
     }
     if (Object.keys(patch).length === 0) return invalidBody(c, NOTHING_TO_CHANGE);
-    return changed(c, () => openrouter.save(patch));
+    return changed(c, () => openrouter.save(patch, forget));
   });
 
   routes.post("/services", jsonLimit, async (c) => {
@@ -95,17 +99,17 @@ export function openrouterRoutes(deps: { openrouter: OpenRouter; llm: Ai }): Hon
       return invalidBody(c, 'send JSON like {"name": "OpenAI", "baseUrl": "https://api.openai.com/v1", "apiKey": "..."}.');
     }
     const { name, baseUrl, apiKey } = body;
-    return changed(c, () => openrouter.addService({ name, baseUrl, ...(apiKey !== undefined && { apiKey }) }));
+    return changed(c, () => openrouter.addService({ name, baseUrl, ...(apiKey !== undefined && { apiKey }) }, forget));
   });
 
   routes.put("/services/:id", jsonLimit, async (c) => {
     const body = await readJsonObject(c);
     const patch = body ? readServicePatch(body) : "send a JSON object.";
     if (typeof patch === "string") return invalidBody(c, patch);
-    return changed(c, () => openrouter.changeService(c.req.param("id"), patch));
+    return changed(c, () => openrouter.changeService(c.req.param("id"), patch, forget));
   });
 
-  routes.delete("/services/:id", (c) => changed(c, () => openrouter.removeService(c.req.param("id"))));
+  routes.delete("/services/:id", (c) => changed(c, () => openrouter.removeService(c.req.param("id"), forget)));
 
   // The model that answers everything unless a reader picks another in Ask.
   routes.put("/usual", jsonLimit, async (c) => {

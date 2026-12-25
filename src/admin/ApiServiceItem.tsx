@@ -1,17 +1,23 @@
 import { useId, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
-import type { ApiServicePatch, ApiServiceView, OpenRouterTest } from "../../shared/types.ts";
+import type { AdminProfile, ApiServicePatch, ApiServiceView, OpenRouterTest } from "../../shared/types.ts";
 import { makerOf } from "../../shared/modelMakers.ts";
 import { ApiModelPicker } from "./ApiModelPicker.tsx";
+import { ApiServiceShare } from "./ApiServiceShare.tsx";
 import { noKeyText, serviceAt } from "./apiServices.ts";
 
 type Props = {
   service: ApiServiceView;
   /** The usual model of all services, as "service:model". */
   usual: string | null;
-  /** What is open here: the list to add a model from, or the service's own settings. */
-  open: "models" | "settings" | null;
-  onOpen: (what: "models" | "settings" | null) => void;
+  /** What is open here: the list to add a model from, the service's own settings, or who can use it. */
+  open: "models" | "settings" | "share" | null;
+  onOpen: (what: "models" | "settings" | "share" | null) => void;
+  /** Every profile but the admin's. */
+  readers: AdminProfile[];
+  onShare: (reader: AdminProfile, on: boolean) => void;
+  /** Why the last change to who can use it was not made. */
+  shareProblem: string | null;
   /** The name of what the card is doing now (`test-<id>`, `model-<id>`, `service-<id>`), or null. Everything waits for it. */
   busy: string | null;
   /** The last test of a model, said under that model. */
@@ -25,8 +31,10 @@ type Props = {
   onTest: (id: string) => void;
 };
 
-/** One AI service on the admin page: its name, address and key, and its models, each offered to readers in Ask or not. */
-export function ApiServiceItem({ service, usual, open, onOpen, busy, tested, problem, onChange, onRemove, onUsual, onTest }: Props) {
+/**
+ * One AI service on the admin page: its name, address and key, who can use it, and its models, each offered in Ask or not.
+ */
+export function ApiServiceItem({ service, usual, open, onOpen, readers, onShare, shareProblem, busy, tested, problem, onChange, onRemove, onUsual, onTest }: Props) {
   const id = useId();
   const [name, setName] = useState(service.name);
   const [apiKey, setApiKey] = useState("");
@@ -36,7 +44,7 @@ export function ApiServiceItem({ service, usual, open, onOpen, busy, tested, pro
   const kept = service.models.map(({ id: model, offered }) => ({ id: model, offered }));
   const saving = busy === `service-${service.id}`;
 
-  function show(what: "models" | "settings" | null) {
+  function show(what: "models" | "settings" | "share" | null) {
     setName(service.name);
     setApiKey("");
     setLeaving(false);
@@ -72,6 +80,18 @@ export function ApiServiceItem({ service, usual, open, onOpen, busy, tested, pro
           Change
         </button>
       </div>
+
+      <ApiServiceShare
+        service={service}
+        usual={usual}
+        readers={readers}
+        open={open === "share"}
+        onToggle={() => show(open === "share" ? null : "share")}
+        busy={changing}
+        onShare={onShare}
+        nameId={`${id}-name`}
+        problem={shareProblem}
+      />
 
       {open === "settings" && (
         <form className="api-edit api-service-edit" onSubmit={save} onKeyDown={escape}>

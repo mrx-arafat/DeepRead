@@ -2,7 +2,7 @@ import { AdminPdfReview } from "./AdminPdfReview.tsx";
 import { ArrowLeft, UserPlus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
-import type { AdminProfile, AiStatus, ProfileUpdate, Session } from "../../shared/types.ts";
+import type { AdminProfile, AiStatus, OpenRouterAdminView, ProfileUpdate, Session } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { useSession } from "../profiles/session.tsx";
 import { AdminApiModel } from "./AdminApiModel.tsx";
@@ -47,6 +47,10 @@ export function AdminDashboard({ session }: { session: Session }) {
   // What this server can answer with, as the admin sees it: fetched when the page opens, when the key or model changes, and
   // when the AI dialog opens, so it is current.
   const [helpers, setHelpers] = useState<AiStatus | null>(null);
+  // The AI services, which the rows, the requests, a person's AI window and the card below all speak of; and why they could
+  // not be loaded.
+  const [apiView, setApiView] = useState<OpenRouterAdminView | null>(null);
+  const [apiProblem, setApiProblem] = useState<string | null>(null);
   // What readers have asked for. Looked at again every few seconds, so a request made after this page opened still shows.
   const { requests, refresh: refreshRequests } = useAiRequests(15_000);
 
@@ -57,6 +61,17 @@ export function AdminDashboard({ session }: { session: Session }) {
       .catch(() => {});
   }
   useEffect(loadHelpers, []);
+
+  useEffect(() => {
+    let current = true;
+    api
+      .adminApiModel()
+      .then((found) => current && setApiView(found))
+      .catch((err: unknown) => current && setApiProblem(reason(err, "The AI services could not be loaded.")));
+    return () => {
+      current = false;
+    };
+  }, []);
 
   // A request that came in while the page was open puts its name on the profile's row at once, without loading the list again.
   useEffect(() => {
@@ -106,11 +121,12 @@ export function AdminDashboard({ session }: { session: Session }) {
   const editing = active?.kind === "edit" ? profiles?.find((profile) => profile.id === active.id) : undefined;
   const givingAi = active?.kind === "ai" ? profiles?.find((profile) => profile.id === active.id) : undefined;
 
-  async function openAi(profile: AdminProfile): Promise<void> {
+  /** Opens one person's AI window, from their row, their request or the list of who gets what. */
+  async function openAi(id: string): Promise<void> {
     setError(null);
     try {
       setHelpers(await api.aiStatus());
-      setActive({ kind: "ai", id: profile.id });
+      setActive({ kind: "ai", id });
     } catch (err) {
       setError(reason(err, "The AI helpers could not be looked up. Please try again."));
     }
@@ -256,6 +272,8 @@ export function AdminDashboard({ session }: { session: Session }) {
         ready={Object.fromEntries(helpers?.providers.map((one) => [one.id, one.installed]) ?? [])}
         onChanged={profileChanged}
         onAnnounce={setAnnouncement}
+        view={apiView}
+        onChoose={(profileId) => void openAi(profileId)}
       />
 
       {profiles === null && !loadError && <p className="admin-quiet">Loading profiles...</p>}
@@ -277,7 +295,8 @@ export function AdminDashboard({ session }: { session: Session }) {
                   signOutError={signOutError?.id === profile.id ? signOutError.message : null}
                   onRead={() => void readAs(profile)}
                   onEdit={() => setActive({ kind: "edit", id: profile.id })}
-                  onAi={() => void openAi(profile)}
+                  services={apiView?.services ?? []}
+                  onAi={() => void openAi(profile.id)}
                   onSignOut={() => void signOutEverywhere(profile)}
                   onAskDelete={() => setActive({ kind: "delete", id: profile.id, error: null })}
                   onKeep={() => setActive(null)}
@@ -293,7 +312,18 @@ export function AdminDashboard({ session }: { session: Session }) {
             </p>
           )}
           {!onlyAdmin && <AdminShares changed={profiles} />}
-          <AdminApiModel profiles={profiles} onProfileChanged={profileChanged} onChanged={loadHelpers} />
+          <AdminApiModel
+            profiles={profiles}
+            view={apiView}
+            installed={helpers?.providers.filter((one) => one.installed).map((one) => one.id) ?? null}
+            onView={setApiView}
+            loadProblem={apiProblem}
+            onProfileChanged={profileChanged}
+            onChanged={loadHelpers}
+            onServiceRemoved={() => setAttempt((n) => n + 1)}
+            onChoose={(reader) => void openAi(reader.id)}
+            onAnnounce={setAnnouncement}
+          />
           <AdminPdfReview profiles={profiles} />
           <AdminTranslation />
           <AdminHandoff />
@@ -307,6 +337,8 @@ export function AdminDashboard({ session }: { session: Session }) {
         <AiAccessDialog
           profile={givingAi}
           helpers={helpers}
+          view={apiView}
+          viewProblem={apiProblem}
           onChange={profileChanged}
           onClose={() => setActive(null)}
         />

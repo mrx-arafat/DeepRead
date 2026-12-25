@@ -5,12 +5,15 @@ import { bodyLimit } from "hono/body-limit";
 import { AI_PROVIDERS, AVATAR_PRESETS, isAiProviderId } from "../shared/types.ts";
 import type { AdminProfile, AiProviderId, AdminShare, AiRequest, BookSummary, NewProfile, ProfileUpdate, Session } from "../shared/types.ts";
 import type { Ai } from "./ai.ts";
+import { MAX_SERVICES } from "./api-services.ts";
 import type { AppEnv } from "./app-env.ts";
 import { isPhotoFile, MAX_PHOTO_BYTES, squarePhoto } from "./avatar.ts";
 import type { Accounts } from "./deps.ts";
 import { adminOnly, apiError, invalidBody, readJsonObject } from "./http.ts";
+import type { OpenRouter } from "./openrouter.ts";
 import { isAvatarPreset, isProfileId, publicProfile, MAX_BADGE_CHARS, MAX_CODE_CHARS, MAX_NAME_CHARS, MIN_CODE_CHARS, ProfileError } from "./profiles.ts";
 import type { StoredProfile } from "./profiles.ts";
+import { serviceNotFound } from "./routes-openrouter.ts";
 import { profileNotFound } from "./routes-session.ts";
 import { startSession, toSession } from "./sessions.ts";
 import type { SignedIn } from "./sessions.ts";
@@ -78,7 +81,7 @@ function readProfileFields(c: Context, body: Record<string, unknown>, whole: boo
 }
 
 /** The admin's routes. Every one needs the admin signed in, also while they view DeepRead as someone else. */
-export function adminRoutes(accounts: Accounts, llm: Ai): Hono<AppEnv> {
+export function adminRoutes(accounts: Accounts, llm: Ai, openrouter: OpenRouter | undefined): Hono<AppEnv> {
   const { profiles, sessionKey } = accounts;
   const routes = new Hono<AppEnv>();
   const jsonLimit = bodyLimit({ maxSize: 16 * 1024, onError: (c) => invalidBody(c, "the body is too large.") });
@@ -172,6 +175,45 @@ export function adminRoutes(accounts: Accounts, llm: Ai): Hono<AppEnv> {
     });
   });
 
+  /** The answer to send instead when one of these API services is not there, or has no model that could answer a reader; else null. */
+  async function notShareable(c: Context, ids: readonly string[]): Promise<Response | null> {
+    const services = (await openrouter?.describe())?.services ?? [];
+    for (const id of ids) {
+      const service = services.find((one) => one.id === id);
+      if (!service) return serviceNotFound(c);
+      if (!openrouter?.within([id]).usual()) {
+        return apiError(c, 409, "service_not_ready", `${service.name} has no model a reader could use yet. Add one, or switch one on in Ask, before you share it.`);
+      }
+    }
+    return null;
+  }
+
+  // Shares one API service with one reader. A service is the admin's alone until they do.
+  routes.put("/profiles/:id/services/:service", async (c) => {
+    const { id, service } = c.req.param();
+    const profile = isProfileId(id) ? await profiles.find(id) : null;
+    if (!profile) return profileNotFound(c);
+    return withinRules(c, async () => {
+      // The admin's own profile is refused by the profiles, whatever the state of the service.
+      const refused = profile.admin ? null : await notShareable(c, [service]);
+      if (refused) return refused;
+      const shared = await profiles.shareServices(id, [service]);
+      return shared ? c.json(await shown(shared)) : profileNotFound(c);
+    });
+  });
+
+  routes.delete("/profiles/:id/services/:service", async (c) => {
+    const { id, service } = c.req.param();
+    if (!isProfileId(id)) return profileNotFound(c);
+    return withinRules(c, async () => {
+      // Taken back first and never refused for the state of the service, so nothing can keep a reader in.
+      const stopped = await profiles.stopSharing(id, service);
+      if (!stopped) return profileNotFound(c);
+      const there = (await openrouter?.describe())?.services.some((one) => one.id === service);
+      return there ? c.json(await shown(stopped)) : serviceNotFound(c);
+    });
+  });
+
   // Ends every session of the profile at once, such as one on a lost phone; the code is unchanged.
   routes.post("/profiles/:id/sign-out", async (c) => {
     const id = c.req.param("id");
@@ -213,16 +255,33 @@ export function adminRoutes(accounts: Accounts, llm: Ai): Hono<AppEnv> {
     return { id: profileId, helper };
   }
 
+  const nothingToGive = (c: Context, helper: AiProviderId): Response =>
+    apiError(c, 409, "ai_not_installed", `${AI_PROVIDERS[helper]} is not set up on this server yet, so there is nothing to give. Set it up first.`);
+
+  /** A request for the API Model is answered by sharing services, and the admin says which: none is ever chosen for them. */
+  async function approveServices(c: Context<AppEnv>, id: string): Promise<Response> {
+    if (!openrouter?.shareable()) return nothingToGive(c, "openrouter");
+    const services = (await readJsonObject(c))?.services ?? [];
+    if (!Array.isArray(services) || services.length > MAX_SERVICES || !services.every((one) => typeof one === "string")) {
+      return invalidBody(c, `services is a list of 1 to ${MAX_SERVICES} service ids, such as {"services": ["main"]}.`);
+    }
+    if (services.length === 0) return apiError(c, 400, "choose_service", "Choose at least one AI service to share.");
+    const refused = await notShareable(c, services);
+    if (refused) return refused;
+    const shared = await profiles.shareServices(id, services);
+    return shared ? c.json(await shown(shared)) : profileNotFound(c);
+  }
+
   // Approving is one change on the server, not the dashboard's list with one more helper in it, so two approvals never overwrite each other.
-  routes.post("/ai-requests/:profileId/:helper/approve", async (c) => {
+  routes.post("/ai-requests/:profileId/:helper/approve", jsonLimit, async (c) => {
     const found = requestOf(c);
     if (found instanceof Response) return found;
-    const provider = (await llm.statusFor({ allowed: "all" })).providers.find((one) => one.id === found.helper);
-    if (!provider?.installed) {
-      return apiError(c, 409, "ai_not_installed", `${AI_PROVIDERS[found.helper]} is not set up on this server yet, so there is nothing to give. Set it up first.`);
-    }
+    const { id, helper } = found;
+    if (helper === "openrouter") return withinRules(c, () => approveServices(c, id));
+    const provider = (await llm.statusFor({ allowed: "all" })).providers.find((one) => one.id === helper);
+    if (!provider?.installed) return nothingToGive(c, helper);
     return withinRules(c, async () => {
-      const granted = await profiles.grantAi(found.id, found.helper);
+      const granted = await profiles.grantAi(id, helper);
       return granted ? c.json(await shown(granted)) : profileNotFound(c);
     });
   });

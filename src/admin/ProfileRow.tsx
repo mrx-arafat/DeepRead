@@ -3,13 +3,16 @@ import { useEffect, useId, useRef } from "react";
 import type { KeyboardEvent } from "react";
 import { formatBytes } from "../../shared/bytes.ts";
 import { AI_PROVIDERS } from "../../shared/types.ts";
-import type { AdminProfile } from "../../shared/types.ts";
+import type { AdminProfile, ApiServiceView } from "../../shared/types.ts";
 import { Avatar } from "../profiles/Avatar.tsx";
 import { badgeRepeatsName } from "../profiles/badgeText.ts";
 import { addedText, bookCountText, deleteQuestion } from "./profileText.ts";
+import { listed } from "./sharing.ts";
 
 type Props = {
   profile: AdminProfile;
+  /** The AI services, to name those shared with this profile. Empty while they are looked up. */
+  services: ApiServiceView[];
   mode: "view" | "delete";
   /** Whether any request is running. Every row waits for it, so only one request runs at a time. */
   busy: boolean;
@@ -31,6 +34,7 @@ type Props = {
 /** One profile in the list: who it is, how much it holds, and what the admin can do with it. */
 export function ProfileRow({
   profile,
+  services,
   mode,
   busy,
   removing,
@@ -73,6 +77,12 @@ export function ProfileRow({
   }
 
   const added = addedText(profile.createdAt);
+  // The API Model is said by the names of the services shared with them; until those are known, by its own name.
+  const shared = services.filter((service) => profile.aiServices.includes(service.id)).map((service) => service.name);
+  const helpers = [
+    ...profile.ai.filter((id) => id !== "openrouter").map((id) => AI_PROVIDERS[id]),
+    ...(shared.length > 0 || profile.aiServices.length === 0 ? shared : [AI_PROVIDERS.openrouter]),
+  ];
   return (
     <li className="admin-row" onKeyDown={handleKeyDown}>
       <Avatar profile={profile} size={48} />
@@ -85,13 +95,13 @@ export function ProfileRow({
             </span>
           )}
           {profile.aiRequested.length > 0 && (
-            <span className="admin-ask">Asked for {profile.aiRequested.map((id) => AI_PROVIDERS[id]).join(", ")}</span>
+            <span className="admin-ask">Asked for {listed(profile.aiRequested.map((id) => (id === "openrouter" ? "an AI service" : AI_PROVIDERS[id])))}</span>
           )}
         </h2>
         <p className="admin-meta">
           {bookCountText(profile.bookCount)}, {formatBytes(profile.used)}
           {added && `, added ${added}`}
-          {!profile.admin && `. AI: ${profile.ai.length > 0 ? profile.ai.map((id) => AI_PROVIDERS[id]).join(", ") : "none yet"}`}
+          {!profile.admin && `. AI: ${helpers.length > 0 ? helpers.join(", ") : "none yet"}`}
         </p>
       </div>
       {mode === "view" && (

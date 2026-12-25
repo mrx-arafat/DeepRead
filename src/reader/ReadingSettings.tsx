@@ -348,11 +348,14 @@ function AiHelper({ open, viewer }: { open: boolean; viewer: Viewer }) {
               : `${active.name}${detail} answers for you.`
             : `${active.name}${detail} explains words and passages.`
         ) : viewer === "reader" ? (
-          rows.some((row) => row.state === "ask")
-            ? `You have no AI helper yet. Ask ${status?.owner ?? "the admin"} for one above. Reading and listening work without one.`
-            : rows.some((row) => row.state === "asked")
-              ? `Asked. ${status?.owner ?? "The admin"} will see it. Reading and listening work meanwhile.`
-              : "No AI helper is set up on this server yet. Reading and listening work without one."
+          // Given one that cannot answer just now, they are not told they have none.
+          status.providers.some((provider) => provider.allowed && !provider.installed)
+            ? "Your AI helper is not available right now. Reading and listening work without one."
+            : rows.some((row) => row.state === "ask")
+              ? `You have no AI helper yet. Ask ${status?.owner ?? "the admin"} for one above. Reading and listening work without one.`
+              : rows.some((row) => row.state === "asked")
+                ? `Asked. ${status?.owner ?? "The admin"} will see it. Reading and listening work meanwhile.`
+                : "No AI helper is set up on this server yet. Reading and listening work without one."
         ) : (
           <>
             None yet. Install Claude Code or Codex, or set up an API model; reading and listening work without one.{" "}

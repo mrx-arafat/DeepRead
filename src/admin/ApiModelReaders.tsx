@@ -1,77 +1,59 @@
-import { Check } from "lucide-react";
-import type { AdminProfile, OpenRouterView } from "../../shared/types.ts";
+import type { AdminProfile, AiProviderId, OpenRouterAdminView } from "../../shared/types.ts";
 import { Avatar } from "../profiles/Avatar.tsx";
+import { getsText } from "./sharing.ts";
 
 type Props = {
   /** Every profile but the admin's. */
   readers: AdminProfile[];
-  view: Pick<OpenRouterView, "usedToday" | "dailyLimit"> | null;
-  /** The API Model can answer, so it can be given. Taking it back never waits on that. */
-  ready: boolean;
-  /** The name of what the card is doing now (`give-<id>` while giving it to a reader), or null. Everything waits for it. */
-  busy: string | null;
-  onGive: (reader: AdminProfile) => void;
-  onTakeBack: (reader: AdminProfile) => void;
-  onTurnDown: (reader: AdminProfile) => void;
+  view: Pick<OpenRouterAdminView, "services" | "usual" | "usedToday" | "dailyLimit"> | null;
+  /** The helpers that work on this server, or null while they are looked up. */
+  installed: AiProviderId[] | null;
+  /** Opens the window where what this reader can use is changed. */
+  onChoose: (reader: AdminProfile) => void;
 };
 
 /**
- * The readers on the API Model card: a switch to give each the API Model or take it back, with how much they used today,
- * and for a reader who asked for it, the means to approve or turn the request down.
+ * Who gets what, at the foot of the AI services card: for each reader the model that answers them and what else they may
+ * pick in Ask, how much they used today, and the way to the window where it is changed.
  */
-export function ApiModelReaders({ readers, view, ready, busy, onGive, onTakeBack, onTurnDown }: Props) {
-  const changing = busy !== null;
-  if (readers.length === 0) return <p className="admin-hint">Add a profile above, then give it the API Model here.</p>;
+export function ApiModelReaders({ readers, view, installed, onChoose }: Props) {
+  if (readers.length === 0) return <p className="admin-hint">Add a profile above, then share a service with them.</p>;
   return (
     <ul className="api-readers">
       {readers.map((reader) => {
-        const has = reader.ai.includes("openrouter");
         const asked = reader.aiRequested.includes("openrouter");
         const used = view?.usedToday[reader.id] ?? 0;
-        const limitNow = view?.dailyLimit ?? 0;
+        const limit = view?.dailyLimit ?? 0;
         return (
           <li key={reader.id} className="api-reader" data-asked={asked || undefined}>
             <Avatar profile={reader} size={36} />
             <div className="api-reader-who">
               <span className="api-reader-name">{reader.name}</span>
               {asked ? (
-                <span className="api-reader-note api-reader-asked">Asked for the API Model</span>
-              ) : has ? (
+                <span className="api-reader-note api-reader-asked">Asked for an AI service</span>
+              ) : (
+                <span className="api-reader-note">{view && installed ? getsText(view, reader, installed) : "Looking..."}</span>
+              )}
+              {reader.aiServices.length > 0 && (
                 <span className="api-reader-meter">
                   <span className="api-meter" aria-hidden>
-                    <span style={{ width: limitNow > 0 ? `${Math.min(100, (used / limitNow) * 100)}%` : used > 0 ? "100%" : "0%" }} />
+                    <span style={{ width: limit > 0 ? `${Math.min(100, (used / limit) * 100)}%` : used > 0 ? "100%" : "0%" }} />
                   </span>
                   <span className="api-reader-note">
                     {used}
-                    {limitNow > 0 ? ` of ${limitNow}` : ""} today
+                    {limit > 0 ? ` of ${limit}` : ""} today
                   </span>
                 </span>
-              ) : (
-                <span className="api-reader-note">Cannot use it</span>
               )}
             </div>
-            {asked ? (
-              <div className="api-reader-actions">
-                <button type="button" className="button" disabled={changing || !ready} onClick={() => onGive(reader)}>
-                  <Check size={16} aria-hidden /> {busy === `give-${reader.id}` ? "Giving..." : "Approve"}
-                </button>
-                <button type="button" className="quiet-button" disabled={changing} onClick={() => onTurnDown(reader)}>
-                  Not now
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                role="switch"
-                className="switch"
-                aria-checked={has}
-                aria-label={`Let ${reader.name} use the API Model`}
-                disabled={changing || (!has && !ready)}
-                onClick={() => (has ? onTakeBack(reader) : onGive(reader))}
-              >
-                <span className="switch-track" aria-hidden />
-              </button>
-            )}
+            <button
+              type="button"
+              className={asked ? "button" : "quiet-button"}
+              aria-label={`${asked ? "Choose" : "Change"} what ${reader.name} can use`}
+              onClick={() => onChoose(reader)}
+            >
+              {asked ? "Choose" : "Change"}
+            </button>
           </li>
         );
       })}

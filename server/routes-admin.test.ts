@@ -122,6 +122,8 @@ describe("the admin's routes", () => {
       ["DELETE", `/api/admin/shares/${zed.profile.id}/${zedBook}/${mina.profile.id}`],
       ["GET", "/api/admin/shares"],
       ["POST", `/api/admin/ai-requests/${zed.profile.id}/claude/approve`],
+      ["PUT", `/api/admin/profiles/${mina.profile.id}/services/main`],
+      ["DELETE", `/api/admin/profiles/${zed.profile.id}/services/main`],
     ];
     for (const [method, path, body] of attempts) {
       const response = await call(method, path, mina.cookie, body);

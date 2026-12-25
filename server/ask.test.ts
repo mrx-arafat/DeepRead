@@ -548,7 +548,7 @@ describe("answerQuestion", () => {
 
 describe("POST /api/ai/ask for a reader with a daily number of requests", () => {
   it("should ask the question's first model call of the helper that counts for the reader, and the next of one that counts for nobody", async () => {
-    const calls: { reader: string | undefined; task: string }[] = [];
+    const calls: { reader: string | undefined; services: readonly string[] | undefined; task: string }[] = [];
     const ai = {
       ensureStatus: async () => {},
       answerer: () => null,
@@ -556,7 +556,7 @@ describe("POST /api/ai/ask for a reader with a daily number of requests", () => 
       for: (access: AiAccess): Llm => ({
         model: () => "fake",
         async *streamText(request) {
-          calls.push({ reader: access.reader, task: request.task });
+          calls.push({ reader: access.reader, services: access.services, task: request.task });
           yield request.task === "search" ? "Kokovoko" : "<answer>It is said.</answer>";
         },
       }),
@@ -564,7 +564,7 @@ describe("POST /api/ai/ask for a reader with a daily number of requests", () => 
     const app = new Hono<AppEnv>();
     app.use("*", async (c, next) => {
       c.set("library", { book: async () => long } as unknown as Library);
-      c.set("session", { profile: { id: "mina", admin: false, aiAccess: ["openrouter"] } } as unknown as SignedIn);
+      c.set("session", { profile: { id: "mina", admin: false, aiAccess: ["openrouter"], aiServices: ["main"] } } as unknown as SignedIn);
       await next();
     });
     app.route("/", aiRoutes({ llm: ai }));
@@ -573,8 +573,9 @@ describe("POST /api/ai/ask for a reader with a daily number of requests", () => 
     const response = await app.request("/ask", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     expect(await response.text()).toMatch(/event: delta\ndata: \{"text":"It is said\."\}\n\nevent: done/);
     expect(calls).toEqual([
-      { reader: "mina", task: "search" },
-      { reader: undefined, task: "ask" },
+      { reader: "mina", services: ["main"], task: "search" },
+      // Nobody to count for, but still only the services Mina has.
+      { reader: undefined, services: ["main"], task: "ask" },
     ]);
   });
 });

@@ -1,9 +1,11 @@
-// The API model as an AI helper: the model the admin made the usual one answers for every reader. It is the helper that
-// needs nothing on the reader's computer, so a reader with no Claude Code or Codex still gets explanations.
+// The API model as an AI helper. It is the helper that needs nothing on the reader's computer, so a reader with no Claude
+// Code or Codex still gets explanations.
 // The admin may set up several services, each with its own address, key and models (api-services.ts): OpenRouter,
 // Anthropic, or any other OpenAI-compatible one, such as OpenAI, DeepSeek, Groq, or Ollama and LM Studio on the admin's
-// own computer. The models the admin offers beside the usual one are for Ask, where a reader may put one question to
-// another model. All services share one queue and one count of each reader's day.
+// own computer. A service is the admin's alone until it is shared with a reader, so nothing here answers without being told
+// which services may be used: within() is the only way to a model. The usual model answers whoever has its service, and
+// the other models on offer are for Ask, where one question may be put to another model. All services share one queue and
+// one count of each reader's day.
 // The key comes from OPENROUTER_API_KEY in .env, or from the admin page, which wins; the model likewise from
 // OPENROUTER_MODEL, and the address from OPENROUTER_BASE_URL. What the admin saves is kept in <dataDir>/openrouter.json,
 // readable by its owner only, and the key is never sent to a browser: the admin page is told only its last four
@@ -17,9 +19,11 @@ import { readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
+import { reachedModels } from "../shared/apiReach.ts";
+import type { ReachedModel } from "../shared/apiReach.ts";
 import { makerOf, plainModelName, shortModelName } from "../shared/modelMakers.ts";
 import { MAX_ASK_MODEL_NAME_CHARS, OPENROUTER_BASE_URL } from "../shared/types.ts";
-import type { ApiServiceModel, ApiServicePatch, AskAnswerer, AskModels, NewApiService, OpenRouterModel, OpenRouterPatch, OpenRouterTest, OpenRouterView } from "../shared/types.ts";
+import type { ApiServiceModel, ApiServicePatch, AskAnswerer, AskModels, NewApiService, OpenRouterModel, OpenRouterPatch, OpenRouterTest, OpenRouterView, ServiceReach } from "../shared/types.ts";
 import {
   canAnswer,
   dailyLimitOf,
@@ -82,33 +86,56 @@ export class OpenRouterError extends Error {
   }
 }
 
-export type OpenRouter = Llm & {
+/** What someone may use of the API model. Each part looks at the settings when it is asked, so a service taken away a moment ago is not used. */
+export type ApiScope = {
+  /** The models they may choose between in Ask, or null while none can answer them. */
+  offered(): AskModels | null;
+  /** The model that answers them, by the name its answers carry, or null while there is none. */
+  usual(): AskAnswerer | null;
+  /** One of the models they may choose, ready to answer. Throws LlmError for any other, in the same words whether it exists or not. */
+  pick(id: string): { helper: Llm; by: AskAnswerer };
+  /** Answers with the model that `usual` names. */
+  helper: Llm;
+};
+
+/** Ends the sharing of a service with every reader. */
+export type ForgetService = (service: string) => Promise<void>;
+
+/**
+ * Not an Llm itself, on purpose: whoever wants an answer says first which services it may come from (`within`), so a path
+ * that forgets the reader does not compile.
+ * The changes that can put another service in the place of one that was shared need a `forget`, for the same reason. It is
+ * called for each service that goes, comes or moves to another address, before the change is in force: if it fails, nothing
+ * changes.
+ */
+export type OpenRouter = {
+  within(reach: ServiceReach): ApiScope;
+  /** Whether some service could answer a reader, so that there is one to ask for and to share, whatever the usual model can do. */
+  shareable(): boolean;
   describe(): Promise<OpenRouterView>;
   /** Whether the usual model can answer now: there is one, and a key too unless its service is one that needs none. */
   available(): Promise<boolean>;
   /** Changes the main service or the daily limit. Throws OpenRouterError for a key, model or address that is not acceptable. */
-  save(patch: OpenRouterPatch): Promise<OpenRouterView>;
+  save(patch: OpenRouterPatch, forget: ForgetService): Promise<OpenRouterView>;
   /** The next four throw OpenRouterError for what is not acceptable, and null stands for a service that is not there. */
-  addService(service: NewApiService): Promise<OpenRouterView>;
-  changeService(id: string, patch: ApiServicePatch): Promise<OpenRouterView | null>;
-  removeService(id: string): Promise<OpenRouterView | null>;
+  addService(service: NewApiService, forget: ForgetService): Promise<OpenRouterView>;
+  /** Never moves a service, but the main one goes when its last key or model is taken away, and comes when it gets one again. */
+  changeService(id: string, patch: ApiServicePatch, forget: ForgetService): Promise<OpenRouterView | null>;
+  removeService(id: string, forget: ForgetService): Promise<OpenRouterView | null>;
   /** Makes a model ("service:model") the one that answers everything unless a reader picks another in Ask. */
   setUsual(pick: string): Promise<OpenRouterView>;
   /** What a service offers: the usual model's unless told which. Throws OpenRouterError when the list cannot be had. */
   models(service?: string): Promise<OpenRouterModel[]>;
   /** Asks a model for one word, to show the admin whether its address, key and name work: the usual one unless told which. */
   test(pick?: string): Promise<OpenRouterTest>;
-  /** The models a reader may choose between in Ask, or null while there is no usual one that can answer. */
-  offered(): AskModels | null;
-  /** The usual model by the name its answers carry, or null while there is none. */
-  usual(): AskAnswerer | null;
-  /** A model the admin offers, ready to answer. Throws LlmError when it is offered no longer. */
-  pick(id: string): { helper: Llm; by: AskAnswerer };
   /** Counts a request by `reader` against their day, or throws LlmError once they have used all of it. */
   admit(reader: string): void;
   /** What a service's key has spent and may spend, kept for a minute; null with no key, for any service but OpenRouter, or when OpenRouter cannot say. */
   balance(service?: string): Promise<{ used: number; limit: number | null } | null>;
 };
+
+/** A service with what it takes to ask it. */
+type Service = { id: string; canAnswer: boolean; models: ApiServiceModel[]; settings: Resolved };
 
 export type OpenRouterOptions = {
   /** Where the admin's saved key, model and address are kept. */
@@ -248,6 +275,13 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter {
 
   const usualNow = (): Resolved => usualService(saved, env);
 
+  /** Every service in the order of the admin page, as reachedModels asks for them. */
+  const servicesNow = (): Service[] =>
+    serviceIds(saved, env).flatMap((id) => {
+      const settings = serviceById(saved, env, id);
+      return settings ? [{ id, canAnswer: canAnswer(settings), models: modelsOf(saved, env, id), settings }] : [];
+    });
+
   /** Anthropic's SDK at the origin of the saved address (it adds /v1 itself), through the same fetch as everything else. */
   const anthropicClient = ({ apiKey, baseUrl }: { apiKey: string | null; baseUrl: string }): Anthropic =>
     new Anthropic({ apiKey: apiKey ?? "", baseURL: new URL(baseUrl).origin, fetch: doFetch, maxRetries: 2 });
@@ -318,11 +352,9 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter {
       usedToday: Object.fromEntries(today()),
       baseUrl,
       baseUrlSource,
-      services: serviceIds(saved, env).flatMap((id) => {
-        const service = serviceById(saved, env, id);
-        if (!service) return [];
-        const { name, apiKey: key } = service;
-        return [{ id, name, baseUrl: service.baseUrl, keySet: key !== null, keySource: service.keySource, keyHint: key ? key.slice(-4) : null, models: modelsOf(saved, env, id) }];
+      services: servicesNow().map(({ id, canAnswer, models, settings }) => {
+        const { name, apiKey: key } = settings;
+        return { id, name, baseUrl: settings.baseUrl, keySet: key !== null, keySource: settings.keySource, keyHint: key ? key.slice(-4) : null, canAnswer, models };
       }),
       usual: usual && pickId(usual),
       usualName: usual && nameOf(usual),
@@ -381,10 +413,16 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter {
     }
   }
 
-  /** Saves what `make` turns the present settings into, or keeps them as they were when it throws. */
-  function change(make: (from: Saved) => Saved | Promise<Saved>): Promise<OpenRouterView> {
+  /** Saves what `make` turns the present settings into, or keeps them as they were when it or `forget` throws. */
+  function change(make: (from: Saved) => Saved | Promise<Saved>, forget: ForgetService): Promise<OpenRouterView> {
+    // Null when the service is not there: the main one has an address to fall back on even while it holds nothing.
+    const addressIn = (from: Saved, id: string): string | null => (serviceIds(from, env).includes(id) ? (serviceById(from, env, id)?.baseUrl ?? null) : null);
     const done = changing.then(async () => {
       const next = await make(saved);
+      // An id is used again ("main" above all), and readers were given the service that stood there, not the next one.
+      for (const id of new Set([...serviceIds(saved, env), ...serviceIds(next, env)])) {
+        if (addressIn(saved, id) !== addressIn(next, id)) await forget(id);
+      }
       await mkdir(options.dataDir, { recursive: true });
       await writeFileAtomic(file, `${JSON.stringify(next)}\n`, 0o600);
       saved = next;
@@ -483,7 +521,7 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter {
     if (refused) throw new OpenRouterError("invalid_key", `${serviceLabel(service)} refused this key. Copy it again from the service, whole.`);
   }
 
-  function save(patch: OpenRouterPatch): Promise<OpenRouterView> {
+  function save(patch: OpenRouterPatch, forget: ForgetService): Promise<OpenRouterView> {
     return change(async (from) => {
       const next: Saved = { ...from };
       // The address goes first: the key and the model are judged by the service they will be used at.
@@ -520,10 +558,10 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter {
         else throw new OpenRouterError("invalid_limit", `The daily limit is a whole number of requests from 0 to ${MAX_DAILY_LIMIT}; 0 means no limit.`);
       }
       return next;
-    });
+    }, forget);
   }
 
-  function addService(given: NewApiService): Promise<OpenRouterView> {
+  function addService(given: NewApiService, forget: ForgetService): Promise<OpenRouterView> {
     return change(async (from) => {
       if (serviceIds(from, env).length >= MAX_SERVICES) throw new OpenRouterError("too_many", `DeepRead keeps at most ${MAX_SERVICES} services. Take one away first.`);
       const name = checkedName(given.name, from, null);
@@ -540,7 +578,7 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter {
       const key = given.apiKey === undefined || given.apiKey.trim() === "" ? undefined : checkedKey(given.apiKey, service);
       await assertKeyAccepted({ ...service, apiKey: key ?? null });
       return key === undefined ? bare.next : add(key).next;
-    });
+    }, forget);
   }
 
   /** The settings with one service's own fields changed, wherever that service is kept. */
@@ -554,7 +592,7 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter {
     return id === MAIN_SERVICE ? merge(from) : { ...from, services: from.services?.map((one) => (one.id === id ? merge(one) : one)) };
   }
 
-  async function changeService(id: string, patch: ApiServicePatch): Promise<OpenRouterView | null> {
+  async function changeService(id: string, patch: ApiServicePatch, forget: ForgetService): Promise<OpenRouterView | null> {
     if (!serviceById(saved, env, id)) return null;
     return change(async (from) => {
       let next = from;
@@ -566,7 +604,7 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter {
         next = withService(next, id, { apiKey });
       }
       return patch.models === undefined ? next : withModels(next, id, patch.models);
-    });
+    }, forget);
   }
 
   function mustFind(from: Saved, id: string): Resolved {
@@ -612,6 +650,8 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter {
   }
 
   function setUsual(id: string): Promise<OpenRouterView> {
+    // The model is one of a service that is there and stays there. Should that ever change, this refuses rather than keep who had it.
+    const movesNone: ForgetService = (service) => Promise.reject(new Error(`Choosing the usual model must not move a service, and it moved ${service}.`));
     return change((from) => {
       const pick = parsePick(id);
       const service = pick && serviceById(from, env, pick.service);
@@ -620,10 +660,10 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter {
       }
       if (!canAnswer(service)) throw new OpenRouterError("invalid_key", `${service.name} needs an API key before it can answer.`);
       return asUsual(from, pick);
-    });
+    }, movesNone);
   }
 
-  async function removeService(id: string): Promise<OpenRouterView | null> {
+  async function removeService(id: string, forget: ForgetService): Promise<OpenRouterView | null> {
     if (!serviceById(saved, env, id)) return null;
     return change((from) => {
       const usual = usualPick(from, env);
@@ -634,7 +674,7 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter {
       const { apiKey: _key, model: _model, baseUrl: _address, name: _name, models: _models, ...rest } = from;
       if (!mainIsBare(rest, env)) throw new OpenRouterError("service_in_use", "This service is set in .env on the server, so it is taken away there.");
       return rest;
-    });
+    }, forget);
   }
 
   function failure(error: unknown, request: LlmRequest, timeout: AbortSignal, isOpenRouter: boolean): LlmError {
@@ -764,54 +804,60 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter {
     if (!wrote) throw new LlmError("failed", "The AI helper ended without giving an answer. Please try again.");
   }
 
-  async function* streamFrom(request: LlmRequest, config: () => Resolved): AsyncGenerator<string, void, undefined> {
+  async function* streamFrom(request: LlmRequest, config: () => Resolved | null): AsyncGenerator<string, void, undefined> {
     const release = await gate.acquire(request.signal);
     try {
-      yield* answer(request, config());
+      // Looked up only now: the service may have been taken away while the request waited for its turn.
+      const service = config();
+      if (!service) throw new LlmError("cli_missing", "The AI model you were given is not available right now. Ask the admin.");
+      yield* answer(request, service);
     } finally {
       release();
     }
   }
 
   /** A helper that asks one service for one model. The same model name on another service is another model, so it is another entry in the saved answers. */
-  const helperOf = (config: () => Resolved): Llm => ({
+  const helperOf = (config: () => Resolved | null): Llm => ({
     streamText: (request) => streamFrom(request, config),
     model: () => {
-      const { isOpenRouter, baseUrl, model } = config();
-      return `${isOpenRouter ? "openrouter" : hostOf(baseUrl)}:${model ?? "unset"}`;
+      const service = config();
+      return service ? `${service.isOpenRouter ? "openrouter" : hostOf(service.baseUrl)}:${service.model ?? "unset"}` : "none";
     },
   });
 
-  const answererOf = (pick: Pick, { name }: Resolved): AskAnswerer => ({ id: pickId(pick), name: nameOf(pick), service: name });
+  const answererOf = ({ id, service, model }: ReachedModel<Service>): AskAnswerer => ({ id, name: model.name, service: service.settings.name });
+  const configOf = (one: ReachedModel<Service> | null | undefined): Resolved | null => (one ? { ...one.service.settings, model: one.model.id } : null);
 
-  function usual(): AskAnswerer | null {
-    const pick = usualPick(saved, env);
-    return pick && answererOf(pick, usualNow());
-  }
-
-  function offered(): AskModels | null {
-    const first = usual();
-    if (!first || !canAnswer(usualNow())) return null;
-    const models = serviceIds(saved, env).flatMap((id) => {
-      const service = serviceById(saved, env, id);
-      if (!service || !canAnswer(service)) return [];
-      return modelsOf(saved, env, id).flatMap((one) => {
-        const by = answererOf({ service: id, model: one.id }, service);
-        const maker = makerOf(one.id);
-        return one.offered || by.id === first.id ? [{ ...by, ...(maker !== undefined && { maker }) }] : [];
-      });
-    });
-    return { usual: first.id, models };
-  }
-
-  function pick(id: string): { helper: Llm; by: AskAnswerer } {
-    const chosen = parsePick(id);
-    const service = chosen && serviceById(saved, env, chosen.service);
-    if (!chosen || !service || !offered()?.models.some((one) => one.id === id)) {
-      throw new LlmError("cli_missing", "The admin does not offer that model any more. Pick another one.");
-    }
-    const config = { ...service, model: chosen.model };
-    return { helper: helperOf(() => config), by: answererOf(chosen, service) };
+  function within(reach: ServiceReach): ApiScope {
+    const reached = () => {
+      const usual = usualPick(saved, env);
+      return reachedModels(servicesNow(), usual && pickId(usual), reach);
+    };
+    const find = (id: string) => reached().models.find((one) => one.id === id);
+    return {
+      offered() {
+        const { usual, models } = reached();
+        if (!usual) return null;
+        return {
+          usual: usual.id,
+          models: models.map((one) => {
+            const maker = makerOf(one.model.id);
+            return { ...answererOf(one), ...(maker !== undefined && { maker }) };
+          }),
+        };
+      },
+      usual() {
+        const { usual } = reached();
+        return usual && answererOf(usual);
+      },
+      pick(id) {
+        const chosen = find(id);
+        if (!chosen) throw new LlmError("cli_missing", "That model is not one you can pick. Choose another one.");
+        return { helper: helperOf(() => configOf(find(id))), by: answererOf(chosen) };
+      },
+      // The admin and a library without profiles are told what the usual model still needs, such as its key.
+      helper: helperOf(reach === "all" ? usualNow : () => configOf(reached().usual)),
+    };
   }
 
   function admit(reader: string): void {
@@ -883,7 +929,8 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter {
   }
 
   return {
-    ...helperOf(usualNow),
+    within,
+    shareable: () => within(serviceIds(saved, env)).usual() !== null,
     describe,
     available: async () => {
       const service = usualNow();
@@ -900,9 +947,6 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter {
       return listModels(service);
     },
     test,
-    offered,
-    usual,
-    pick,
     admit,
     balance,
   };

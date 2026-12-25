@@ -31,7 +31,12 @@ export type StoredProfile = {
   badge?: string;
   /** The AI helpers the admin gave this profile; absent for none. The admin's own profile uses every helper that works. */
   aiAccess?: AiProviderId[];
-  /** Which of those the reader prefers. */
+  /**
+   * The API services the admin shares with this profile, by id; absent for none. `aiAccess` holds "openrouter" exactly while
+   * there is one (withAi keeps it so), which is what an older DeepRead put back on this data goes by.
+   */
+  aiServices?: string[];
+  /** Which of the helpers the reader prefers. */
   aiChoice?: AiProviderId;
   /** The helpers this profile has asked for and the admin has not answered, each with when it asked. */
   aiRequests?: Partial<Record<AiProviderId, string>>;
@@ -125,6 +130,7 @@ function isStoredProfile(value: unknown): value is StoredProfile {
     typeof value.admin === "boolean" &&
     (value.badge === undefined || typeof value.badge === "string") &&
     (value.aiAccess === undefined || (Array.isArray(value.aiAccess) && value.aiAccess.every(isAiProviderId))) &&
+    (value.aiServices === undefined || (Array.isArray(value.aiServices) && value.aiServices.every((id) => typeof id === "string"))) &&
     (value.aiChoice === undefined || isAiProviderId(value.aiChoice)) &&
     (value.aiRequests === undefined || (isRecord(value.aiRequests) && Object.keys(value.aiRequests).every(isAiProviderId))) &&
     isAvatarPreset(value.preset) &&
@@ -140,6 +146,29 @@ const inProviderOrder = (ids: Iterable<AiProviderId>): AiProviderId[] => {
   const wanted = new Set(ids);
   return (Object.keys(AI_PROVIDERS) as AiProviderId[]).filter((id) => wanted.has(id));
 };
+
+/**
+ * The profile with these helpers and these API services, and the only place that writes them. The API Model is among the
+ * helpers exactly while a service is shared, whatever `helpers` says of it, and a pick of a helper goes when the helper does.
+ */
+function withAi(profile: StoredProfile, helpers: readonly AiProviderId[], services: readonly string[]): StoredProfile {
+  const { aiAccess: _access, aiServices: _services, aiChoice, ...rest } = profile;
+  const access = inProviderOrder([...helpers.filter((id) => id !== "openrouter"), ...(services.length > 0 ? (["openrouter"] as const) : [])]);
+  return {
+    ...rest,
+    ...(access.length > 0 && { aiAccess: access }),
+    ...(services.length > 0 && { aiServices: [...new Set(services)] }),
+    ...(aiChoice && access.includes(aiChoice) && { aiChoice }),
+  };
+}
+
+/** The profile with its requests for these helpers answered, whichever way. */
+function answered(profile: StoredProfile, helpers: readonly AiProviderId[]): StoredProfile {
+  const { aiRequests, ...rest } = profile;
+  const waiting = { ...aiRequests };
+  for (const helper of helpers) delete waiting[helper];
+  return { ...rest, ...(Object.keys(waiting).length > 0 && { aiRequests: waiting }) };
+}
 
 /** Names are unique whatever their case: "Mina" and "mina" would be one face on the picker. */
 const sameName = (a: string, b: string): boolean => a.normalize("NFC").toLowerCase() === b.normalize("NFC").toLowerCase();
@@ -194,10 +223,22 @@ export type Profiles = {
   /** The reader asks the admin for a helper. Asking again keeps the first time. Null when there is no such profile. */
   requestAi(id: string, helper: AiProviderId): Promise<StoredProfile | null>;
   /**
-   * Gives the profile one more helper and answers its request for it, as one change: two approvals at the same moment both stand.
+   * Gives the profile one more command-line helper and answers its request for it, as one change: two approvals at the same
+   * moment both stand. The API Model is given by sharing a service instead.
    * Null when there is no such profile; throws ProfileError for the admin's, which can use everything that works.
    */
-  grantAi(id: string, helper: AiProviderId): Promise<StoredProfile | null>;
+  grantAi(id: string, helper: Exclude<AiProviderId, "openrouter">): Promise<StoredProfile | null>;
+  /** Shares these API services too, and answers a request for the API Model, as one change. Null and throws as grantAi does. */
+  shareServices(id: string, services: readonly string[]): Promise<StoredProfile | null>;
+  /** Stops sharing one API service; the API Model goes with the last. Null and throws as grantAi does. */
+  stopSharing(id: string, service: string): Promise<StoredProfile | null>;
+  /** Stops sharing an API service with everyone. Its id may be used again, and what was shared was this service, not the next. */
+  forgetService(service: string): Promise<void>;
+  /**
+   * The upgrade from when the API Model was one yes or no: a profile that has it but no service keeps `service`, that of the
+   * usual model, and nothing else; with null it keeps nothing. Runs at every start, and changes nothing once it has run.
+   */
+  settleServices(service: string | null): Promise<void>;
   /** Removes the profile and everything it keeps. False when there is none; throws ProfileError for the admin's. */
   remove(id: string): Promise<boolean>;
   /** Ends every session of the profile; its code still opens new ones. False when there is none; throws ProfileError for the admin's. */
@@ -357,6 +398,8 @@ export function createProfiles(options: ProfilesOptions): Profiles {
     if (holder) throw new ProfileError("name_taken", `There is already a profile called ${holder.name}. Choose another name.`);
   }
 
+  const adminHasAll = (): ProfileError => new ProfileError("admin_ai", "The admin can use every AI helper that works, so there is nothing to give.");
+
   const replace = (current: StoredProfile[], next: StoredProfile): StoredProfile[] =>
     current.map((profile) => (profile.id === next.id ? next : profile));
 
@@ -494,6 +537,31 @@ export function createProfiles(options: ProfilesOptions): Profiles {
     return shelf;
   }
 
+  /** Changes what the admin gives one reader. Null when there is no such profile; throws ProfileError for the admin's own. */
+  async function give(id: string, edit: (profile: StoredProfile) => StoredProfile): Promise<StoredProfile | null> {
+    await open();
+    return changes(() =>
+      rewrite((current): [StoredProfile[], StoredProfile | null] => {
+        const profile = current.find((candidate) => candidate.id === id);
+        if (!profile) return [current, null];
+        if (profile.admin) throw adminHasAll();
+        const next = edit(profile);
+        return [replace(current, next), next];
+      }),
+    );
+  }
+
+  /** Changes every profile that `edit` answers with another, and writes nothing when there is none. */
+  async function giveAll(edit: (profile: StoredProfile) => StoredProfile): Promise<void> {
+    await open();
+    await changes(() =>
+      rewrite((current): [StoredProfile[], void] => {
+        const next = current.map(edit);
+        return [next.some((profile, at) => profile !== current[at]) ? next : current, undefined];
+      }),
+    );
+  }
+
   async function find(id: string): Promise<StoredProfile | null> {
     await open();
     return profiles.find((profile) => profile.id === id) ?? null;
@@ -580,7 +648,7 @@ export function createProfiles(options: ProfilesOptions): Profiles {
           if (!profile) return [current, null];
           if (codeHash !== null && profile.admin) throw adminCode;
           if (patch.name !== undefined) assertNameFree(current, patch.name, id);
-          const next: StoredProfile = {
+          let next: StoredProfile = {
             ...profile,
             name: patch.name ?? profile.name,
             preset: patch.preset ?? profile.preset,
@@ -590,19 +658,15 @@ export function createProfiles(options: ProfilesOptions): Profiles {
           if (patch.badge === "") delete next.badge;
           else if (patch.badge !== undefined) next.badge = patch.badge;
           if (patch.ai !== undefined) {
-            if (profile.admin) {
-              throw new ProfileError("admin_ai", "The admin can use every AI helper that works, so there is nothing to give.");
+            if (profile.admin) throw adminHasAll();
+            const services = patch.ai.includes("openrouter") ? (profile.aiServices ?? []) : [];
+            if (patch.ai.includes("openrouter") && services.length === 0) {
+              throw new ProfileError("choose_service", "The API Model is given by sharing an AI service. Choose at least one to share.");
             }
-            const access = inProviderOrder(patch.ai);
-            if (access.length === 0) delete next.aiAccess;
-            else next.aiAccess = access;
-            if (next.aiChoice && !access.includes(next.aiChoice)) delete next.aiChoice;
+            next = withAi(next, patch.ai, services);
           }
           // Giving a helper answers a request for it, and so does turning it down.
-          const asked = { ...next.aiRequests };
-          for (const helper of [...(patch.ai ?? []), ...(patch.aiDismiss ?? [])]) delete asked[helper];
-          if (Object.keys(asked).length === 0) delete next.aiRequests;
-          else next.aiRequests = asked;
+          next = answered(next, [...(patch.ai ?? []), ...(patch.aiDismiss ?? [])]);
           return [replace(current, next), next];
         }),
       );
@@ -622,24 +686,30 @@ export function createProfiles(options: ProfilesOptions): Profiles {
       );
     },
 
-    async grantAi(id, helper) {
-      await open();
-      return changes(() =>
-        rewrite((current): [StoredProfile[], StoredProfile | null] => {
-          const profile = current.find((candidate) => candidate.id === id);
-          if (!profile) return [current, null];
-          if (profile.admin) {
-            throw new ProfileError("admin_ai", "The admin can use every AI helper that works, so there is nothing to give.");
-          }
-          const next: StoredProfile = { ...profile, aiAccess: inProviderOrder([...(profile.aiAccess ?? []), helper]) };
-          const asked = { ...profile.aiRequests };
-          delete asked[helper];
-          if (Object.keys(asked).length === 0) delete next.aiRequests;
-          else next.aiRequests = asked;
-          return [replace(current, next), next];
-        }),
-      );
-    },
+    grantAi: (id, helper) => give(id, (profile) => answered(withAi(profile, [...(profile.aiAccess ?? []), helper], profile.aiServices ?? []), [helper])),
+
+    shareServices: (id, services) =>
+      give(id, (profile) => {
+        const shared = [...(profile.aiServices ?? []), ...services];
+        return answered(withAi(profile, profile.aiAccess ?? [], shared), shared.length > 0 ? ["openrouter"] : []);
+      }),
+
+    stopSharing: (id, service) =>
+      give(id, (profile) => withAi(profile, profile.aiAccess ?? [], (profile.aiServices ?? []).filter((one) => one !== service))),
+
+    forgetService: (service) =>
+      giveAll((profile) =>
+        profile.aiServices?.includes(service) ? withAi(profile, profile.aiAccess ?? [], profile.aiServices.filter((one) => one !== service)) : profile,
+      ),
+
+    settleServices: (service) =>
+      giveAll((profile) => {
+        const has = profile.aiAccess?.includes("openrouter") ?? false;
+        const sharing = (profile.aiServices ?? []).length > 0;
+        if (has === sharing) return profile;
+        // Services without the API Model: an older DeepRead, put back for a while, took it away and knew nothing of the list.
+        return withAi(profile, profile.aiAccess ?? [], has && service !== null ? [service] : []);
+      }),
 
     async requestAi(id, helper) {
       await open();
@@ -765,6 +835,8 @@ export function createProfiles(options: ProfilesOptions): Profiles {
       return list.map((profile) => ({
         ...publicProfile(profile),
         ai: profile.aiAccess ?? [],
+        aiServices: profile.aiServices ?? [],
+        aiChoice: profile.aiChoice ?? null,
         aiRequested: inProviderOrder(Object.keys(profile.aiRequests ?? {}).filter(isAiProviderId)),
         createdAt: profile.createdAt,
         bookCount: shelves.get(profile.id)?.bookCount ?? 0,

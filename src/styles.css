@@ -5394,6 +5394,10 @@ h5[data-block] {
   border-top: 1px solid color-mix(in srgb, var(--pen) 25%, transparent);
 }
 
+.ai-request > .avatar {
+  align-self: start;
+}
+
 .ai-request-line {
   font-size: 1.0625rem;
 }
@@ -5687,15 +5691,18 @@ h5[data-block] {
   background: var(--pen-wash);
 }
 
-/* The switch is 56px wide to touch with its track drawn inside: pull it out so the track, not the touch area, meets the edge. */
-.api-reader > .switch {
-  margin-right: -0.375rem;
+/* Change and Choose: one width, so they line up down the right edge. */
+.api-reader > :is(.button, .quiet-button) {
+  justify-content: center;
+  min-width: 5.5rem;
+  min-height: 2.75rem;
 }
 
 .api-reader-who {
   display: grid;
   gap: 0.125rem;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .api-reader-name {
@@ -5726,17 +5733,6 @@ h5[data-block] {
   flex: 0 1 8rem;
   min-width: 2rem;
   margin-top: 0;
-}
-
-.api-reader-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.api-reader-actions .button,
-.api-reader-actions .quiet-button {
-  min-height: 2.75rem;
 }
 
 /* The count on a waiting request, at the corner of the admin's picture. */
@@ -6011,6 +6007,115 @@ h5[data-block] {
   min-width: 0;
 }
 
+/* Who can use a service: a row that says it at a glance, and under it the readers with a switch each. */
+.api-share {
+  margin-top: 0.75rem;
+  border-top: 1px solid var(--rule);
+}
+
+.api-share-row {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  padding: 0.5rem 0;
+}
+
+/* Tall enough for a face or two lines of names, so nothing below moves when a switch changes what it says. */
+.api-share-who {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 0.625rem;
+  min-width: 0;
+  min-height: 2.75rem;
+}
+
+.api-share-who > svg {
+  flex: none;
+  color: var(--ink-soft);
+}
+
+.api-share-faces {
+  display: flex;
+  flex: none;
+}
+
+/* A ring in the box's own paper keeps overlapping faces apart. */
+.api-share-faces > .avatar {
+  box-shadow: 0 0 0 2px var(--paper);
+}
+
+.api-share-faces > .avatar + .avatar {
+  margin-left: -0.625rem;
+}
+
+.api-share-text {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.9375rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* Change and Share: one under the other, so one width. */
+.api-service-head .quiet-button,
+.api-share-row > .quiet-button {
+  flex: none;
+  justify-content: center;
+  min-width: 5.25rem;
+}
+
+.api-share-people {
+  border-top: 1px solid var(--rule);
+}
+
+/* The track meets the edge, under the button above it. */
+.api-share-people .switch {
+  margin-right: -0.375rem;
+}
+
+/* Cannot be shared yet: it steps back, and the hint above says why. */
+.api-share-people .switch[data-blocked] {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.api-share-people .share-state[data-asked] {
+  color: var(--pen);
+  font-weight: 600;
+}
+
+.api-service .api-share-hint {
+  margin: 0.5rem 0;
+}
+
+/* On a phone the names have the room of the faces, and a reader's button stands under their words. */
+@media (max-width: 30rem) {
+  .api-share-faces {
+    display: none;
+  }
+
+  .api-share-text {
+    -webkit-line-clamp: 3;
+  }
+
+  .api-reader > .avatar {
+    align-self: start;
+  }
+
+  .api-reader-who,
+  .api-reader > :is(.button, .quiet-button) {
+    grid-column: 2 / -1;
+  }
+
+  .api-reader > :is(.button, .quiet-button) {
+    justify-self: start;
+  }
+}
+
 .api-field {
   flex: 1 1 14rem;
   min-width: 0;
@@ -6230,6 +6335,7 @@ h5[data-block] {
   }
 
   .api-service-head .quiet-button,
+  .api-share-row > .quiet-button,
   .api-more-models,
   .api-add-service,
   .api-leave > .link-button,
@@ -6310,11 +6416,6 @@ h5[data-block] {
 @media (max-width: 40rem) {
   .api-card {
     padding: 1rem 1rem 1.25rem;
-  }
-
-  /* A reader who asked: Approve and Not now go under the name, which keeps its line. */
-  .api-reader-actions {
-    grid-column: 2 / -1;
   }
 
   .api-try {

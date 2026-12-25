@@ -29,13 +29,21 @@ const notUsed = (): never => {
   throw new Error("not used");
 };
 
-/** OpenRouter with a key and model, or without, answering from nowhere. */
+/** OpenRouter as the one service "main", with a key and model or without, answering from nowhere whoever has it. */
 function fakeOpenRouter(ready: boolean): OpenRouter {
   return {
-    async *streamText() {
-      yield "answer from openrouter";
-    },
-    model: () => "openrouter:vendor/model",
+    within: (reach) => ({
+      offered: () => null,
+      usual: () => (ready && (reach === "all" || reach.includes("main")) ? { id: "main:vendor/model", name: "model", service: "OpenRouter" } : null),
+      pick: notUsed,
+      helper: {
+        async *streamText() {
+          yield "answer from openrouter";
+        },
+        model: () => "openrouter:vendor/model",
+      },
+    }),
+    shareable: () => ready,
     describe: async () => ({
       keySet: true,
       keySource: "env",
@@ -50,9 +58,6 @@ function fakeOpenRouter(ready: boolean): OpenRouter {
       usual: ready ? "main:vendor/model" : null,
       usualName: ready ? "model" : null,
     }),
-    offered: () => null,
-    usual: () => (ready ? { id: "main:vendor/model", name: "model", service: "OpenRouter" } : null),
-    pick: notUsed,
     addService: notUsed,
     changeService: notUsed,
     removeService: notUsed,
@@ -144,26 +149,39 @@ describe("createAi", () => {
         providers: [
           { id: "claude", name: "Claude Code", installed: true, allowed: false, requested: false },
           { id: "codex", name: "Codex", installed: false, allowed: false, requested: false },
-          { id: "openrouter", name: "API Model", installed: true, detail: "vendor/model", allowed: false, requested: false },
+          { id: "openrouter", name: "API Model", installed: true, allowed: false, requested: false },
         ],
       });
       const asked = await ai.statusFor({ allowed: [], requested: ["claude"] });
       expect(asked.providers.map((p) => [p.id, p.requested])).toEqual([["claude", true], ["codex", false], ["openrouter", false]]);
 
-      const given = await ai.statusFor({ allowed: ["openrouter"] });
+      const given = await ai.statusFor({ allowed: ["openrouter"], services: ["main"] });
       expect(given.active).toBe("openrouter");
       expect(given.providers.map((p) => [p.id, p.allowed])).toEqual([["claude", false], ["codex", false], ["openrouter", true]]);
     });
 
     it("should answer a reader only with a helper they were given, and with their own pick among those", async () => {
       const ai = server();
-      expect(await completeText(await asFor(ai, { allowed: ["openrouter"] }), ask)).toBe("answer from openrouter");
-      expect(await completeText(await asFor(ai, { allowed: ["claude", "openrouter"] }), ask)).toBe("answer from claude");
-      expect(await completeText(await asFor(ai, { allowed: ["claude", "openrouter"], choice: "openrouter" }), ask)).toBe("answer from openrouter");
+      expect(await completeText(await asFor(ai, { allowed: ["openrouter"], services: ["main"] }), ask)).toBe("answer from openrouter");
+      expect(await completeText(await asFor(ai, { allowed: ["claude", "openrouter"], services: ["main"] }), ask)).toBe("answer from claude");
+      expect(await completeText(await asFor(ai, { allowed: ["claude", "openrouter"], services: ["main"], choice: "openrouter" }), ask)).toBe("answer from openrouter");
       // A pick the admin has since taken back, or that cannot answer, is ignored.
       expect(await completeText(await asFor(ai, { allowed: ["claude"], choice: "openrouter" }), ask)).toBe("answer from claude");
       // The admin's own profile may use anything that works.
       expect((await ai.statusFor({ allowed: "all" })).active).toBe("claude");
+    });
+
+    it("should go by the reader's own services, whatever the admin's usual model can do", async () => {
+      // The usual model has lost its key, and the reader's service still answers.
+      const own = { ...fakeOpenRouter(true), available: async () => false };
+      const ai = createAi({ dataDir, installed: async () => false, create: fakeLlm, openrouter: own });
+      expect(await completeText(await asFor(ai, { allowed: ["openrouter"], services: ["main"] }), ask)).toBe("answer from openrouter");
+      expect((await ai.statusFor({ allowed: "all" })).active).toBeNull();
+
+      // The usual model answers, but the reader has another service, with nothing on offer in it.
+      const theirs = await server().statusFor({ allowed: ["openrouter"], services: ["other"] });
+      expect(theirs).toMatchObject({ active: null, providers: [{}, {}, { id: "openrouter", installed: false, allowed: true }] });
+      expect(theirs.providers[2]).not.toHaveProperty("detail");
     });
 
     it("should tell a reader with no helper to ask the admin, and a reader whose helper is gone that it is not there right now", async () => {
@@ -172,7 +190,7 @@ describe("createAi", () => {
       await expect(completeText(none, ask)).rejects.toMatchObject({ kind: "cli_missing", message: expect.stringContaining("ask the admin for one") });
       expect(none.model("word")).toBe("none");
 
-      const gone = await asFor(withOpenRouter(false), { allowed: ["codex", "openrouter"] });
+      const gone = await asFor(withOpenRouter(false), { allowed: ["codex", "openrouter"], services: ["main"] });
       await expect(completeText(gone, ask)).rejects.toMatchObject({ kind: "cli_missing", message: expect.stringContaining("not available right now") });
     });
   });
@@ -182,17 +200,17 @@ describe("createAi", () => {
     const ai = createAi({ dataDir, installed: async (bin) => bin === "claude", create: fakeLlm, openrouter });
     await ai.ensureStatus();
 
-    await completeText(ai.for({ allowed: ["openrouter"], reader: "mina" }), ask);
+    await completeText(ai.for({ allowed: ["openrouter"], services: ["main"], reader: "mina" }), ask);
     await completeText(ai.for({ allowed: "all", reader: "arafat", choice: "openrouter" }), ask);
-    await completeText(ai.for({ allowed: ["claude", "openrouter"], reader: "mina" }), ask);
-    await completeText(ai.for({ allowed: ["openrouter"], reader: "mina" }), ask);
+    await completeText(ai.for({ allowed: ["claude", "openrouter"], services: ["main"], reader: "mina" }), ask);
+    await completeText(ai.for({ allowed: ["openrouter"], services: ["main"], reader: "mina" }), ask);
     expect(admitted).toEqual(["mina", "mina"]);
 
     // Over the limit: the request is refused with the reason, and nothing is asked of the model.
     const over = { ...openrouter, admit: () => { throw new LlmError("failed", "You have used today's 100 requests"); } };
     const limited = createAi({ dataDir, installed: async () => false, create: fakeLlm, openrouter: over });
     await limited.ensureStatus();
-    await expect(completeText(limited.for({ allowed: ["openrouter"], reader: "mina" }), ask)).rejects.toMatchObject({ kind: "failed" });
+    await expect(completeText(limited.for({ allowed: ["openrouter"], services: ["main"], reader: "mina" }), ask)).rejects.toMatchObject({ kind: "failed" });
   });
 
   describe("looking at what is installed", () => {

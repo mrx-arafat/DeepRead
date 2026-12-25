@@ -5,12 +5,12 @@
 import { execFile } from "node:child_process";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { AI_PROVIDERS, isAiProviderId, type AiProviderId, type AiStatus, type AskAnswerer, type AskModels } from "../shared/types.ts";
+import { AI_PROVIDERS, isAiProviderId, type AiProviderId, type AiStatus, type AskAnswerer, type AskModels, type ServiceReach } from "../shared/types.ts";
 import { parsePick } from "./api-services.ts";
 import { writeFileAtomic } from "./atomic-write.ts";
 import { createClaudeLlm, createCodexLlm, helperEnv, LlmError } from "./llm.ts";
 import type { CliLlm, Llm, LlmRequest } from "./llm.ts";
-import type { OpenRouter } from "./openrouter.ts";
+import type { ApiScope, OpenRouter } from "./openrouter.ts";
 
 type CliId = Exclude<AiProviderId, "openrouter">;
 
@@ -25,6 +25,8 @@ export const NO_AI_MESSAGE =
 /** What one reader may use. With profiles that is what the admin gave them; the admin's own profile and a library without profiles use anything that works. */
 export type AiAccess = {
   allowed: readonly AiProviderId[] | "all";
+  /** The API services the admin shares with the reader, by id. Left out, there are none: only `allowed: "all"` reaches every one. */
+  services?: readonly string[];
   /** The reader's own pick among the helpers they may use. */
   choice?: AiProviderId | null;
   /** The helpers the reader has asked the admin for. */
@@ -34,6 +36,15 @@ export type AiAccess = {
   /** A model picked for one question (an id of AskModels), instead of the reader's helper. */
   model?: string;
 };
+
+/** The admin, and the one reader of a library without profiles. */
+const ANYTHING: AiAccess = { allowed: "all" };
+
+/** The one place that says which API services an access reaches. */
+function reachOf({ allowed, services }: AiAccess): ServiceReach {
+  if (allowed === "all") return "all";
+  return allowed.includes("openrouter") ? (services ?? []) : [];
+}
 
 export type Ai = Llm & {
   /** Looks again at what is installed. */
@@ -59,7 +70,7 @@ export type AiOptions = {
   create?: (id: CliId) => CliLlm;
   /** The clock, for tests of how long a look holds. */
   now?: () => number;
-  /** The admin's OpenRouter key and model, which answer for everyone while they are set. */
+  /** The admin's API services: each reader is answered by those shared with them, and by no other. */
   openrouter?: OpenRouter;
 };
 
@@ -89,10 +100,14 @@ export function createAi(options: AiOptions): Ai {
   let looking: Promise<AiStatus> | null = null;
   let lastProviders: AiStatus["providers"] = [];
 
-  const llmFor = (id: AiProviderId): Llm => {
+  /** The API model as this access has it: every way to it goes through here. */
+  const apiFor = (access: AiAccess): ApiScope | undefined => options.openrouter?.within(reachOf(access));
+
+  const llmFor = (id: AiProviderId, access: AiAccess): Llm => {
     if (id === "openrouter") {
-      if (!options.openrouter) throw new LlmError("cli_missing", NO_AI_MESSAGE);
-      return options.openrouter;
+      const api = apiFor(access);
+      if (!api) throw new LlmError("cli_missing", NO_AI_MESSAGE);
+      return api.helper;
     }
     let llm = llms.get(id);
     if (!llm) {
@@ -138,30 +153,31 @@ export function createAi(options: AiOptions): Ai {
     const saved = (await readSettings()).ai;
     const usable = providers.filter((provider) => provider.installed);
     active = usable.find((provider) => provider.id === saved)?.id ?? usable[0]?.id ?? null;
-    return { active, providers, ...askModels(active, "all") };
+    return { active, providers, ...askModels(active, ANYTHING) };
   }
 
-  /** What there is to choose between in Ask: the helper that answers anyway, then the models the admin offers. */
-  function askModels(id: AiProviderId | null, allowed: AiAccess["allowed"]): { ask?: AskModels } {
-    const offered = allowed === "all" || allowed.includes("openrouter") ? options.openrouter?.offered() : null;
+  /** What there is to choose between in Ask: the helper that answers anyway, then the models on offer in the services of this access. */
+  function askModels(id: AiProviderId | null, access: AiAccess): { ask?: AskModels } {
+    const offered = apiFor(access)?.offered();
     if (!id || !offered) return {};
     const ask = id === "openrouter" ? offered : { usual: id, models: [{ id, name: AI_PROVIDERS[id] }, ...offered.models] };
     return ask.models.length > 1 ? { ask } : {};
   }
 
-  /** The picked model, if this reader may use the API model at all. */
+  /** The picked model, if this reader may use the API model at all and it is of a service they have. */
   function picked(access: AiAccess, model: string): { helper: Llm; by: AskAnswerer } {
-    if (!options.openrouter) throw new LlmError("cli_missing", NO_AI_MESSAGE);
+    const api = apiFor(access);
+    if (!api) throw new LlmError("cli_missing", NO_AI_MESSAGE);
     if (access.allowed !== "all" && !access.allowed.includes("openrouter")) {
       throw new LlmError("cli_missing", "The admin has not given you the API model. Ask them for it under Aa.");
     }
-    return options.openrouter.pick(model);
+    return api.pick(model);
   }
 
   function answerer(access?: AiAccess): AskAnswerer | null {
     if (access?.model !== undefined) return picked(access, access.model).by;
     const id = access ? pickFor(access) : active;
-    if (id === "openrouter") return options.openrouter?.usual() ?? null;
+    if (id === "openrouter") return apiFor(access ?? ANYTHING)?.usual() ?? null;
     return id && { id, name: AI_PROVIDERS[id] };
   }
 
@@ -178,9 +194,15 @@ export function createAi(options: AiOptions): Ai {
     return status();
   }
 
+  /** Whether a helper this access has can answer. A reader's API model is that of their own services, whatever the usual one can do. */
+  function canAnswerFor(id: AiProviderId, access: AiAccess): boolean {
+    if (id === "openrouter" && access.allowed !== "all") return (apiFor(access)?.usual() ?? null) !== null;
+    return available.get(id) === true;
+  }
+
   /** The helper that answers a reader: their pick if it is theirs and can answer, else the first of theirs that can. */
   function pickFor(access: AiAccess): AiProviderId | null {
-    const usable = IDS.filter((id) => available.get(id) === true && (access.allowed === "all" || access.allowed.includes(id)));
+    const usable = IDS.filter((id) => (access.allowed === "all" || access.allowed.includes(id)) && canAnswerFor(id, access));
     return access.choice && usable.includes(access.choice) ? access.choice : (usable[0] ?? null);
   }
 
@@ -198,15 +220,20 @@ export function createAi(options: AiOptions): Ai {
 
   async function statusFor(access: AiAccess): Promise<AiStatus> {
     await ensureStatus();
-    const providers = lastProviders;
     return {
       active: pickFor(access),
-      ...askModels(pickFor(access), access.allowed),
-      providers: providers.map((provider) => ({
-        ...provider,
-        allowed: access.allowed === "all" || access.allowed.includes(provider.id),
-        requested: access.requested?.includes(provider.id) ?? false,
-      })),
+      ...askModels(pickFor(access), access),
+      providers: lastProviders.map((provider) => {
+        const allowed = access.allowed === "all" || access.allowed.includes(provider.id);
+        const mine = { allowed, requested: access.requested?.includes(provider.id) ?? false };
+        if (provider.id !== "openrouter" || access.allowed === "all") return { ...provider, ...mine };
+        // A reader is told of the model that answers them and never of the one the admin uses. While the API model is not
+        // theirs they see only whether there is one to ask for.
+        const { detail: _admins, ...row } = provider;
+        if (!allowed) return { ...row, installed: options.openrouter?.shareable() ?? false, ...mine };
+        const model = parsePick(apiFor(access)?.usual()?.id ?? "")?.model;
+        return { ...row, installed: canAnswerFor(provider.id, access), ...(model !== undefined && { detail: model }), ...mine };
+      }),
     };
   }
 
@@ -230,11 +257,11 @@ export function createAi(options: AiOptions): Ai {
         if (!id) throw noHelperFor(access);
         // The API model costs the admin money per request, so a reader's are counted; the admin's own are not.
         if (id === "openrouter" && access.allowed !== "all" && access.reader) options.openrouter?.admit(access.reader);
-        yield* llmFor(id).streamText(request);
+        yield* llmFor(id, access).streamText(request);
       },
       model(task) {
         const id = pickFor(access);
-        return id ? llmFor(id).model(task) : "none";
+        return id ? llmFor(id, access).model(task) : "none";
       },
     };
   }
@@ -243,12 +270,12 @@ export function createAi(options: AiOptions): Ai {
     // One may have been installed since DeepRead started, or OpenRouter given a key; and OpenRouter may have lost its key.
     if (!active || (active === "openrouter" && !(await openrouterReady()))) await status();
     if (!active) throw new LlmError("cli_missing", NO_AI_MESSAGE);
-    yield* llmFor(active).streamText(request);
+    yield* llmFor(active, ANYTHING).streamText(request);
   }
 
   return {
     streamText,
-    model: (task) => (active ? llmFor(active).model(task) : "none"),
+    model: (task) => (active ? llmFor(active, ANYTHING).model(task) : "none"),
     status,
     ensureStatus,
     statusFor,

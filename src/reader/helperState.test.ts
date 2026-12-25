@@ -55,5 +55,7 @@ describe("helperRows", () => {
     expect(summary(helperRows(status(null, off.map((p) => ({ ...p, allowed: true }))), "admin"))).toEqual(["openrouter: missing (Not set up yet: needs an API key. Set it up on the admin page.)"]);
     expect(summary(helperRows(status(null, off), "single"))).toEqual(["openrouter: missing (Not set up: add OPENROUTER_API_KEY and OPENROUTER_MODEL to .env.)"]);
     expect(summary(helperRows(status(null, off.map((p) => ({ ...p, allowed: false })), "Arafat"), "reader"))).toEqual(["openrouter: missing (Arafat has not set it up yet.)"]);
+    // Theirs, with nothing shared that can answer: it is not "not set up", and nothing is said of what is not theirs.
+    expect(summary(helperRows(status(null, off.map((p) => ({ ...p, allowed: true })), "Mina"), "reader"))).toEqual(["openrouter: missing (Not available right now. Ask Mina.)"]);
   });
 });

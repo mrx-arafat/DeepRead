@@ -3,6 +3,7 @@ import { serve } from "@hono/node-server";
 import { join, resolve } from "node:path";
 import { formatBytes } from "../shared/bytes.ts";
 import { createAi } from "./ai.ts";
+import { parsePick } from "./api-services.ts";
 import { createApp } from "./app.ts";
 import { createChapterTranslator, createTranslationSettings } from "./chapter-translation.ts";
 import { createHandoffSettings } from "./handoff-settings.ts";
@@ -80,7 +81,7 @@ async function openStore(): Promise<{ config: StorageConfig; store: ObjectStore 
 }
 
 const { config: storage, store } = await openStore();
-// The admin's OpenRouter key and model (.env, or saved on the admin page): the API model the admin can give to readers.
+// The admin's API services (.env, or saved on the admin page): the admin shares each with the readers they choose.
 const openrouter = createOpenRouter({ dataDir });
 const llm = createAi({ dataDir, openrouter });
 // Settles which AI tool answers before the first request, so cache keys name the right model.
@@ -114,6 +115,8 @@ async function openAccounts(): Promise<Accounts> {
   const profiles = createProfiles({ store, dataDir, limit: storage.limit, adminPasskey, adminName });
   try {
     await profiles.open();
+    // Whoever had the API Model from before services were shared one by one keeps the service that answered them, and no other.
+    await profiles.settleServices(parsePick((await openrouter.describe()).usual ?? "")?.service ?? null);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     console.error(`DeepRead could not open the profiles. ${reason}`);

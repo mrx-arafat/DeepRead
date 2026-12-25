@@ -243,6 +243,12 @@ export type AskModels = { usual: string; models: AskModel[] };
 /** A model the admin picked from a service. Readers may choose it in Ask while it is offered. */
 export type ApiServiceModel = { id: string; name: string; offered: boolean };
 
+/**
+ * The API services someone may use, by id: every one for the admin and for a library without profiles, and for a reader
+ * the ones the admin shared with them. A service is the admin's alone until it is shared.
+ */
+export type ServiceReach = "all" | readonly string[];
+
 /** One API service on the admin page. The key itself is never sent to a browser. */
 export type ApiServiceView = {
   id: string;
@@ -253,6 +259,8 @@ export type ApiServiceView = {
   keySource: "admin" | "env" | null;
   /** The last four characters of the key. */
   keyHint: string | null;
+  /** It has the key it needs, or needs none, so its models can be asked. */
+  canAnswer: boolean;
   models: ApiServiceModel[];
   /** US dollars the key has spent and may spend, when the service is OpenRouter and it says. */
   balance?: { used: number; limit: number | null };
@@ -557,6 +565,10 @@ export type AdminShare = { owner: PublicProfile; recipient: PublicProfile; bookI
 export type AdminProfile = PublicProfile & {
   /** The AI helpers the admin gave this profile. The admin's own can use every one that works. */
   ai: AiProviderId[];
+  /** The API services the admin shares with this profile, by id. `ai` has the API Model exactly while there is one. */
+  aiServices: string[];
+  /** The helper this profile picked, which answers it first while it can. Null without a pick. */
+  aiChoice: AiProviderId | null;
   /** The helpers this profile has asked for, and the admin has not answered. */
   aiRequested: AiProviderId[];
   createdAt: string;
@@ -589,7 +601,10 @@ export type ProfileUpdate = {
   code?: string;
   preset?: AvatarPreset;
   badge?: string;
-  /** The AI helpers this profile may use, replacing the list. Giving one answers a request for it. */
+  /**
+   * The AI helpers this profile may use, replacing the list. Giving one answers a request for it. Leaving the API Model out
+   * stops sharing every service; it is given by sharing a service, so it cannot be put in here for a profile that has none.
+   */
   ai?: AiProviderId[];
   /** Turns down these requests for a helper, without giving it. */
   aiDismiss?: AiProviderId[];

@@ -1,0 +1,34 @@
+import { reachedModels } from "../../shared/apiReach.ts";
+import { AI_PROVIDERS, isAiProviderId } from "../../shared/types.ts";
+import type { AdminProfile, AiProviderId, ApiServiceView } from "../../shared/types.ts";
+
+/** The services as the admin page has them, with the usual model as "service:model". */
+export type ServicesView = { services: ApiServiceView[]; usual: string | null };
+
+/** "Mina", "Mina and Rafi", "Mina, Rafi and Sam". */
+export function listed(names: readonly string[]): string {
+  return names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/** The names of the models a set of services gives a reader: the one that answers them first, then the others they may pick in Ask. */
+export function modelsFrom({ services, usual }: ServicesView, shared: readonly string[]): { answers: string | null; others: string[] } {
+  const reached = reachedModels(services, usual, shared);
+  return { answers: reached.usual?.model.name ?? null, others: reached.models.filter((one) => one.id !== reached.usual?.id).map((one) => one.model.name) };
+}
+
+/**
+ * What a reader gets, in a sentence or two: who answers them, and what else they may pick in Ask. `installed` are the
+ * helpers that work on this server. As on the server (pickFor in ai.ts), the one they picked answers while it can, else
+ * Claude Code, Codex and the API services, in that order.
+ */
+export function getsText(view: ServicesView, reader: Pick<AdminProfile, "ai" | "aiServices" | "aiChoice">, installed: readonly AiProviderId[]): string {
+  if (reader.ai.length === 0) return "No AI yet.";
+  const { answers, others } = modelsFrom(view, reader.aiServices);
+  const able = Object.keys(AI_PROVIDERS)
+    .filter(isAiProviderId)
+    .filter((id) => (id === "openrouter" ? answers !== null : reader.ai.includes(id) && installed.includes(id)));
+  const first = reader.aiChoice && able.includes(reader.aiChoice) ? reader.aiChoice : able[0];
+  if (!first) return "What they have cannot answer right now.";
+  const [who, also] = first === "openrouter" ? [answers, others] : [AI_PROVIDERS[first], answers === null ? [] : [answers, ...others]];
+  return `${who} answers.${also.length > 0 ? ` In Ask: also ${listed(also)}.` : ""}`;
+}

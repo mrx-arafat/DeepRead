@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAi } from "./ai.ts";
 import { completeText } from "./llm.ts";
 import { createOpenRouter } from "./openrouter.ts";
+import type { ForgetService, OpenRouter, OpenRouterOptions } from "./openrouter.ts";
 
 const KEY = "sk-or-v1-0123456789abcdef0123456789abcdef";
 const MODEL = "nvidia/nemotron-3-super-120b-a12b";
@@ -42,7 +43,18 @@ describe("createOpenRouter", () => {
     calls.push(call);
     return respond(call);
   }) as typeof fetch;
-  const make = (env: Record<string, string> = {}) => createOpenRouter({ dataDir, env, fetch: fetcher, retryDelaysMs: [0, 0] });
+  /** There are no profiles here, so a change ends nobody's sharing unless a test says how. */
+  const make = (env: Record<string, string> = {}, more: Partial<OpenRouterOptions> = {}) => {
+    const made = createOpenRouter({ dataDir, env, fetch: fetcher, retryDelaysMs: [0, 0], ...more });
+    const nobody: ForgetService = async () => {};
+    return {
+      ...made,
+      save: (patch: Parameters<OpenRouter["save"]>[0], forget = nobody) => made.save(patch, forget),
+      addService: (service: Parameters<OpenRouter["addService"]>[0], forget = nobody) => made.addService(service, forget),
+      changeService: (id: string, patch: Parameters<OpenRouter["changeService"]>[1], forget = nobody) => made.changeService(id, patch, forget),
+      removeService: (id: string, forget = nobody) => made.removeService(id, forget),
+    };
+  };
   const bodyOf = (call: Call) => JSON.parse(String(call.init.body)) as Record<string, unknown>;
   const usageFile = () => join(dataDir, "openrouter-usage.json");
   /** The day's counts are written in the background, so wait until the file says what is expected. */
@@ -88,7 +100,7 @@ describe("createOpenRouter", () => {
     respond = () => sse(delta(undefined, "hmm"), delta("Wide"), delta("spread", "more thought"), { choices: [], usage: { cost: 0.00001 } }, "[DONE]");
     const llm = make({ OPENROUTER_API_KEY: KEY, OPENROUTER_MODEL: MODEL });
 
-    expect(await completeText(llm, ask)).toBe("Widespread");
+    expect(await completeText(llm.within("all").helper, ask)).toBe("Widespread");
     const [call] = calls;
     expect(call?.url).toBe("https://openrouter.ai/api/v1/chat/completions");
     expect(call?.init.method).toBe("POST");
@@ -133,7 +145,7 @@ describe("createOpenRouter", () => {
     const anthropicKey = "sk-ant-api03-0123456789abcdef0123456789abcdef";
     const llm = make({ OPENROUTER_BASE_URL: "https://api.anthropic.com/v1", OPENROUTER_API_KEY: anthropicKey, OPENROUTER_MODEL: "claude-haiku-5-5" });
 
-    expect(await completeText(llm, ask)).toBe("Everywhere");
+    expect(await completeText(llm.within("all").helper, ask)).toBe("Everywhere");
     const [call] = calls;
     expect(call?.url).toBe("https://api.anthropic.com/v1/messages");
     expect(new Headers(call?.init.headers).get("authorization")).toBe(`Bearer ${anthropicKey}`);
@@ -149,9 +161,9 @@ describe("createOpenRouter", () => {
 
   it("should name the model that answers, so a saved answer is only reused from the same one", async () => {
     const llm = make({ OPENROUTER_API_KEY: KEY, OPENROUTER_MODEL: MODEL });
-    expect(llm.model("word")).toBe(`openrouter:${MODEL}`);
+    expect(llm.within("all").helper.model("word")).toBe(`openrouter:${MODEL}`);
     await llm.save({ model: "vendor/other-model" });
-    expect(llm.model("explain")).toBe("openrouter:vendor/other-model");
+    expect(llm.within("all").helper.model("explain")).toBe("openrouter:vendor/other-model");
   });
 
   it("should say what is wrong, in words the admin or the reader can act on, and never repeat the key", async () => {
@@ -169,19 +181,19 @@ describe("createOpenRouter", () => {
         if (outcome instanceof Error) throw outcome;
         return outcome;
       };
-      const error = await completeText(llm, ask).catch((e: Error) => e);
+      const error = await completeText(llm.within("all").helper, ask).catch((e: Error) => e);
       expect(error).toMatchObject({ name: "LlmError", kind });
       expect((error as Error).message).toMatch(message);
       expect((error as Error).message).not.toContain(KEY);
     }
 
     respond = () => sse(delta("Half"), { error: { message: "Provider disconnected" } });
-    await expect(completeText(llm, ask)).rejects.toMatchObject({ kind: "failed", message: expect.stringContaining("Provider disconnected") });
+    await expect(completeText(llm.within("all").helper, ask)).rejects.toMatchObject({ kind: "failed", message: expect.stringContaining("Provider disconnected") });
   });
 
   it("should ask the admin for a key or a model rather than call OpenRouter without one", async () => {
-    await expect(completeText(make({ OPENROUTER_MODEL: MODEL }), ask)).rejects.toMatchObject({ kind: "cli_missing", message: expect.stringContaining("API key") });
-    await expect(completeText(make({ OPENROUTER_API_KEY: KEY }), ask)).rejects.toMatchObject({ kind: "cli_missing", message: expect.stringContaining("model") });
+    await expect(completeText(make({ OPENROUTER_MODEL: MODEL }).within("all").helper, ask)).rejects.toMatchObject({ kind: "cli_missing", message: expect.stringContaining("API key") });
+    await expect(completeText(make({ OPENROUTER_API_KEY: KEY }).within("all").helper, ask)).rejects.toMatchObject({ kind: "cli_missing", message: expect.stringContaining("model") });
     expect(calls).toEqual([]);
   });
 
@@ -191,7 +203,7 @@ describe("createOpenRouter", () => {
       return new Promise<Response>((_resolve, reject) => signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
     };
     const controller = new AbortController();
-    const answering = completeText(make({ OPENROUTER_API_KEY: KEY, OPENROUTER_MODEL: MODEL }), { ...ask, signal: controller.signal });
+    const answering = completeText(make({ OPENROUTER_API_KEY: KEY, OPENROUTER_MODEL: MODEL }).within("all").helper, { ...ask, signal: controller.signal });
     controller.abort();
     await expect(answering).rejects.toMatchObject({ kind: "aborted" });
   });
@@ -203,27 +215,27 @@ describe("createOpenRouter", () => {
     // Busy twice, then another provider answers: the reader never sees it.
     const outcomes = [busy(), busy(), sse(delta("Done"), "[DONE]")];
     respond = () => outcomes.shift()!;
-    expect(await completeText(llm, ask)).toBe("Done");
+    expect(await completeText(llm.within("all").helper, ask)).toBe("Done");
     expect(calls).toHaveLength(3);
 
     // Busy every time: three tries, then the reader is told.
     calls = [];
     respond = busy;
-    await expect(completeText(llm, ask)).rejects.toMatchObject({ kind: "failed", message: expect.stringMatching(/busy/i) });
+    await expect(completeText(llm.within("all").helper, ask)).rejects.toMatchObject({ kind: "failed", message: expect.stringMatching(/busy/i) });
     expect(calls).toHaveLength(3);
 
     // A refused key, or an unknown model, will not change by asking again.
     for (const refusal of [reply(401, "no auth"), reply(400, "bad model ID"), reply(402, "credits")]) {
       calls = [];
       respond = () => refusal.clone();
-      await completeText(llm, ask).catch(() => {});
+      await completeText(llm.within("all").helper, ask).catch(() => {});
       expect(calls).toHaveLength(1);
     }
 
     // Once words have come, an error is not retried: it would say the same thing twice.
     calls = [];
     respond = () => sse(delta("Half"), { error: { message: "Provider disconnected" } });
-    await completeText(llm, ask).catch(() => {});
+    await completeText(llm.within("all").helper, ask).catch(() => {});
     expect(calls).toHaveLength(1);
   });
 
@@ -278,7 +290,7 @@ describe("createOpenRouter", () => {
       const llm = make({ OPENROUTER_API_KEY: OPENAI_KEY, OPENROUTER_MODEL: "gpt-4o-mini" });
       await llm.save({ baseUrl: `${OPENAI}/` });
 
-      expect(await completeText(llm, ask)).toBe("ok");
+      expect(await completeText(llm.within("all").helper, ask)).toBe("ok");
       const [call] = calls;
       expect(call?.url).toBe(`${OPENAI}/chat/completions`);
       expect(headersOf(call)).toEqual({ Authorization: `Bearer ${OPENAI_KEY}`, "Content-Type": "application/json", Accept: "text/event-stream" });
@@ -293,7 +305,7 @@ describe("createOpenRouter", () => {
       await llm.save({ baseUrl: OLLAMA });
       expect(await llm.available()).toBe(true);
 
-      expect(await completeText(llm, ask)).toBe("ok");
+      expect(await completeText(llm.within("all").helper, ask)).toBe("ok");
       expect(calls[0]?.url).toBe(`${OLLAMA}/chat/completions`);
       expect(headersOf(calls[0])).not.toHaveProperty("Authorization");
       // It still needs to know which model to ask.
@@ -336,11 +348,11 @@ describe("createOpenRouter", () => {
 
     it("should name the service in the model, so one model name on two services is two saved answers", async () => {
       const llm = make({ OPENROUTER_MODEL: "gpt-4o-mini" });
-      expect(llm.model("word")).toBe("openrouter:gpt-4o-mini");
+      expect(llm.within("all").helper.model("word")).toBe("openrouter:gpt-4o-mini");
       await llm.save({ baseUrl: OPENAI });
-      expect(llm.model("word")).toBe("api.openai.com:gpt-4o-mini");
+      expect(llm.within("all").helper.model("word")).toBe("api.openai.com:gpt-4o-mini");
       await llm.save({ baseUrl: OLLAMA });
-      expect(llm.model("word")).toBe("localhost:11434:gpt-4o-mini");
+      expect(llm.within("all").helper.model("word")).toBe("localhost:11434:gpt-4o-mini");
     });
 
     it("should know no balance for a service other than OpenRouter, and not ask for one", async () => {
@@ -393,7 +405,7 @@ describe("createOpenRouter", () => {
       const llm = make({ OPENROUTER_API_KEY: OPENAI_KEY, OPENROUTER_MODEL: "gpt-4o-mini", OPENROUTER_BASE_URL: OPENAI });
       const failed = async (outcome: () => Response) => {
         respond = outcome;
-        return (await completeText(llm, ask).catch((e: Error) => e)) as Error;
+        return (await completeText(llm.within("all").helper, ask).catch((e: Error) => e)) as Error;
       };
 
       const quota = await failed(() => reply(402, "You exceeded your current quota"));
@@ -406,12 +418,12 @@ describe("createOpenRouter", () => {
       // With no key set, a refusal is not "the key was refused".
       const keyless = make({ OPENROUTER_MODEL: "llama3.2:3b", OPENROUTER_BASE_URL: OLLAMA });
       respond = () => reply(401, "Unauthorized");
-      await expect(completeText(keyless, ask)).rejects.toMatchObject({ kind: "not_logged_in", message: expect.stringContaining("none is set") });
+      await expect(completeText(keyless.within("all").helper, ask)).rejects.toMatchObject({ kind: "not_logged_in", message: expect.stringContaining("none is set") });
 
       respond = () => {
         throw new TypeError("fetch failed");
       };
-      await expect(completeText(keyless, ask)).rejects.toMatchObject({ kind: "failed", message: expect.stringMatching(/could not be reached.*address/i) });
+      await expect(completeText(keyless.within("all").helper, ask)).rejects.toMatchObject({ kind: "failed", message: expect.stringMatching(/could not be reached.*address/i) });
     });
   });
 
@@ -445,14 +457,14 @@ describe("createOpenRouter", () => {
     it("should answer from a file kept by an older version, and one kept by .env alone, as before, with nothing to choose between", async () => {
       await writeFile(file(), JSON.stringify(old));
       const openrouter = make();
-      expect(await completeText(openrouter, ask)).toBe("ok");
+      expect(await completeText(openrouter.within("all").helper, ask)).toBe("ok");
       expect(answered()[0]?.url).toBe("https://api.openai.com/v1/chat/completions");
       expect(new Headers(answered()[0]?.init.headers).get("authorization")).toBe(`Bearer ${old.apiKey}`);
-      expect(openrouter.model("word")).toBe("api.openai.com:gpt-4o-mini");
-      expect(openrouter.offered()).toEqual({ usual: "main:gpt-4o-mini", models: [{ id: "main:gpt-4o-mini", name: "GPT-4o Mini", service: "API service", maker: "OpenAI, USA" }] });
+      expect(openrouter.within("all").helper.model("word")).toBe("api.openai.com:gpt-4o-mini");
+      expect(openrouter.within("all").offered()).toEqual({ usual: "main:gpt-4o-mini", models: [{ id: "main:gpt-4o-mini", name: "GPT-4o Mini", service: "API service", maker: "OpenAI, USA" }] });
       expect(await saved()).toEqual(old);
       await rm(file());
-      expect(make({ OPENROUTER_API_KEY: KEY, OPENROUTER_MODEL: MODEL }).usual()).toEqual({ id: `main:${MODEL}`, name: "Nemotron 3 Super 120B A12B", service: "OpenRouter" });
+      expect(make({ OPENROUTER_API_KEY: KEY, OPENROUTER_MODEL: MODEL }).within("all").usual()).toEqual({ id: `main:${MODEL}`, name: "Nemotron 3 Super 120B A12B", service: "OpenRouter" });
     });
 
     it("should take a model of the admin's own that the service does not list, once it answers a test", async () => {
@@ -464,13 +476,13 @@ describe("createOpenRouter", () => {
 
     it("should ask a picked model at its own service with its own key, and leave the usual one as it was", async () => {
       const { openrouter, view, llama } = await withSecond();
-      expect(openrouter.offered()?.models.map((one) => [one.name, one.service, one.maker])).toEqual([
+      expect(openrouter.within("all").offered()?.models.map((one) => [one.name, one.service, one.maker])).toEqual([
         ["GPT-4o Mini", "API service", "OpenAI, USA"],
         ["Llama 3.3 70B Versatile", "Experimental", "Meta, USA"],
       ]);
-      const { helper, by } = openrouter.pick(llama);
+      const { helper, by } = openrouter.within("all").pick(llama);
       await completeText(helper, ask);
-      await completeText(openrouter, ask);
+      await completeText(openrouter.within("all").helper, ask);
       expect(by).toEqual({ id: llama, name: "Llama 3.3 70B Versatile", service: "Experimental" });
       expect(answered().map((call) => [call.url, new Headers(call.init.headers).get("authorization"), bodyOf(call).model])).toEqual([
         [`${GROQ}/chat/completions`, `Bearer ${GROQ_KEY}`, LLAMA],
@@ -478,7 +490,7 @@ describe("createOpenRouter", () => {
       ]);
       // The admin page is told the end of a key and never the key, and what an older version reads is still in its place.
       expect(view?.services.map((one) => one.keyHint)).toEqual(["mnop", "1234"]);
-      expect(JSON.stringify([view, openrouter.offered()])).not.toContain(GROQ_KEY);
+      expect(JSON.stringify([view, openrouter.within("all").offered()])).not.toContain(GROQ_KEY);
       expect(await saved()).toMatchObject(old);
       expect((await stat(file())).mode & 0o777).toBe(0o600);
     });
@@ -487,10 +499,10 @@ describe("createOpenRouter", () => {
       const { openrouter, id, llama } = await withSecond();
       const view = await openrouter.setUsual(llama);
       expect(view).toMatchObject({ usual: llama, usualName: "Llama 3.3 70B Versatile", model: "gpt-4o-mini" });
-      await completeText(openrouter, ask);
+      await completeText(openrouter.within("all").helper, ask);
       expect(answered().at(-1)?.url).toBe(`${GROQ}/chat/completions`);
       // The one it replaced is still offered, and a restart keeps the choice.
-      expect(make().offered()).toMatchObject({ usual: llama, models: [{ id: "main:gpt-4o-mini" }, { id: llama }] });
+      expect(make().within("all").offered()).toMatchObject({ usual: llama, models: [{ id: "main:gpt-4o-mini" }, { id: llama }] });
       await expect(openrouter.removeService(id)).rejects.toMatchObject({ code: "service_in_use" });
       await expect(openrouter.changeService(id, { models: [] })).rejects.toMatchObject({ code: "service_in_use" });
       await openrouter.setUsual("main:gpt-4o-mini");
@@ -501,7 +513,7 @@ describe("createOpenRouter", () => {
     it("should refuse a model the admin stopped offering, a key the service refuses, and a second service of one name", async () => {
       const { openrouter, id, llama } = await withSecond();
       await openrouter.changeService(id, { models: [{ id: LLAMA, offered: false }] });
-      expect(() => openrouter.pick(llama)).toThrow("does not offer that model any more");
+      expect(() => openrouter.within("all").pick(llama)).toThrow("not one you can pick");
       await expect(openrouter.addService({ name: "experimental", baseUrl: GROQ, apiKey: GROQ_KEY })).rejects.toMatchObject({ code: "invalid_name" });
       respond = () => reply(401, "bad key");
       await expect(openrouter.addService({ name: "Another", baseUrl: "https://api.deepseek.com", apiKey: "sk-wrong-key" })).rejects.toMatchObject({ code: "invalid_key" });
@@ -512,7 +524,7 @@ describe("createOpenRouter", () => {
       await writeFile(file(), JSON.stringify(old));
       const openrouter = make();
       expect(await openrouter.save({ baseUrl: "https://api.elsewhere.example/v1" })).toMatchObject({ keySet: false, model: "gpt-4o-mini" });
-      await completeText(openrouter, ask);
+      await completeText(openrouter.within("all").helper, ask);
       expect(answered().at(-1)?.url).toBe("https://api.elsewhere.example/v1/chat/completions");
       expect(new Headers(answered().at(-1)?.init.headers).has("authorization")).toBe(false);
     });
@@ -527,7 +539,7 @@ describe("createOpenRouter", () => {
 
     it("should stop waiting for a typed model that never answers, say so, and let the next change through", async () => {
       await writeFile(file(), JSON.stringify(old));
-      const openrouter = createOpenRouter({ dataDir, env: {}, fetch: fetcher, testTimeoutMs: 20 });
+      const openrouter = make({}, { testTimeoutMs: 20 });
       const never = ({ init }: Call) => new Promise<Response>((_, reject) => init.signal?.addEventListener("abort", () => reject(init.signal?.reason)));
       respond = (call) => (call.url.endsWith("/models") ? Response.json({ data: [{ id: "gpt-4o-mini" }] }) : never(call));
       const typed = openrouter.changeService("main", { models: [{ id: "gpt-4o-mini", offered: true }, { id: "never-answers", offered: true }] });
@@ -542,20 +554,66 @@ describe("createOpenRouter", () => {
       expect(await openrouter.describe()).toMatchObject({ dailyLimit: 9, services: [{}, { name: "Lab" }] });
     });
 
-    it("should count a picked model against the same day, and give it only to a reader who has the API model", async () => {
-      const { openrouter, llama } = await withSecond();
+    it("should give a reader the models of their own services only: the usual one when they have it, else the first on offer", async () => {
+      const { openrouter, id, llama } = await withSecond();
+      const usual = "main:gpt-4o-mini";
+      expect(openrouter.within([id]).offered()).toEqual({ usual: llama, models: [{ id: llama, name: "Llama 3.3 70B Versatile", service: "Experimental", maker: "Meta, USA" }] });
+      expect(openrouter.within([id, "main"]).usual()?.id).toBe(usual);
+      expect(openrouter.within([]).offered()).toBeNull();
+      // A model of a service that is not theirs and one that was never there are refused in the same words.
+      const refusal = (model: string) => {
+        try {
+          return openrouter.within([id]).pick(model);
+        } catch (error) {
+          return (error as Error).message;
+        }
+      };
+      expect(refusal(usual)).toBe(refusal("nowhere:no-such-model"));
+
+      // Theirs answers at its own address, under its own name in the saved answers, until it is taken away.
+      const { helper } = openrouter.within([id]);
+      const picked = openrouter.within([id]).pick(llama).helper;
+      expect(helper.model("word")).toBe(`api.groq.com:${LLAMA}`);
+      await completeText(helper, ask);
+      expect(answered().map((call) => call.url)).toEqual([`${GROQ}/chat/completions`]);
+      await openrouter.removeService(id);
+      for (const gone of [helper, picked]) await expect(completeText(gone, ask)).rejects.toMatchObject({ kind: "cli_missing" });
+      expect(answered()).toHaveLength(1);
+    });
+
+    it("should leave the settings as they were when the sharing of a service that moves cannot be ended", async () => {
+      const { openrouter, id } = await withSecond();
+      const forgotten: string[] = [];
+      const forget = async (service: string) => void forgotten.push(service);
+      const fails = () => Promise.reject(new Error("the store is away"));
+      await expect(openrouter.save({ baseUrl: "https://api.elsewhere.example/v1" }, fails)).rejects.toThrow("the store is away");
+      expect(await openrouter.describe()).toMatchObject({ baseUrl: old.baseUrl });
+
+      // A change that leaves every service where it was ends nothing.
+      await openrouter.save({ baseUrl: old.baseUrl, dailyLimit: 7 }, forget);
+      expect(forgotten).toEqual([]);
+      await openrouter.save({ baseUrl: "https://api.elsewhere.example/v1" }, forget);
+      await openrouter.removeService(id, forget);
+      expect(forgotten).toEqual(["main", id]);
+    });
+
+    it("should count a picked model against the same day, and give it only to a reader who has its service", async () => {
+      const { openrouter, id, llama } = await withSecond();
       await openrouter.save({ dailyLimit: 2 });
       const ai = createAi({ dataDir, installed: async () => false, openrouter });
       await ai.ensureStatus();
-      const reader = { allowed: ["openrouter"], reader: "ann" } as const;
+      const reader = { allowed: ["openrouter"], services: ["main", id], reader: "ann" } as const;
       await completeText(ai.for(reader), ask);
       await completeText(ai.for({ ...reader, model: llama }), ask);
       await expect(completeText(ai.for({ ...reader, model: llama }), ask)).rejects.toMatchObject({ kind: "limit" });
       expect(ai.answerer({ ...reader, model: llama })?.name).toBe("Llama 3.3 70B Versatile");
       expect((await ai.statusFor(reader)).ask?.models).toHaveLength(2);
-      const without = { allowed: ["claude"], reader: "bo" } as const;
-      expect((await ai.statusFor(without)).ask).toBeUndefined();
-      await expect(completeText(ai.for({ ...without, model: llama }), ask)).rejects.toMatchObject({ kind: "cli_missing" });
+      // Nor does a list of services help a reader who does not have the API model, or the API model one with no list.
+      for (const without of [{ allowed: ["claude"], services: ["main", id] }, { allowed: ["openrouter"] }] as const) {
+        expect(await ai.statusFor(without)).toMatchObject({ active: null });
+        expect((await ai.statusFor(without)).ask).toBeUndefined();
+        await expect(completeText(ai.for({ ...without, reader: "bo", model: llama }), ask)).rejects.toMatchObject({ kind: "cli_missing" });
+      }
     });
   });
 
@@ -579,7 +637,7 @@ describe("createOpenRouter", () => {
   });
   it("should keep each reader to a number of requests a day, which the admin sets, and begin again the next day", async () => {
     let now = Date.UTC(2026, 9, 7, 12);
-    const llm = createOpenRouter({ dataDir, env: { OPENROUTER_API_KEY: KEY, OPENROUTER_MODEL: MODEL, OPENROUTER_DAILY_LIMIT: "2" }, fetch: fetcher, now: () => now });
+    const llm = make({ OPENROUTER_API_KEY: KEY, OPENROUTER_MODEL: MODEL, OPENROUTER_DAILY_LIMIT: "2" }, { now: () => now });
     llm.admit("mina");
     llm.admit("mina");
     expect(() => llm.admit("mina")).toThrow(expect.objectContaining({ kind: "limit", message: expect.stringContaining("2 requests") }));

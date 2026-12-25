@@ -1,0 +1,189 @@
+/* What one person can use: the window for it, and the requests that wait for an answer. Only AiAccessDialog and
+   AiRequestsInbox use these. */
+
+/* One row for each helper and each service: it scrolls inside itself, so Done is never off a short screen. */
+.access-dialog {
+  max-height: calc(100dvh - 2rem - var(--safe-top) - var(--safe-bottom));
+  overflow: auto;
+}
+
+/* Two lines tall from the start, so the switches stay under the pointer when a second line comes. */
+.access-gets {
+  min-height: 2.9em;
+  font-size: 1.0625rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.access-group {
+  margin-top: 1.5rem;
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+
+.access-dialog .share-people {
+  margin-top: 0.5rem;
+}
+
+.access-dialog .share-state {
+  overflow-wrap: anywhere;
+}
+
+/* A service is named by the admin, so a long name wraps rather than being cut: it is what tells two services apart. */
+.access-service {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  min-width: 0;
+}
+
+.access-name {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.access-tag {
+  padding: 0 0.4rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.access-asked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  color: var(--pen);
+  font-size: 0.9375rem;
+}
+
+.access-dismiss {
+  min-height: 2.75rem;
+  color: var(--ink);
+}
+
+.access-dialog .access-turn-down {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 0.25rem;
+}
+
+.access-empty {
+  margin-top: 0.5rem;
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+}
+
+/* The track meets the edge of its row. */
+.access-dialog .share-people .switch {
+  margin-right: -0.375rem;
+}
+
+/* Switched off for good, not waiting on a save: it looks out of reach and says why in its row. */
+.access-dialog .switch[data-unavailable] {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.access-foot {
+  margin-top: 0.75rem;
+}
+
+/* Which services a request is approved with: real checkboxes, drawn as chips with a tick, so the state is not only colour. */
+.access-pick {
+  min-width: 0;
+  margin: 0.625rem 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.access-pick legend {
+  padding: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.access-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.375rem;
+}
+
+.access-chip {
+  position: relative;
+  max-width: 100%;
+  cursor: pointer;
+}
+
+.access-chip > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.875rem 0.25rem 0.625rem;
+  border: 1px solid var(--ink-faint);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.access-tick {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  border: 1px solid var(--ink-faint);
+  border-radius: 3px;
+}
+
+.access-tick svg {
+  visibility: hidden;
+}
+
+.access-chip-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.access-chip input:checked + span {
+  border-color: var(--pen);
+  background: var(--pen);
+  color: var(--pen-ink);
+}
+
+.access-chip input:checked + span .access-tick {
+  border-color: var(--pen-ink);
+}
+
+.access-chip input:checked + span .access-tick svg {
+  visibility: visible;
+}
+
+.access-chip input:focus-visible + span {
+  outline: 2px solid var(--pen);
+  outline-offset: 2px;
+}
+
+.access-chip input:disabled + span {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.access-see-all {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  margin: 0.25rem 0 -0.625rem;
+  font-size: 0.875rem;
+}

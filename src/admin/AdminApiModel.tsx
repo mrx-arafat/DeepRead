@@ -1,7 +1,7 @@
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import type { FormEvent } from "react";
 import { Plus } from "lucide-react";
-import type { AdminProfile, NewApiService, OpenRouterAdminView, OpenRouterTest } from "../../shared/types.ts";
+import type { AdminProfile, AiProviderId, ApiServiceView, NewApiService, OpenRouterAdminView, OpenRouterTest } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { forgetAiStatus } from "../reader/aiStatusStore.ts";
 import { AddService } from "./AdminApiService.tsx";
@@ -13,51 +13,42 @@ import { reason } from "./profileText.ts";
 
 type Props = {
   profiles: AdminProfile[];
-  /** The profile as it is now, after the admin gave or took back the API Model. */
+  /** The services as the page has them, or null while they are looked up. */
+  view: OpenRouterAdminView | null;
+  /** The services as they are now, after a change made here. */
+  onView: (view: OpenRouterAdminView) => void;
+  /** The helpers that work on this server, or null while they are looked up. */
+  installed: AiProviderId[] | null;
+  /** Why the services could not be loaded. */
+  loadProblem: string | null;
+  /** The profile as it is now, after a service was shared with it or no longer. */
   onProfileChanged: (profile: AdminProfile) => void;
   /** A service, key or model changed, so what this server can answer with may have too. */
   onChanged: () => void;
+  /** A service was taken away, and with it everyone's share of it. */
+  onServiceRemoved: () => void;
+  /** Opens the window where what one reader can use is changed. */
+  onChoose: (reader: AdminProfile) => void;
+  /** Says aloud what was just done, for a screen reader. */
+  onAnnounce: (message: string) => void;
 };
 
-/** The one part that is open to be changed: a service's models or settings, the form for a new service, or the limit. */
-type Open = { service: string; what: "models" | "settings" } | "add" | "limit" | null;
-
-/** Which models a reader can pick from in Ask, in a sentence. */
-function offeredText({ services, usual }: OpenRouterAdminView): string {
-  const names = services.flatMap((service) =>
-    service.models.filter((model) => model.offered || `${service.id}:${model.id}` === usual).map((model) => (`${service.id}:${model.id}` === usual ? `${model.name} (usual)` : model.name)),
-  );
-  if (names.length === 0) return "Nothing yet. Add a model above.";
-  if (names.length === 1) return "Only the usual model, so there is nothing to pick. Offer one more, and a reader can put the same question to both.";
-  return `${names.length} models to pick from: ${names.join(", ")}.`;
-}
+/** The one part that is open to be changed: something of one service, the form for a new service, or the limit. */
+type Open = { service: string; what: "models" | "settings" | "share" } | "add" | "limit" | null;
 
 /**
- * The AI services behind the API Model, as one card: the usual model at a glance, each service with its key and models
- * (any number of services, named or at an address of the admin's own), what readers can pick from in Ask, the daily
- * limit, and the readers, who can be given the API Model or have it taken back, or have asked for it and wait for an
- * answer here. All of it answers on the admin's keys, so it uses nobody's Claude Code or Codex sign-in.
+ * The AI services as one card: the usual model at a glance, each service with its key, who can use it and its models (any
+ * number of services, named or at an address of the admin's own), the daily limit, and who gets what. All of it answers on
+ * the admin's keys, so it uses nobody's Claude Code or Codex sign-in.
  */
-export function AdminApiModel({ profiles, onProfileChanged, onChanged }: Props) {
+export function AdminApiModel({ profiles, view, installed, onView, loadProblem, onProfileChanged, onChanged, onServiceRemoved, onChoose, onAnnounce }: Props) {
   const limitId = useId();
-  const [view, setView] = useState<OpenRouterAdminView | null>(null);
   const [open, setOpen] = useState<Open>(null);
   const [limit, setLimit] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   // What went wrong, and at which piece of work, so it is said where the admin is looking.
   const [failed, setFailed] = useState<{ at: string; message: string } | null>(null);
   const [tested, setTested] = useState<{ id: string; result: OpenRouterTest } | null>(null);
-
-  useEffect(() => {
-    let current = true;
-    api
-      .adminApiModel()
-      .then((found) => current && setView(found))
-      .catch((err: unknown) => current && setFailed({ at: "load", message: reason(err, "The AI services could not be loaded.") }));
-    return () => {
-      current = false;
-    };
-  }, []);
 
   const services = view?.services ?? [];
   const kept = services.find((service) => view?.usual?.startsWith(`${service.id}:`));
@@ -68,6 +59,7 @@ export function AdminApiModel({ profiles, onProfileChanged, onChanged }: Props) 
   const changing = busy !== null;
   // Work on a service or its models is named after the service.
   const failedAt = services.find((service) => failed?.at.includes(`-${service.id}`))?.id ?? null;
+  const cardProblem = failed && failedAt === null && failed.at !== "add" ? failed.message : loadProblem;
 
   /** Opens one thing on the card, or shuts it. What went wrong before is over. */
   function show(what: typeof open) {
@@ -95,7 +87,7 @@ export function AdminApiModel({ profiles, onProfileChanged, onChanged }: Props) 
     run(name, async () => {
       setTested(null);
       const next = await work();
-      setView(next);
+      onView(next);
       then?.(next);
       forgetAiStatus();
       onChanged();
@@ -123,19 +115,12 @@ export function AdminApiModel({ profiles, onProfileChanged, onChanged }: Props) 
     void change("limit", () => api.saveApiModel({ dailyLimit: Number(limit) }), () => setOpen(null));
   }
 
-  const give = (reader: AdminProfile) =>
-    run(`give-${reader.id}`, async () => {
-      onProfileChanged(await api.approveAiRequest(reader.id, "openrouter"));
-    });
-
-  const takeBack = (reader: AdminProfile) =>
-    run(`take-${reader.id}`, async () => {
-      onProfileChanged(await api.updateProfile(reader.id, { ai: reader.ai.filter((id) => id !== "openrouter") }));
-    });
-
-  const turnDown = (reader: AdminProfile) =>
-    run(`no-${reader.id}`, async () => {
-      onProfileChanged(await api.declineAiRequest(reader.id, "openrouter"));
+  const share = (service: ApiServiceView, reader: AdminProfile, on: boolean) =>
+    void run(`share-${service.id}`, async () => {
+      onProfileChanged(await (on ? api.shareService : api.stopSharingService)(reader.id, service.id));
+      // The admin may be reading as this person, whose helpers have just changed.
+      forgetAiStatus();
+      onAnnounce(on ? `Shared ${service.name} with ${reader.name}.` : `Stopped sharing ${service.name} with ${reader.name}.`);
     });
 
   return (
@@ -144,8 +129,7 @@ export function AdminApiModel({ profiles, onProfileChanged, onChanged }: Props) 
         <div>
           <h2 id="api-model-heading">AI services</h2>
           <p className="admin-hint api-card-intro">
-            The usual model answers everything. The others are offered in Ask, so a reader can put the same question to another one. Readers have this as the
-            “API Model”, once you give it to them.
+            Every service here is yours alone until you share it. The usual model answers whoever has its service; the other models on offer are for Ask.
           </p>
         </div>
         {view && (
@@ -157,9 +141,9 @@ export function AdminApiModel({ profiles, onProfileChanged, onChanged }: Props) 
         )}
       </header>
 
-      {failed && failedAt === null && failed.at !== "add" && (
+      {cardProblem && (
         <p className="inline-error api-card-error" role="alert">
-          {failed.message}
+          {cardProblem}
         </p>
       )}
 
@@ -173,15 +157,23 @@ export function AdminApiModel({ profiles, onProfileChanged, onChanged }: Props) 
             usual={view?.usual ?? null}
             open={typeof open === "object" && open?.service === service.id ? open.what : null}
             onOpen={(what) => show(what && { service: service.id, what })}
+            readers={readers}
+            onShare={(reader, on) => share(service, reader, on)}
+            shareProblem={failed?.at === `share-${service.id}` ? failed.message : null}
             busy={busy}
             tested={tested}
-            problem={failedAt === service.id ? failed!.message : null}
+            problem={failedAt === service.id && !failed!.at.startsWith("share-") ? failed!.message : null}
             onChange={(patch, busyWith) =>
               change(busyWith, () => api.changeApiService(service.id, patch), () => {
                 if (patch.models === undefined) setOpen(null);
               })
             }
-            onRemove={() => void change(`remove-${service.id}`, () => api.removeApiService(service.id), () => setOpen(null))}
+            onRemove={() =>
+              void change(`remove-${service.id}`, () => api.removeApiService(service.id), () => {
+                setOpen(null);
+                onServiceRemoved();
+              })
+            }
             onUsual={(id) => void change(`usual-${id}`, () => api.setUsualModel(id))}
             onTest={test}
           />
@@ -206,10 +198,6 @@ export function AdminApiModel({ profiles, onProfileChanged, onChanged }: Props) 
       )}
 
       <ul className="api-settings">
-        <li className="api-setting">
-          <h3>What readers see in Ask</h3>
-          <p className="admin-hint">{view ? offeredText(view) : "Looking..."}</p>
-        </li>
         <li className="api-setting">
           <div className="api-setting-row">
             <div>
@@ -257,17 +245,8 @@ export function AdminApiModel({ profiles, onProfileChanged, onChanged }: Props) 
         </li>
       </ul>
 
-      <h3 className="api-subhead">Readers</h3>
-      <ApiModelReaders
-        readers={readers}
-        view={view}
-        ready={ready}
-        busy={busy}
-        onGive={(reader) => void give(reader)}
-        onTakeBack={(reader) => void takeBack(reader)}
-        onTurnDown={(reader) => void turnDown(reader)}
-      />
-      {!ready && view && readers.length > 0 && <p className="admin-hint">{chip.label}: set it up above before giving it to readers.</p>}
+      <h3 className="api-subhead">Who gets what</h3>
+      <ApiModelReaders readers={readers} view={view} installed={installed} onChoose={onChoose} />
     </section>
   );
 }

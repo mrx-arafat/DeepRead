@@ -269,10 +269,11 @@ async function locate(c: Context, library: Library, bookId: string, chapterId: s
   return chapter ? { book, chapter } : chapterNotFound(c);
 }
 
-/** What a profile may use: the admin's own, anything that works; every other, only what the admin gave them. */
+/** What a profile may use: the admin's own, anything that works; every other, only what the admin gave them, the API services one by one. */
 export function accessOf(profile: StoredProfile): AiAccess {
   return {
     allowed: profile.admin ? "all" : (profile.aiAccess ?? []),
+    services: profile.aiServices ?? [],
     choice: profile.aiChoice ?? null,
     requested: Object.keys(profile.aiRequests ?? {}).filter(isAiProviderId),
     reader: profile.id,
