@@ -112,9 +112,9 @@ export function LibraryPage() {
   }, [batchRunning]);
   // The rows' actions are the same functions on every render, each calling this render's handler, so a row whose own
   // props are unchanged is not drawn again when something else on the page changes (an upload's progress, the storage line).
-  const latest = useRef({ show, togglePin, setReadingStatus, save, changeCover, resetCover, remove });
+  const latest = useRef({ show, togglePin, setReadingStatus, save, changeCover, resetCover, remove, retryReview });
   useLayoutEffect(() => {
-    latest.current = { show, togglePin, setReadingStatus, save, changeCover, resetCover, remove };
+    latest.current = { show, togglePin, setReadingStatus, save, changeCover, resetCover, remove, retryReview };
   });
   const rowActions = useMemo(
     () => ({
@@ -125,6 +125,7 @@ export function LibraryPage() {
       onCoverChange: (id: string, picture: Blob) => latest.current.changeCover(id, picture),
       onCoverReset: (id: string) => latest.current.resetCover(id),
       onRemove: (id: string) => latest.current.remove(id),
+      onRetry: (book: BookSummary) => latest.current.retryReview(book),
     }),
     [],
   );
@@ -337,6 +338,12 @@ export function LibraryPage() {
     } finally {
       setPending(null);
     }
+  }
+
+  /** Once it waits again the row shows how far it is, and the shelf's polling follows it as it does a new upload. */
+  async function retryReview(book: BookSummary): Promise<void> {
+    const { review } = await api.retryBookReview(book.id);
+    patchBook(reader, book.id, { review });
   }
 
   async function remove(id: string): Promise<void> {

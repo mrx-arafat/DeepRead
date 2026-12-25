@@ -1,0 +1,203 @@
+/* The PDF review card. It is built from the other admin cards' parts (styles.css); this holds only what is its own. */
+
+.pdf-review .button,
+.pdf-review .library-retry .quiet-button,
+.pdf-review .api-setting-actions .quiet-button {
+  min-height: 2.75rem;
+}
+
+/* "Saving..." is longer than "Save": the button keeps its width. */
+.pdf-review .api-edit .button {
+  justify-content: center;
+  min-width: 6.5rem;
+}
+
+/* A link inside a sentence: taller to touch without moving the lines around it. */
+.pdf-review a {
+  padding-block: 0.8125rem;
+}
+
+.pdf-model-inuse {
+  margin-top: 0.125rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* How the model in use is, and how the last check went. It keeps its line, so a change of words moves nothing. */
+.pdf-review .pdf-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.375rem;
+  min-height: 1.25rem;
+  margin-top: 0.375rem;
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.pdf-review .pdf-line > svg {
+  flex: none;
+  margin-top: 0.0625rem;
+}
+
+.pdf-review .pdf-line[data-tone="ready"] {
+  color: var(--ok, #1f7a45);
+}
+
+:root[data-theme="dark"] .pdf-review .pdf-line[data-tone="ready"] {
+  --ok: #5ac887;
+}
+
+.pdf-review .pdf-line[data-tone="warn"],
+.pdf-review .pdf-line.inline-error,
+.pdf-review .pdf-line[data-tone="failed"] > svg {
+  color: var(--danger);
+}
+
+.pdf-review .pdf-line[data-tone="failed"] {
+  color: var(--ink);
+}
+
+.pdf-review .api-setting > .pdf-line:only-child {
+  margin-top: 0;
+}
+
+/* Cannot be switched on yet: it steps back, and the hint beside it says why. */
+.pdf-review .switch[data-blocked] {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* The models to choose from, a box to each service. */
+.pdf-models {
+  margin-top: 0.75rem;
+}
+
+.pdf-models-group + .pdf-models-group {
+  margin-top: 0.875rem;
+}
+
+.pdf-models-service {
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.pdf-models ul {
+  margin-top: 0.375rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.pdf-models li + li {
+  border-top: 1px solid var(--rule);
+}
+
+.pdf-model {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 3.25rem;
+  padding: 0.375rem 0.75rem;
+  border: 0;
+  background: transparent;
+  text-align: start;
+  cursor: pointer;
+}
+
+.pdf-model:hover {
+  background: var(--wash);
+}
+
+.pdf-model:focus-visible {
+  outline-offset: -3px;
+}
+
+.pdf-model[aria-disabled] {
+  cursor: progress;
+}
+
+.pdf-model[data-blocked] {
+  color: var(--ink-soft);
+  background: transparent;
+  cursor: default;
+}
+
+.pdf-model-dot {
+  width: 1.125rem;
+  height: 1.125rem;
+  border: 2px solid var(--ink-faint);
+  border-radius: 50%;
+}
+
+.pdf-model[aria-current] .pdf-model-dot {
+  border: 0.3125rem solid var(--pen);
+}
+
+.pdf-model[data-blocked] .pdf-model-dot {
+  border-style: dashed;
+}
+
+.pdf-model-words {
+  display: grid;
+  min-width: 0;
+}
+
+.pdf-model-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.125rem 0.5rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.pdf-model-sub {
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  overflow-wrap: anywhere;
+}
+
+/* The id's typewriter letters would make the line taller than the words that take its place while a model is tried. */
+.pdf-model-sub .api-address {
+  display: block;
+  line-height: inherit;
+}
+
+.pdf-model-why {
+  padding: 0 0.75rem 0.625rem 2.625rem;
+  overflow-wrap: anywhere;
+}
+
+.pdf-review .pdf-note {
+  margin-top: 0.625rem;
+}
+
+.pdf-people {
+  margin-top: 0.5rem;
+}
+
+.pdf-people > li:first-child {
+  border-top: 1px solid var(--rule);
+}
+
+/* The track meets the edge, like the switch above. */
+.pdf-people .switch {
+  margin-right: -0.375rem;
+}
+
+/* Why a switch went back, under its own row. */
+.pdf-review .share-person > .pdf-line {
+  grid-column: 1 / -1;
+  margin-top: 0;
+}
+
+.pdf-aside {
+  color: var(--ink-soft);
+  font-weight: 400;
+}

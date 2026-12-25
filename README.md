@@ -1071,15 +1071,17 @@ From there you can:
   **AI helper, book-aware** uses only the reader's helper for the text, which reads the book around each paragraph, and shows an error instead of a lesser translation when it cannot (code, tables and text with no words still go to the free services).
   **Microsoft Translator** and **Google Translate** are the free services alone.
   The admin can always translate.
+- **Check scans and damaged PDFs.**
+  On the **PDF review** card, an AI repairs the doubtful pages of new uploads (see [PDF review](#pdf-review)).
 - **See and stop shared books.**
   Under the profiles, **Shared books** lists every book one profile shares with another, with a **Stop sharing** button on each.
 - **Read as a profile.**
   You see DeepRead the way that person does, with a banner at the top that says who you are reading as.
   Press **Back to** and your own name in the banner (for example **Back to Admin**) to return to your own library.
 
-<table><tr><td><img src="docs/images/admin.webp" alt="The admin page: a Waiting for you box with two requests for AI helpers and an Approve button on each, then each profile with its badge, how many books it has and its buttons, and the list of shared books below" width="900"></td></tr></table>
+<table><tr><td><img src="docs/images/admin.webp" alt="The admin page: a Waiting for you box with two requests for AI helpers and an Approve button on each, then each profile with how many books it has, the AI services it uses and its buttons, and the list of shared books below" width="900"></td></tr></table>
 
-<table><tr><td><img src="docs/images/api-model.webp" alt="The AI services card: OpenRouter with DeepSeek V3, Qwen3 235B and the usual model Claude Haiku 4.5, a service called Experimental with Llama 3.3 70B, an In Ask switch beside each model, what readers see in Ask, and the daily limit" width="900"></td></tr></table>
+<table><tr><td><img src="docs/images/api-model.webp" alt="The AI services card: Anthropic with the usual model Claude Haiku 5.5, shared with Mina and Sam, and OpenRouter with DeepSeek V3 and Qwen3 235B, shared with Mina, a Share button on each service, an In Ask switch beside each model, the daily limit, and what each person gets" width="900"></td></tr></table>
 
 <table><tr><td><img src="docs/images/translation-admin.webp" alt="The Chapter translation card: On for readers, a switch to let readers translate chapters, the service (Automatic, Microsoft Translator or Google Translate), and Try it with a sample sentence and its Bangla translation" width="900"></td></tr></table>
 
@@ -1087,6 +1089,33 @@ DeepRead keeps each code only in a scrambled form, so nobody, the admin included
 If someone forgets theirs, give that profile a new one.
 The admin's code is the one exception: it can only be changed by editing `ADMIN_PASSKEY` in `.env` or `.env.local` and restarting DeepRead.
 That signs everyone out, so they type their codes again.
+
+### PDF review
+
+Scans and damaged PDFs often come out with wrong letters or mixed-up lines.
+With PDF review on, an AI that can see pictures looks at just those pages after an upload and repairs the text.
+It repairs text that is there: a scan has text only when [Tesseract](docs/pdf-import.md) is installed on the server.
+It is off until you turn it on, on the **PDF review** card of the admin page.
+
+<table><tr><td><img src="docs/images/pdf-review.webp" alt="The PDF review card: On, checked by Claude Haiku 5.5 at Anthropic, a switch to check new PDFs, a switch for each person, how many pages of one book are checked, and how the last check went" width="900"></td></tr></table>
+
+- **Checked by** is the model that does the reading: any model of any service on the **AI services** card, offered in Ask or not.
+  Choosing one tries it on a sample page first, and it is kept only if it could read that page.
+- **Check new PDFs** turns the check on and off.
+  Turning it on with nobody chosen chooses your own profile.
+- **Whose PDFs** has a switch for each person.
+- **Pages of one book** limits how many doubtful pages of one book are checked.
+
+The doubtful pages of those people's PDFs are sent to that model's service, as pictures with the text read from them.
+This does not share the service with anyone: they get no model from it, and it does not count against their day.
+
+On the shelf, a book being checked shows how far the check is.
+Its owner can open it and press **Read now**, which ends the check and opens the book with no repairs.
+Until it is started, a checked book says how many pages were repaired, or **Text checked** when there was nothing to repair.
+If a check failed, the book can be read as it is, and its owner can press **Try again** before starting it.
+Once someone has a place or notes in a book, its text is not changed.
+
+If you set PDF review up before it used your AI services, its address and key keep working until you choose a model; choosing one erases them.
 
 ### The passkey and the lock
 
@@ -1138,7 +1167,7 @@ PDFs store positioned glyphs, not paragraphs, so the parser rebuilds the book:
 - Front matter (title page, copyright, contents) and back matter (notes, index, appendices, Project Gutenberg's header and licence) are marked as such, so the reader can skip them.
 - Running headers, footers and page numbers are removed.
 - Lines are joined into paragraphs, hyphenated line breaks are healed, and paragraphs that continue across a page break are stitched back together.
-- Scanned PDFs and unreadable text layers are recognized locally with Tesseract when installed. Failed recognition produces a clear message; documents are never sent to an OCR service.
+- Scanned PDFs and unreadable text layers are recognized locally with Tesseract when installed. Failed recognition produces a clear message; recognition never sends a document anywhere. Only [PDF review](#pdf-review), once the admin turns it on, sends doubtful pages to an AI service.
 - Parsing runs in a worker thread with a hard timeout, so a malformed PDF cannot hang the server.
 
 Checked against the raw text layer of an 86 page novel, the parsed book kept 36,353 of 36,358 words (99.98%).

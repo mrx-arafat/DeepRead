@@ -324,7 +324,7 @@ export function AdminDashboard({ session }: { session: Session }) {
             onChoose={(reader) => void openAi(reader.id)}
             onAnnounce={setAnnouncement}
           />
-          <AdminPdfReview profiles={profiles} />
+          <AdminPdfReview profiles={profiles} services={apiView?.services ?? null} servicesProblem={apiProblem} onAnnounce={setAnnouncement} />
           <AdminTranslation />
           <AdminHandoff />
         </>

@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { BookDiagnostics } from "../../shared/diagnostics.ts";
 import { reviewPending } from "../../shared/pdf-review.ts";
+import type { LastReview } from "../../shared/pdf-review.ts";
 import type { Block, ParsedBook } from "../../shared/types.ts";
 import { LibraryClosedError, StorageFullError } from "../library.ts";
 import type { Library } from "../library.ts";
-import { reviewPage } from "./provider.ts";
+import { reviewPage, ReviewProblem } from "./provider.ts";
 import { applyReviewOps } from "./validate.ts";
 import type { PageReview, ReviewPlan } from "./records.ts";
 import type { ReviewSettings } from "./settings.ts";
@@ -66,6 +67,17 @@ async function cropsFor(page: number, pageImage: Buffer, blocks: Block[], diagno
   return crops;
 }
 
+/** All a reader is told of a check that failed. Why is the admin's business (`last`). */
+const NOT_FINISHED = "The text check did not finish. You can read the book as it is.";
+
+/** Why a check failed, for the admin. A fault of our own may name files, so it goes to the log instead. */
+function problemOf(error: unknown): string {
+  if (error instanceof ReviewProblem) return error.reason;
+  if (error instanceof StorageFullError) return "There is no room to save the repaired text.";
+  console.warn(`A PDF review stopped: ${error instanceof Error ? error.message : String(error)}`);
+  return "Something went wrong on the server. Its log says more.";
+}
+
 type Dependencies = { reviewPage: typeof reviewPage; applyReviewOps: typeof applyReviewOps; render: Library["sourcePage"] };
 
 export function createReviewJobs(settings: Pick<ReviewSettings, "forProfile">, overrides: Partial<Dependencies> = {}) {
@@ -74,6 +86,7 @@ export function createReviewJobs(settings: Pick<ReviewSettings, "forProfile">, o
   const scheduled = new Map<string, AbortController>();
   let tail = Promise.resolve();
   let stopped = false;
+  let last: LastReview | null = null;
 
   function plan(owner: string): ReviewPlan | undefined {
     const config = settings.forProfile(owner);
@@ -90,7 +103,7 @@ export function createReviewJobs(settings: Pick<ReviewSettings, "forProfile">, o
     function config() {
       const config = settings.forProfile(owner);
       if (!config || config.baseUrl !== plan.baseUrl || config.kind !== plan.kind || config.model !== plan.model) {
-        throw new Error("settings changed");
+        throw new ReviewProblem("settings changed", "PDF review was switched off, or its model was changed, while the book was being checked.");
       }
       return config;
     }
@@ -113,7 +126,8 @@ export function createReviewJobs(settings: Pick<ReviewSettings, "forProfile">, o
       done = Math.min(done, total);
       if (!await review.update(id, plan, { state: "running", done, total })) return;
       const changed = new Map<string, Block>();
-      let needsHuman = false;
+      let fixed = 0;
+      let unsure = 0;
       const selected = new Set(pages);
       const byPage = new Map<number, Block[]>();
       for (const chapter of book.chapters) for (const block of chapter.blocks) {
@@ -131,7 +145,7 @@ export function createReviewJobs(settings: Pick<ReviewSettings, "forProfile">, o
         let checkpoint: PageReview | undefined;
         if (!result) {
           const image = await (overrides.render ?? library.sourcePage)(id, page, true, signal);
-          if (!image) throw new Error("render unavailable");
+          if (!image) throw new ReviewProblem("render unavailable", `Page ${page} of the PDF could not be drawn.`);
           const pageImage = Buffer.from(image.data.buffer, image.data.byteOffset, image.data.byteLength);
           const blocks = (byPage.get(page) ?? []).map(block => changed.get(block.id) ?? block);
           const crops = await cropsFor(page, pageImage, blocks, diagnostics);
@@ -147,8 +161,12 @@ export function createReviewJobs(settings: Pick<ReviewSettings, "forProfile">, o
           result = { page, verdict: reply.verdict, results: validated.results, changes: validated.blocks.filter(b => applied.has(b.id)) };
           checkpoint = result;
         }
-        if (result.verdict === "needs_human") needsHuman = true;
-        else for (const block of result.changes) changed.set(block.id, block);
+        if (result.verdict === "needs_human") unsure++;
+        else {
+          for (const block of result.changes) changed.set(block.id, block);
+          // A page where only a picture was described has no words repaired.
+          if (result.changes.some(block => block.type !== "image")) fixed++;
+        }
         if (checkpoint || index + 1 > done) {
           const completed = Math.max(done, index + 1);
           if (!await review.update(id, plan, { state: "running", done: completed, total }, checkpoint)) return;
@@ -159,12 +177,15 @@ export function createReviewJobs(settings: Pick<ReviewSettings, "forProfile">, o
       const edited = changed.size ? { ...book, chapters: book.chapters.map(chapter => ({
         ...chapter, blocks: chapter.blocks.map(block => changed.get(block.id) ?? block),
       })) } : undefined;
-      const note = needsHuman ? "Pages needing a human check were kept as suggestions." : undefined;
-      await review.update(id, plan, { state: "done", done, total, ...(note && { note }) }, undefined, edited);
+      const note = unsure ? "Pages needing a human check were kept as suggestions." : undefined;
+      if (!await review.update(id, plan, { state: "done", done, total, fixed, unsure, ...(note && { note }) }, undefined, edited)) return;
+      // Read back: the library puts nothing into a book that somebody has a place or notes in.
+      const ended = await review.get(id);
+      last = { at: new Date().toISOString(), owner, pages: total, fixed: ended?.status.fixed ?? 0, problem: null };
     } catch (error) {
       if (signal.aborted || error instanceof LibraryClosedError) return;
-      const reason = error instanceof StorageFullError ? "There is no room to save the review." : "Review could not finish. Check the PDF review settings and retry.";
-      await review.update(id, plan, { state: "failed", done, total, error: reason });
+      last = { at: new Date().toISOString(), owner, pages: total, fixed: 0, problem: problemOf(error) };
+      await review.update(id, plan, { state: "failed", done, total, error: NOT_FINISHED });
     }
   }
 
@@ -183,6 +204,12 @@ export function createReviewJobs(settings: Pick<ReviewSettings, "forProfile">, o
   }
   return {
     plan, enqueue,
+    /** The last check that ended since the server started, for the admin. */
+    last: () => last,
+    /** A model has just read the sample page, so why the last check failed is over. */
+    modelWorks() {
+      if (last?.problem) last = null;
+    },
     async resume(owner: string, library: Library) {
       for (const book of await library.list()) {
         if (!reviewPending(book.review) || book.sharedBy) continue;
@@ -193,9 +220,9 @@ export function createReviewJobs(settings: Pick<ReviewSettings, "forProfile">, o
     async retry(owner: string, library: Library, id: string) {
       const next = plan(owner);
       if (!next) return "disabled";
-      if (!await library.review.retry(id, next)) return "unavailable";
-      enqueue(owner, library, id, next);
-      return "queued";
+      const result = await library.review.retry(id, next);
+      if (result === "queued") enqueue(owner, library, id, next);
+      return result;
     },
     idle: () => tail,
     stop() {

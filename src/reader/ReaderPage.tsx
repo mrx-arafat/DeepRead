@@ -667,7 +667,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   useDocumentTitle(documentTitle);
 
   if (detail && waiting) {
-    return <ReviewWait bookId={bookId} title={detail.title} review={waiting} shared={Boolean(detail.sharedBy)} onReady={(found) => void arrive(found, opening.current.signal).catch((err: Error) => !opening.current.signal.aborted && setError(err.message))} />;
+    return <ReviewWait book={detail} review={waiting} shared={Boolean(detail.sharedBy)} onReady={(found) => void arrive(found, opening.current.signal).catch((err: Error) => !opening.current.signal.aborted && setError(err.message))} />;
   }
 
   if (pageError) {

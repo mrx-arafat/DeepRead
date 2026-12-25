@@ -38,6 +38,7 @@ function render(pending: string | null, status: BookSummary["readingStatus"], re
     onStatus: () => {},
     onSave: async () => {},
     onRemove: async () => {},
+    onRetry: async () => {},
   }));
 }
 
@@ -50,7 +51,14 @@ describe("BookRow reading status", () => {
   });
 
   it("shows the progress of a review on the shelf", () => {
-    expect(render(null, "reading", { state: "running", done: 12, total: 40 })).toContain("Improving text, 12 of 40 pages");
+    expect(render(null, "reading", { state: "running", done: 12, total: 40 })).toContain("Checking text, 12 of 40");
+  });
+
+  it("offers to check the text again when a check did not finish", () => {
+    const html = render(null, "reading", { state: "failed", done: 2, total: 5, error: "Only the admin reads this" });
+    expect(html).toContain("Text check failed.");
+    expect(html).toContain("Try again");
+    expect(html).not.toContain("Only the admin reads this");
   });
 
   it("should prevent another change while a book write is pending", () => {

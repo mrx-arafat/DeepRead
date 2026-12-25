@@ -694,6 +694,13 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
     await store.write(key, json);
   }
 
+  /** Whether the book's owner has a place or notes in it. Its text is not changed under them. */
+  async function started(meta: BookMeta): Promise<boolean> {
+    if (meta.progress) return true;
+    const notes = await readJson(keyOf(meta.id, "notes.json"));
+    return notes !== null && (!Array.isArray(notes) || notes.length > 0);
+  }
+
   const review: ReviewRecords = {
     async get(id) {
       const meta = await readMeta(id);
@@ -729,9 +736,10 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
     retry(id, plan) {
       return serialized(id, async () => {
         const meta = await readMeta(id);
-        if (meta?.review?.state !== "failed" && meta?.review?.state !== "skipped") return false;
+        if (meta?.review?.state !== "failed" && meta?.review?.state !== "skipped") return "unavailable";
+        if (await started(meta)) return "started";
         await writeMeta({ ...meta, reviewPlan: plan, review: { state: "queued", done: 0, total: 0 } });
-        return true;
+        return "queued";
       });
     },
     update(id, plan, status, page, edited) {
@@ -742,9 +750,8 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
         let next = { ...meta, review: status };
         let bytes = 0;
         if (edited) {
-          const notes = await readJson(keyOf(id, "notes.json"));
-          if (meta.progress || (notes !== null && (!Array.isArray(notes) || notes.length)) || await options.sharedReaderData?.(id)) {
-            next.review = { ...status, note: "A reader has notes or a saved place. Changes were kept as suggestions." };
+          if (await started(meta) || await options.sharedReaderData?.(id)) {
+            next.review = { ...status, fixed: 0, note: "A reader has notes or a saved place. Changes were kept as suggestions." };
           } else {
             const json = JSON.stringify(edited);
             bytes = Buffer.byteLength(json);

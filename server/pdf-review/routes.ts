@@ -1,11 +1,12 @@
 import { Hono } from "hono";
 import type { MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import type { ReviewChoice } from "../../shared/pdf-review.ts";
 import type { AppEnv } from "../app-env.ts";
 import { adminOnly, apiError, bookNotFound, invalidBody, invalidId, readJsonObject, sharedReadOnly } from "../http.ts";
 import { isReadableBookId, parseSharedBookId } from "../shares.ts";
 import type { ReviewJobs } from "./jobs.ts";
-import { SettingsError, testReviewEndpoint } from "./settings.ts";
+import { SettingsError } from "./settings.ts";
 import type { ReviewSettings } from "./settings.ts";
 
 export function reviewRoutes(jobs?: ReviewJobs) {
@@ -31,8 +32,9 @@ export function reviewRoutes(jobs?: ReviewJobs) {
   routes.post("/:id/review/retry", ownerOnly, async c => {
     const id = c.req.param("id");
     const result = await jobs?.retry(c.var.session?.profile.id ?? "", c.var.library, id);
-    if (!result || result === "disabled") return apiError(c, 403, "review_disabled", "PDF review is off for this profile.");
-    if (result === "unavailable") return apiError(c, 409, "review_unavailable", "Only a skipped or failed import review can be retried.");
+    if (!result || result === "disabled") return apiError(c, 403, "review_disabled", "Text checks are not available right now.");
+    if (result === "unavailable") return apiError(c, 409, "review_unavailable", "Only a check that did not finish can be tried again.");
+    if (result === "started") return apiError(c, 409, "book_started", "You have a place or notes in this book, so its text stays as it is.");
     const url = `/api/books/${id}/review`;
     c.header("Location", url);
     return c.json({ url, review: (await c.var.library.review.get(id))?.status }, 202);
@@ -52,22 +54,38 @@ const ownerOnly: MiddlewareHandler<AppEnv> = async (c, next) => {
   return next();
 };
 
-export function reviewAdminRoutes(settings: ReviewSettings) {
+export function reviewAdminRoutes({ settings, jobs }: { settings: ReviewSettings; jobs: Pick<ReviewJobs, "last" | "modelWorks"> }) {
   const routes = new Hono<AppEnv>();
+  const jsonLimit = bodyLimit({ maxSize: 32_768, onError: c => invalidBody(c, "The settings are too large.") });
+  const view = () => settings.view(jobs.last());
   routes.use("*", async (c, next) => {
     if (!c.var.session?.actor.admin) return adminOnly(c);
     c.header("Cache-Control", "private, no-store");
     return next();
   });
-  routes.get("/", c => c.json(settings.view()));
-  routes.put("/", bodyLimit({ maxSize: 32_768, onError: c => invalidBody(c, "The settings are too large.") }), async c => {
+  routes.get("/", async c => c.json(await view()));
+  routes.put("/", jsonLimit, async c => {
     try {
-      return c.json(await settings.save(await readJsonObject(c)));
+      await settings.save(await readJsonObject(c));
     } catch (error) {
-      if (error instanceof SettingsError) return invalidBody(c, error.message);
+      if (error instanceof SettingsError) return apiError(c, 400, "invalid_setting", error.message);
       throw error;
     }
+    return c.json(await view());
   });
-  routes.post("/test", async c => c.json(await testReviewEndpoint(settings.config())));
+  // One of the models on the AI services card. It is tried first, so this answers only once it has read the sample or not.
+  routes.put("/source", jsonLimit, async c => {
+    const body = await readJsonObject(c);
+    if (typeof body?.service !== "string" || typeof body.model !== "string") return invalidBody(c, 'send JSON like {"service": "main", "model": "vendor/model-name"}.');
+    const test = await settings.choose({ service: body.service, model: body.model });
+    if (!test) return apiError(c, 404, "model_not_found", "That model is not there any more, or its service has no key. Load the page again.");
+    if (test.ok) jobs.modelWorks();
+    return c.json({ test, settings: await view() } satisfies ReviewChoice);
+  });
+  routes.post("/test", async c => {
+    const test = await settings.test();
+    if (test.ok) jobs.modelWorks();
+    return c.json(test);
+  });
   return routes;
 }

@@ -22,6 +22,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { reachedModels } from "../shared/apiReach.ts";
 import type { ReachedModel } from "../shared/apiReach.ts";
 import { makerOf, plainModelName, shortModelName } from "../shared/modelMakers.ts";
+import type { ReviewSource } from "../shared/pdf-review.ts";
 import { MAX_ASK_MODEL_NAME_CHARS, OPENROUTER_BASE_URL } from "../shared/types.ts";
 import type { ApiServiceModel, ApiServicePatch, AskAnswerer, AskModels, NewApiService, OpenRouterModel, OpenRouterPatch, OpenRouterTest, OpenRouterView, ServiceReach } from "../shared/types.ts";
 import {
@@ -68,10 +69,23 @@ const MAX_TOKENS: Record<LlmTask, number> = { word: 900, explain: 1800, ask: 180
 
 /** Claude's thinking counts against max_tokens, so an answer gets this much more room; at low effort it is rarely used up. */
 const ANTHROPIC_THINKING_ROOM = 2_000;
+/** The same for a model that takes only max_completion_tokens: those think before every answer, and cannot be told to be brief here. */
+const COMPLETION_THINKING_ROOM = 8_000;
 /** Claude models that take an effort level; older ones answer 400 when sent one. */
 const TAKES_EFFORT = /^claude-(fable-5|mythos-5|opus-5|opus-4-[5-8]|sonnet-5|sonnet-4-6|haiku-5)/;
 /** Claude models whose declines the API can hand to another model in the same call (server-side fallback). */
 const TAKES_FALLBACK = /^claude-(fable-5-1|opus-5|sonnet-5-5)/;
+
+/**
+ * Whether a service refused a request because it does not take max_tokens at all, not because the number was too high.
+ * OpenAI's thinking models want max_completion_tokens instead, a name many other servers do not know.
+ */
+export async function refusesMaxTokens(response: Response): Promise<boolean> {
+  if (response.status !== 400 && response.status !== 422) return false;
+  // A copy is read, so a refusal about something else can still be told in its own words.
+  const body = await response.clone().text();
+  return /max_tokens/.test(body) && /unsupported|not supported|unrecognized|unknown (?:field|parameter)|extra inputs|use\W+max_completion_tokens/i.test(body);
+}
 
 export type OpenRouterErrorCode = "invalid_key" | "invalid_model" | "unknown_model" | "invalid_limit" | "invalid_url" | "invalid_name" | "service_in_use" | "too_many" | "models_unavailable";
 
@@ -132,6 +146,20 @@ export type OpenRouter = {
   admit(reader: string): void;
   /** What a service's key has spent and may spend, kept for a minute; null with no key, for any service but OpenRouter, or when OpenRouter cannot say. */
   balance(service?: string): Promise<{ used: number; limit: number | null } | null>;
+};
+
+/** Where one model of a service is asked, with the key: for the server's own requests, never for a view, a log or an error. */
+export type ModelEndpoint = { baseUrl: string; apiKey: string | null; kind: "openai" | "anthropic"; model: string };
+
+/** What only the server's own wiring gets. It is not part of OpenRouter, so nothing that is handed one can reach a key. */
+export type ServiceEndpoints = {
+  /**
+   * One of the models a service lists, offered in Ask or not. Null when the service is gone, does not list it, or has no key
+   * though it needs one. Asked again before each use, so a change on the admin page counts at once.
+   */
+  endpoint(source: ReviewSource): ModelEndpoint | null;
+  /** Runs `work` between two changes of the services, never during one: what it reads of them still stands when it is done. */
+  whileSettled<T>(work: () => Promise<T>): Promise<T>;
 };
 
 /** A service with what it takes to ask it. */
@@ -223,7 +251,7 @@ async function messageOf(response: Response, apiKey: string | null): Promise<str
   return redact(text.replace(/\s+/g, " ").trim().slice(0, 200), apiKey);
 }
 
-export function createOpenRouter(options: OpenRouterOptions): OpenRouter {
+export function createOpenRouter(options: OpenRouterOptions): OpenRouter & ServiceEndpoints {
   const env = options.env ?? process.env;
   const doFetch = options.fetch ?? fetch;
   const file = join(options.dataDir, "openrouter.json");
@@ -272,6 +300,8 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter {
   };
   // A list of models is kept for the address it came from: another service has other models.
   const listings = new Map<string, { at: number; models: OpenRouterModel[] }>();
+  // The models that refused max_tokens, by address and name, so only the first question to each is sent twice.
+  const wantCompletionTokens = new Set<string>();
 
   const usualNow = (): Resolved => usualService(saved, env);
 
@@ -731,7 +761,9 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter {
       yield* anthropicAnswer(request, config, timeout, signal);
       return;
     }
-    const init: RequestInit = {
+    const maxTokens = request.maxTokens ?? MAX_TOKENS[request.task];
+    const modelKey = `${baseUrl} ${model}`;
+    const init = (): RequestInit => ({
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -743,7 +775,7 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter {
       body: JSON.stringify({
         model,
         stream: true,
-        max_tokens: request.maxTokens ?? MAX_TOKENS[request.task],
+        ...(wantCompletionTokens.has(modelKey) ? { max_completion_tokens: maxTokens + COMPLETION_THINKING_ROOM } : { max_tokens: maxTokens }),
         messages: [
           { role: "system", content: request.system },
           { role: "user", content: request.user },
@@ -754,11 +786,15 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter {
         ...(isOpenRouter && { reasoning: { enabled: false } }),
       }),
       signal,
-    };
+    });
     let response: Response | undefined;
     for (let attempt = 0; ; attempt++) {
       try {
-        response = await doFetch(`${baseUrl}/chat/completions`, init);
+        response = await doFetch(`${baseUrl}/chat/completions`, init());
+        if (!wantCompletionTokens.has(modelKey) && (await refusesMaxTokens(response))) {
+          wantCompletionTokens.add(modelKey);
+          response = await doFetch(`${baseUrl}/chat/completions`, init());
+        }
       } catch (error) {
         throw failure(error, request, timeout, isOpenRouter);
       }
@@ -929,6 +965,18 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter {
   }
 
   return {
+    endpoint: ({ service, model }) => {
+      const found = servicesNow().find((one) => one.id === service);
+      if (!found?.canAnswer || !found.models.some((one) => one.id === model)) return null;
+      const { apiKey, baseUrl, isAnthropic } = found.settings;
+      // Claude is asked at the origin, as anthropicClient does.
+      return isAnthropic ? { baseUrl: new URL(baseUrl).origin, apiKey, kind: "anthropic", model } : { baseUrl, apiKey, kind: "openai", model };
+    },
+    whileSettled: (work) => {
+      const done = changing.then(work);
+      changing = done.catch(() => {});
+      return done;
+    },
     within,
     shareable: () => within(serviceIds(saved, env)).usual() !== null,
     describe,

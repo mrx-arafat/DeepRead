@@ -1,5 +1,5 @@
 import type { BookPlaces, ShelfPlaces } from "../shared/search.ts";
-import type { BookReview, ReviewSettingsPatch, ReviewSettingsView, ReviewTest } from "../shared/pdf-review.ts";
+import type { BookReview, ReviewChoice, ReviewSettingsPatch, ReviewSettingsView, ReviewSource, ReviewTest } from "../shared/pdf-review.ts";
 import type { NoteChange } from "../shared/notes.ts";
 import type { CollectionsSource, SourceEntry, SourcePage, SourceShelf } from "../shared/collections.ts";
 import { MAX_ASK_NEXT } from "../shared/types.ts";
@@ -620,8 +620,16 @@ export const api = {
     changing(id);
     return request<{ review: BookReview | null }>(`/api/books/${id}/review/cancel`, { method: "POST" });
   },
+  /** Checks a book again whose check did not finish. Its owner only. */
+  retryBookReview: (id: string) => {
+    changing(id);
+    return request<{ review: BookReview }>(`/api/books/${id}/review/retry`, { method: "POST" });
+  },
   adminPdfReview: () => request<ReviewSettingsView>("/api/admin/pdf-review"),
   savePdfReview: (patch: ReviewSettingsPatch) => request<ReviewSettingsView>("/api/admin/pdf-review", json("PUT", patch)),
+  /** Tries a model on a sample picture and, if it can read it, makes it the one that checks PDFs. */
+  choosePdfReviewModel: (source: ReviewSource) => request<ReviewChoice>("/api/admin/pdf-review/source", json("PUT", source)),
+  /** Tries the model in use once more. */
   testPdfReview: () => request<ReviewTest>("/api/admin/pdf-review/test", { method: "POST" }),
   /** Shares one API service with one reader, which also answers their request for the API Model. */
   shareService: (profileId: string, service: string) =>

@@ -1,5 +1,5 @@
 import { reviewMessage, reviewPending } from "../../shared/pdf-review.ts";
-import { memo, useEffect, useId, useRef } from "react";
+import { memo, useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { Link } from "wouter";
 import type { BookSummary, BookUpdate, ReadingStatus } from "../../shared/types.ts";
@@ -10,7 +10,9 @@ import { readingNote, shortTitle } from "./bookText.ts";
 import { Avatar } from "../profiles/Avatar.tsx";
 import { Cover } from "./Cover.tsx";
 import { startOpening } from "./openBook.ts";
+import { reviewNote } from "./reviewNote.ts";
 import { ShareDialog } from "./ShareDialog.tsx";
+import "../reader/review.css";
 
 export type Mode = "view" | "edit" | "delete" | "share";
 
@@ -36,10 +38,12 @@ type Props = {
   onCoverChange: (id: string, picture: Blob) => Promise<void>;
   onCoverReset: (id: string) => Promise<void>;
   onRemove: (id: string) => Promise<void>;
+  /** Has the text of a book checked again, after a check that did not finish. Rejects with the reason it was refused. */
+  onRetry: (book: BookSummary) => Promise<void>;
 };
 
 /** One book on the shelf: its cover (a link to the book), how far the reader is, and what else can be done to it. */
-export const BookRow = memo(function BookRow({ book, mode, pending, deleteError, focusLink, focusMenu, readerId, current, onMode, onPin, onStatus, onSave, onCoverChange, onCoverReset, onRemove }: Props) {
+export const BookRow = memo(function BookRow({ book, mode, pending, deleteError, focusLink, focusMenu, readerId, current, onMode, onPin, onStatus, onSave, onCoverChange, onCoverReset, onRemove, onRetry }: Props) {
   const questionId = useId();
   const link = useRef<HTMLAnchorElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -48,6 +52,9 @@ export const BookRow = memo(function BookRow({ book, mode, pending, deleteError,
   // opened it and is never pulled back when another book takes over.
   const returnFocus = useRef(false);
   const busy = pending === book.id;
+  const retryButton = useRef<HTMLButtonElement>(null);
+  const [retrying, setRetrying] = useState(false);
+  const [retryError, setRetryError] = useState("");
 
   useEffect(() => {
     if (mode === "delete") {
@@ -72,6 +79,22 @@ export const BookRow = memo(function BookRow({ book, mode, pending, deleteError,
     onMode(book.id, "view");
   }
 
+  async function retry() {
+    if (retrying) return;
+    setRetrying(true);
+    setRetryError("");
+    const held = document.activeElement === retryButton.current;
+    try {
+      await onRetry(book);
+      // The button goes with the failed line: focus moves to the book rather than to the top of the page.
+      const now = document.activeElement;
+      if (held && (now === document.body || now === retryButton.current)) link.current?.focus();
+    } catch (cause) {
+      setRetryError(cause instanceof Error ? cause.message : "Could not try again.");
+    }
+    setRetrying(false);
+  }
+
   function handleKeyDown(event: KeyboardEvent<HTMLLIElement>) {
     // Like the edit form: Escape backs out of the question, and does nothing while the removal is in flight.
     if (event.key === "Escape" && mode === "delete" && !busy) close();
@@ -80,6 +103,10 @@ export const BookRow = memo(function BookRow({ book, mode, pending, deleteError,
   const open = () => startOpening(book.id, reviewPending(book.review) ? undefined : book.progress?.chapterId ?? book.openingChapterId);
   const note = readingNote(book);
   const improving = book.review && reviewPending(book.review) ? reviewMessage(book.review) : null;
+  const checked = reviewNote(book);
+  const failed = checked?.kind === "failed";
+  // The word about a finished check takes the place of the reading time, so the row grows by nothing.
+  const detail = checked?.kind === "checked" ? checked.words : note.detail;
   const { sharedBy } = book;
   return (
     <li className="shelf-item" data-state={note.state} data-current={current || undefined} data-improving={improving ? true : undefined} data-new={(book.progress === null && book.readingStatus === "reading") || undefined} onKeyDown={handleKeyDown}>
@@ -123,9 +150,18 @@ export const BookRow = memo(function BookRow({ book, mode, pending, deleteError,
         </div>
       ) : (
         <div className="shelf-info">
-          <p className="shelf-meta">
+          <p className={failed ? "shelf-meta shelf-meta-retry" : "shelf-meta"}>
             <span className="shelf-meta-lead">{improving ?? note.lead}</span>
-            {!improving && note.detail && <span>{note.detail}</span>}
+            {failed ? (
+              <>
+                <span>Text check failed.</span>
+                <button ref={retryButton} type="button" className="link-button shelf-retry" aria-disabled={retrying || undefined} onClick={() => void retry()}>
+                  {retrying ? "Trying again..." : "Try again"}
+                </button>
+              </>
+            ) : (
+              !improving && detail && <span>{detail}</span>
+            )}
             {/* The chapter is on the Continue card for the book read last; every book tells a screen reader where it stopped. */}
             {book.progress && <span className="visually-hidden">Stopped in {book.progress.chapterTitle}</span>}
             {sharedBy && <span className="visually-hidden">{sharedBy.name} shared this book with you.</span>}
@@ -144,6 +180,12 @@ export const BookRow = memo(function BookRow({ book, mode, pending, deleteError,
             onRemove={() => onMode(book.id, "delete")}
           />
         </div>
+      )}
+      {/* Above the status menu, which stays at the foot of the card, level with its neighbours'. */}
+      {mode !== "delete" && failed && retryError && (
+        <p className="inline-error shelf-item-error" role="alert">
+          {retryError}
+        </p>
       )}
       {mode !== "delete" && (
         <div className="shelf-status">

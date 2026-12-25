@@ -7,6 +7,7 @@ import type { AppEnv } from "./app-env.ts";
 import { adminOnly, apiError, invalidBody, readJsonObject } from "./http.ts";
 import { OpenRouterError } from "./openrouter.ts";
 import type { OpenRouter } from "./openrouter.ts";
+import type { ReviewSettings } from "./pdf-review/settings.ts";
 import type { Profiles } from "./profiles.ts";
 
 const NOTHING_TO_CHANGE =
@@ -40,15 +41,25 @@ function readServicePatch(body: Record<string, unknown>): ApiServicePatch | stri
  * and the means to try them. Who may use a service is on the profiles (routes-admin.ts). Only the admin reaches these,
  * also while viewing as someone else, and the key is only ever received here, never sent back.
  */
-export function openrouterRoutes(deps: { openrouter: OpenRouter; llm: Ai; profiles: Pick<Profiles, "forgetService"> }): Hono<AppEnv> {
-  const { openrouter, llm, profiles } = deps;
+export function openrouterRoutes(deps: {
+  openrouter: OpenRouter;
+  llm: Ai;
+  profiles: Pick<Profiles, "forgetService">;
+  /** PDF review, which sends pages to one of the services; undefined where there is none, but never left out by mistake. */
+  review: Pick<ReviewSettings, "forgetService"> | undefined;
+}): Hono<AppEnv> {
+  const { openrouter, llm, profiles, review } = deps;
   const routes = new Hono<AppEnv>();
   const jsonLimit = bodyLimit({ maxSize: 16 * 1024, onError: (c) => invalidBody(c, "the body is too large.") });
 
   routes.use("*", async (c, next) => (c.var.session?.actor.admin ? next() : adminOnly(c)));
 
-  // For the changes that can put another service where a shared one stood: that one is the admin's alone until they share it.
-  const forget = (service: string): Promise<void> => profiles.forgetService(service);
+  // For the changes that can put another service where a known one stood: PDF review stops sending pages to it, and it is
+  // the admin's alone until they share it.
+  const forget = async (service: string): Promise<void> => {
+    await review?.forgetService(service);
+    await profiles.forgetService(service);
+  };
 
   async function view(): Promise<OpenRouterAdminView> {
     const [described, status, balance] = await Promise.all([openrouter.describe(), llm.status(), openrouter.balance()]);

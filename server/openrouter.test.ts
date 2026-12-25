@@ -191,6 +191,19 @@ describe("createOpenRouter", () => {
     await expect(completeText(llm.within("all").helper, ask)).rejects.toMatchObject({ kind: "failed", message: expect.stringContaining("Provider disconnected") });
   });
 
+  it("should ask a model that refuses max_tokens with max_completion_tokens, and remember that", async () => {
+    const wants = "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead.";
+    respond = (call) => ("max_tokens" in bodyOf(call) ? reply(400, wants) : sse(delta("Wide"), "[DONE]"));
+    const llm = make({ OPENROUTER_API_KEY: KEY, OPENROUTER_MODEL: MODEL });
+
+    expect(await completeText(llm.within("all").helper, ask)).toBe("Wide");
+    expect(await completeText(llm.within("all").helper, ask)).toBe("Wide");
+    const [refused, ...taken] = calls.map(bodyOf);
+    expect(taken).toHaveLength(2);
+    // Its thinking counts against the limit, so there is more room than the answer alone needs.
+    for (const body of taken) expect(body.max_completion_tokens).toBeGreaterThan(refused!.max_tokens as number);
+  });
+
   it("should ask the admin for a key or a model rather than call OpenRouter without one", async () => {
     await expect(completeText(make({ OPENROUTER_MODEL: MODEL }).within("all").helper, ask)).rejects.toMatchObject({ kind: "cli_missing", message: expect.stringContaining("API key") });
     await expect(completeText(make({ OPENROUTER_API_KEY: KEY }).within("all").helper, ask)).rejects.toMatchObject({ kind: "cli_missing", message: expect.stringContaining("model") });
@@ -472,6 +485,25 @@ describe("createOpenRouter", () => {
       const view = await openrouter.changeService(id, { models: [{ id: LLAMA, offered: true }, { id: "my-own-tune", offered: true }] });
       expect(view?.services[1]?.models.at(-1)).toEqual({ id: "my-own-tune", name: "My Own Tune", offered: true });
       expect(answered().map((call) => [call.url, bodyOf(call).model])).toEqual([[`${GROQ}/chat/completions`, "my-own-tune"]]);
+    });
+
+    it("should say where a listed model is asked, offered or not, for as long as its service is there with its key", async () => {
+      const { openrouter, id } = await withSecond();
+      const source = { service: id, model: LLAMA };
+      await openrouter.changeService(id, { models: [{ id: LLAMA, offered: false }] });
+      expect(openrouter.endpoint(source)).toEqual({ baseUrl: GROQ, apiKey: GROQ_KEY, kind: "openai", model: LLAMA });
+      expect(openrouter.endpoint({ service: id, model: "gpt-4o-mini" })).toBeNull();
+      await openrouter.removeService(id);
+      expect(openrouter.endpoint(source)).toBeNull();
+
+      // Claude is asked through Anthropic's own API, and never without a key.
+      const claude = { id: "claude", name: "Claude", baseUrl: "https://api.anthropic.com/v1", models: [{ id: "claude-haiku-5-5", name: "Claude Haiku 5.5", offered: true }] };
+      const at = async (service: object) => {
+        await writeFile(file(), JSON.stringify({ ...old, services: [service] }));
+        return make().endpoint({ service: "claude", model: "claude-haiku-5-5" });
+      };
+      expect(await at({ ...claude, apiKey: GROQ_KEY })).toEqual({ baseUrl: "https://api.anthropic.com", apiKey: GROQ_KEY, kind: "anthropic", model: "claude-haiku-5-5" });
+      expect(await at(claude)).toBeNull();
     });
 
     it("should ask a picked model at its own service with its own key, and leave the usual one as it was", async () => {

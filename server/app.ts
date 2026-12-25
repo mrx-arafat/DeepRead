@@ -35,7 +35,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.use("/api/*", readerGuard(deps));
   if (deps.accounts) app.route("/api/admin", adminRoutes(deps.accounts, deps.llm, deps.openrouter));
   // The admin's API services: only with profiles on, where there is an admin to hold them (with one library, .env does it).
-  if (deps.accounts && deps.openrouter) app.route("/api/admin/openrouter", openrouterRoutes({ openrouter: deps.openrouter, llm: deps.llm, profiles: deps.accounts.profiles }));
+  if (deps.accounts && deps.openrouter) app.route("/api/admin/openrouter", openrouterRoutes({ openrouter: deps.openrouter, llm: deps.llm, profiles: deps.accounts.profiles, review: deps.pdfReview?.settings }));
   // Whether readers may have chapters translated, and by which service: only with profiles on (with one library, the reader may).
   if (deps.accounts && deps.translation) app.route("/api/admin/translation", translationAdminRoutes({ ...deps.translation, llm: deps.llm }));
   // Whether readers get the button that opens a deep dive in an outside chat: only with profiles on (with one library, they do).
@@ -72,7 +72,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   if (deps.accounts) app.route("/api", sharesRoutes(deps.accounts));
   app.route("/api/search", searchRoutes());
   app.route("/api/books", reviewRoutes(deps.pdfReview?.jobs));
-  if (deps.accounts && deps.pdfReview?.settings) app.route("/api/admin/pdf-review", reviewAdminRoutes(deps.pdfReview.settings));
+  if (deps.accounts && deps.pdfReview?.settings) app.route("/api/admin/pdf-review", reviewAdminRoutes({ settings: deps.pdfReview.settings, jobs: deps.pdfReview.jobs }));
   app.route("/api/books", booksRoutes({ uploadAnswerMs: deps.uploadAnswerMs, parsePdf: deps.parsePdf, parseEpub: deps.parseEpub, fetchBook: deps.fetchBook, renderCover: deps.renderCover, reviewJobs: deps.pdfReview?.jobs }));
   // The Collections sources' browsing side: which sources there are, and a search page of one.
   app.route("/api", collectionsRoutes());

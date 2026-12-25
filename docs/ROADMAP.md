@@ -261,6 +261,7 @@ The first release should combine reading comfort with returning to a book; the n
 | UX-08 | Optional reflection and saved vocabulary | Later | Medium | UX-05; existing chapter aid and word lookup |
 | UX-09 | Connections between ideas | Exploratory, last | To assess | A useful notebook across multiple books |
 | UX-10 | Practise reading faster | Asked for by the owner, 2026-12-25 | Medium | UX-01 settings; Listen's sentence handling; the chapter quiz |
+| UX-11 | Scans and damaged PDFs | Asked for by the owner, 2026-12-26 | Medium | The admin's AI services; the upload and its diagnostics |
 
 - [ ] UX-01: Reading comfort and contextual controls.
 - [x] UX-02: Save confidence and recovery.
@@ -272,6 +273,7 @@ The first release should combine reading comfort with returning to a book; the n
 - [ ] UX-08: Optional reflection and saved vocabulary.
 - [ ] UX-09: Connections between ideas, subject to reader evidence.
 - [ ] UX-10: Practise reading faster. Built; a physical phone and a screen reader remain.
+- [ ] UX-11: Scans and damaged PDFs. Built; a real book with a real service remains.
 
 ### Implementation checkpoint: 2026-10-07
 
@@ -682,6 +684,27 @@ Known limits: research finds that very high speeds cost understanding, so the fe
 
 The first four were looked at in Chrome, at desktop width and in frames of 390 x 672, 320 x 568 and 600 x 320, between them covering light, sepia and dark.
 The fifth is ticked from the server's tests (`server/app.test.ts`) and a stand-in helper on the same computer.
+
+### UX-11: Scans and damaged PDFs
+
+**Reader outcome:** "The words on the page are the words in the book."
+
+Added 2026-12-26:
+
+- The admin picks one model of one of their AI services to check scans and damaged PDFs, so PDF review has no address or key of its own.
+  A model is kept only if it could read a sample page.
+- Only the doubtful pages of the chosen people's new PDFs are sent to it, and this shares the service with nobody.
+- A reader sees how far a check is, can read at once without its repairs, and is told how it ended only until they start the book.
+
+Where it lives: `server/pdf-review/` (the check and its settings), `server/openrouter.ts` (the one way to a service's model), `src/admin/AdminPdfReview.tsx` (the card), `src/reader/ReviewWait.tsx` and `src/library/reviewNote.ts` (what a reader sees), and `shared/pdf-review.ts` (what both sides agree on).
+What was built is in `docs/plans/2026-12-26-pdf-review.md`.
+
+- [x] A model is chosen and tried from the list of AI services, with no address or key typed.
+- [x] The key never reaches the screen, a log or an error.
+- [x] Settings from before keep working until a model is chosen.
+- [x] A reader sees the progress, can read at once, and can have a check that did not finish run again.
+- [x] The card and the reader's screens work from 320px in light, sepia and dark.
+- [ ] A real damaged book is repaired by a real service. So far this was checked in Chrome with stand-in services and made-up scans.
 
 ### Shared design and engineering constraints
 

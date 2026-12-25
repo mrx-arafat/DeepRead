@@ -1,7 +1,7 @@
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReviewPageInput } from "./types.ts";
-import { reviewPage, type VisionConfig } from "./provider.ts";
+import { reviewPage, ReviewProblem, type VisionConfig } from "./provider.ts";
 
 type Call = { url: string; init: RequestInit };
 
@@ -168,6 +168,53 @@ describe("reviewPage", () => {
     expect(modes[1]).toEqual({ type: "json_object" });
     expect(modes[2]).toBeUndefined();
     expect((bodyOf(calls[2]!).messages as Array<{ content: string }>)[0]?.content).toContain('"verdict"');
+  });
+
+  it("asks with max_completion_tokens, and more of them, once a service refuses max_tokens by name", async () => {
+    const outcomes = [
+      failure(400, "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead."),
+      failure(400, "response_format is unsupported"),
+      openAIResponse("not JSON"),
+      openAIResponse(okReply),
+    ];
+    respond = () => outcomes.shift()!;
+    await expect(reviewPage(input, config())).resolves.toEqual({ verdict: "ok", ops: [] });
+    const sent = calls.map(bodyOf);
+    expect(sent.map((body) => body.max_tokens)).toEqual([4_096, undefined, undefined, undefined]);
+    for (const body of sent.slice(1)) expect(body.max_completion_tokens).toBeGreaterThan(4_096);
+    // The refused name did not cost the reply its strict format.
+    expect(sent[1]!.response_format).toMatchObject({ type: "json_schema" });
+
+    // A limit that is only too high is not that.
+    calls = [];
+    respond = () => failure(400, "'max_tokens' or 'max_completion_tokens' is too large: 4096. The model's context is 2048 tokens.");
+    await expect(reviewPage(input, config())).rejects.toThrow(/too large/);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("gives the admin a reason in plain words, and never the key", async () => {
+    const web = new Response("<html><title>502 Bad Gateway</title></html>", { status: 502 });
+    const inside = Response.json({ error: { message: "Provider returned error", code: 429 } });
+    const outcomes: Array<[Response | Error, string | RegExp]> = [
+      [failure(401, "Wrong key vision-secret"), "The service refused the key."],
+      [failure(404, "No endpoints found that support image input"), "This model cannot see pictures. Choose one that can."],
+      [failure(400, "Invalid content type. image_url is only supported by certain models."), "This model cannot see pictures. Choose one that can."],
+      [failure(404, "model not found"), "The service does not know this model."],
+      [failure(429, "slow down"), /too busy/],
+      [inside, /too busy/],
+      [new TypeError("fetch failed"), "The service could not be reached at its address."],
+      [failure(500, `Broke on vision-secret and sk-proj-abcdef123456 ${"x".repeat(900)}`), /^The service answered: Broke on \[key\] and \[key\] x{100,300}$/],
+      [web, "The service answered with an error (HTTP 502)."],
+    ];
+    for (const [outcome, reason] of outcomes) {
+      respond = () => {
+        if (outcome instanceof Error) throw outcome;
+        return outcome;
+      };
+      const error = await reviewPage(input, config()).catch((problem: unknown) => problem);
+      expect(error).toBeInstanceOf(ReviewProblem);
+      expect((error as ReviewProblem).reason).toEqual(typeof reason === "string" ? reason : expect.stringMatching(reason));
+    }
   });
 
   it("uses the structured error parameter when a proxy omits its name from the error message", async () => {

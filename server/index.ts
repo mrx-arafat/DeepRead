@@ -135,7 +135,13 @@ async function allLibraries(): Promise<Library[]> {
   return (await profiles.list()).map((profile) => profiles.library(profile.id));
 }
 
-const reviewSettings = accounts ? await createReviewSettings(dataDir, await loadSessionSecret(dataDir)) : undefined;
+// PDF review: the admin chooses one of the AI services' models, and it looks at the doubtful pages of new PDFs.
+const reviewSettings = accounts
+  ? await createReviewSettings(dataDir, await loadSessionSecret(dataDir), {
+      services: openrouter,
+      people: async () => (await accounts.profiles.list()).map((profile) => profile.id),
+    })
+  : undefined;
 const pdfReview = { settings: reviewSettings, jobs: createReviewJobs(reviewSettings ?? { forProfile: () => null }) };
 
 const app = createApp({

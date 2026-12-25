@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { createApp } from "../app.ts";
 import type { Ai } from "../ai.ts";
+import { createOpenRouter } from "../openrouter.ts";
 import { createProfiles } from "../profiles.ts";
 import { createLocalStore } from "../storage.ts";
 import { createReviewJobs } from "./jobs.ts";
@@ -20,7 +21,13 @@ it.each(["note", "progress"] as const)("protects settings and job controls, queu
   const pass = "deepread-test-admin-pass";
   const key = Buffer.alloc(32, 9);
   const profiles = createProfiles({ store: createLocalStore(dir), dataDir: dir, limit: null, adminPasskey: pass, adminName: "Admin" });
-  const settings = await createReviewSettings(dir, key);
+  const openrouter = createOpenRouter({ dataDir: dir, env: {}, fetch: (async () => Response.json({ data: [{ id: "vision" }] })) as typeof fetch });
+  await openrouter.save({ baseUrl: "https://vision.example/v1", apiKey: "secret-admin-key", model: "vision" }, async () => {});
+  const settings = await createReviewSettings(dir, key, {
+    services: openrouter,
+    people: async () => (await profiles.list()).map(profile => profile.id),
+    reviewPage: async () => ({ verdict: "fixed", ops: [{ op: "fix_text", block: "sample", text: "HELLO 42" }] }),
+  });
   const started = deferred<void>();
   const release = deferred<void>();
   const jobs = createReviewJobs(settings, {
@@ -29,7 +36,8 @@ it.each(["note", "progress"] as const)("protects settings and job controls, queu
     applyReviewOps: (blocks, ops) => ({ blocks: blocks.map(b => ({ ...b, text: "Corrected" })), results: ops.map(op => ({ op, status: "applied" })) }),
   });
   try {
-    const app = createApp({ accounts: { profiles, sessionKey: key }, pdfReview: { settings, jobs }, llm: {} as Ai,
+    const app = createApp({ accounts: { profiles, sessionKey: key }, pdfReview: { settings, jobs }, openrouter,
+      llm: { status: async () => ({ active: null, providers: [] }) } as unknown as Ai,
       quickTranslate: async text => text, renderCover: async () => null, parsePdf: async () => ({ title: "One", author: null, warnings: ["Page 1: OCR"], pageCount: 1,
         chapters: [{ id: "c1", title: "First", startPage: 1, endPage: 1, blocks: [{ id: "b1", page: 1, type: "paragraph", text: "Original" }] }] }) });
     const call = (method: string, path: string, cookie = "", body?: unknown) => app.request('/api' + path, { method, headers: {
@@ -40,11 +48,14 @@ it.each(["note", "progress"] as const)("protects settings and job controls, queu
     const admin = await signIn(adminId, pass);
     const other = (await (await call("POST", "/admin/profiles", admin, { name: "Reader", code: "123456", preset: "cat-rose" })).json()).id as string;
     const reader = await signIn(other, "123456");
-    for (const [method, path] of [["GET", "/admin/pdf-review"], ["PUT", "/admin/pdf-review"], ["POST", "/admin/pdf-review/test"]] as const) {
+    for (const [method, path] of [["GET", "/admin/pdf-review"], ["PUT", "/admin/pdf-review"], ["PUT", "/admin/pdf-review/source"], ["POST", "/admin/pdf-review/test"]] as const) {
       expect((await call(method, path, reader)).status).toBe(403);
     }
     expect((await call("PUT", "/admin/pdf-review", admin, { maxPages: 0 })).status).toBe(400);
-    const saved = await call("PUT", "/admin/pdf-review", admin, { enabled: true, profiles: [adminId], model: "vision", apiKey: "secret-admin-key" });
+    expect((await call("PUT", "/admin/pdf-review/source", admin, { service: "gone", model: "vision" })).status).toBe(404);
+    const chosen = await call("PUT", "/admin/pdf-review/source", admin, { service: "main", model: "vision" });
+    expect(await chosen.json()).toMatchObject({ test: { ok: true }, settings: { source: { service: "main", model: "vision" }, ready: true } });
+    const saved = await call("PUT", "/admin/pdf-review", admin, { enabled: true, profiles: [adminId] });
     expect(saved.status).toBe(200);
     expect(await saved.text()).not.toContain("secret-admin-key");
     const form = new FormData();
@@ -73,8 +84,12 @@ it.each(["note", "progress"] as const)("protects settings and job controls, queu
     release.resolve();
     await jobs.idle();
     const done = await (await call("GET", base + "/review", admin)).json();
-    expect(done.review).toMatchObject({ state: "done", note: expect.stringMatching(/suggestions/i) });
+    expect(done.review).toMatchObject({ state: "done", fixed: 0, note: expect.stringMatching(/suggestions/i) });
+    expect((await (await call("GET", "/admin/pdf-review", admin)).json()).last).toMatchObject({ owner: adminId, pages: 1, fixed: 0, problem: null });
     expect((await profiles.library(adminId).book(id))?.chapters[0]?.blocks[0]?.text).toBe("Original");
+    // Moving the service ends its checks in the same request.
+    expect((await call("PUT", "/admin/openrouter", admin, { baseUrl: "https://moved.example/v1", apiKey: "another-admin-key" })).status).toBe(200);
+    expect(await (await call("GET", "/admin/pdf-review", admin)).json()).toMatchObject({ enabled: true, source: null, ready: false });
     const ineligible = await call("POST", "/books", reader, form);
     expect((await ineligible.json()).review).toBeUndefined();
     expect((await call("POST", base + "/review/retry", reader)).status).toBe(403);

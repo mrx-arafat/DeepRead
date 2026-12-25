@@ -10,6 +10,7 @@ import type { ObjectStore } from "../storage.ts";
 import { createReviewJobs, selectReviewPages } from "./jobs.ts";
 import type { ReviewPageInput, ReviewReply } from "./types.ts";
 import type { applyReviewOps } from "./validate.ts";
+import { ReviewProblem } from "./provider.ts";
 import type { reviewPage } from "./provider.ts";
 
 function deferred<T>() {
@@ -79,7 +80,8 @@ it("queues on import, crops flagged blocks, saves page results and publishes upd
   const crop = provider.mock.calls[0]![0].crops[0]!;
   expect(crop.blockId).toBe("b1");
   expect(await loadImage(crop.image)).toMatchObject({ width: 40, height: 30 });
-  expect((await library.detail(id))?.review).toEqual({ state: "done", done: 2, total: 2 });
+  expect((await library.detail(id))?.review).toEqual({ state: "done", done: 2, total: 2, fixed: 2, unsure: 0 });
+  expect(jobs.last()).toEqual({ at: expect.any(String), owner: "owner", pages: 2, fixed: 2, problem: null });
   expect([...files.keys()].filter(key => /\/review\/.*\/\d+\.json$/.test(key))).toHaveLength(2);
   const reopened = createLibrary(dir, { store });
   expect((await reopened.book(id))?.chapters[0]?.blocks[0]?.text).toBe("Better text");
@@ -109,7 +111,8 @@ it("resumes after a restart without sending a finished page twice", async () => 
   await s.jobs.resume("owner", reopened);
   await s.jobs.idle();
   expect(first.mock.calls.map(([input]) => input.page)).toEqual([2, 4, 5]);
-  expect((await reopened.detail(s.id))?.review?.state).toBe("done");
+  // The page saved before the restart is counted too.
+  expect((await reopened.detail(s.id))?.review).toMatchObject({ state: "done", fixed: 3 });
 });
 
 it.each(["cancel", "delete", "close"] as const)("aborts an in-flight provider on %s and ignores its late reply", async action => {
@@ -140,8 +143,24 @@ it.each(["note", "progress"] as const)("keeps suggestions when a %s exists", asy
   await s.jobs.resume("owner", s.library);
   await s.jobs.idle();
   expect((await s.library.book(s.id))?.chapters[0]?.blocks[1]?.text).toBe("Text");
-  expect((await s.library.detail(s.id))?.review).toMatchObject({ state: "done", note: expect.stringMatching(/suggestions/i) });
+  expect((await s.library.detail(s.id))?.review).toMatchObject({ state: "done", fixed: 0, note: expect.stringMatching(/suggestions/i) });
   expect(await s.library.review.page(s.id, 2)).toMatchObject({ results: [{ status: "applied" }] });
+});
+
+it("tells the admin why a check failed and the reader only that it did, and tries again until the owner has begun the book", async () => {
+  const s = await setup(async () => { throw new ReviewProblem("HTTP 401", "The service refused the key."); });
+  await s.jobs.resume("owner", s.library);
+  await s.jobs.idle();
+  const failed = { state: "failed", error: "The text check did not finish. You can read the book as it is." };
+  expect((await s.library.detail(s.id))?.review).toMatchObject(failed);
+  expect(s.jobs.last()).toMatchObject({ owner: "owner", fixed: 0, problem: "The service refused the key." });
+  s.jobs.modelWorks();
+  expect(s.jobs.last()).toBeNull();
+  expect(await s.jobs.retry("owner", s.library, s.id)).toBe("queued");
+  await s.jobs.idle();
+  await s.library.setProgress(s.id, "c1", "b2", 1);
+  expect(await s.jobs.retry("owner", s.library, s.id)).toBe("started");
+  expect((await s.library.detail(s.id))?.review).toMatchObject(failed);
 });
 
 it("counts only saved pages and leaves the imported chapters readable when a result exceeds quota", async () => {
@@ -150,7 +169,8 @@ it("counts only saved pages and leaves the imported chapters readable when a res
   const limited = createLibrary(s.dir, { store: s.store, limit });
   await s.jobs.resume("owner", limited);
   await s.jobs.idle();
-  expect((await limited.detail(s.id))?.review).toMatchObject({ state: "failed", done: 0, error: expect.stringMatching(/room/) });
+  expect((await limited.detail(s.id))?.review).toMatchObject({ state: "failed", done: 0 });
+  expect(s.jobs.last()?.problem).toMatch(/room/);
   expect(await limited.review.page(s.id, 2)).toBeNull();
   expect((await limited.book(s.id))?.chapters).toEqual(book.chapters);
   expect((await limited.usage()).used).toBeLessThanOrEqual(limit);
@@ -196,7 +216,7 @@ it("keeps a page that needs a person as a suggestion even for an unopened book",
   const s = await setup(async input => ({ ...(await reply(input)), verdict: "needs_human" }));
   await s.jobs.resume("owner", s.library);
   await s.jobs.idle();
-  expect((await s.library.detail(s.id))?.review).toMatchObject({ state: "done", note: expect.stringMatching(/suggestion/i) });
+  expect((await s.library.detail(s.id))?.review).toMatchObject({ state: "done", fixed: 0, unsure: 3, note: expect.stringMatching(/suggestion/i) });
   expect((await s.library.book(s.id))?.chapters).toEqual(book.chapters);
   expect((await s.library.review.page(s.id, 2))?.verdict).toBe("needs_human");
 });
