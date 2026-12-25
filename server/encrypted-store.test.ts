@@ -29,6 +29,9 @@ function content(length: number): Buffer {
   return bytes;
 }
 
+/** Large buffers in one step: `toEqual` walks them byte by byte, which takes seconds on a busy computer. */
+const same = (actual: Uint8Array | null, expected: Buffer) => actual !== null && expected.equals(actual);
+
 async function bytesOf(stream: ReadableStream<Uint8Array> | null): Promise<Buffer | null> {
   return stream && Buffer.from(await new Response(stream).arrayBuffer());
 }
@@ -58,8 +61,8 @@ describe("createEncryptedStore", () => {
     for (const size of sizes) {
       const key = `books/a/${size}.bin`;
       await store.write(key, content(size));
-      expect(await store.read(key)).toEqual(content(size));
-      expect(await bytesOf(await store.stream(key))).toEqual(content(size));
+      expect(same(await store.read(key), content(size)), `read ${size}`).toBe(true);
+      expect(same(await bytesOf(await store.stream(key)), content(size)), `stream ${size}`).toBe(true);
       expect(await store.size(key)).toBe(size);
     }
     const expected = sorted(sizes.map((size) => ({ key: `books/a/${size}.bin`, size })));
