@@ -19,7 +19,7 @@ steps:
         PHRASE:
           string: "Let us give the name of 'sense-data' to the things that are immediately known in sensation: such things as colours, sounds, smells, hardnesses, roughnesses, and so on."
         BUTTON:
-          string: "3"
+          string: .selection-bar > button:nth-child(3)
   - click:
       css: article[data-chapter="c3"] section[aria-label="Before you read"] button
   - checkElementVisible:

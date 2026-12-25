@@ -1,7 +1,7 @@
 fileType: momentic/module/v2
 id: dr-und-m-ask-about
 name: ask-about
-description: Select a phrase of the book with the mouse and press one button of the toolbar that appears (1 Explain, 2 Example, 3 In your language)
+description: Select a phrase of the book with the mouse and press one button of the toolbar that appears (BUTTON is its CSS selector; one in .selection-menu is under More)
 parameters:
   - name: CHAPTER_ID
     default:
@@ -9,7 +9,7 @@ parameters:
   - name: PHRASE
   - name: BUTTON
     default:
-      string: "1"
+      string: .selection-bar > button:first-child
 steps:
   - javascript:
       environment: browser
@@ -71,5 +71,9 @@ steps:
   - checkElementVisible:
       css: .selection-bar
       timeout: 5000
+  - javascript:
+      environment: browser
+      code: |-
+        if (env.BUTTON.startsWith(".selection-menu")) document.querySelector('.selection-bar > button[aria-expanded="false"]').click();
   - click:
-      css: .selection-bar button:nth-child({{ env.BUTTON }})
+      css: "{{ env.BUTTON }}"

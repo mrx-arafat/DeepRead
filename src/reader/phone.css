@@ -394,10 +394,6 @@
   color: var(--pen-ink);
 }
 
-.reader[data-compact] .selection-bar [aria-expanded="true"] .selection-chevron {
-  transform: rotate(180deg);
-}
-
 .reader[data-compact] .selection-extra:not([hidden]) {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
@@ -442,7 +438,7 @@
   margin: 0.375rem 0 0;
   padding: 0.375rem 0 0;
   border-top: 1px solid var(--rule);
-  border-left: 0;
+  border-inline: 0;
 }
 
 .reader[data-compact] .selection-extra > .selection-credit {

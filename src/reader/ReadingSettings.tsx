@@ -616,10 +616,10 @@ export const ReadingSettings = memo(function ReadingSettings({ label, prefs, rea
             {handoffBlocked
               ? "The admin has turned this off."
               : prefs.handoff === "copy"
-                ? "The selection bar's Copy prompt button copies a deep-dive prompt for you to paste into any chat."
+                ? "Copy prompt, under More when you select a passage, copies a deep-dive prompt for you to paste into any chat."
                 : !HANDOFF_TARGETS[prefs.handoff].open
-                  ? `The selection bar's Ask ${handoffName} button copies a deep-dive prompt and opens ${handoffName} for you to paste it. The menu beside it offers the other chats.`
-                  : `The selection bar's Ask ${handoffName} button opens it with the passage and a prompt filled in, in your own account there. The prompt is copied too, in case it opens empty. The menu beside it offers the other chats.`}
+                  ? `Ask ${handoffName}, under More when you select a passage, copies a deep-dive prompt and opens ${handoffName} for you to paste it. The menu beside it offers the other chats.`
+                  : `Ask ${handoffName}, under More when you select a passage, opens it with the passage and a prompt filled in, in your own account there. The prompt is copied too, in case it opens empty. The menu beside it offers the other chats.`}
           </p>
         </div>
 

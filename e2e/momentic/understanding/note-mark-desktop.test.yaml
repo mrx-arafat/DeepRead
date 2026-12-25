@@ -19,7 +19,7 @@ steps:
         PHRASE:
           string: Thus it becomes evident that the real table, if there is one, is not the same as what we immediately experience by sight or touch or hearing.
         BUTTON:
-          string: "2"
+          string: .selection-menu > button:nth-child(2)
   - checkElementVisible:
       css: .note[aria-label^="Example"]
       timeout: 5000

@@ -42,7 +42,9 @@ async (page) => {
       element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
       return range.toString();
     });
-    await page.getByRole('toolbar', { name: 'Explain, highlight, or reflect on selected text' }).getByRole('button', { name: 'Reflect' }).click();
+    const bar = page.getByRole('toolbar', { name: 'Explain, highlight, or reflect on selected text' });
+    await bar.getByRole('button', { name: 'More' }).click();
+    await bar.getByRole('button', { name: 'Reflect' }).click();
     const notebook = page.getByRole('dialog', { name: 'Notebook' });
     await notebook.getByRole('textbox', { name: 'Your reflection' }).fill(text);
     await notebook.getByRole('button', { name: 'Save reflection' }).click();

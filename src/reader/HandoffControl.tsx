@@ -81,6 +81,8 @@ export function HandoffControl({ link, where, onChoose, onSent }: Props) {
 
   function onChevronKey(event: KeyboardEvent<HTMLButtonElement>) {
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    // In the selection bar's menu Up and Down walk through the menu; Enter and Space open the chats there.
+    if (event.currentTarget.closest(".selection-menu")) return;
     event.preventDefault();
     event.stopPropagation();
     show();

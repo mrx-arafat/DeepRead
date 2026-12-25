@@ -327,19 +327,25 @@ On a narrow screen it opens above or below, clear of the sentence you are readin
 
 ### 5. Explain a passage
 
-Select a sentence or a paragraph, then choose what you want:
+Select a sentence or a paragraph, then choose what you want.
+A short row holds what is used most, and **More** opens the rest:
 
 | Button | You get |
 | --- | --- |
 | **Explain** | The passage in simple words, in context (who is speaking, what just happened), its deeper meaning, and its hard words |
 | **Ask** | A box for your own question about the passage ([Ask the book](#6-ask-the-book)) |
-| **Example** | The idea retold as an everyday situation |
 | **In Bangla** (named after your language) | A translation that reads like a published edition of the book (the meaning in context, natural everyday Bangla, and the right আপনি, তুমি or তুই for who is speaking to whom), then a short explanation |
 | **Listen** | Reading aloud from that passage |
-| **Highlight** and its colours | The passage marked in yellow, green, blue or pink; **Highlight** uses the colour you picked last |
-| **Reflect** | Your own note attached to the selected passage |
+| The four colours | The passage highlighted in yellow, green, blue or pink |
+| **More** > **Deep dive** | A slower, closer reading of the passage: the people or the idea in it |
+| **More** > **Example** | The idea retold as an everyday situation |
+| **More** > **Ask ChatGPT**, or the chat you choose with the arrow beside it | The passage and a prompt opened in your own account there |
+| **More** > **Reflect** | Your own note attached to the selected passage |
+| **More** > **Bookmark**, **Copy link** and **Share** | Your place kept, or the passage's address to pass on |
 
-<table><tr><td><img src="docs/images/select-passage.webp" alt="A selected passage with the Explain, Example, In Bangla and Listen buttons, and the Highlight button with its four colours" width="900"></td></tr></table>
+On a phone the row is **Explain**, **Ask**, **Highlight** (in the colour you picked last) and **More**, which holds everything else.
+
+<table><tr><td><img src="docs/images/select-passage.webp" alt="A selected passage with one short row above it: Explain, Ask, In Bangla, Listen, four highlight colours, and More opened on its menu" width="900"></td></tr></table>
 
 **The book's translator's notes.**
 A translator keeps notes beside the manuscript, so that a name is spelled one way, a recurring term has one rendering, and two people always address each other the same way.
@@ -368,9 +374,9 @@ Your reading settings under **Aa** are different: they stay in each browser, so 
 
 <table><tr><td><img src="docs/images/explain.webp" alt="An explanation note in the margin beside the passage" width="900"></td></tr></table>
 
-To mark a passage instead of asking about it, press **Highlight**, or pick one of the four colours.
+To mark a passage instead of asking about it, pick one of the four colours.
 To change a highlight's colour, select any part of it and pick another colour.
-**Remove** takes it away, and **Undo** brings it back.
+The eraser beside the colours (**Remove** on a phone) takes it away, and **Undo** brings it back.
 Highlights are kept with the book like your notes, so they show on your other devices, work offline, and stay yours alone on a shared book.
 They never become cards in the margin and never ask the AI anything.
 The word card has the same Highlight row as the selection bar, so a single word or a short term can be highlighted too.
@@ -386,8 +392,8 @@ Older question notes remain readable; opening one does not silently regenerate o
 
 <table><tr><td><img src="docs/images/notebook.webp" alt="The Notebook: filters for All, Highlights, Answers and Reflections, entries grouped by chapter as short rows, and a saved explanation open in full beside the list" width="900"></td></tr></table>
 
-**Bookmarks and links.** Select a passage and choose **Bookmark** to keep your place there as well. Bookmarks are listed under their chapters in the chapter list and in the Notebook; opening one is a visit, so your saved place stays until you press **Read from here**, and both lists let you remove one and undo.
-**Copy link** gives the paragraph's address (`/book/<id>/<chapter>#<block>`), and **Share** opens your device's share sheet, or copies the link where there is none. The link opens that paragraph, marked for a moment, for anyone who can already read the book on this DeepRead; anyone else is told it is not available. It does not share the book.
+**Bookmarks and links.** Select a passage and choose **More**, then **Bookmark**, to keep your place there as well. Bookmarks are listed under their chapters in the chapter list and in the Notebook; opening one is a visit, so your saved place stays until you press **Read from here**, and both lists let you remove one and undo.
+**Copy link**, also under **More**, gives the paragraph's address (`/book/<id>/<chapter>#<block>`), and **Share** opens your device's share sheet, or copies the link where there is none. The link opens that paragraph, marked for a moment, for anyone who can already read the book on this DeepRead; anyone else is told it is not available. It does not share the book.
 
 ### 6. Ask the book
 

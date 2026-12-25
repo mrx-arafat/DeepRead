@@ -47,7 +47,9 @@ async (page) => {
     return range.toString();
   });
   assert(quote.startsWith('the table') && quote.length === 60, 'Selected the wrong repeated passage');
-  await page.getByRole('toolbar', { name: 'Explain, highlight, or reflect on selected text' }).getByRole('button', { name: 'Reflect' }).click();
+  const bar = page.getByRole('toolbar', { name: 'Explain, highlight, or reflect on selected text' });
+  await bar.getByRole('button', { name: 'More' }).click();
+  await bar.getByRole('button', { name: 'Reflect' }).click();
   const notebook = page.getByRole('dialog', { name: 'Notebook' });
   // One entry open in full; the list beside it shows each entry's words again as a preview.
   const noteView = notebook.getByRole('region', { name: 'Selected note' });

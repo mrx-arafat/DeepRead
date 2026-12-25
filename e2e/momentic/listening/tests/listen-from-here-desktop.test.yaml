@@ -52,7 +52,7 @@ steps:
   - checkElementVisible:
       css: '.selection-bar'
       timeout: 5000
-  - assert: A small bar over the selected text offers Explain, Example, In Bangla and a headphones icon button
+  - assert: A small bar over the selected text offers Explain, In Bangla, Listen, four highlight colours and More
   - click:
       css: '.selection-bar button[aria-label="Listen from here"]'
   - wait: 1200
