@@ -451,10 +451,12 @@ Turn it off under **Aa → Reader preferences** with **End-of-chapter notes**.
 
 Press **Listen** in the top bar, or at the foot of the screen on a phone.
 DeepRead reads from the line you are looking at, chapter titles included, and marks the sentence in green and the word being spoken in a stronger green.
-The player has previous and next sentence, pause, speed (0.6x to 1.5x), voice settings and stop.
+The player has previous and next sentence, pause, speed (0.6x to 1.5x), a timer, voice settings and stop.
+The timer makes the voice stop by itself: at the end of the chapter, or after 15 or 30 minutes of listening.
+It finishes its sentence first, and **Play** goes on from the next one.
 If you scroll away, the page stays where you put it, and the player offers a way back to the voice.
 
-<table><tr><td><img src="docs/images/listen.webp" alt="Reading aloud with the sentence and spoken word highlighted, and the player at the bottom" width="900"></td></tr></table>
+<table><tr><td><img src="docs/images/listen.webp" alt="Reading aloud with the sentence and spoken word highlighted, and the player at the bottom with its timer set to 15 minutes" width="900"></td></tr></table>
 
 Listening uses the voices built into your browser and computer, so it works without an AI helper.
 DeepRead pauses where a person would: a little after each sentence, longer between paragraphs, and longest after a chapter title.
@@ -463,7 +465,7 @@ DeepRead pauses where a person would: a little after each sentence, longer betwe
 
 By default DeepRead reads with the voice built into your browser and computer.
 For a more human one, open **Aa → Reader preferences → Voice settings** and choose **Natural** under **Read-aloud voice**.
-You can also open **Voice settings** from the player while listening.
+You can also open **Voice settings** from the player while listening, except on the narrowest phones.
 If DeepRead runs on a server with a voice box, the server reads the natural voice: it works at once on every device, phones included, and nothing is downloaded to or run on your device (see [A voice box for the natural voice](docs/self-hosting.md#a-voice-box-for-the-natural-voice)).
 Otherwise it downloads once (326 MB, with a progress figure in the menu), and from then on it runs on your computer's graphics card and works offline.
 It needs a browser with WebGPU, which means a recent Chrome or Edge on a computer from the last few years.

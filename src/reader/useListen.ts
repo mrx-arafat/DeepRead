@@ -19,6 +19,9 @@ export type NextChapter = {
   open: () => void;
 };
 
+/** Where the voice stops by itself: at the end of the chapter, or once it has read for this many minutes. */
+export type StopAt = "chapter" | number;
+
 export type Listen = {
   /** The player is open (playing or paused). */
   active: boolean;
@@ -34,6 +37,12 @@ export type Listen = {
   showSentence: () => void;
   toggle: () => void;
   stop: () => void;
+  /** Where the voice will stop by itself, if anywhere. A number is the minutes left. */
+  stopAt: StopAt | null;
+  /** Null lets it go on. Good for one stop: the voice goes on past it once the reader presses Play. */
+  setStopAt: (choice: StopAt | null) => void;
+  /** Why the voice has stopped by itself, as it was asked to, until the reader goes on. */
+  stopped: StopAt | null;
   next: () => void;
   previous: () => void;
   /** Start reading at the sentence containing `offset` of the given block. */
@@ -112,6 +121,27 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
   const gap = useRef(0);
   // The speed asked for last. Not a reason to read the sentence again: the voice takes a new one as it goes.
   const speed = useRef(rate);
+  const [stopAt, showStopAt] = useState<StopAt | null>(null);
+  const [stopped, setStopped] = useState<StopAt | null>(null);
+  // Where to stop, the listening time left in milliseconds, and since when it was last counted. Looked at as a sentence
+  // ends, never by a timer: a tab in the background has its timers slowed, and a sentence is not cut in its middle.
+  const until = useRef<{ choice: StopAt | null; left: number; since: number }>({ choice: null, left: 0, since: 0 });
+  // The place of a sentence that has been read to its end though the player is still on it: the voice stopped there, or
+  // waits there for the next chapter. Play goes on after it.
+  const finished = useRef<string | null>(null);
+  // Whether reading goes on by itself into the next chapter, after a silence. Asked for with Play, it comes at once.
+  const byItself = useRef(true);
+  const setStopAt = useCallback((choice: StopAt | null) => {
+    until.current = { choice, left: typeof choice === "number" ? choice * 60_000 : 0, since: performance.now() };
+    showStopAt(choice);
+    setStopped(null);
+  }, []);
+  /** Takes the listening since the last count off the time left. */
+  const countTime = useCallback(() => {
+    const now = performance.now();
+    until.current.left -= now - until.current.since;
+    until.current.since = now;
+  }, []);
   const headings = useMemo(() => new Set(blocks.filter((block) => block.type === "heading").map((block) => block.id)), [blocks]);
   const spoken = useCallback(
     (item: { blockId: string; text?: string; start: number; end?: number }): Spoken => ({
@@ -147,7 +177,7 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
     const after = sentences[done + 1];
     if (!ended || !after) return;
     setWaiting(false);
-    gap.current = pauseBetween(spoken(ended), spoken(after));
+    gap.current = byItself.current ? pauseBetween(spoken(ended), spoken(after)) : 0;
     setAt({ blockId: after.blockId, start: after.start });
   }, [waiting, allSentences, at, spoken]);
 
@@ -158,6 +188,7 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
     setPlaying(false);
     setWaiting(false);
     setError(null);
+    setStopAt(null);
   }, [at, index]);
 
   const scrollTo = useCallback((range: Range) => {
@@ -245,9 +276,47 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
     };
   }, [place]);
 
+  /** The sentence after this one, if it is on the page yet. */
+  const sentenceAfter = useCallback((ended: Sentence): Sentence | undefined => {
+    const list = latest.current();
+    const done = sentenceIndex(list, ended);
+    return done === -1 ? undefined : list[done + 1];
+  }, []);
+
+  /** On to the sentence after `ended`, or to the next chapter once it is on the page. False at the end of the book. */
+  const goOn = useCallback((ended: Sentence, silence: boolean): boolean => {
+    const after = sentenceAfter(ended);
+    if (after) {
+      gap.current = silence ? pauseBetween(spoken(ended), spoken(after)) : 0;
+      setAt({ blockId: after.blockId, start: after.start });
+      return true;
+    }
+    if (!following.current.coming) return false;
+    // The next chapter is not on the page yet: ask for it (the reader may be far from where it loads by itself) and
+    // carry on when it arrives.
+    finished.current = `${ended.blockId}:${ended.start}`;
+    byItself.current = silence;
+    setWaiting(true);
+    following.current.open();
+    return true;
+  }, [spoken, sentenceAfter]);
+
+  /** Whether the reader asked the voice to stop now that it has read `ended`. The end of the book is a stop anyway. */
+  const stopsAfter = useCallback((ended: Sentence): boolean => {
+    const { choice, left } = until.current;
+    if (choice === null) return false;
+    const after = sentenceAfter(ended);
+    if (!after && !following.current.coming) return false;
+    if (choice !== "chapter") return left <= 0;
+    // Every chapter's title is read before its text (listenBlocks), and a title may be more than one sentence.
+    return !after || (isTitleId(after.blockId) && after.blockId !== ended.blockId);
+  }, [sentenceAfter]);
+
   useEffect(() => {
-    if (!playing || !sentence || !place) return;
+    if (finished.current !== place) finished.current = null;
+    if (!playing || !sentence || !place || finished.current) return;
     setWaiting(false);
+    until.current.since = performance.now();
     const from = resume.current?.place === place ? resume.current.offset : 0;
     const voiced = forSpeech(sentence.text);
     // A pause during the silence starts this sentence at once when the reader presses Play again.
@@ -266,19 +335,18 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
       },
       onEnd: () => {
         resume.current = null;
-        const list = latest.current();
-        const done = sentenceIndex(list, sentence);
-        const after = done === -1 ? undefined : list[done + 1];
-        if (after) {
-          gap.current = pauseBetween(spoken(sentence), spoken(after));
-          setAt({ blockId: after.blockId, start: after.start });
-        } else if (following.current.coming) {
-          // The next chapter is not on the page yet: ask for it (the reader may be far from where it loads
-          // by itself) and carry on when it arrives.
-          setWaiting(true);
-          following.current.open();
-        } else {
+        countTime();
+        const { choice, left } = until.current;
+        if (stopsAfter(sentence)) {
+          finished.current = place;
           setPlaying(false);
+          setStopAt(null);
+          setStopped(choice);
+        } else if (!goOn(sentence, true)) {
+          setPlaying(false);
+          setStopAt(null);
+        } else if (typeof choice === "number") {
+          showStopAt(Math.ceil(left / 60_000));
         }
       },
       // Something else took the voice (a word said from its card): carry on with this sentence once it is done.
@@ -301,6 +369,7 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
     }
     prepareSpeech(coming);
     return () => {
+      countTime();
       unwait();
       cancel();
       setHighlight("dr-spoken", null);
@@ -324,6 +393,7 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
         const target = sentences[Math.min(Math.max(from + step, 0), sentences.length - 1)];
         return target ? { blockId: target.blockId, start: target.start } : current;
       });
+      setStopped(null);
       // The reader asked for it from the player: show where the voice is, wherever the page was left.
       setReveal((count) => count + 1);
     },
@@ -333,7 +403,9 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
   const begin = useCallback((target: SentenceAt | undefined) => {
     if (!target) return;
     resume.current = null;
+    finished.current = null;
     setError(null);
+    setStopped(null);
     setAt({ blockId: target.blockId, start: target.start });
     setPlaying(true);
   }, []);
@@ -360,10 +432,14 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
   const toggle = useCallback(() => {
     setError(null);
     setWaiting(false);
-    // Pressing Play brings the sentence about to be read into view, so the page and the voice agree.
-    if (!playing) setReveal((count) => count + 1);
+    setStopped(null);
+    if (!playing) {
+      // Pressing Play brings the sentence about to be read into view, so the page and the voice agree.
+      setReveal((count) => count + 1);
+      if (sentence && finished.current === place && !goOn(sentence, false)) finished.current = null;
+    }
     setPlaying(!playing);
-  }, [playing]);
+  }, [playing, place, sentence, goOn]);
 
   const stop = useCallback(() => {
     pin("listen", []);
@@ -371,6 +447,7 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
     setPlaying(false);
     setWaiting(false);
     setAt(null);
+    setStopAt(null);
   }, []);
 
   const forward = useCallback(() => move(1), [move]);
@@ -388,6 +465,9 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
     showSentence,
     toggle,
     stop,
+    stopAt,
+    setStopAt,
+    stopped,
     next: forward,
     previous,
     startAt,

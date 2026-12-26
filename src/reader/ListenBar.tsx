@@ -1,7 +1,10 @@
-import { ArrowDown, ArrowUp, AudioWaveform, Pause, Play, SkipBack, SkipForward, X } from "lucide-react";
+import { ArrowDown, ArrowUp, AudioWaveform, Pause, Play, SkipBack, SkipForward, Timer, X } from "lucide-react";
 import type { Ref } from "react";
 import { RATES, setPrefs } from "../prefs.ts";
 import type { Listen } from "./useListen.ts";
+
+/** How long to go on for, in minutes, when the reader wants the voice to stop by itself. */
+const STOP_AFTER = [15, 30];
 
 /** Player controls, pinned to the bottom of the window while listening. */
 export function ListenBar({
@@ -18,11 +21,16 @@ export function ListenBar({
   return (
     <div className="listen-bar" role="region" aria-label="Read aloud">
       {/* Above the controls and out of their flow, so a message never moves the button the reader reaches for. */}
-      {(listen.error || listen.away || listen.waiting) && (
+      {(listen.error || listen.away || listen.waiting || listen.stopped) && (
         <div className="listen-status">
           {listen.error && (
             <p className="listen-note listen-error" role="alert">
               {listen.error}
+            </p>
+          )}
+          {listen.stopped && (
+            <p className="listen-note" role="status">
+              {listen.stopped === "chapter" ? "End of the chapter." : `${listen.stopped} minutes are up.`} Press Play to go on.
             </p>
           )}
           {listen.waiting === "opening" && <p className="listen-note">Opening the next chapter...</p>}
@@ -70,7 +78,8 @@ export function ListenBar({
             ))}
           </select>
         </label>
-        <button type="button" className="icon-button" aria-label="Voice settings" title="Voice settings" popoverTarget="reading-voice">
+        <StopAtChoice listen={listen} />
+        <button type="button" className="icon-button listen-voice" aria-label="Voice settings" title="Voice settings" popoverTarget="reading-voice">
           <AudioWaveform size={18} aria-hidden />
         </button>
         <button type="button" className="icon-button" aria-label="Stop listening" title="Stop listening" onClick={onStop}>
@@ -78,5 +87,34 @@ export function ListenBar({
         </button>
       </div>
     </div>
+  );
+}
+
+/** An icon until it is used, then where the voice will stop. The list itself lies over it unseen, so a phone opens its own. */
+function StopAtChoice({ listen: { stopAt, setStopAt } }: { listen: Listen }) {
+  const counting = typeof stopAt === "number";
+  return (
+    <span className="listen-until" data-on={stopAt !== null || undefined}>
+      <Timer size={18} aria-hidden />
+      {stopAt !== null && <span aria-hidden>{counting ? `${stopAt} min` : "Chapter"}</span>}
+      <select
+        aria-label="When to stop"
+        title="When to stop"
+        value={counting ? "left" : (stopAt ?? "")}
+        onChange={({ target: { value } }) => {
+          if (value !== "left") setStopAt(value === "" ? null : value === "chapter" ? value : Number(value));
+        }}
+      >
+        <option value="">Keep going</option>
+        <option value="chapter">Stop at the end of the chapter</option>
+        {/* A choice of its own, so the same time can be picked again to start it over. */}
+        {counting && <option value="left">{stopAt} min left</option>}
+        {STOP_AFTER.map((minutes) => (
+          <option key={minutes} value={minutes}>
+            Stop in {minutes} minutes
+          </option>
+        ))}
+      </select>
+    </span>
   );
 }

@@ -612,7 +612,7 @@ Acceptance:
 
 - [ ] Switching modes resumes at the intended sentence without unexpected backward jumps or skipped passages.
 - [ ] Manual reading ahead is not repeatedly overridden by the voice.
-- [ ] Chapter-end stop works with lazy chapter loading and both reading layouts.
+- [x] Chapter-end stop works with lazy chapter loading and both reading layouts.
 - [ ] Missing voice support, download failure, and interrupted playback have clear recovery states.
 - [ ] Audible playback and interruptions are checked on real supported devices, not inferred from DOM state alone.
 

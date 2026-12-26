@@ -131,6 +131,32 @@
   margin-inline: auto;
 }
 
+.reader[data-compact] .listen-rate {
+  margin-inline: 0.125rem;
+}
+
+/* Like the tools above it: the words under the icon, and only the colour says that it is on. So the player is as wide
+   with a stop set as without. */
+.reader[data-compact] .listen-until {
+  flex-direction: column;
+  gap: 0.1875rem;
+  padding: 0;
+  background: none;
+  font-size: 0.75rem;
+  line-height: 1.1;
+}
+
+.reader[data-compact] .listen-until:has(:focus-visible) {
+  outline-offset: -2px;
+}
+
+/* No room for all seven: the voice is still under Display, in Reader preferences. */
+@media (max-width: 22.4375rem) {
+  .reader[data-compact] .listen-voice {
+    display: none;
+  }
+}
+
 .reader[data-compact] .listen-status {
   bottom: calc(100% + 0.5rem + var(--dock));
 }
