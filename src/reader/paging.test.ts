@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { chaptersIn, linesIn, mergeLines, pageEnd, pagesLeft, previousPageTop, showOnPage, snapShift } from "./paging.ts";
+import { chaptersIn, hasNextPage, linesIn, mergeLines, pageEnd, pagesLeft, previousPageTop, showOnPage, snapShift } from "./paging.ts";
 
 /** Lines 20px tall every 30px from `first`, as text set with some leading would give. */
 const linesFrom = (first: number, count: number) =>
@@ -171,6 +171,16 @@ describe("pagesLeft", () => {
 
   it("should say none are left on the chapter's last page", () => {
     expect(pagesLeft(280, 300, 40, 175)).toBe(0);
+  });
+});
+
+describe("hasNextPage", () => {
+  it("should offer another page only while something is still hidden below this one", () => {
+    // The end of the book, with "Mark as finished" under the foot of the page and 41px left to turn.
+    expect(hasNextPage(719, 662, 1736, 1777)).toBe(true);
+    // The same place with everything in view and only blank paper left.
+    expect(hasNextPage(640, 662, 1736, 1777)).toBe(false);
+    expect(hasNextPage(678, 662, 1777, 1777)).toBe(false);
   });
 });
 

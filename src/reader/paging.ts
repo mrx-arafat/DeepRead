@@ -63,6 +63,14 @@ export function pagesLeft(contentBottom: number, end: number, top: number, botto
   return contentBottom <= end + 0.5 ? 0 : Math.ceil((contentBottom - end) / (bottom - top));
 }
 
+/**
+ * Whether the reader can turn on from a page that ends at `end`: something of the book, which ends at `bookBottom`, is
+ * hidden below it, and the window, at `scroll`, can still move. The last turn may be shorter than a page.
+ */
+export function hasNextPage(bookBottom: number, end: number, scroll: number, max: number): boolean {
+  return bookBottom > end + 0.5 && scroll < max - 1;
+}
+
 // What follows reads the page as it is laid out.
 
 /** The reader is in a book, turning pages. */

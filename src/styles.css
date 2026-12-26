@@ -375,6 +375,7 @@ a {
   border: 1px solid var(--rule);
   border-radius: var(--radius);
   background: transparent;
+  text-decoration: none;
   cursor: pointer;
 }
 
@@ -2409,6 +2410,11 @@ li:not(.toc-matter) + .toc-matter {
   overflow: hidden;
   /* A jump to a chapter or a reopened place lands on the page's first line, not under a margin. */
   scroll-padding-top: var(--page-top);
+}
+
+/* The last page of the book ends clear of the page's foot. */
+:root[data-layout="pages"] .flow-end {
+  padding-bottom: calc(6rem + var(--safe-bottom));
 }
 
 /* A finger turns pages rather than moving the window; pinching to zoom still works. */

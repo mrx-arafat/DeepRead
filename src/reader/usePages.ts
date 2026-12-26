@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   chapterStarts,
+  hasNextPage,
   linesIn,
   pageEnd,
   pageFrame,
@@ -142,7 +143,10 @@ export function usePages(on: boolean, ready: boolean, paused: boolean): Pages {
     setShownEnd(at);
     const max = document.documentElement.scrollHeight - window.innerHeight;
     setCanPrevious(window.scrollY > 0.5);
-    setCanNext(window.scrollY + Math.max(at - frame.top, 1) < max - 0.5);
+    // Without the blank paper that keeps the last of the book clear of the page's foot.
+    const last = document.querySelector("main.page .flow-end");
+    const bookBottom = last ? last.getBoundingClientRect().bottom - parseFloat(getComputedStyle(last).paddingBottom) : 0;
+    setCanNext(hasNextPage(bookBottom, at, window.scrollY, max));
     // The chapter the page starts in, and how far its text runs on below this page.
     const chapters = [...document.querySelectorAll<HTMLElement>("[data-chapter]")];
     const chapter = chapters.findLast((item) => item.getBoundingClientRect().top <= frame.top + 1) ?? chapters[0];

@@ -480,10 +480,6 @@
   color: var(--ink-soft);
 }
 
-.reader[data-compact] .book-end .quiet-button {
-  text-decoration: none;
-}
-
 /* Held sideways the settings take one side, over the tools, and the page stays in view on the other. */
 @media (max-height: 30rem) and (min-width: 40.01rem) {
   .reader[data-compact] .settings {
