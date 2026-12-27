@@ -1,5 +1,6 @@
 import type { BookPlaces, ShelfPlaces } from "../shared/search.ts";
 import type { BookReview, ReviewChoice, ReviewSettingsPatch, ReviewSettingsView, ReviewSource, ReviewTest } from "../shared/pdf-review.ts";
+import type { ConnectionChange, SavedPassages } from "../shared/connections.ts";
 import type { WordChange } from "../shared/words.ts";
 import type { NoteChange } from "../shared/notes.ts";
 import type { CollectionsSource, SourceEntry, SourcePage, SourceShelf } from "../shared/collections.ts";
@@ -25,6 +26,7 @@ import type {
   ChapterAidRequest,
   ChapterTranslation,
   HandoffSettings,
+  Connection,
   KeptWord,
   LangCode,
   NewProfile,
@@ -535,6 +537,15 @@ export const api = {
     change.kind === "put"
       ? request<void>(`/api/words/${encodeURIComponent(change.word.id)}`, json("PUT", change.word))
       : request<void>(`/api/words/${encodeURIComponent(change.id)}`, { method: "DELETE" }),
+  /** The passages the reader connected; as with the words, a copy is kept on this device. */
+  getConnections: () => keptBook<Connection[]>("/api/connections"),
+  changeConnection: (change: ConnectionChange) =>
+    change.kind === "put"
+      ? request<void>(`/api/connections/${encodeURIComponent(change.connection.id)}`, json("PUT", change.connection))
+      : request<void>(`/api/connections/${encodeURIComponent(change.id)}`, { method: "DELETE" }),
+  /** What the reader saved in their books: one part of the shelf, the one after the book `after`. */
+  savedPassages: (after: string | null, signal?: AbortSignal) =>
+    request<SavedPassages>(`/api/connections/passages${after === null ? "" : `?${new URLSearchParams({ after })}`}`, { signal }),
   /** Whether this DeepRead server reads the natural voice itself (it has a voice box), so devices load nothing for it. */
   voice: () => request<{ server: boolean }>("/api/voice"),
   /** A sentence of the book read aloud by the server's natural voice: the MP3's bytes. */

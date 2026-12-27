@@ -1,6 +1,8 @@
-import { ArrowLeft, Bookmark, Highlighter, Lightbulb, MapPin, MessagesSquare, Pencil, PencilLine, Trash2 } from "lucide-react";
+import { ArrowLeft, Blend, Bookmark, Highlighter, Lightbulb, MapPin, MessagesSquare, Pencil, PencilLine, Trash2 } from "lucide-react";
 import { useId, type ReactNode } from "react";
 import type { AskSource, Note, ReflectionNote } from "../../shared/types.ts";
+import { connectedWith, LinkedPassages } from "../connections/ConnectionParts.tsx";
+import type { NotebookConnections } from "../connections/useReaderConnections.tsx";
 import { AskAnswer } from "./ask/AskAnswer.tsx";
 import { AskSlip } from "./ask/AskSlip.tsx";
 import { marksIn } from "./ask/askText.ts";
@@ -33,6 +35,8 @@ type Props = {
   titleOf?: (chapterId: string) => string | undefined;
   onEdit: (note: ReflectionNote) => void;
   onRemove: () => void;
+  /** What the passage is connected with, and the way to connect it with another. */
+  connections?: NotebookConnections;
   /** Why the passage could not be opened, shown with the actions. */
   error?: ReactNode;
 };
@@ -44,9 +48,10 @@ const noTitle = () => undefined;
  * One Notebook entry in full: the passage, then the reader's words, the saved answer, or every question of a saved ask
  * with its answer as in the margin and, under it, each line of the book the answer stands on, on its slip.
  */
-export function NotebookNote({ note, chapterTitle, onBack, onOpenSource, onOpenLine = noLine, titleOf = noTitle, onEdit, onRemove, error }: Props) {
+export function NotebookNote({ note, chapterTitle, onBack, onOpenSource, onOpenLine = noLine, titleOf = noTitle, onEdit, onRemove, connections, error }: Props) {
   const titleId = useId();
   const noun = entryNoun(note);
+  const links = connections?.linksOf(note) ?? [];
   return (
     <article className="notebook-note" aria-labelledby={titleId}>
       <button type="button" className="link-button notebook-note__back" onClick={onBack}>
@@ -96,9 +101,17 @@ export function NotebookNote({ note, chapterTitle, onBack, onOpenSource, onOpenL
       ) : note.mode !== "highlight" && note.mode !== "bookmark" && note.savedAnswer ? (
         <div className="notebook-note__words"><RichText text={note.savedAnswer} /></div>
       ) : null}
+      {connections && links.length > 0 && (
+        <section className="notebook-note__connected">
+          <h4><Blend size={18} aria-hidden /> {connectedWith(links.length)}</h4>
+          <LinkedPassages links={links} {...connections.parts} />
+        </section>
+      )}
       {error}
       <div className="notebook-note__actions">
         <button type="button" className="quiet-button" onClick={onOpenSource}><MapPin size={17} aria-hidden /> Open passage</button>
+        {/* A question or a thought about a chapter as a whole has no passage to connect. */}
+        {connections && note.quote && <button type="button" className="quiet-button" onClick={() => connections.connect(note)}><Blend size={17} aria-hidden /> Connect</button>}
         {note.mode === "reflection" && <button type="button" className="quiet-button" onClick={() => onEdit(note)}><Pencil size={17} aria-hidden /> Edit</button>}
         <button type="button" className="icon-button" aria-label={`Remove ${noun}`} title={`Remove ${noun}`} onClick={onRemove}><Trash2 size={18} aria-hidden /></button>
       </div>

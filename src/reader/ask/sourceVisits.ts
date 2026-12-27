@@ -185,6 +185,8 @@ export function useSourceVisits({ bookId, position, mark, onMark, onNotice }: Op
     readHere: () => {
       left.current = null;
       position.stayHere();
+      // Nothing on the page moves, so it is said. Where no text is loaded yet the visit goes on, and says why itself.
+      if (!detourIn(history.state, bookId)) onNotice("You are reading here now.");
     },
     here,
   };

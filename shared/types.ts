@@ -529,6 +529,34 @@ export type KeptWord = {
   keptAt: string;
 };
 
+/**
+ * One of the two passages of a connection. It belongs to the reader, not to the book: the words and the titles are
+ * copied into it, so it stays whole when the note it was saved with, or the book, is gone.
+ */
+export type ConnectedPassage = {
+  /** As the reader's shelf names the book. */
+  bookId: string;
+  bookTitle: string;
+  chapterId: string;
+  chapterTitle: string;
+  /** The paragraph it starts in; a passage may run on into the ones after it. */
+  blockId: string;
+  /** Where it starts in that paragraph, as notes count it. Absent only for an answer saved before notes kept it. */
+  offset?: number;
+  quote: string;
+};
+
+/** Two passages the reader put together, with their own words on why. How changes to the list apply is in connections.ts. */
+export type Connection = {
+  id: string;
+  /** The passage the reader started from, then the one they chose for it. */
+  ends: [ConnectedPassage, ConnectedPassage];
+  /** Absent until the reader writes it. */
+  why?: string;
+  /** ISO 8601. */
+  madeAt: string;
+};
+
 /** How much room the books take, where they are kept, and the most they may take (null: no limit). */
 export type StorageUsage = {
   /** This reader's books. */

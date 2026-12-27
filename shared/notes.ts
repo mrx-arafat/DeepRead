@@ -52,6 +52,15 @@ export function isAsk(note: Note): note is AskNote {
   return note.mode === "ask" && Array.isArray(note.turns) && note.turns.length > 0;
 }
 
+/**
+ * Whether the note is in the Notebook: highlights, bookmarks, reflections, and the AI answers and the questions the
+ * reader saved. An answer only looked at is not theirs to keep.
+ */
+export function kept(note: Note): boolean {
+  if (note.mode === "highlight" || note.mode === "reflection" || note.mode === "bookmark") return true;
+  return note.mode === "ask" ? isAsk(note) && note.saved === true : Boolean(note.savedAnswer?.trim());
+}
+
 export function applyNoteChange(notes: Note[], change: NoteChange): Note[] {
   if (change.kind === "remove") return notes.filter((note) => note.id !== change.id);
   const { note: sent, before } = change;

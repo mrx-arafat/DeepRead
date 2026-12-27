@@ -1,5 +1,5 @@
 import { reviewPending } from "../shared/pdf-review.ts";
-import { ArrowUpDown, BookA, FileUp, LayoutGrid, LibraryBig, List, Plus, X } from "lucide-react";
+import { ArrowUpDown, Blend, BookA, FileUp, LayoutGrid, LibraryBig, List, Plus, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Link, useLocation } from "wouter";
 import { formatBytes } from "../shared/bytes.ts";
@@ -33,13 +33,16 @@ import { ReadingAs } from "./profiles/ReadingAs.tsx";
 import { useSession } from "./profiles/session.tsx";
 import { forgetHeldNotes, noteOwner } from "./reader/noteSync.ts";
 import { flushPlaces } from "./reader/placeStore.ts";
+import { useConnections } from "./connections/connectionsStore.ts";
+import { CONNECTIONS_PATH, KeptHead, WORDS_PATH } from "./library/KeptHead.tsx";
+import type { KeptPage } from "./library/KeptHead.tsx";
 import { entriesOf } from "./words/entries.ts";
 import { useWords } from "./words/wordsStore.ts";
 
 // Fetched the first time it is opened, so the shelf does not wait for it.
+const ConnectionsView = lazy(() => import("./connections/ConnectionsView.tsx").then((module) => ({ default: module.ConnectionsView })));
 const WordsView = lazy(() => import("./words/WordsView.tsx").then((module) => ({ default: module.WordsView })));
 
-const WORDS_PATH = "/words";
 const ADD_BUTTON = "add";
 const READER_AFTER_MS = 500;
 /** Where this device remembers whether the shelf is drawn as covers or as a list. */
@@ -61,14 +64,15 @@ export function LibraryPage() {
   const [path, navigate] = useLocation();
   // The Collections window has an address of its own: a reload, a copied link and Back all find it where it was.
   const collecting = path === COLLECTIONS_PATH;
-  const wordsOpen = path === WORDS_PATH;
-  useDocumentTitle(`${wordsOpen ? "My words" : collecting ? "Collections" : "Your books"} - ${APP_NAME}`);
+  const keptPage: KeptPage | null = path === WORDS_PATH ? "words" : path === CONNECTIONS_PATH ? "connections" : null;
+  useDocumentTitle(`${keptPage === "words" ? "My words" : keptPage ? "My connections" : collecting ? "Collections" : "Your books"} - ${APP_NAME}`);
   const { lang } = usePrefs();
   const { info } = useSession();
   // Null with no profiles (nobody to show or switch) and while nobody is signed in (App shows the profiles then).
   const session = info?.mode === "profiles" ? info.session : null;
   const reader = readerKey(info);
   const { list: keptWords } = useWords(reader);
+  const connectionCount = useConnections(reader).list?.length ?? null;
   const wordCount = useMemo(() => (keptWords ? entriesOf(keptWords).length : null), [keptWords]);
   // Coming back paints the shelf as it was last time, while the request below brings it up to date. It is read from the
   // cache, not kept in state, so a progress save that is still on its way as this page opens lands on it as well.
@@ -145,7 +149,7 @@ export function LibraryPage() {
   // A file dropped on a dialog over the shelf is not meant for the shelf.
   const showingContext = context?.reader === reader && books?.some((book) => book.id === context.book.id) === true;
   const inDialog = active?.kind === "edit" || active?.kind === "share" || showingContext || collecting;
-  const dragging = useFileDrop(onDrop, !inDialog && !wordsOpen);
+  const dragging = useFileDrop(onDrop, !inDialog && !keptPage);
 
   useEffect(() => {
     // `current` drops the answer of a request the reader has already replaced by pressing "Try again".
@@ -489,14 +493,15 @@ export function LibraryPage() {
         {shelf && (
           <LibrarySidebar
             filters={STATUS_FILTERS}
-            selected={wordsOpen ? null : statusFilter}
+            selected={keptPage ? null : statusFilter}
             selectedRef={selectedFilter}
             onSelect={(value) => {
               setStatusFilter(value);
-              if (wordsOpen) navigate("/");
+              if (keptPage) navigate("/");
             }}
             words={wordCount}
-            wordsOpen={wordsOpen}
+            connections={connectionCount}
+            kept={keptPage}
             count={(value) => (value === "all" ? searchedBooks.length : searchedBooks.filter((book) => book.readingStatus === value).length)}
           >
             {(showResume || showUpNext) && (
@@ -507,10 +512,11 @@ export function LibraryPage() {
             )}
           </LibrarySidebar>
         )}
-        {wordsOpen ? (
+        {keptPage ? (
           <div className="library-body">
+            <KeptHead page={keptPage} alone={!shelf} />
             <Suspense fallback={<p className="words-loading" role="status">Loading...</p>}>
-              <WordsView reader={reader} books={books} alone={!shelf} />
+              {keptPage === "words" ? <WordsView reader={reader} books={books} /> : <ConnectionsView reader={reader} books={books} reading={resume ?? null} />}
             </Suspense>
           </div>
         ) : (
@@ -586,10 +592,15 @@ export function LibraryPage() {
                   >
                     <LibraryBig size={18} aria-hidden /> Collections
                   </button>
-                  {/* With no book left there is no sidebar, and the kept words still need a way in. */}
+                  {/* With no book left there is no sidebar, and what the reader kept still needs a way in. */}
                   {empty && Boolean(wordCount) && (
                     <Link href={WORDS_PATH} className="quiet-button">
                       <BookA size={18} aria-hidden /> My words
+                    </Link>
+                  )}
+                  {empty && Boolean(connectionCount) && (
+                    <Link href={CONNECTIONS_PATH} className="quiet-button">
+                      <Blend size={18} aria-hidden /> My connections
                     </Link>
                   )}
                   <span className="drop-hint">

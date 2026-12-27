@@ -4,6 +4,7 @@
 import type { BookDetail, Chapter } from "../../shared/types.ts";
 import { openingChapter } from "./book.ts";
 import { loadChapter } from "./chapterCache.ts";
+import { notebookSource } from "./notebookSource.ts";
 import type { NotebookSource } from "./notebookSource.ts";
 import { resumeAt } from "./placeStore.ts";
 
@@ -38,11 +39,25 @@ export function resolvePassage(chapter: Chapter, blockId: string): NotebookSourc
   return { chapterId: chapter.id, blockId, offset: 0, matchLength: block.text.length };
 }
 
-/** The words a search result asked to have marked, carried with the navigation to its book. */
-function markIn(state: unknown, passage: NotebookSource): NotebookSource | null {
-  const mark = (state as { passageMark?: { offset?: unknown; matchLength?: unknown } } | null)?.passageMark;
-  const { offset, matchLength } = mark ?? {};
-  return typeof offset === "number" && typeof matchLength === "number" && offset >= 0 && matchLength > 0 && offset + matchLength <= passage.matchLength
+/**
+ * What a page may carry with the navigation to a passage, in `history.state`. `passageMark`: the words to mark there, by
+ * their place in the block or by the words themselves (`quote`, which may run on into the next blocks). `cameFrom`: what
+ * the way back is called when it leads to the page before this one, and not to the reader's place in this book.
+ */
+export type PassageVisit = { passageMark: { offset: number; matchLength: number } | { quote: string; offset?: number }; cameFrom?: string };
+
+/** The page a visit was opened from, when the reader came straight from there: Back is the way to it. */
+export function cameFrom(state: unknown): string | null {
+  const from = (state as { cameFrom?: unknown } | null)?.cameFrom;
+  return typeof from === "string" && from !== "" ? from : null;
+}
+
+function markIn(state: unknown, chapter: Chapter, blockId: string): NotebookSource | null {
+  const mark = (state as { passageMark?: { offset?: unknown; matchLength?: unknown; quote?: unknown } } | null)?.passageMark;
+  const { offset, matchLength, quote } = mark ?? {};
+  if (typeof quote === "string") return quote ? notebookSource({ chapterId: chapter.id, blockId, quote, ...(typeof offset === "number" && { offset }) }, chapter) : null;
+  const passage = resolvePassage(chapter, blockId);
+  return passage && typeof offset === "number" && typeof matchLength === "number" && offset >= 0 && matchLength > 0 && offset + matchLength <= passage.matchLength
     ? { ...passage, offset, matchLength }
     : null;
 }
@@ -60,10 +75,11 @@ export async function openLinkedPassage(
   const blockId = blockInHash(location.hash);
   if (!blockId) return null;
   if (!chapterId || !book.chapters.some((chapter) => chapter.id === chapterId)) return "missing";
-  const passage = resolvePassage(await loadChapter(book.id, chapterId, signal), blockId);
+  const chapter = await loadChapter(book.id, chapterId, signal);
   signal.throwIfAborted();
+  const passage = resolvePassage(chapter, blockId);
   if (!passage) return "missing";
-  const asked = markIn(history.state, passage);
+  const asked = markIn(history.state, chapter, blockId);
   const mark = asked ?? passage;
   const saved = resumeAt(book.id, book.progress ?? null)?.place;
   const returnTo = saved?.blockId

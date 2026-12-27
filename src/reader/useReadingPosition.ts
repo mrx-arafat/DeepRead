@@ -442,8 +442,9 @@ export function useReadingPosition(
     }
     setDetourError(null);
     restored.current = null;
-    const { linkHold: _held, ...before } = history.state ?? {};
-    const state = { ...before, place, landed: true, readingDetour: { bookId, returnTo } };
+    // A page further on: the one before it is this book, not the page this one was opened from (passageLink.ts, cameFrom).
+    const { linkHold: _held, cameFrom: origin, ...before } = history.state ?? {};
+    const state = { ...before, ...(replace && origin ? { cameFrom: origin } : {}), place, landed: true, readingDetour: { bookId, returnTo } };
     if (!replace) visited.current = true;
     navigate(`/book/${bookId}/${place.chapterId}`, { state, replace });
     const element = restorePlace(place, visitLead());

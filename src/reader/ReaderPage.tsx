@@ -29,7 +29,7 @@ import { ReaderDock } from "./ReaderDock.tsx";
 import { NoteSyncStatus } from "./NoteSyncStatus.tsx";
 import { NoticeToast } from "./NoticeToast.tsx";
 import { Notebook, type NotebookDraft } from "./Notebook.tsx";
-import type { NotebookSource } from "./notebookSource.ts";
+import { PASSAGE_GONE, type NotebookSource } from "./notebookSource.ts";
 import { useSourceVisits } from "./ask/sourceVisits.ts";
 import { useAsks } from "./ask/useAsks.ts";
 import { listenBlocks } from "./listenBlocks.ts";
@@ -51,6 +51,7 @@ import { useCanListen, useNaturalVoice } from "./useNaturalVoice.ts";
 import { useNoteMarks } from "./useNoteMarks.ts";
 import { useWordMarks } from "../words/useWordMarks.ts";
 import { useWords } from "../words/wordsStore.ts";
+import { useReaderConnections } from "../connections/useReaderConnections.tsx";
 import { readerKey } from "../library/shelfCache.ts";
 import { useNotes } from "./useNotes.ts";
 import { usePages } from "./usePages.ts";
@@ -295,7 +296,13 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   }, []);
   const cardOpen = word !== null || selection !== null;
   useBackCloses(cardOpen ? "card" : finding ? "find" : null, cardOpen ? dismiss : find.close);
-  const speed = useSpeedReading({ prefs, bookId, chapters: flow.chapters, blocks, nextChapter, listen, busy: cardOpen || tocOpen || notebookOpen, finding });
+  const reader = readerKey(useSession().info);
+  const connections = useReaderConnections({
+    reader, book, chapters: shown, notes: allNotes, compact, onNotice: setNotice,
+    onVisit: (passage) => (setNotebookOpen(false), setNotice(null), visits.visitPassage(passage, PASSAGE_GONE)),
+    onHighlight: ({ chapterId, blockId, quote, offset = 0 }) => addHighlight({ chapterId, blockId, quote, offset, color: prefs.highlight }),
+  });
+  const speed = useSpeedReading({ prefs, bookId, chapters: flow.chapters, blocks, nextChapter, listen, busy: cardOpen || tocOpen || notebookOpen || connections.busy, finding });
   // A run of speed reading keeps its bar: Pause and Leave are on it.
   const barsAway = (turning ? pages.barAway : quiet.away) && !tocOpen && !speed.running;
   const aa = <ReadingSettings label={compact ? "Display" : undefined} prefs={prefs} readersTranslate={readersTranslate} readersHandoff={readersHandoff} speed={speed.panel} />;
@@ -401,7 +408,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   const askModels = useAiStatus()?.ask;
   const { asks, actions: askActions } = useAsks({ bookId, lang: prefs.lang, notes: allNotes, changeWith, book, onRemoveKept: closeNote, onOpenSource: visits.openSource, models: askModels });
   useNoteMarks(notes, highlights, shown, asks);
-  useWordMarks(useWords(readerKey(useSession().info)).list, bookId, shown);
+  useWordMarks(useWords(reader).list, bookId, shown);
 
   /**
    * Puts the removed note back. Focus on Undo goes back to the note's Remove button, as if it had never gone, or, for a
@@ -563,6 +570,13 @@ export function ReaderPage({ bookId, chapterId }: Props) {
     markLookupTipDone();
     addBookmark(selectionDraft);
     setNotice("Bookmark added.");
+    closeLookup();
+  }
+
+  function connect() {
+    if (!selectionDraft) return;
+    markLookupTipDone();
+    connections.connect(selectionDraft);
     closeLookup();
   }
 
@@ -824,6 +838,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
         initialDraft={notebookDraft}
         removed={removed}
         syncState={syncState}
+        connections={connections.notebook}
         actions={{ saveReflection, remove: removeNote, restore: restoreNote, openSource: visits.openPassage, retry: retryNotes, discard: discardRejectedNotes }}
         onClose={() => { setNotebookOpen(false); setNotebookDraft(null); notebookButton.current?.focus({ preventScroll: true }); }}
       />}
@@ -868,6 +883,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
                 onTranslationRefused={refuseTranslation}
                 sent={sent?.chapterId === chapter.id ? sent : null}
                 under={speed.under?.chapterId === chapter.id ? speed.under : null}
+                beside={connections.beside?.chapterId === chapter.id ? connections.beside : null}
               />
             ))}
             {flow.nextError ? (
@@ -957,7 +973,8 @@ export function ReaderPage({ bookId, chapterId }: Props) {
 
       {/* Always on the page, so a screen reader hears "Note removed" the moment it appears. */}
       <div role="status">
-        {removed && (
+        {connections.toast}
+        {!connections.toast && removed && (
           <UndoToast
             key={removed.id}
             message={removed.mode === "highlight" ? "Highlight removed" : removed.mode === "bookmark" ? "Bookmark removed" : removed.mode === "ask" ? "Question removed" : "Note removed"}
@@ -966,8 +983,9 @@ export function ReaderPage({ bookId, chapterId }: Props) {
             onTimeout={forgetRemoved}
           />
         )}
-        {!removed && notice && <NoticeToast message={notice} onTimeout={clearNotice} />}
+        {!connections.toast && !removed && notice && <NoticeToast message={notice} onTimeout={clearNotice} />}
       </div>
+      {connections.overlay}
 
       {word && (
         <WordPopover
@@ -993,6 +1011,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
           onAsk={selectionDraft ? ask : undefined}
           onListen={() => listenFrom(selection)}
           onReflect={selectionDraft ? reflect : undefined}
+          onConnect={selectionDraft ? connect : undefined}
           onBookmark={selectionDraft ? bookmark : undefined}
           onCopyLink={() => sendLink("copy")}
           onShare={() => sendLink("share")}

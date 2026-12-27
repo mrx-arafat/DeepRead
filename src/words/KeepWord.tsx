@@ -5,6 +5,7 @@ import type { ReactElement } from "react";
 import { Link } from "wouter";
 import type { KeptWord, LangCode } from "../../shared/types.ts";
 import { lineAround, MAX_WORD_CHARS, MAX_WORD_MEANING_CHARS, MAX_WORD_TITLE_CHARS, sameWordPlace, wordKey } from "../../shared/words.ts";
+import { newId } from "../keptList.ts";
 import { readerKey } from "../library/shelfCache.ts";
 import { useSession } from "../profiles/session.tsx";
 import { blockText, offsetInBlock } from "../reader/domText.ts";
@@ -72,8 +73,7 @@ export function useKeepWord({ lookup, bookId, bookTitle, chapterTitle, lang, nat
           kind: "put",
           word: {
             ...place,
-            // Not crypto.randomUUID alone: it is missing on a plain http address, as a phone on the home network uses.
-            id: crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+            id: newId(),
             native: kept,
             ...(sense && { meaning: sense }),
             lang,

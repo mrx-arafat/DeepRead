@@ -247,6 +247,12 @@ a {
   text-underline-offset: 0.25em;
 }
 
+/* A line connected with another one: a firm line under it, with two rings after it (connect.css). */
+::highlight(dr-connected) {
+  text-decoration: underline 1.5px var(--pen);
+  text-underline-offset: 0.28em;
+}
+
 /* Pointing at a note marks its passage in the note's own wash and a firm line, so the two read as a pair. */
 ::highlight(dr-note-active) {
   background-color: var(--pen-wash);
@@ -2291,7 +2297,7 @@ li:not(.toc-matter) + .toc-matter {
 .notebook-note__lines { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; margin: 0.25rem 0 0; padding: 0; list-style: none; }
 .notebook-note__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding-top: 0.75rem; border-top: 1px solid var(--rule); }
 .notebook-note__actions .quiet-button, .notebook-note__actions .icon-button { min-height: 2.75rem; }
-.notebook-note__actions .icon-button { width: 2.75rem; margin-left: auto; }
+.notebook-note__actions .icon-button { width: 2.75rem; margin-left: auto; margin-right: -0.75rem; }
 .notebook__placeholder { display: grid; place-items: center; align-content: center; gap: 0.75rem; height: 100%; min-height: 12rem; padding: 2rem; color: var(--ink-soft); text-align: center; }
 @media (min-width: 52rem) {
   .notebook { width: min(64rem, calc(100vw - 3rem)); }
@@ -7026,9 +7032,14 @@ p[data-block] + .block-translation:is(:lang(ar), :lang(ur)) {
   font-size: 0.875rem;
 }
 
-/* A notice has no button, so the text keeps the same room on its right as on its left. */
+/* A notice has no button, so the text keeps the same room on its right as on its left. A long one takes a second line
+   rather than leave the window: a phone's edge, or the margin beside the text on a wide screen. */
 .toast-notice {
-  padding-right: 1rem;
+  width: max-content;
+  max-width: min(var(--margin-note), 100vw - 2rem);
+  padding: 0.625rem 1rem;
+  line-height: 1.5;
+  white-space: normal;
 }
 
 /* A narrow phone: the aid's title and its button share one line ("What you just read" and "Get a summary"). */

@@ -1,5 +1,6 @@
 import { ArrowLeft, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { cameFrom } from "../passageLink.ts";
 import type { ReadingPosition } from "../useReadingPosition.ts";
 import { FindField } from "./FindField.tsx";
 import { FoundMap } from "./FoundMap.tsx";
@@ -124,12 +125,13 @@ export function FindBar({ find, position, reading }: { find: Find; position: Rea
   </>);
 }
 
-/** The two ways to end a visit. */
+/** The two ways to end a visit. Opened from another book or from a list, the way back is to there, by name. */
 export function VisitActions({ position, onReadHere }: { position: ReadingPosition; onReadHere: () => void }) {
+  const from = cameFrom(history.state);
   return (
     <span className="visit-actions">
-      <button type="button" className="button" onClick={position.returnToPlace} disabled={position.returning}>
-        <ArrowLeft size={16} aria-hidden /> {position.returning ? "Going back..." : "Back to my page"}
+      <button type="button" className="button" onClick={from ? () => history.back() : position.returnToPlace} disabled={position.returning}>
+        <ArrowLeft size={16} aria-hidden /> <span>{position.returning ? "Going back..." : (from ?? "Back to my page")}</span>
       </button>
       <button type="button" className="quiet-button" onClick={onReadHere} disabled={position.returning}>Read from here</button>
     </span>

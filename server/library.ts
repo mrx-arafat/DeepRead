@@ -22,6 +22,8 @@ import { renderSourcePageIsolated } from "./source-page.ts";
 import type { SourcePageImage } from "./source-page.ts";
 import { applyNoteChange } from "../shared/notes.ts";
 import type { NoteChange } from "../shared/notes.ts";
+import { applyConnectionChange, MAX_CONNECTIONS } from "../shared/connections.ts";
+import type { ConnectionChange } from "../shared/connections.ts";
 import { applyWordChange, MAX_KEPT_WORDS } from "../shared/words.ts";
 import type { WordChange } from "../shared/words.ts";
 import type {
@@ -30,6 +32,7 @@ import type {
   BookUpdate,
   Chapter,
   ChapterSummary,
+  Connection,
   KeptWord,
   LangCode,
   Note,
@@ -70,8 +73,9 @@ let activeSourcePages = 0;
 const sourcePageSlots = new EventEmitter();
 // Not a book id either, so pin changes queue apart from any one book's work.
 const PINNING = "pinning books";
-const WORDS_KEY = "words.json";
-const KEEPING_WORDS = "keeping words";
+// What the reader keeps beside their books, each a list in a file of its own. What it holds is said when it is damaged.
+const WORDS = { key: "words.json", holds: "the kept words" };
+const CONNECTIONS = { key: "connections.json", holds: "the connected passages" };
 
 /** The key an answer is cached under: a SHA-256 in hex. */
 export const isCacheKey = (key: string): boolean => CACHE_KEY.test(key);
@@ -101,8 +105,8 @@ function parsePins(data: Buffer | null): ReadonlyMap<string, string> {
   return new Map(Object.entries(parsed as Record<string, string>));
 }
 
-/** The words words.json holds. A file that is not a list is damaged, never taken for empty: the next word would write over it. */
-function parseWords(data: Buffer | null): readonly KeptWord[] {
+/** The list a file holds. A file that is not a list is damaged, never taken for empty: the next change would write over it. */
+function parseList<T>({ key, holds }: typeof WORDS, data: Buffer | null): readonly T[] {
   if (!data) return [];
   let parsed: unknown;
   try {
@@ -110,8 +114,8 @@ function parseWords(data: Buffer | null): readonly KeptWord[] {
   } catch {
     parsed = null;
   }
-  if (!Array.isArray(parsed)) throw new Error(`${WORDS_KEY} is damaged, so the kept words cannot be read. Restore it from a copy, or mend it by hand.`);
-  return parsed as KeptWord[];
+  if (!Array.isArray(parsed)) throw new Error(`${key} is damaged, so ${holds} cannot be read. Restore it from a copy, or mend it by hand.`);
+  return parsed as T[];
 }
 
 /** `fallback` names what has no Latin letters at all (a Bangla or Arabic title). */
@@ -319,6 +323,10 @@ export type Library = {
   words(): Promise<readonly KeptWord[]>;
   /** One word kept or let go (shared/words.ts), never the whole list. False when the list is full. */
   changeWords(change: WordChange): Promise<boolean>;
+  /** The passages the reader connected, oldest first. They stay when a book they came from is removed. */
+  connections(): Promise<readonly Connection[]>;
+  /** One connection made, changed or removed (shared/connections.ts), never the whole list. False when the list is full. */
+  changeConnections(change: ConnectionChange): Promise<boolean>;
   usage(): Promise<StorageUsage>;
   readCache(id: string, key: string): Promise<unknown>;
   writeCache(id: string, key: string, value: unknown): Promise<void>;
@@ -545,17 +553,44 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
   const forgetPin = (id: string): Promise<void> =>
     serialized(PINNING, () => writePins((current) => new Map([...current].filter(([other]) => other !== id))));
 
-  // The kept words, as words.json holds them once read, kept in memory by the same rules as the pins above.
-  let keptWords: readonly KeptWord[] | null = null;
-  let wordWrites = 0;
+  /**
+   * A list the reader keeps beside their books, as its file holds it once read, kept in memory by the same rules as the
+   * pins above. It changes one entry at a time; false, and unchanged, when it would grow past `max`.
+   */
+  function keptList<T, C extends { kind: "put" | "remove" }>(file: typeof WORDS, max: number, apply: (list: readonly T[], change: C) => T[]) {
+    let list: readonly T[] | null = null;
+    let writes = 0;
 
-  async function readWords(): Promise<readonly KeptWord[]> {
-    if (keptWords) return keptWords;
-    const seen = wordWrites;
-    const read = parseWords(await store.read(WORDS_KEY));
-    if (wordWrites === seen) keptWords = read;
-    return read;
+    async function read(): Promise<readonly T[]> {
+      if (list) return list;
+      const seen = writes;
+      const stored = parseList<T>(file, await store.read(file.key));
+      if (writes === seen) list = stored;
+      return stored;
+    }
+
+    // Queued under the file's name, which is not a book id either.
+    const change = (asked: C): Promise<boolean> =>
+      serialized(file.key, async () => {
+        const next = apply(await read(), asked);
+        if (asked.kind === "put" && next.length > max) return false;
+        try {
+          await store.write(file.key, JSON.stringify(next));
+          list = next;
+        } catch (error) {
+          // It may have reached the store all the same.
+          list = null;
+          throw error;
+        } finally {
+          writes += 1;
+        }
+        return true;
+      });
+
+    return { read, change };
   }
+  const words = keptList<KeptWord, WordChange>(WORDS, MAX_KEPT_WORDS, applyWordChange);
+  const connections = keptList<Connection, ConnectionChange>(CONNECTIONS, MAX_CONNECTIONS, applyConnectionChange);
 
   function toSummary(meta: BookMeta, pinnedAt?: string): BookSummary {
     return {
@@ -1175,25 +1210,10 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
 
     unpin: (id, sharedIds) => changePin(id, null, sharedIds),
 
-    words: readWords,
-
-    changeWords(change) {
-      return serialized(KEEPING_WORDS, async () => {
-        const next = applyWordChange(await readWords(), change);
-        if (change.kind === "put" && next.length > MAX_KEPT_WORDS) return false;
-        try {
-          await store.write(WORDS_KEY, JSON.stringify(next));
-          keptWords = next;
-        } catch (error) {
-          // It may have reached the store all the same.
-          keptWords = null;
-          throw error;
-        } finally {
-          wordWrites += 1;
-        }
-        return true;
-      });
-    },
+    words: words.read,
+    changeWords: words.change,
+    connections: connections.read,
+    changeConnections: connections.change,
 
     usage,
 

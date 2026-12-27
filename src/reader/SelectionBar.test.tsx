@@ -25,10 +25,10 @@ it("should offer Ask beside Explain, in a phone's first row too, and only for wo
 
 it("should keep a wide screen's row to what is used most, with every other choice in the folded menu under More", () => {
   const html = renderToStaticMarkup(
-    <SelectionBar range={range} compact={false} lang="bn" onExplain={noop} onAsk={noop} onListen={noop} onReflect={noop} onBookmark={noop} onCopyLink={noop} onShare={noop} highlight={highlight} />,
+    <SelectionBar range={range} compact={false} lang="bn" onExplain={noop} onAsk={noop} onListen={noop} onReflect={noop} onConnect={noop} onBookmark={noop} onCopyLink={noop} onShare={noop} highlight={highlight} />,
   );
   const [row = "", menu = ""] = html.split(/<div[^>]*selection-menu[^>]*hidden=""[^>]*>/);
   expect(words(row)).toEqual(["Explain", "Ask", "In Bangla", "More"]);
   expect(row.match(/data-color="\w+"/g)).toHaveLength(4);
-  expect(words(menu)).toEqual(["Deep dive", "Example", "Reflect", "Bookmark", "Copy link", "Share"]);
+  expect(words(menu)).toEqual(["Deep dive", "Example", "Reflect", "Connect", "Bookmark", "Copy link", "Share"]);
 });

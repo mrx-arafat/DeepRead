@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { Session, SessionInfo } from "../../shared/types.ts";
 import { api, SIGNED_OUT_EVENT } from "../api.ts";
 import { forgetShelves, readerKey, setReader } from "../library/shelfCache.ts";
+import { forgetConnections } from "../connections/connectionsStore.ts";
 import { forgetWords } from "../words/wordsStore.ts";
 
 export type SessionState = {
@@ -64,6 +65,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const signedOut = () => {
       forgetShelves();
       forgetWords();
+      forgetConnections();
       setChoosing(false);
       setInfo((now) => (now?.mode === "profiles" ? { mode: "profiles", session: null } : now));
     };
@@ -82,6 +84,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     await api.signOut();
     forgetShelves();
     forgetWords();
+    forgetConnections();
     setSession(null);
   }, [setSession]);
 

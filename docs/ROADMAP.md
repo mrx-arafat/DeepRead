@@ -193,7 +193,7 @@ Before deploying: change `ADMIN_PASSKEY` to a long passphrase and rotate the R2 
 - Pages: page counts are estimates; a page can end one line earlier after the window height changes; read-aloud started mid-page first turns to the page where the sentence begins.
 - Library: two books can share a cloth colour (it is a hash of the title); the Continue card repeats the only book when the library holds one.
 - The journey lint warns that the `word-position` module's name does not match its file name.
-- My words: keeping or removing a word needs DeepRead to be reachable. Unlike notes, a change made offline is not queued and sent later.
+- My words and My connections: keeping or removing a word, and making, changing or removing a connection, need DeepRead to be reachable. Unlike notes, a change made offline is not queued and sent later.
 - Storage: run one DeepRead server per bucket folder; the start-up cleanup of book folders without a `meta.json` could remove a book that another server is still adding; the list of books and each `meta.json` are also kept in memory, so changes made to the store by anything else show only after a restart.
 - Notes: a page that was opened earlier picks up notes from another device when the reader comes back to it, and every 30 s while it is in view; it is not instant push.
 - Notes: two tabs of the same browser that are both offline share one outbox key, and can overwrite each other's waiting changes.
@@ -267,7 +267,7 @@ The first release should combine reading comfort with returning to a book; the n
 - [x] UX-06: Passage-grounded questions.
 - [ ] UX-07: Seamless reading and listening.
 - [ ] UX-08: Optional reflection and saved vocabulary. Built; a physical phone and a screen reader remain.
-- [ ] UX-09: Connections between ideas, subject to reader evidence.
+- [ ] UX-09: Connections between ideas. Built without AI suggestions; a physical phone, a screen reader and reader evidence remain.
 - [ ] UX-10: Practise reading faster. Built; a physical phone and a screen reader remain.
 - [ ] UX-11: Scans and damaged PDFs. Built; a real book with a real service remains.
 
@@ -646,6 +646,13 @@ Acceptance:
 
 **Reader outcome:** "My reading is becoming a body of thought."
 
+Built: **Connect** on a selected line and on a notebook entry, the rings on a connected line, and **My connections** in the library; see [Connect two lines](../README.md#connect-two-lines).
+A connection keeps its own copy of both lines and is stored beside the books, not inside one, so it outlives a removed highlight, a removed book and an ended share.
+Not built, on purpose: AI suggestions, and a graph of connections.
+A physical phone and a screen reader have not been tried on it.
+
+Where it lives: `src/connections/` (`ConnectDialog.tsx` choosing and writing, `ConnectionCard.tsx` the card and the phone's sheet, `useConnectionMarks.ts` the underline and rings, `ConnectionsView.tsx` the page in the library), `shared/connections.ts` and `server/routes-connections.ts`.
+
 This is exploratory scope after the notebook proves useful, not a prerequisite for earlier releases.
 Start with a reader linking two saved passages and writing why they belong together.
 Show both quotations and their books; allow opening either source and returning.
@@ -654,8 +661,8 @@ Do not build a graph visualization or indexing service merely to display a linke
 
 Acceptance before expanding:
 
-- [ ] Readers can create, revisit, edit, and remove a connection between their own saved entries.
-- [ ] Each side has clear provenance and respects access changes or missing sources.
+- [x] Readers can create, revisit, edit, and remove a connection between their own saved entries.
+- [x] Each side has clear provenance and respects access changes or missing sources.
 - [ ] Suggested connections remain distinct from reader-authored conclusions.
 - [ ] Reader observation demonstrates that connections help recall or understanding before investing in a larger discovery interface.
 

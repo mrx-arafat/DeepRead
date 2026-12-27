@@ -16,6 +16,7 @@ import type {
   BookDetail,
   BookShare,
   BookSummary,
+  Connection,
   KeptWord,
   Note,
   OpenRouterAdminView,
@@ -713,6 +714,9 @@ describe("DeepRead with profiles", () => {
     const pinned = await json<{ pinnedAt: string }>(single.request(`/api/books/${before}/pin`, { method: "PUT" }));
     const kept: KeptWord = { id: "w1", word: "so", native: "তাই", lang: "bn", line: "It was so.", lineOffset: 7, bookId: before, bookTitle: "Kept From Before", chapterId: "c1", chapterTitle: "One", blockId: "c1-b0", offset: 7, keptAt: "2026-12-27T10:00:00.000Z" };
     expect((await single.request("/api/words/w1", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(kept) })).status).toBe(204);
+    const passage = { bookId: before, bookTitle: "Kept From Before", chapterId: "c1", chapterTitle: "One", blockId: "c1-b0" };
+    const pair: Connection = { id: "k1", ends: [{ ...passage, offset: 0, quote: "It" }, { ...passage, offset: 7, quote: "so" }], madeAt: "2026-12-27T10:00:00.000Z" };
+    expect((await single.request("/api/connections/k1", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(pair) })).status).toBe(204);
 
     await start();
     const owner = (await json<PublicProfile[]>(call("GET", "/api/profiles")))[0]!;
@@ -721,9 +725,10 @@ describe("DeepRead with profiles", () => {
     // The pin goes with the book: the admin's shelf still has it at the top.
     expect((await json<BookSummary[]>(call("GET", "/api/books", adminCookie)))[0]?.pinnedAt).toBe(pinned.pinnedAt);
     await expect(readdir(dataDir)).resolves.not.toContain("pins.json");
-    // So do the words, which are the admin's alone: another reader starts with none.
+    // So do the words and the connections, which are the admin's alone: another reader starts with none.
     expect(await json<KeptWord[]>(call("GET", "/api/words", adminCookie))).toEqual([kept]);
-    await expect(readdir(dataDir)).resolves.not.toContain("words.json");
+    expect(await json<Connection[]>(call("GET", "/api/connections", adminCookie))).toEqual([pair]);
+    for (const file of ["words.json", "connections.json"]) await expect(readdir(dataDir)).resolves.not.toContain(file);
     const mina = await addProfile(adminCookie, "Mina", "246810");
     expect(await json<KeptWord[]>(call("GET", "/api/words", await signIn(mina.id, "246810")))).toEqual([]);
     expect(await readdir(join(dataDir, "books"))).toEqual([]);

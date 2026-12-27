@@ -315,6 +315,7 @@ describe("encryptInPlace", () => {
       "profiles/reader-a1b2c3/avatar.webp": content(500),
       "profiles.json": Buffer.from('{"profiles":[]}'),
       "words.json": Buffer.from("[]"),
+      "connections.json": Buffer.from("[]"),
     };
     for (const [key, data] of Object.entries(plain)) await raw.write(key, data);
     await store.write("books/b/meta.json", '{"id":"b"}');
@@ -323,7 +324,7 @@ describe("encryptInPlace", () => {
     await raw.write("session-secret", "secret");
     await raw.write("openrouter.json", "{}");
 
-    expect(await encryptInPlace(raw, KEY, { tempDir: scratch })).toEqual({ encrypted: 5, skipped: 1 });
+    expect(await encryptInPlace(raw, KEY, { tempDir: scratch })).toEqual({ encrypted: 6, skipped: 1 });
     for (const [key, data] of Object.entries(plain)) {
       expect(await raw.read(key)).not.toEqual(data);
       expect(await store.read(key)).toEqual(data);
@@ -332,7 +333,7 @@ describe("encryptInPlace", () => {
     expect((await raw.read("session-secret"))?.toString()).toBe("secret");
     expect((await raw.read("openrouter.json"))?.toString()).toBe("{}");
 
-    expect(await encryptInPlace(raw, KEY, { tempDir: scratch })).toEqual({ encrypted: 0, skipped: 6 });
+    expect(await encryptInPlace(raw, KEY, { tempDir: scratch })).toEqual({ encrypted: 0, skipped: 7 });
     expect(await readdir(scratch)).toEqual([]);
   });
 

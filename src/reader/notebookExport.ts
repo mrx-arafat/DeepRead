@@ -1,6 +1,6 @@
 import type { BookDetail, Note } from "../../shared/types.ts";
 import { plainAnswer } from "./ask/askText.ts";
-import { kept } from "./notebookEntries.ts";
+import { kept } from "../../shared/notes.ts";
 
 type ExportInput = {
   book: Pick<BookDetail, "title" | "author" | "chapters">;

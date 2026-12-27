@@ -1,5 +1,5 @@
 import { autoUpdate, flip, inline, offset, shift, size, useFloating } from "@floating-ui/react";
-import { Bookmark, ChevronDown, Eraser, Gift, Headphones, Highlighter, Languages, Layers, Lightbulb, Link as LinkIcon, MessageCircleQuestion, MessagesSquare, PencilLine, Share2 } from "lucide-react";
+import { Blend, Bookmark, ChevronDown, Eraser, Gift, Headphones, Highlighter, Languages, Layers, Lightbulb, Link as LinkIcon, MessageCircleQuestion, MessagesSquare, PencilLine, Share2 } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { LANGUAGES, type ExplainMode, type LangCode } from "../../shared/types.ts";
@@ -25,6 +25,8 @@ type Props = {
   onAsk?: () => void;
   onListen: () => void;
   onReflect?: () => void;
+  /** Connecting the selection with another passage; absent, as Bookmark, when its words could not be placed in the book's text. */
+  onConnect?: () => void;
   /** Absent when the selection's words could not be placed in the book's text. */
   onBookmark?: () => void;
   onCopyLink: () => void;
@@ -66,7 +68,7 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
  * is used most, no wider than the text itself, and the rest under More: a menu on a wide screen, a list in the bar on a
  * phone.
  */
-export function SelectionBar({ range, compact, lang, autoFocus, touch, onExplain, onAsk, onListen, onReflect, onBookmark, onCopyLink, onShare, highlight, handoff, onSent, onChooseHandoff }: Props) {
+export function SelectionBar({ range, compact, lang, autoFocus, touch, onExplain, onAsk, onListen, onReflect, onConnect, onBookmark, onCopyLink, onShare, highlight, handoff, onSent, onChooseHandoff }: Props) {
   // For a reader the admin shared an AI with: whose it is, where they choose to use it. Sharing is caring.
   const credit = useHelperCredit();
   const canListen = useCanListen();
@@ -247,8 +249,9 @@ export function SelectionBar({ range, compact, lang, autoFocus, touch, onExplain
         {compact && native}
         {handoff && onSent && onChooseHandoff && <HandoffControl link={handoff} where="bar" onChoose={onChooseHandoff} onSent={onSent} />}
         {compact && listen}
-        {!compact && (onReflect || onBookmark) && <hr />}
+        {!compact && (onReflect || onConnect || onBookmark) && <hr />}
         {onReflect && <button type="button" onClick={onReflect}><PencilLine size={18} aria-hidden /> Reflect</button>}
+        {onConnect && <button type="button" onClick={onConnect}><Blend size={18} aria-hidden /> Connect</button>}
         {onBookmark && <button type="button" onClick={onBookmark}><Bookmark size={18} aria-hidden /> Bookmark</button>}
         {!compact && <hr />}
         <button type="button" onClick={onCopyLink}><LinkIcon size={18} aria-hidden /> Copy link</button>

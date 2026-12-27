@@ -1,8 +1,7 @@
 // My words: the words the reader chose to keep, set as a dictionary whose sources are their own books.
-import { ArrowLeft, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ReactElement } from "react";
-import { Link } from "wouter";
 import type { BookSummary, KeptWord } from "../../shared/types.ts";
 import { UndoToast } from "../reader/UndoToast.tsx";
 import { entriesOf, lettersOf, matchesEntry } from "./entries.ts";
@@ -15,13 +14,11 @@ type Props = {
   reader: string;
   /** The shelf, to tell a book that has gone from one not heard of yet (null). */
   books: BookSummary[] | null;
-  /** There is no sidebar to leave by: the shelf is empty. */
-  alone: boolean;
 };
 
 const headingId = (letter: string): string => `words-letter-${letter}`;
 
-export function WordsView({ reader, books, alone }: Props): ReactElement {
+export function WordsView({ reader, books }: Props): ReactElement {
   const { list, error } = useKeptWords(reader);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<string | null>(null);
@@ -58,11 +55,6 @@ export function WordsView({ reader, books, alone }: Props): ReactElement {
     <div className="words">
       <header className="words-head">
         <div>
-          {alone && (
-            <Link href="/" className="words-back">
-              <ArrowLeft size={18} aria-hidden /> Library
-            </Link>
-          )}
           <h1>My words</h1>
           <p className="words-tally">
             {list === null ? "\u00a0" : entries.length === 0 ? "No words yet" : `${entries.length} ${entries.length === 1 ? "word" : "words"}`}

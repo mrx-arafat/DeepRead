@@ -1,0 +1,100 @@
+/* My connections, and the connected passage wherever it is shown. The colours are the page's own tokens. */
+.passage-source { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 0.625rem; color: var(--ink-soft); font-size: 0.9375rem; font-weight: 400; line-height: 1.4; text-align: left; }
+.passage-source b { color: var(--ink); font-weight: 600; }
+/* The book as a small spine, in the colour its made cover is bound in. */
+.passage-cloth { width: 0.875rem; height: 1.25rem; border-radius: 1px 2px 2px 1px; background: var(--cloth-1); box-shadow: inset 2px 0 0 rgb(0 0 0 / 0.18); }
+.passage-cloth[data-cloth="2"] { background: var(--cloth-2); }
+.passage-cloth[data-cloth="3"] { background: var(--cloth-3); }
+.passage-cloth[data-cloth="4"] { background: var(--cloth-4); }
+.passage-cloth[data-cloth="5"] { background: var(--cloth-5); }
+.passage-cloth[data-cloth="6"] { background: var(--cloth-6); }
+.passage-cloth[data-cloth="7"] { background: var(--cloth-7); }
+.passage-cloth[data-cloth="8"] { background: var(--cloth-8); }
+.passage-cloth[data-cloth="9"] { background: var(--cloth-9); }
+.passage-cloth[data-cloth="10"] { background: var(--cloth-10); }
+
+.passage-open { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; padding: 0; border: 0; border-radius: 0.25rem; background: none; color: var(--pen); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.passage-open svg { flex: none; }
+.passage-open span { text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 0.2em; }
+.passage-open:hover span { text-decoration-color: currentColor; }
+.passage-gone { color: var(--ink-soft); font-size: 0.9375rem; line-height: 1.45; }
+
+.why-editor { display: grid; gap: 0.625rem; }
+.why-editor textarea { display: block; width: 100%; padding: 0.75rem 0.875rem; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--raised); color: var(--ink); font: inherit; font-size: 1rem; line-height: 1.5; resize: vertical; field-sizing: content; min-height: 5.5rem; max-height: 16rem; }
+.why-editor textarea::placeholder { color: var(--ink-soft); opacity: 1; }
+.why-editor > div { display: flex; gap: 0.5rem; }
+.why-editor .quiet-button { min-height: 2.75rem; border-color: transparent; }
+
+/* The page. */
+.connections { min-width: 0; max-width: 60rem; }
+.connections-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 1.5rem; padding-bottom: 1rem; border-bottom: 1px solid var(--rule); }
+.connections-head h1 { font-family: var(--font-display, var(--font-book)); font-size: 2.75rem; font-weight: 500; letter-spacing: -0.022em; line-height: 1.1; }
+.connections-head p { color: var(--ink-faint); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.connections-state { display: grid; justify-items: start; gap: 0.75rem; padding: 2rem 0; color: var(--ink-soft); }
+.connections-zero { display: grid; justify-items: start; gap: 0.875rem; max-width: 30rem; margin: 0 auto; padding: 4rem 0; }
+.connections-zero > svg { color: var(--pen); }
+.connections-zero h2 { font-family: var(--font-display, var(--font-book)); font-size: 1.625rem; font-weight: 500; line-height: 1.25; }
+.connections-zero p { color: var(--ink-soft); text-wrap: pretty; }
+.connections-zero .button { margin-top: 0.375rem; }
+
+.thoughts { margin: 0; padding: 0; list-style: none; }
+.thought + .thought { border-top: 1px solid var(--rule); }
+.thought:last-child { border-bottom: 1px solid var(--rule); }
+.thought > .why-editor { padding: 1.375rem 0; }
+/* A thought is written in the letters it is read in. */
+.thought > .why-editor textarea { min-height: 4.5rem; font-family: var(--font-book); font-size: 1.25rem; line-height: 1.45; }
+.thought-say { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.625rem 1.5rem; width: 100%; padding: 1.375rem 0; border: 0; border-radius: 0.25rem; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.thought-say strong { max-width: 34em; overflow-wrap: anywhere; font-family: var(--font-book); font-size: 1.4375rem; font-weight: 500; line-height: 1.42; text-wrap: pretty; white-space: pre-line; }
+.thought-say > svg { margin-top: 0.375rem; color: var(--ink-faint); }
+.thought-say[aria-expanded="true"] > svg { color: var(--pen); transform: rotate(180deg); }
+.thought-from { grid-column: 1 / -1; }
+.thought-say[data-unwritten] strong { color: var(--ink-soft); font-style: italic; }
+.thought-say[aria-expanded="true"] strong { color: var(--pen); }
+@media (hover: hover) { .thought-say:hover :is(strong, svg) { color: var(--pen); } }
+.thought-from { display: flex; flex-wrap: wrap; gap: 0.25rem 1.125rem; }
+.thought-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 2.5rem; padding-bottom: 1.125rem; }
+.thought-two figure { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; margin: 0; }
+.thought-two blockquote { margin: 0.5rem 0; overflow-wrap: anywhere; font-family: var(--font-book); font-size: 1.125rem; line-height: 1.6; text-wrap: pretty; white-space: pre-line; }
+.thought-two :is(.passage-open, .passage-gone) { margin-top: auto; }
+.thought-foot { display: flex; flex-wrap: wrap; gap: 0.5rem; grid-column: 1 / -1; margin-top: 0.25rem; }
+.thought-foot .quiet-button { min-height: 2.75rem; border-color: transparent; background: none; color: var(--ink-soft); }
+/* Its icon stands under the first letters of the text above it. */
+.thought-foot .quiet-button:first-child { margin-left: -1rem; }
+@media (hover: hover) { .thought-foot .quiet-button:hover { background: var(--wash); color: var(--ink); } }
+
+/* "Connection removed. Undo", at the foot of the library, above the phone's tab bar. */
+.connections .toast { left: 50%; bottom: calc(1.25rem + var(--safe-bottom, 0px)); transform: translateX(-50%); }
+
+/* The two lines themselves, on a phone only: there the books stand one under the other, with room for them. */
+.thought-line { display: none; }
+
+@media (max-width: 39.999rem) {
+  /* The switch above names the page (KeptHead.tsx), so the heading is for screen readers alone. */
+  .library[data-shelf] .connections-head h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .library[data-shelf] .connections-head { padding: 0.375rem 0 1.125rem; }
+  .library[data-shelf] .connections-head:not(:has(p)) { padding: 0; border: 0; }
+  .connections-head h1 { font-size: 1.875rem; }
+  .connections-zero { padding: 2.5rem 0; }
+  .thought-say { gap: 1.25rem 1rem; padding: 1.875rem 0; }
+  .thought-say strong { font-size: 1.375rem; line-height: 1.45; }
+  .thought-say > svg { margin-top: 0.375rem; }
+  .thought-say[data-unwritten] strong { font-size: 1.1875rem; line-height: 1.5; }
+  .thought-say[data-unwritten] > svg { margin-top: 0.25rem; }
+  .thought-from { display: grid; gap: 1.25rem; }
+  .thought-from > span { display: grid; gap: 0.5rem; }
+  .thought-line { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; color: var(--ink-soft); font-family: var(--font-book); font-size: 1.0625rem; font-weight: 400; line-height: 1.6; }
+  .connections .passage-source { font-size: 1rem; }
+  .thought-two { grid-template-columns: minmax(0, 1fr); gap: 1.75rem; padding-bottom: 1.5rem; }
+  .thought-two blockquote { margin: 0.75rem 0 0.625rem; font-size: 1.1875rem; line-height: 1.65; }
+  .thought-foot { margin-top: 0; }
+  .thought-foot .quiet-button { font-size: 1rem; }
+  .thought-foot .quiet-button:first-child { margin-left: -0.875rem; }
+  .thought > .why-editor { padding: 1.875rem 0; }
+  .library[data-shelf] .connections .toast { bottom: calc(5rem + var(--safe-bottom, 0px)); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .thought-say > svg { transition: transform 0.18s ease-out; }
+  .thought-two { animation: thought-open 0.18s ease-out; }
+}
+@keyframes thought-open { from { opacity: 0; transform: translateY(-0.25rem); } }

@@ -40,6 +40,7 @@ The explanation appears beside the paragraph you are reading, and you keep going
 | Understand a passage | The passage in simple words, in context, with its deeper meaning and hard words, pinned beside the paragraph like a teacher's note ([Explain a passage](#5-explain-a-passage)) |
 | Ask what you really want to know | An answer to your own question, in your language, with the lines of the book it comes from one tap away, and nothing from the pages you have not read ([Ask the book](#6-ask-the-book)) |
 | Keep the words you learn | **My words**: a dictionary of your own, made from the words you chose to keep, each with the line you met it in and the way back to its page ([Keep a word](#keep-a-word)) |
+| Bring your books together | **Connect**: two lines that belong together, from one book or two, with your own words for why ([Connect two lines](#connect-two-lines)) |
 | Listen instead of read | The book read aloud with the sentence and word marked, in your browser's voice or an optional natural voice that works offline ([Listen](#8-listen), [A more natural voice](#9-a-more-natural-voice)) |
 | Practise reading faster | A pace mark, a skim view and a flash view at the speed you set, with three questions after a run to show what stayed ([Read faster](#10-read-faster)) |
 | Never lose your place | Every book opens on the line you stopped at, on any device, and the shelf shows how far you are ([Your library](#2-your-library)) |
@@ -334,7 +335,7 @@ A kept word holds the line you met it in, what it means in that line, and the bo
 On the page it gets a dotted underline, and if you tap the same word in another book, the card shows where you kept it before.
 Press **Kept** to take it out again.
 
-**My words** is in the library, under the reading filters (on a phone, the **Words** tab).
+**My words** is in the library, under the reading filters (on a phone or a tablet, the **Kept** tab, beside **My connections**).
 It is set out like a dictionary, A to Z.
 The same word kept from two places is one entry with both lines.
 Open an entry to hear the word, **Go to page**, or **Remove** it, with **Undo**.
@@ -361,6 +362,7 @@ A short row holds what is used most, and **More** opens the rest:
 | **More** > **Example** | The idea retold as an everyday situation |
 | **More** > **Ask ChatGPT**, or the chat you choose with the arrow beside it | The passage and a prompt opened in your own account there |
 | **More** > **Reflect** | Your own note attached to the selected passage |
+| **More** > **Connect** | The passage joined to another one you saved, with why they belong together ([Connect two lines](#connect-two-lines)) |
 | **More** > **Bookmark**, **Copy link** and **Share** | Your place kept, or the passage's address to pass on |
 
 On a phone the row is **Explain**, **Ask**, **Highlight** (in the colour you picked last) and **More**, which holds everything else.
@@ -409,6 +411,28 @@ From there, **Open passage** returns to the exact passage without changing your 
 **Export all** downloads the notebook as Markdown, with the book, chapter, quotation, and source identified; choose **Select** first to export only some entries.
 A source that has changed or disappeared is shown as unavailable rather than taking you to a different passage.
 Older question notes remain readable; opening one does not silently regenerate or save an answer.
+
+#### Connect two lines
+
+When a line reminds you of another one, in this book or a different one, select it and choose **More** > **Connect**.
+An entry in the **Notebook** has **Connect** too.
+Choose the other line from what you saved in your books: your highlights, bookmarks, saved answers and reflections.
+Search finds a line by its words, and one book can be shown at a time.
+Then write why they belong together, or leave that for later.
+Nothing is suggested by AI: every connection is one you made.
+
+On the page a connected line gets a thin underline with two small rings after it.
+Press the rings to see what it is connected with and why, to **Open** the other line in its book, or to change or remove the connection.
+When you open the other line, **Back to** at the foot of the page returns you to the one you came from, and your saved place does not move unless you choose **Read from here**.
+
+**My connections** is in the library, under the reading filters (on a phone or a tablet, the **Kept** tab, beside **My words**).
+It lists your thoughts, the newest first, each with the two lines and the way to both.
+**Remove** has an **Undo**.
+
+A connection keeps its own copy of both lines, so it stays when you remove a highlight, or when a book is removed or no longer shared with you.
+Connecting a line does not highlight it.
+Each profile has its own list, of up to 1,000 connections.
+The list can be read offline; making, changing or removing a connection needs DeepRead to be reachable.
 
 <table><tr><td><img src="docs/images/notebook.webp" alt="The Notebook: filters for All, Highlights, Answers and Reflections, entries grouped by chapter as short rows, and a saved explanation open in full beside the list" width="900"></td></tr></table>
 
@@ -661,7 +685,7 @@ The rules behind sharing are under [Sharing a book](#sharing-a-book).
 DeepRead can be installed as an app: **Install** in the address bar or menu of Chrome, or **Share → Add to Home Screen** on an iPhone. It then opens without the browser's bars, and the **Continue reading** shortcut opens the book you read last.
 
 - A chapter you have opened opens again with no network, with its pictures, and your place is sent when the network returns. Chapters you have not opened, explanations, word cards and translation need a connection.
-- **My words** can be read offline, as it was when DeepRead was last reachable.
+- **My words** and **My connections** can be read offline, as they were when DeepRead was last reachable.
 - Offline, **Find in this book** searches the chapters you have opened. Searching all books and showing saved bookmarks need a connection.
 - The offline copies belong to whoever is reading. Signing out or switching profile deletes them from that device.
 - After an update, DeepRead shows **Reload** and changes nothing until you tap it.
@@ -930,7 +954,7 @@ If you already have books on your computer, copy them into the bucket once:
    If Terminal does not know `pnpm`, `npm run storage:migrate` does the same.
 4. Start DeepRead again.
 
-It copies every book the bucket does not have yet, with its notes and saved AI answers, and the lists of pinned books and kept words.
+It copies every book the bucket does not have yet, with its notes and saved AI answers, and the lists of pinned books, kept words and connections.
 With profiles on, it also copies the profiles, each with its books and photo, the books shared between them with what readers kept of them, and the list of profiles last.
 If the bucket already has profiles of its own, it copies none from your computer: the two lists are not merged.
 It skips books that are already in the bucket, and books that would not fit under your limit.
@@ -954,7 +978,7 @@ New books are encrypted as they are added.
 Books you already have stay readable until you run the command, so turning the key on never breaks a library.
 If you use R2 and have books on your computer too, run `pnpm storage:migrate` first and `pnpm storage:encrypt` after it.
 
-What is encrypted: the books, their notes, covers and saved AI answers, the pinned books, and the list of profiles, whether they are in the `data` folder or the bucket.
+What is encrypted: the books, their notes, covers and saved AI answers, the pinned books, the kept words and connections, and the list of profiles, whether they are in the `data` folder or the bucket.
 What an encrypted copy gives away: the names of the files, which include a short form of each book's title and the profile's id, and how big each file is.
 What is not covered: anyone who can run DeepRead on this computer, or who can read `.env.local`, can read everything.
 Encryption keeps your books private; it does not stop someone who can write to your bucket from putting in a plain file of their own, or an older copy of a file, which DeepRead would read as it finds it.
@@ -1024,7 +1048,7 @@ A profile can carry a small badge beside its name, such as **Editor** or **Kid**
 
 ### What each profile gets
 
-- Its own library: its own books, reading progress, notes, saved answers and kept words.
+- Its own library: its own books, reading progress, notes, saved answers, kept words and connections.
   Other profiles cannot see them.
 - Its own picture: one of the built-in ones, or a photo the admin uploads.
 - Its own code, which it types to sign in.
@@ -1186,7 +1210,7 @@ If you set PDF review up before it used your AI services, its address and key ke
 - What a profile keeps of a book shared with it (its place, notes and saved answers) is under `profiles/<id>/shared/`.
 - The books a profile pinned are in `profiles/<id>/pins.json`, or `pins.json` next to `books/` without profiles.
   The book itself stays in its owner's folder.
-- The words a profile kept are in `profiles/<id>/words.json`, or `words.json` next to `books/` without profiles.
+- The words a profile kept are in `profiles/<id>/words.json`, and its connections in `profiles/<id>/connections.json`; without profiles, both files are next to `books/`.
 - The sign-in secret is a file named `session-secret` in the `data` folder, on this computer even when your books are in R2.
   Deleting it signs everyone out.
 
@@ -1251,11 +1275,17 @@ books/<id>/notes.json
 books/<id>/cover.webp            (cover.jpg where WebP cannot be written)
 books/<id>/cache/<sha256>.json   (one saved AI answer)
 words.json                       (the words kept in My words)
+connections.json                 (the lines connected in My connections)
 ```
 
 `words.json` sits beside the books, not inside one, so a word outlives its book; each word carries its own line, meaning, and book and chapter titles ([`server/routes-words.ts`](server/routes-words.ts)).
 `GET /api/words` lists them, `PUT /api/words/:id` keeps one and `DELETE /api/words/:id` removes it, one word at a time so two devices never overwrite each other's list.
 A `words.json` that cannot be read refuses changes rather than being overwritten.
+
+`connections.json` is kept the same way, beside the books, because a connection can join two of them ([`server/routes-connections.ts`](server/routes-connections.ts)).
+Each connection carries both lines with their book and chapter titles, the reader's own words for why, and when it was made.
+`GET /api/connections` lists them, and `PUT` and `DELETE /api/connections/:id` change one at a time.
+`GET /api/connections/passages` answers with what the reader saved in each book on their shelf, a part at a time, for choosing the other line.
 
 `meta.json` is written last and removed first, so a book exists exactly while its `meta.json` does.
 It holds everything the shelf shows, so listing the library never opens `book.json`.
@@ -1285,6 +1315,7 @@ profiles/<id>/books/<book id>/...    (the same keys as books/<id>/ above)
 profiles/<id>/shared/<owner id>--<book id>/{progress.json, notes.json, cache/<sha256>.json}
 profiles/<id>/pins.json
 profiles/<id>/words.json
+profiles/<id>/connections.json
 ```
 
 `pins.json` maps each pinned book's id to when it was pinned, a shared book under its `<owner id>--<book id>` id; without profiles it sits at the root of the store.
@@ -1413,7 +1444,7 @@ Each sentence is made while the one before it is read, the silence the voice lea
 
 ## Privacy
 
-- By default, your PDFs, locally rendered covers, the parsed books, your notes, the words you keep and the answer cache stay in `data/` on your computer.
+- By default, your PDFs, locally rendered covers, the parsed books, your notes, the words you keep, the connections you make and the answer cache stay in `data/` on your computer.
   Cover rendering sends nothing to another service.
   If you choose Cloudflare R2, those go to your own bucket instead (see [Keep your books in Cloudflare R2](#keep-your-books-in-cloudflare-r2)).
 - The server listens on `127.0.0.1` only and rejects requests from other websites.
@@ -1421,7 +1452,7 @@ Each sentence is made while the one before it is read, the silence the voice lea
   With `DEEPREAD_PUBLIC_URL` (see [Host it on a server](#host-it-on-a-server)), anyone can open the profile picker at that address, and each profile's code guards its books.
 - With profiles on, each profile's code is stored in a scrambled (hashed) form, never as it was typed.
   The admin passkey lives only in `.env` or `.env.local` on this computer, which Git ignores, and is never committed.
-- With profiles on, other profiles cannot see your books, notes or saved answers, except a book you choose to share, which they read from your copy for as long as you share it.
+- With profiles on, other profiles cannot see your books, notes, saved answers, kept words or connections, except a book you choose to share, which they read from your copy for as long as you share it.
   The admin can see everything, by choosing **Read as** your profile.
 - The natural voice, if you choose it, downloads its code from jsDelivr and its model from Hugging Face once.
   The book text is never sent to either.

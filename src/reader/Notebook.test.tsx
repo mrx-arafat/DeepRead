@@ -19,12 +19,13 @@ const entries: Note[] = [
   { id: "q2", chapterId: "c1", blockId: "b4", quote: "Unsaved answer", lang: "bn", mode: "word" },
 ];
 
+const connections = { linksOf: () => [], connect: () => {}, parts: { bookId: "book", books: null, onOpen: () => {}, onRewrite: async () => true, onRemove: () => {} }, removed: false, undo: () => {}, made: false, failed: null };
 const actions = { saveReflection: () => {}, remove: () => {}, restore: () => {}, openSource: async () => true, retry: () => {}, discard: () => {} };
 
 describe("Notebook", () => {
   it("lists kept entries by chapter as short rows, with plain previews, filters, selection and sync state", () => {
     const html = renderToStaticMarkup(createElement(Notebook, { book, entries, initialDraft: null, removed: null,
-      syncState: { phase: "saved", pending: 0, durable: true }, actions, onClose: () => {} }));
+      syncState: { phase: "saved", pending: 0, durable: true }, connections, actions, onClose: () => {} }));
     expect(html).toContain("First chapter");
     for (const filter of ["All", "Highlights", "Answers", "Reflections"]) expect(html).toContain(filter);
     expect(html).toContain("Marked text");
@@ -53,7 +54,7 @@ describe("Notebook", () => {
   it("offers the reflection editor for a selected passage", () => {
     const html = renderToStaticMarkup(createElement(Notebook, { book, entries: [],
       initialDraft: { chapterId: "c1", blockId: "b1", quote: "Selected line", offset: 0 }, removed: null,
-      syncState: { phase: "saving", pending: 0, durable: true }, actions, onClose: () => {} }));
+      syncState: { phase: "saving", pending: 0, durable: true }, connections, actions, onClose: () => {} }));
     expect(html).toContain("Selected line");
     expect(html).toContain("Your reflection");
     expect(html).toContain("Save reflection");
@@ -66,7 +67,7 @@ describe("Notebook", () => {
       { question: "And later?", scope: "book", answer: "Someone else.", sources: [] },
     ] };
     const list = renderToStaticMarkup(createElement(Notebook, { book, entries: [...entries, ask, { ...ask, id: "a2", saved: undefined }], initialDraft: null, removed: null,
-      syncState: { phase: "saved", pending: 0, durable: true }, actions, onClose: () => {} }));
+      syncState: { phase: "saved", pending: 0, durable: true }, connections, actions, onClose: () => {} }));
     expect(list.match(/data-entry="a\d"/g)).toEqual(['data-entry="a1"']);
     expect(list).toMatch(/data-entry="a1"[^]*?Question<\/span><span class="notebook__preview">Who is speaking\?<\/span>/);
 

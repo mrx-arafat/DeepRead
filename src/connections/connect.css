@@ -1,0 +1,175 @@
+/* Connections while reading: the rings after a line, the card beside it, a phone's sheet, and the window that makes one. */
+
+/* The rings stand in the paragraph but take no part in its lines: the button is a finger wide and pulled in on every side. */
+.connection-rings { white-space: nowrap; user-select: none; -webkit-user-select: none; }
+/* Holds the rings to the last word: without it they could start a line of their own. Not text of the block, so no offset moves. */
+.connection-rings::before { content: "\2060"; }
+.connection-rings button { display: inline-grid; place-items: center; width: 2.25rem; height: 2.25rem; margin: -0.75rem -0.375rem -0.75rem -0.25rem; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--pen); font-size: 1rem; line-height: 1; text-indent: 0; vertical-align: middle; cursor: pointer; }
+/* What shows is the size of the rings, not of the button, which reaches over the words beside it. */
+.connection-rings svg { width: 1.1875rem; height: 1.1875rem; border-radius: 50%; }
+.connection-rings button:is(:hover, [aria-expanded="true"]) svg { background: var(--pen-wash); box-shadow: 0 0 0 3px var(--pen-wash); }
+.connection-rings button:focus-visible { outline: none; }
+.connection-rings button:focus-visible svg { outline: 2px solid var(--pen); outline-offset: 2px; }
+@media (pointer: coarse) { .connection-rings button { width: 2.75rem; height: 2.75rem; margin: -1rem -0.6875rem -1rem -0.5rem; } }
+
+/* What a line is connected with: in the card, the sheet and the Notebook. */
+.linked-passages { display: grid; margin: 0; padding: 0; list-style: none; }
+.linked { display: grid; gap: 0.75rem; min-width: 0; }
+.linked + .linked { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--part-rule, var(--rule)); }
+.linked blockquote { margin: 0; overflow-wrap: anywhere; font-family: var(--font-book); font-size: 1.0625rem; line-height: 1.55; text-wrap: pretty; white-space: pre-line; }
+.linked-why { margin: 0; padding-top: 0.75rem; border-top: 1px solid var(--part-rule, var(--rule)); overflow-wrap: anywhere; color: var(--pen); font-size: 1rem; line-height: 1.55; text-wrap: pretty; white-space: pre-line; }
+.linked-write { justify-self: start; min-height: 2.75rem; text-align: left; }
+.linked-write svg { flex: none; }
+.linked-acts { display: flex; align-items: center; gap: 0.25rem; }
+.linked-acts > :first-child { flex: 1; min-width: 0; margin-right: 0.5rem; }
+.linked-acts .icon-button { width: 2.75rem; height: 2.75rem; }
+.linked-acts .icon-button:last-child { margin-right: -0.75rem; }
+
+.connected-head { display: flex; align-items: center; justify-content: space-between; margin-right: -0.75rem; }
+.connected-head h2 { display: flex; align-items: center; gap: 0.5rem; color: var(--pen); font-family: var(--font-ui); font-size: 0.9375rem; font-weight: 600; line-height: 1.3; }
+.connected-head .icon-button { width: 2.75rem; height: 2.75rem; }
+.connected-all { display: inline-flex; align-items: center; min-height: 2.75rem; margin-top: 0.5rem; color: var(--pen); font-size: 0.9375rem; text-underline-offset: 0.2em; }
+
+.note.connected-card { grid-template-rows: auto minmax(0, 1fr); max-height: min(38rem, var(--panel-max, calc(100vh - var(--topbar) - 4rem))); padding: 0.375rem 1.125rem 0.75rem; border: 1px solid var(--rule); background: var(--raised); box-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 8px 24px rgb(0 0 0 / 0.1); }
+.connected-body { min-height: 0; margin: 0 -1.125rem -0.75rem; padding: 0.25rem 1.125rem 1.25rem; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; mask-image: linear-gradient(to bottom, #000 calc(100% - var(--fade, 1.25rem)), transparent); }
+/* The more there is below, the taller the fade, up to 4.5rem, so it says so wherever the cut falls; at the end it is the padding's. A card that shows whole does not scroll, so nothing runs. */
+@property --fade { syntax: "<length>"; inherits: false; initial-value: 20px; }
+@supports (animation-timeline: scroll()) { .connected-body { animation: connected-more linear both; animation-timeline: scroll(self); animation-range: calc(100% - 3.25rem) 100%; } }
+@keyframes connected-more { from { --fade: 4.5rem; } to { --fade: 1.25rem; } }
+@media (min-width: 72rem) {
+  /* In a long paragraph the card stands beside the line itself, not at the paragraph's first one. */
+  .note.connected-card { margin-top: calc(var(--beside, 0px) - var(--lift, 0px)); }
+}
+
+.notebook-note__connected { display: grid; gap: 0.75rem; padding: 1rem 1.125rem 0.625rem; border: 1px solid var(--rule); border-radius: var(--radius); }
+.notebook-note__connected h4 { display: flex; align-items: center; gap: 0.5rem; color: var(--pen); font-size: 0.9375rem; font-weight: 600; }
+/* A phone has no width to give to a box inside the page: the passages take all of it, under one line. */
+@media (max-width: 39.999rem) {
+  .notebook-note__connected { gap: 1.25rem; margin-top: 0.75rem; padding: 1.75rem 0 0; border-width: 1px 0 0; border-radius: 0; }
+  .notebook-note__connected h4 { font-size: 1.0625rem; }
+  .notebook-note__connected .linked { gap: 1rem; }
+  .notebook-note__connected .linked + .linked { margin-top: 1.5rem; padding-top: 1.75rem; }
+  .notebook-note__connected .passage-source { font-size: 1rem; }
+  .notebook-note__connected .linked blockquote { font-size: 1.1875rem; line-height: 1.65; }
+  .notebook-note__connected .linked-why { padding-top: 1rem; font-size: 1.0625rem; line-height: 1.6; }
+}
+
+/* A phone's sheet. */
+.connected-sheet, .connect[data-compact] { width: 100%; max-width: 40rem; margin: auto auto 0; padding: 0; border: 0; border-radius: 1.125rem 1.125rem 0 0; background: var(--raised); color: var(--ink); box-shadow: 0 -8px 32px rgb(0 0 0 / 0.2); }
+.connected-sheet { bottom: var(--view-bottom, 0); max-height: calc(100vh - 2.5rem); max-height: calc(100dvh - 2.5rem - var(--view-top, 0px) - var(--view-bottom, 0px)); overflow-y: auto; overscroll-behavior: contain; }
+.connected-sheet-page { padding: 1rem 1.5rem calc(1.5rem + var(--safe-bottom, 0px)); }
+.connected-sheet .connected-head { margin-bottom: 0.75rem; }
+.connected-sheet .connected-head h2 { font-size: 1.0625rem; }
+.connected-sheet .linked { gap: 1rem; }
+.connected-sheet .linked + .linked { margin-top: 1.5rem; padding-top: 1.75rem; }
+.connected-sheet .linked .passage-source { font-size: 1rem; }
+.connected-sheet .linked blockquote { font-size: 1.1875rem; line-height: 1.65; }
+.connected-sheet .linked-why { padding-top: 1rem; font-size: 1.0625rem; line-height: 1.6; }
+.connected-sheet .why-editor { gap: 1rem; scroll-margin: 1rem; }
+.connected-sheet .why-editor textarea { padding: 0.875rem 1rem; font-size: 1.0625rem; }
+.connected-sheet .connected-all { margin-top: 1.25rem; font-size: 1rem; }
+.connected-sheet::backdrop, .connect::backdrop { background: rgb(0 0 0 / 0.4); }
+
+/* The window: both passages facing each other, the rings on the fold. */
+.connect { width: min(60rem, calc(100vw - 3rem)); max-width: none; max-height: min(50rem, calc(100vh - 3rem)); margin: auto; padding: 0; border: 0; border-radius: 0.5rem; background: var(--raised); color: var(--ink); box-shadow: 0 24px 64px rgb(0 0 0 / 0.28); }
+.connect[open] { display: flex; flex-direction: column; }
+.connect-head { display: flex; flex: none; align-items: center; min-height: 3.75rem; padding: 0.5rem 0.625rem 0.5rem 1.75rem; }
+.connect-head h2 { flex: 1; font-family: var(--font-ui); font-size: 1.1875rem; font-weight: 600; line-height: 1.3; }
+.connect-head h2:focus { outline: none; }
+.connect-head .icon-button { width: 2.75rem; height: 2.75rem; }
+.connect-spread { position: relative; display: grid; flex: 0 1 26rem; grid-template-columns: repeat(2, minmax(0, 1fr)); min-height: 12rem; margin: 0 1.75rem; border: 1px solid var(--rule); border-radius: 0.375rem; background: var(--paper); }
+.connect-spread > * { min-height: 0; }
+.connect-spread > figure { border-right: 1px solid var(--rule); }
+.connect figure { display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 0; }
+/* Wider at the fold, so the rings on it stand clear of both texts. */
+.connect-spread figure { padding: 1.375rem 2.375rem 1.375rem 1.75rem; }
+.connect-spread .connect-chosen figure { padding: 1.375rem 1.75rem 0.75rem 2.375rem; }
+.connect figure blockquote { margin: 1.125rem 0 0; overflow-wrap: anywhere; font-family: var(--font-book); font-size: 1.1875rem; line-height: 1.6; text-wrap: pretty; white-space: pre-line; }
+.connect-spread blockquote { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.connect-chosen { display: flex; flex-direction: column; }
+.connect-chosen figure { flex: 1; }
+.connect-chosen > .quiet-button { flex: none; align-self: flex-start; min-height: 2.75rem; margin: 0 1.75rem 1.25rem 2.375rem; }
+.connect-tie { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border: 1px solid var(--rule); border-radius: 50%; background: var(--raised); color: var(--ink-faint); }
+.connect-tie[data-tied] { border-color: var(--pen); color: var(--pen); }
+.connect-spread > .connect-tie { position: absolute; top: 50%; left: 50%; z-index: 1; transform: translate(-50%, -50%); }
+
+.connect-picker { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.connect-spread > .connect-picker { padding-top: 0.875rem; }
+.connect-find { display: flex; flex: none; align-items: center; gap: 0.5rem; min-height: 2.75rem; padding: 0 0.75rem; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--raised); color: var(--ink-soft); }
+.connect-spread .connect-find { margin: 0 1rem 0 2.375rem; }
+.connect-find:has(input:focus-visible) { border-color: var(--pen); outline: 1px solid var(--pen); }
+.connect-find > svg { flex: none; }
+.connect-find .icon-button { flex: none; width: 2.5rem; height: 2.5rem; margin-right: -0.625rem; }
+.connect-find input::-webkit-search-cancel-button { display: none; }
+.connect-find input { flex: 1; min-width: 0; min-height: 2.625rem; padding: 0; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: 1rem; }
+.connect-find input::placeholder { color: var(--ink-soft); opacity: 1; }
+.connect-tally { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.625rem 1rem 0.375rem 2.375rem; color: var(--ink-soft); font-size: 0.875rem; }
+/* Only the colour, as elsewhere: the shorthand would drop the arrow that says it is a menu. */
+.connect-tally select { max-width: 13rem; min-height: 2.25rem; padding: 0 1.75rem 0 0.625rem; border: 1px solid var(--rule); border-radius: var(--radius); background-color: var(--raised); color: var(--ink); font: inherit; text-overflow: ellipsis; }
+.connect-failed { flex: none; margin: 0; padding: 0 1rem 0.5rem 2.375rem; font-size: 0.875rem; }
+.connect-list { flex: 1; min-height: 0; margin: 0; padding: 0 0.5rem 0.75rem 1.625rem; overflow-y: auto; overscroll-behavior: contain; list-style: none; scrollbar-width: thin; }
+.connect-list li + li { border-top: 1px solid var(--rule); }
+.connect-list button { display: grid; gap: 0.5rem; width: 100%; padding: 0.75rem; border: 0; border-radius: var(--radius); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+@media (hover: hover) { .connect-list button:hover:not(:disabled) { background: var(--pen-wash); } }
+.connect-list button:disabled { cursor: default; }
+.connect-list button:disabled .connect-quote { color: var(--ink-soft); }
+.connect-list button:focus-visible { outline-offset: -2px; }
+.connect-quote { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; font-family: var(--font-book); font-size: 1rem; line-height: 1.5; }
+/* The found words as Find marks them (find.css): underlined, so a line still reads as a line. */
+.connect-quote mark { background: none; color: inherit; font-weight: 700; text-decoration: underline 2px; text-underline-offset: 0.2em; }
+.connect-already { color: var(--pen); font-size: 0.875rem; font-weight: 600; }
+.connect-list .connect-more { justify-items: center; min-height: 2.75rem; color: var(--pen); font-weight: 600; }
+.connect-none { display: grid; justify-items: start; gap: 0.75rem; padding: 0.5rem 1.75rem 1.25rem 2.375rem; overflow-y: auto; color: var(--ink-soft); line-height: 1.5; }
+.connect-none b { color: var(--ink); }
+.connect-none .quiet-button { min-height: 2.75rem; color: var(--ink); }
+
+.connect-why { display: grid; flex: none; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 0.5rem 1.25rem; padding: 1.25rem 1.75rem 1.5rem; }
+.connect-why label { grid-column: 1 / -1; font-weight: 600; }
+.connect-why textarea { display: block; width: 100%; padding: 0.625rem 0.75rem; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--paper); color: var(--ink); font: inherit; font-size: 1rem; line-height: 1.5; resize: none; }
+.connect-why > p { grid-column: 1 / -1; margin: 0; color: var(--ink-soft); font-size: 0.875rem; }
+.connect-why > .inline-error { color: var(--danger, inherit); }
+
+/* On a phone: which passage, as tall as the window; then the pair and why. The keyboard takes from its height, not from the page. */
+.connect[data-compact] { bottom: var(--view-bottom, 0); height: calc(100vh - 2.5rem); height: calc(100dvh - 2.5rem - var(--view-top, 0px) - var(--view-bottom, 0px)); max-height: none; }
+.connect[data-compact][data-step="why"] { height: fit-content; max-height: calc(100vh - 2.5rem); max-height: calc(100dvh - 2.5rem - var(--view-top, 0px) - var(--view-bottom, 0px)); }
+.connect[data-compact] .connect-head { min-height: 4rem; padding: 0.75rem 0.75rem 0.5rem 1.5rem; }
+.connect[data-compact] .connect-head > .icon-button:first-child { margin-left: -0.75rem; }
+.connect[data-compact] .connect-head h2 { font-size: 1.1875rem; }
+.connect-line { flex: none; margin: 0 1.5rem 1.25rem; padding: 1rem 1.125rem; border-radius: 0.5rem; background: var(--wash); }
+.connect-line blockquote { display: -webkit-box; margin: 0.625rem 0 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; font-family: var(--font-book); font-size: 1rem; line-height: 1.5; }
+.connect[data-compact] .connect-picker { flex: 1; }
+.connect[data-compact] .connect-find { min-height: 3rem; margin: 0 1.5rem; border-radius: 0.5rem; }
+.connect-chips { display: flex; flex: none; gap: 0.5rem; padding: 0.875rem 1.5rem; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.connect-chips button { display: inline-flex; flex: none; align-items: center; gap: 0.5rem; max-width: 16rem; min-height: 2.75rem; padding: 0 0.875rem; border: 1px solid var(--rule); border-radius: 1.375rem; background: none; color: var(--ink); font: inherit; font-size: 0.9375rem; white-space: nowrap; cursor: pointer; }
+.connect-chips button > span:not(.passage-cloth) { overflow: hidden; text-overflow: ellipsis; }
+.connect-chips .passage-cloth { flex: none; }
+.connect-chips button[aria-pressed="true"] { border-color: var(--pen); background: var(--pen-wash); color: var(--pen); font-weight: 600; }
+.connect-chips small { color: var(--ink-soft); font-size: inherit; font-weight: 400; }
+.connect[data-compact] .connect-tally { min-height: 0; padding: 0.25rem 1.5rem 0.5rem; }
+.connect[data-compact] .connect-failed { padding: 0 1.5rem 0.5rem; }
+.connect[data-compact] .connect-list { padding: 0 0.625rem calc(1.25rem + var(--safe-bottom, 0px)); }
+.connect[data-compact] .connect-list button { gap: 0.625rem; padding: 1.125rem 0.875rem; }
+.connect[data-compact] .connect-quote { font-size: 1.125rem; line-height: 1.55; }
+.connect[data-compact] .connect-none { gap: 1rem; padding: 1.25rem 1.5rem 2rem; font-size: 1.0625rem; line-height: 1.6; }
+.connect-step { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.connect-pair { position: relative; margin: 0.25rem 1.5rem 0; border: 1px solid var(--rule); border-radius: 0.5rem; background: var(--paper); }
+.connect-pair figure { gap: 0.75rem; padding: 1.25rem 1.25rem 1.5rem; }
+.connect-pair figure blockquote { display: -webkit-box; margin: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 5; font-size: 1.125rem; line-height: 1.6; }
+.connect-pair .connect-tie { position: absolute; right: 1.25rem; width: 2.25rem; height: 2.25rem; margin-top: -1.125rem; }
+.connect-pair .connect-tie + figure { padding-top: 1.5rem; border-top: 1px solid var(--rule); }
+.connect[data-compact] .connect-why { grid-template-columns: minmax(0, 1fr); gap: 0.75rem; padding: 1.5rem 1.5rem calc(1.5rem + var(--safe-bottom, 0px)); }
+.connect[data-compact] .connect-why label { font-size: 1.0625rem; }
+.connect[data-compact] .connect-why textarea { padding: 0.875rem 1rem; font-size: 1.0625rem; }
+.connect[data-compact] .connect-why .button { order: 1; justify-content: center; min-height: 3.25rem; margin-top: 0.5rem; font-size: 1.0625rem; }
+
+/* With the keyboard open the list keeps the room: first the line steps aside, on the smallest phones the books do too. */
+.connect[data-compact][data-step="which"] { container-type: size; }
+@container (max-height: 31rem) { .connect-line { display: none; } }
+@container (max-height: 21rem) { .connect-chips, .connect-tally { display: none; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .connected-sheet[open], .connect[data-compact][open] { animation: connect-up 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .connect:not([data-compact])[open] { animation: connect-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1); }
+}
+@keyframes connect-up { from { transform: translateY(1.5rem); opacity: 0; } }
+@keyframes connect-in { from { transform: translateY(1rem); opacity: 0; } }

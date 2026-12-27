@@ -159,14 +159,15 @@
 .library-nav i { font-style: normal; }
 .library-nav .nav-short { display: none; }
 .library-nav a { text-decoration: none; }
-/* The row and the phone's tab bar have no room for five long names. */
+.library-nav .nav-kept { display: none; }
+/* The row and the phone's tab bar have no room for the long names. */
 @media (max-width: 55.999rem) {
   .library-nav .nav-long { display: none; }
   .library-nav .nav-short { display: inline; }
 }
 @media (min-width: 60rem) {
-  .library-nav a { position: relative; margin-top: 0.75rem; }
-  .library-nav a::before { content: ""; position: absolute; top: -0.5rem; right: 0.5rem; left: 0.5rem; border-top: 1px solid var(--rule); }
+  .library-nav button + a { position: relative; margin-top: 0.75rem; }
+  .library-nav button + a::before { content: ""; position: absolute; top: -0.5rem; right: 0.5rem; left: 0.5rem; border-top: 1px solid var(--rule); }
 }
 .library-nav :is(button, a) { display: flex; align-items: center; gap: 1rem; width: 100%; min-height: 3.125rem; padding: 0 1rem; border: 0; border-radius: 0.625rem; background: transparent; color: var(--ink-soft); font-size: 1rem; text-align: left; cursor: pointer; }
 .library-nav :is(button, a):is([aria-pressed="true"], [aria-current="page"]) { background: var(--wash); color: var(--ink); }
@@ -174,6 +175,13 @@
 .library-nav :is(button, a):is([aria-pressed="true"], [aria-current="page"]) { font-weight: 500; }
 .library-nav :is(button, a):is([aria-pressed="true"], [aria-current="page"]) svg { color: var(--pen); }
 .library-nav :is(button, a) span { margin-left: auto; color: var(--ink-faint); font-size: 0.875rem; font-weight: 400; font-variant-numeric: tabular-nums; }
+
+/* Over My words and My connections (KeptHead.tsx). With a sidebar, both have a link there, so only the phone needs the switch. */
+.kept-back { display: inline-flex; align-items: center; gap: 0.375rem; min-height: 2.75rem; margin-bottom: 0.25rem; color: var(--ink-soft); font-size: 0.875rem; }
+.kept-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.25rem; max-width: 26rem; margin: 1rem 0 1.25rem; padding: 0.25rem; border-radius: 0.75rem; background: var(--wash); }
+.kept-switch a { display: grid; place-items: center; min-height: 2.75rem; border-radius: 0.5rem; color: var(--ink-soft); font-weight: 600; text-decoration: none; }
+.kept-switch a[aria-current="page"] { background: var(--raised); color: var(--pen); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
+@media (min-width: 60rem) { .library[data-shelf] .kept-switch { display: none; } }
 
 /* The book being read and the next one saved, as one card at the foot of the side. */
 .library-side-foot { display: grid; margin-top: auto; padding: 0.25rem; border: 1px solid var(--rule); border-radius: 0.875rem; background: var(--raised); }
@@ -336,7 +344,10 @@
   .library[data-shelf] { display: block; background: var(--paper); }
   .library-side { position: static; height: auto; overflow: visible; padding: calc(1rem + var(--safe-top)) 1rem 0.75rem; border-bottom: 1px solid var(--rule); background: var(--side); }
   .library-nav { display: flex; overflow-x: auto; }
-  .library-nav :is(button, a) { flex: none; width: auto; min-height: 2.75rem; gap: 0.5rem; white-space: nowrap; }
+  /* A row has no room for both kept lists: one tab stands for them, and a switch goes between the two (KeptHead.tsx). */
+  .library-nav .nav-list { display: none; }
+  .library-nav .nav-kept { display: flex; }
+  .library-nav :is(button, a) { flex: none; width: auto; min-height: 2.75rem; gap: 0.5rem; padding: 0 0.875rem; white-space: nowrap; }
   .library-nav :is(button, a) span { margin-left: 0.125rem; }
   .library-side-foot { grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); margin-top: 0.75rem; }
   .now-reading { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }

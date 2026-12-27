@@ -8,6 +8,7 @@ import { EditionPage } from "./library/EditionPage.tsx";
 import { COLLECTIONS_PATH } from "./library/collections/place.ts";
 import { ShortcutsSheet } from "./ShortcutsSheet.tsx";
 import { ownBookId } from "./reader/passageLink.ts";
+import { CONNECTIONS_PATH, WORDS_PATH } from "./library/KeptHead.tsx";
 import { SharingPage } from "./library/SharingPage.tsx";
 import { LibraryPage } from "./LibraryPage.tsx";
 import { ProfilesPage } from "./profiles/ProfilesPage.tsx";
@@ -17,7 +18,7 @@ import { Startup } from "./profiles/Startup.tsx";
 // The library is the page most visits start on: its list is asked for now, beside the session question, not after it.
 // A visit that starts on a book asks for the reader's code instead, beside the same question.
 if (typeof location !== "undefined") {
-  if (location.pathname === "/" || location.pathname === COLLECTIONS_PATH || location.pathname === "/words") api.prefetchBooks();
+  if (location.pathname === "/" || location.pathname === COLLECTIONS_PATH || location.pathname === WORDS_PATH || location.pathname === CONNECTIONS_PATH) api.prefetchBooks();
   else if (location.pathname.startsWith("/book/")) loadReader().catch(() => {});
 }
 

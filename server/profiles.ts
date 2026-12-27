@@ -80,8 +80,8 @@ export const STRONG_PASSKEY_CHARS = 12;
 const PROFILES_KEY = "profiles.json";
 /** Where a library keeps when each of its books was pinned (library.ts). */
 const PINS_KEY = "pins.json";
-/** Where it keeps the words its reader kept. */
-const WORDS_KEY = "words.json";
+/** Where it keeps what its reader keeps beside the books, and what to call it. */
+const KEPT_LISTS = [{ key: "words.json", what: "words" }, { key: "connections.json", what: "connections" }];
 // In the data folder on this computer, never in the store: the locks belong to this server, which counts the tries it saw.
 const LOCKS_FILE = "locks.json";
 const ADMIN_PRESET: AvatarPreset = "smile-blue";
@@ -436,19 +436,21 @@ export function createProfiles(options: ProfilesOptions): Profiles {
   }
 
   /**
-   * The words kept before profiles become the admin's as well, whether or not any book is left. When the admin has words
-   * of their own already, the older list stays where it is and is said to be there.
+   * The words and connections kept before profiles become the admin's as well, whether or not any book is left. When the
+   * admin has a list of their own already, the older one stays where it is and is said to be there.
    */
-  async function moveSingleWords(admin: StoredProfile): Promise<void> {
-    const words = await store.read(WORDS_KEY);
-    if (!words) return;
+  async function moveSingleLists(admin: StoredProfile): Promise<void> {
     const target = storeOf(admin.id);
-    if ((await target.size(WORDS_KEY)) !== null) {
-      console.log(`Kept the words from before profiles in ${WORDS_KEY}, because ${admin.name} has kept words of their own.`);
-      return;
+    for (const { key, what } of KEPT_LISTS) {
+      const list = await store.read(key);
+      if (!list) continue;
+      if ((await target.size(key)) !== null) {
+        console.log(`Kept the ${what} from before profiles in ${key}, because ${admin.name} has ${what} of their own.`);
+        continue;
+      }
+      await target.write(key, list);
+      await store.remove([key]);
     }
-    await target.write(WORDS_KEY, words);
-    await store.remove([WORDS_KEY]);
   }
 
   /**
@@ -509,7 +511,7 @@ export function createProfiles(options: ProfilesOptions): Profiles {
       );
       if (!sealed) await sealProfiles();
       await moveSingleLibrary(admin);
-      await moveSingleWords(admin);
+      await moveSingleLists(admin);
       await restoreLocks();
     })().catch((error: unknown) => {
       opened = null;

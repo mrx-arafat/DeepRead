@@ -68,6 +68,8 @@ type Props = {
   sent?: SentPassage | null;
   /** What the page puts under one block of this chapter; null for the other chapters. */
   under?: UnderBlock | null;
+  /** The card the page puts beside one block, as a note's: what a connected line is connected with. */
+  beside?: UnderBlock | null;
 };
 
 // How long a touch selection must rest before the bar offers explanations: the handles may still be moving.
@@ -199,8 +201,9 @@ type ChunkProps = {
   ask: AskRow | undefined;
   /** The passage handed to a chat, when its block is in this chunk. */
   sent: SentPassage | null;
-  /** What the page puts under one of this chunk's blocks. */
+  /** What the page puts under one of this chunk's blocks, and the card it puts beside one. */
   under: UnderBlock | null;
+  beside: UnderBlock | null;
   bookId: string;
   actions: TextActions;
   translation: Translation | undefined;
@@ -218,7 +221,7 @@ function sameRows(previous: ChunkProps, next: ChunkProps): boolean {
   if (previous.bookId !== next.bookId || previous.actions !== next.actions || previous.tabbable !== next.tabbable || previous.windowed !== next.windowed || previous.attach !== next.attach) return false;
   if (previous.notes.length !== next.notes.length || previous.notes.some((note, at) => note !== next.notes[at])) return false;
   if (previous.ask !== next.ask || previous.asks.length !== next.asks.length || previous.asks.some((note, at) => note !== next.asks[at])) return false;
-  if (previous.sent !== next.sent || previous.under !== next.under) return false;
+  if (previous.sent !== next.sent || previous.under !== next.under || previous.beside !== next.beside) return false;
   if ((previous.latestNoteId !== next.latestNoteId) && (previous.notes.length > 0 || next.notes.length > 0)) return false;
   if (previous.translation === next.translation) return true;
   if (!previous.translation || !next.translation || previous.translation.lang !== next.translation.lang) return false;
@@ -226,7 +229,7 @@ function sameRows(previous: ChunkProps, next: ChunkProps): boolean {
 }
 
 /** The rows of one chunk: each block, the notes on it, and its translation under it. */
-const TextChunk = memo(function TextChunk({ chunk, hasSourcePages, pageLabels, tags, charsBefore, notes, latestNoteId, asks, ask, sent, under, bookId, actions, translation, tabbable, windowed, attach }: ChunkProps) {
+const TextChunk = memo(function TextChunk({ chunk, hasSourcePages, pageLabels, tags, charsBefore, notes, latestNoteId, asks, ask, sent, under, beside, bookId, actions, translation, tabbable, windowed, attach }: ChunkProps) {
   return (
     <div ref={attach} className="text-chunk" data-chunk={chunk.key} data-window={windowed ? "" : undefined}>
       {chunk.blocks.map((block, at) => {
@@ -246,6 +249,7 @@ const TextChunk = memo(function TextChunk({ chunk, hasSourcePages, pageLabels, t
                   <AskCard key={note.id} note={note} bookId={bookId} inline={ask.inline} pages={ask.actions.pages} models={ask.actions.models} here={ask.here(note)} chapterTitle={ask.actions.titleOf}
                     onTurns={ask.actions.onTurns} onSave={ask.actions.onSave} onRemove={ask.actions.onRemove} onOpenSource={ask.actions.onOpenSource} onBusy={ask.actions.onBusy} />
                 ))}
+            {beside?.blockId === block.id && beside.node}
             {sent?.blockId === block.id && <HandoffCard sent={sent} onClose={actions.onCloseSent} onSave={actions.onSaveSent} />}
             <BlockText hasSourcePages={hasSourcePages} block={block} bookId={bookId} pageLabel={pageLabels?.[block.page]} tag={tags[chunk.start + at] ?? null} tabbable={block.id === tabbable} charsBefore={charsBefore.get(block.id) ?? 0} />
             {/* Translations stay beside the block, so every source offset remains in the original book text. */}
@@ -288,7 +292,7 @@ const EMPTY_ASKS: AskNote[] = [];
  * On a phone only the chunks of rows near the reader are on the page; the rest hold their place as empty boxes of the
  * same height (useChunkWindow), so a chapter of thousands of paragraphs costs what is near the reader.
  */
-export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true, pageLabels, notes, asks = EMPTY_ASKS, askActions, bookId, chapterId, actions, translation, openAt, ahead, sent = null, under = null }: Props) {
+export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true, pageLabels, notes, asks = EMPTY_ASKS, askActions, bookId, chapterId, actions, translation, openAt, ahead, sent = null, under = null, beside = null }: Props) {
   const { onWord, onSelect, onDismiss, onBlank } = actions;
   const container = useRef<HTMLDivElement>(null);
   const params = TIER_PARAMS[useDeviceTier()];
@@ -349,13 +353,15 @@ export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true,
   // answer is coming is pinned by useAsks.) What the page puts under a block stays too: it is there to be found again.
   const sentChunk = sent ? chunkOfBlock.get(sent.blockId) : undefined;
   const underChunk = under ? chunkOfBlock.get(under.blockId) : undefined;
+  const besideChunk = beside ? chunkOfBlock.get(beside.blockId) : undefined;
   const noteChunks = useMemo(() => {
     const keys = pinnedForNotes(notesByChunk);
     if (sentChunk) keys.add(sentChunk);
     if (underChunk) keys.add(underChunk);
+    if (besideChunk) keys.add(besideChunk);
     for (const [key, list] of asksByChunk) if (list.some((note) => note.turns.length === 0)) keys.add(key);
     return keys;
-  }, [notesByChunk, sentChunk, underChunk, asksByChunk]);
+  }, [notesByChunk, sentChunk, underChunk, besideChunk, asksByChunk]);
   const chunkWindow = useChunkWindow({ container, bookId, chapterId, chunks, noteChunks, params, openAt, ahead, translated: translation !== undefined });
   const latestNoteId = notes.at(-1)?.id;
 
@@ -393,7 +399,7 @@ export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true,
     // A selection dragged from the book text may end on a translation. One made in a translation alone asks nothing.
     const target = event.target instanceof Element ? event.target : null;
     if (event.button !== 0 || !target?.closest("[data-block], [data-translation-of]")) return;
-    if (target.closest(".footnote-marker") && window.getSelection()?.isCollapsed !== false) return;
+    if (target.closest(".footnote-marker, .connection-rings") && window.getSelection()?.isCollapsed !== false) return;
     const { clientX, clientY } = event;
     // Wait a tick: a plain click only clears an old selection after mouseup.
     setTimeout(() => {
@@ -468,6 +474,7 @@ export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true,
             ask={askRow}
             sent={sentChunk === chunk.key ? sent : null}
             under={underChunk === chunk.key ? under : null}
+            beside={besideChunk === chunk.key ? beside : null}
             bookId={bookId}
             actions={actions}
             translation={translation}

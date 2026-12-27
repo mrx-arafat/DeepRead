@@ -1,4 +1,4 @@
-import { isAsk } from "../../shared/notes.ts";
+import { kept } from "../../shared/notes.ts";
 import { LANGUAGES, type BookDetail, type Note } from "../../shared/types.ts";
 import { plainAnswer } from "./ask/askText.ts";
 import { parseSections } from "./RichText.tsx";
@@ -7,15 +7,6 @@ import { parseSections } from "./RichText.tsx";
 export type EntryKind = "highlight" | "answer" | "reflection" | "bookmark";
 
 export type ChapterGroup = { chapterId: string; title: string; entries: Note[] };
-
-/**
- * Highlights, bookmarks, reflections, and the AI answers and the questions the reader saved. An answer only looked at is
- * not theirs to keep.
- */
-export function kept(note: Note): boolean {
-  if (note.mode === "highlight" || note.mode === "reflection" || note.mode === "bookmark") return true;
-  return note.mode === "ask" ? isAsk(note) && note.saved === true : Boolean(note.savedAnswer?.trim());
-}
 
 /** Where a paragraph comes in its chapter: block ids end in their number ("c2-b10"), which a plain sort puts before b2. */
 function blockIndex(blockId: string): number {
