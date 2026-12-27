@@ -1,5 +1,5 @@
 import { memo, useMemo, useState } from "react";
-import { LANGUAGES, type AskNote, type BookDetail, type Chapter, type HighlightNote, type LangCode, type QuestionNote } from "../../shared/types.ts";
+import { LANGUAGES, type AskNote, type BookDetail, type Chapter, type HighlightNote, type LangCode, type QuestionNote, type ReflectionNote } from "../../shared/types.ts";
 import { ChapterAsk } from "./ask/ChapterAsk.tsx";
 import { askHere, type AskActions } from "./ask/useAsks.ts";
 import { chapterPosition, kindOf, minutes, readableBlocks, repeatedChapterTitle } from "./book.ts";
@@ -12,6 +12,7 @@ import { titleId } from "./listenBlocks.ts";
 import { LookupTip } from "./LookupTip.tsx";
 import { lastTextBlock } from "./notebookSource.ts";
 import { OriginalPage } from "./OriginalPage.tsx";
+import { ChapterPause, NextChapter, type SaveThought } from "./pause/ChapterPause.tsx";
 import { resumeAt } from "./placeStore.ts";
 import { useChapterTranslation } from "./useChapterTranslation.ts";
 import { useChapterTranslationEligibility } from "./useChapterTranslationEligibility.ts";
@@ -22,6 +23,9 @@ type Props = {
   notes: QuestionNote[];
   /** The book's highlights, for the line after the chapter. The same array until one changes, so the memo holds. */
   highlights: HighlightNote[];
+  /** The reader's own words on the book, for the pause after the chapter, and how one is kept. As `highlights`: the same array until one changes. */
+  reflections: ReflectionNote[];
+  onSaveThought: SaveThought;
   lang: LangCode;
   actions: TextActions;
   /** The reader's own questions for the whole book, drafts too. As `notes`: the same array until a note or a draft changes. */
@@ -51,10 +55,10 @@ const AID_MIN_WORDS = 500;
 const ASK_MIN_WORDS = 50;
 
 /**
- * One chapter as the book flows past: where it sits, its title, a preview, the text, a recap and a closing line.
+ * One chapter as the book flows past: where it sits, its title, a preview, the text, a recap, a pause and a closing line.
  * Memoized: scrolling and popovers re-render the reader, and a long book must not re-render every chapter with it.
  */
-export const ChapterSection = memo(function ChapterSection({ chapter, book, notes, highlights, lang, actions, asks, askActions, onDismissTip, translate, translateNow = false, onTranslationRefused, ahead, sent = null, under = null }: Props) {
+export const ChapterSection = memo(function ChapterSection({ chapter, book, notes, highlights, reflections, onSaveThought, lang, actions, asks, askActions, onDismissTip, translate, translateNow = false, onTranslationRefused, ahead, sent = null, under = null }: Props) {
   const blocks = useMemo(() => readableBlocks(chapter), [chapter]);
   const translationEligibility = useChapterTranslationEligibility(book.id, chapter.id, lang, translate, translateNow);
   const translation = useChapterTranslation(book.id, chapter.id, lang, translationEligibility.eligible && blocks.length > 0, onTranslationRefused);
@@ -75,7 +79,8 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
     return { chars: readable.reduce((sum, block) => sum + block.text.length, 0), last: readable.at(-1)?.id };
   }, [blocks]);
   // A question about the chapter as a whole is kept at the last block with words, and shown in the box after the text.
-  const askAt = useMemo(() => lastTextBlock(chapter)?.id, [chapter]);
+  const endBlock = useMemo(() => lastTextBlock(chapter), [chapter]);
+  const askAt = endBlock?.id;
   const chapterAsks = useMemo(() => (asks ?? []).filter((ask) => ask.chapterId === chapter.id && !ask.quote), [asks, chapter.id]);
   // The reader's saved place in this chapter, so its rows are on the page before the opening scroll looks for them.
   // Once, as the chapter opens: the place kept on this device when the server never got it, else the server's.
@@ -158,6 +163,7 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
           // A question about the chapter itself may use the chapter whole: the ribbon of its cards stands at the chapter's end.
           here={askHere(askActions.pages, chapter.blocks, blocks, { chapterId: chapter.id, blockId: askAt, quote: "" })} />
       )}
+      {aids && endBlock && <ChapterPause bookId={book.id} chapterId={chapter.id} blocks={blocks} end={endBlock} reflections={reflections} onSave={onSaveThought} lang={lang} />}
       {aids && (
         <ChapterClosing
           bookId={book.id}
@@ -169,6 +175,7 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
           lang={lang}
         />
       )}
+      {aids && <NextChapter bookId={book.id} chapterId={chapter.id} chapters={book.chapters} />}
     </article>
   );
 });

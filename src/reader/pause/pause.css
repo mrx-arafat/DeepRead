@@ -1,0 +1,194 @@
+/*
+ * The pause after a main chapter (ChapterPause.tsx): the words kept in it, one thought, and a question for who asks for
+ * one. On the page's own paper with one line round it, as the summary and the chapter's questions above it are. The
+ * options of a question and the reason under them are in quizAnswer.css.
+ */
+
+.pause {
+  margin-top: 1.5rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 1rem;
+  line-height: 1.5;
+  overflow-wrap: break-word;
+  /* Pages: never cut in two by the edge of a page. */
+  break-inside: avoid;
+}
+
+/* The three parts, each with the same room, and a hairline between two. */
+.pause > * {
+  margin: 0;
+  padding: 1rem;
+}
+
+.pause > * + * {
+  border-top: 1px solid var(--rule);
+}
+
+.pause p {
+  margin: 0;
+}
+
+.pause-label {
+  display: block;
+  font-weight: 700;
+}
+
+.pause-hint {
+  display: block;
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+  font-weight: 400;
+}
+
+/* The words */
+
+.pause-words ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pause-word {
+  min-height: 2.75rem;
+  max-width: 100%;
+  padding: 0.25rem 0.875rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--ink);
+  font-family: var(--book-face);
+  font-size: 1.0625rem;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.pause-word:hover {
+  background: var(--wash);
+}
+
+.pause-word[aria-expanded="true"] {
+  border-color: var(--pen);
+  background: var(--pen-wash);
+}
+
+.pause-meaning:not(:empty) {
+  display: grid;
+  gap: 0.25rem;
+  margin-top: 0.875rem;
+}
+
+.pause-native {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.pause-meaning q {
+  color: var(--ink-soft);
+  font-family: var(--book-face);
+}
+
+/* The thought */
+
+.pause-thought textarea {
+  display: block;
+  width: 100%;
+  min-height: 2.75rem;
+  margin-top: 0.5rem;
+  padding: 0.5625rem 0.75rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--ink);
+  font: inherit;
+  resize: vertical;
+  /* Grows with what is written, where the browser can. */
+  field-sizing: content;
+}
+
+.pause-thought textarea::placeholder {
+  color: var(--ink-soft);
+  opacity: 1;
+}
+
+.pause-kept {
+  font-family: var(--book-face);
+  font-size: 1.0625rem;
+  white-space: pre-wrap;
+}
+
+.pause-saved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 1rem;
+}
+
+.pause-said:not(:empty) {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+}
+
+.pause-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.pause-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  margin-top: 0.75rem;
+}
+
+/* A finger's height, whatever the button looks like. */
+.pause :is(.quiet-button, .link-button) {
+  min-height: 2.75rem;
+}
+
+/* A line of words that ends in one: the room a finger needs is not seen, so the part's own room under it is less. */
+.pause-saved:has(.pause-edit),
+.pause-actions:not(:has(.quiet-button)) {
+  margin-bottom: -0.625rem;
+}
+
+/* The question */
+
+.pause .pause-asked {
+  margin-bottom: 0.75rem;
+  font-weight: 700;
+}
+
+/* It takes the keyboard's place so that it is read out; it is not a control. */
+.pause-asked:focus {
+  outline: none;
+}
+
+.pause .run-card-why:not(:empty) {
+  margin-top: 0.75rem;
+}
+
+.pause .inline-error:not(:empty) {
+  margin-top: 0.5rem;
+}
+
+/* The way on */
+
+.pause-next {
+  display: flex;
+  justify-content: center;
+  margin: 2rem 0 0;
+  font-family: var(--font-ui);
+}

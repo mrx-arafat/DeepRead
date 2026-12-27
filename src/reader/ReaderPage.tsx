@@ -119,7 +119,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   const [selection, setSelection] = useState<Lookup | null>(null);
   // Until the reader has looked something up, a tip beside the first chapter shows how.
   const [tipOpen, setTipOpen] = useState(() => !lookupTipDone());
-  const { allNotes, notes, highlights, addNote, addHighlight, saveReflection, addBookmark, saveAnswer, keepAnswer, changeWith, removeNote, removed, restoreNote, forgetRemoved, syncState, retryNotes, discardRejectedNotes } = useNotes(bookId, prefs.lang);
+  const { allNotes, notes, highlights, reflections, addNote, addHighlight, saveReflection, addBookmark, saveAnswer, keepAnswer, changeWith, removeNote, removed, restoreNote, forgetRemoved, syncState, retryNotes, discardRejectedNotes } = useNotes(bookId, prefs.lang);
   const [undoFocus, setUndoFocus] = useState(false);
   // What takes focus back after Undo, when focus was on it.
   const focusAfterUndo = useRef<string | null>(null);
@@ -851,6 +851,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
                 book={book}
                 notes={notes}
                 highlights={highlights}
+                reflections={reflections} onSaveThought={saveReflection}
                 lang={prefs.lang}
                 actions={actions}
                 asks={asks}

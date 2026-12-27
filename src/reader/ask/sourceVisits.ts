@@ -158,8 +158,8 @@ export function useSourceVisits({ bookId, position, mark, onMark, onNotice }: Op
       onMark(source);
       return true;
     }
-    // A question about a chapter as a whole is in the box at the chapter's end, which opens for it.
-    if (!passage.quote) showChapterAsk(bookId, passage.chapterId);
+    // A question about a chapter as a whole is in the box at the chapter's end, which opens for it. A thought about it is on the pause there.
+    if (!passage.quote && passage.mode !== "reflection") showChapterAsk(bookId, passage.chapterId);
     const began = detourIn(history.state, bookId) === null;
     // Past a chapter's text, in its summary or its Ask box, no line is at the reader's eyes: the way back is the end of that text.
     if (!position.visitPlace(source) && !position.visitPlace(source, { from: endOfTextAt(eyeLine()) })) throw new Error("Could not save the current reading place.");

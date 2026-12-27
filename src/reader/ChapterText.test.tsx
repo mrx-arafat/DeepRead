@@ -46,7 +46,7 @@ describe("preserved book content", () => {
     ] };
     const book: BookDetail = { id: "book", title: "Journal", author: null, pageCount: 1, chapterCount: 1, wordCount: 6,
       addedAt: "", progress: null, readingStatus: "reading", hasCover: false, warnings: [], chapters: [{ ...chapter, wordCount: 6 }] };
-    const html = renderToStaticMarkup(<ChapterSection chapter={chapter} book={book} highlights={[]} notes={[]} lang="bn"
+    const html = renderToStaticMarkup(<ChapterSection chapter={chapter} book={book} highlights={[]} notes={[]} reflections={[]} onSaveThought={() => {}} lang="bn"
       actions={actions} translate={false} onTranslationRefused={() => {}} />);
     expect(html.match(/<h2\b[^>]*>(.*?)<\/h2>/s)?.[1]).toContain('aria-label="Footnote 1"');
     expect(html).toContain("Back to reference");
@@ -138,7 +138,7 @@ describe("preserved book content", () => {
     const book: BookDetail = { id: "book", title: "Book", author: null, chapters: [{ ...chapter, wordCount: 1 }],
       chapterCount: 1, wordCount: 1, pageCount: 1, warnings: [], progress: null, readingStatus: "reading", hasCover: false, addedAt: "" };
     const draw = (sourceFormat?: BookDetail["sourceFormat"]) => renderToStaticMarkup(<ChapterSection book={{ ...book, sourceFormat }}
-      chapter={chapter} notes={[]} highlights={[]} lang="bn" actions={actions} translate={false} onTranslationRefused={() => {}} />);
+      chapter={chapter} notes={[]} highlights={[]} reflections={[]} onSaveThought={() => {}} lang="bn" actions={actions} translate={false} onTranslationRefused={() => {}} />);
     expect(draw()).toContain("Original pages");
     expect(draw("pdf")).toContain("Table on page 1");
     const html = draw("epub");

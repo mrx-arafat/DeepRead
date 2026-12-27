@@ -78,4 +78,11 @@ describe("exportNotebookMarkdown", () => {
     expect(markdown).not.toContain("Book quote:\n> \n");
     expect(markdown).not.toContain("[[");
   });
+
+  it("writes a thought about a chapter as a whole with no empty quotation over it", () => {
+    const thought: Note = { id: "t1", chapterId: "c1", blockId: "b5", quote: "", lang: "bn", mode: "reflection", offset: 40, text: "What stayed" };
+    const markdown = exportNotebookMarkdown({ book, entries: [thought], selectedIds: new Set(["t1"]) });
+    expect(markdown).toContain("### Reader reflection\n\nReader's words:\nWhat stayed\n");
+    expect(markdown).not.toContain("Book quote:");
+  });
 });

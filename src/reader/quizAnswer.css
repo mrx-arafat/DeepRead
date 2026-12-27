@@ -1,0 +1,99 @@
+/*
+ * A question's options and the reason under them (QuizAnswer.tsx): on the card a run of speed reading ends in, and at the
+ * end of a chapter.
+ */
+
+/* The green of a right answer: the words "Right answer" on an option, and the chart's dots. The app's own green (--live)
+   is a light and not an ink: on the card it is 3.9:1 in sepia and 4.4:1 in dark. These are 5:1 or more as text on an
+   option, and 4.4:1 or more as a dot on the panel and on the picked run's wash, in each theme. */
+.run-card,
+.practice,
+.pause {
+  --run-right: #1a7f37;
+}
+
+:root[data-theme="sepia"] :is(.run-card, .practice, .pause) {
+  --run-right: #17692e;
+}
+
+:root[data-theme="dark"] :is(.run-card, .practice, .pause) {
+  --run-right: #7fcf8f;
+}
+
+.run-options {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The option's words on the left and, once answered, what it was on the right. Where the two do not fit on one line
+   (a phone, a long option) the second goes under the first. */
+.run-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.125rem 0.75rem;
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.5rem 0.875rem;
+  border: 1px solid var(--ink-faint);
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--ink);
+  font-size: 1rem;
+  line-height: 1.4;
+  text-align: start;
+  cursor: pointer;
+}
+
+.run-option > span {
+  min-width: 0;
+}
+
+.run-option:hover:not([aria-disabled]) {
+  border-color: var(--pen);
+}
+
+.run-option[aria-disabled] {
+  cursor: default;
+}
+
+/* Answered. The right option and the reader's own are named in words (.run-option-note); the heavier edge, the bold and
+   the green only add to the words. The second pixel of the edge is drawn inside the first, so no text moves. */
+.run-option[data-mark="right"] {
+  border-color: var(--run-right);
+  box-shadow: inset 0 0 0 1px var(--run-right);
+  font-weight: 700;
+}
+
+.run-option[data-mark="picked"] {
+  box-shadow: inset 0 0 0 1px var(--ink-faint);
+}
+
+.run-option-note {
+  flex: none;
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.run-option[data-mark="right"] .run-option-note {
+  color: var(--run-right);
+}
+
+/* Why the right answer is right. The paragraph is on the page before the answer, empty, and takes no room then. */
+.run-card-why {
+  color: var(--ink-soft);
+  text-wrap: pretty;
+}
+
+.run-card-why:not(:empty) {
+  margin-top: 0.75rem;
+}
+
+.run-card-why strong {
+  color: var(--ink);
+}

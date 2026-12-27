@@ -229,7 +229,8 @@ export function Notebook({ book, entries, initialDraft, removed, syncState, acti
       {removed && <div className="notebook__undo" role="status">Entry removed. <button type="button" className="link-button" onClick={actions.restore}><Undo2 size={16} aria-hidden /> Undo</button></div>}
       {draft && <form className="notebook__editor" onSubmit={save}>
         <div className="notebook__editor-head"><h3>{editId ? "Edit reflection" : "New reflection"}</h3><button type="button" className="icon-button" aria-label="Cancel reflection" onClick={cancelDraft}><X size={18} aria-hidden /></button></div>
-        <blockquote>{draft.quote}</blockquote>
+        {/* A thought about a chapter as a whole has no passage. */}
+        {draft.quote && <blockquote>{draft.quote}</blockquote>}
         <label htmlFor="notebook-reflection">Your reflection</label>
         <textarea ref={editor} id="notebook-reflection" value={text} maxLength={MAX_REFLECTION_CHARS} rows={4} required onChange={(event) => setText(event.target.value)} />
         <div className="notebook__editor-actions"><span>{text.length} / {MAX_REFLECTION_CHARS}</span><button type="submit" className="button" disabled={!text.trim()}>{editId ? "Save changes" : "Save reflection"}</button></div>
@@ -265,7 +266,7 @@ export function Notebook({ book, entries, initialDraft, removed, syncState, acti
                         {choosing && <label className="notebook__select"><input type="checkbox" checked={selectedIds.has(note.id)} onChange={() => toggle(note.id)} aria-label={`Select ${entryNoun(note)} from ${group.title}`} /></label>}
                         <button type="button" className="notebook__row" aria-current={note.id === openId ? "true" : undefined} onClick={() => openEntry(note.id)}>
                           <EntryTag note={note} />
-                          {/* A question about a chapter as a whole has no passage. */}
+                          {/* A question or a thought about a chapter as a whole has no passage. */}
                           {note.quote && <span className="notebook__quote">{note.quote}</span>}
                           {preview && <span className="notebook__preview">{preview}</span>}
                         </button>

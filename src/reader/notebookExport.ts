@@ -53,7 +53,8 @@ export function exportNotebookMarkdown({ book, entries, selectedIds }: ExportInp
     } else if (entry.mode === "bookmark") {
       lines.push("### Bookmark", "", "Book quote:", quote(entry.quote), "", location, "");
     } else if (entry.mode === "reflection") {
-      lines.push("### Reader reflection", "", "Book quote:", quote(entry.quote), "", "Reader's words:", body(entry.text), "", location, "");
+      // A thought about the chapter as a whole has no passage to quote.
+      lines.push("### Reader reflection", "", ...(entry.quote ? ["Book quote:", quote(entry.quote), ""] : []), "Reader's words:", body(entry.text), "", location, "");
     } else if (entry.mode === "ask") {
       // A question about the chapter as a whole has no passage to quote.
       lines.push("### Saved question", "", ...(entry.quote ? ["Book quote:", quote(entry.quote), ""] : []));

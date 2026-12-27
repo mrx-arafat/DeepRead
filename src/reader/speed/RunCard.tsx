@@ -8,6 +8,7 @@ import { scrollBehavior } from "../../motion.ts";
 import { useReadingLayout } from "../../prefs.ts";
 import { bringIn } from "../bringIn.ts";
 import { clearBottom, pageRoom } from "../paging.ts";
+import { QuizOptions, QuizWhy } from "../QuizAnswer.tsx";
 import { topbarBottom } from "../readerViewport.ts";
 import { MAX_OWN_SPEED, onPace, ownSpeed, scoreRun, suggestedSpeed, useSpeedRuns, type SpeedRun } from "./practice.ts";
 import type { SpeedCheck } from "./useSpeedCheck.ts";
@@ -83,37 +84,15 @@ type QuizProps = {
 /** One question. Once it is answered the right option is named in words, the reader's own too if it was another, with the reason under them. */
 function Quiz({ question, number, total, pick, titleRef, onAnswer, onNext, onClose }: QuizProps): ReactNode {
   const answered = pick !== undefined;
-  const right = pick === question.answer;
   return (
     <>
       <p className="run-card-count">{`Question ${number} of ${total}`}</p>
       <h3 ref={titleRef} tabIndex={-1} className="run-card-title run-card-question">
         {question.question}
       </h3>
-      <ol className="run-options">
-        {question.options.map((option, at) => {
-          const mark = !answered ? undefined : at === question.answer ? "right" : at === pick ? "picked" : undefined;
-          return (
-            <li key={at}>
-              {/* Not `disabled` once answered: a disabled button drops the keyboard's place to the top of the page. */}
-              <button type="button" className="run-option" data-mark={mark} aria-disabled={answered || undefined} onClick={() => onAnswer(at)}>
-                <span>{option}</span>
-                {mark && <span className="run-option-note">{mark === "right" ? "Right answer" : "Your answer"}</span>}
-              </button>
-            </li>
-          );
-        })}
-      </ol>
+      <QuizOptions question={question} pick={pick} onAnswer={onAnswer} />
       <div className="run-card-after">
-        {/* On the page before the answer, empty, so that a screen reader says what comes into it. */}
-        <p className="run-card-why" aria-live="polite">
-          {answered && (
-            <>
-              <strong>{right ? "Right." : "Not right."}</strong> {!right && <span className="visually-hidden">{`The right answer: ${question.options[question.answer]}. `}</span>}
-              {question.why}
-            </>
-          )}
-        </p>
+        <QuizWhy question={question} pick={pick} />
         <div className="run-card-actions">
           {answered && (
             <button type="button" className="button" onClick={onNext}>

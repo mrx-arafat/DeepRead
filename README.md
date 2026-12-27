@@ -461,11 +461,26 @@ A finished answer stays with the book like your notes: on your other devices, re
 Each chapter starts with a **Before you read** box: **Get a preview** gives a short preview with the words to watch.
 It ends with a **What you just read** box: **Get a summary** gives the key ideas in simple words.
 **Ask about this chapter** opens a box for your own questions about it ([Ask the book](#6-ask-the-book)).
-Under them, a short note in softer ink says one thing from the chapter you can now explain or notice, and the question the next chapter takes up.
+
+Under them is a small card for a pause, if you want one:
+
+- The words you kept in this chapter ([Keep a word](#keep-a-word)).
+  See if you still know one, then tap it for its meaning and its line.
+- **One thought to keep**, in your own words.
+  It is saved in your Notebook under this chapter, also without a connection, and **Change** edits it.
+  What you typed and did not save is still there when you come back in the same tab.
+- **Ask me a question** gives one question on the chapter, with the reason for its answer, and another if you want it.
+  Your AI helper writes it only when you ask; without a helper it is not there.
+  Nothing is scored.
+
+You can pass all of it by reading on, or press **Next chapter** under it (in Pages, **Next** at the foot of the page).
+A chapter of less than 500 words, and pages such as the contents or the notes, have no card.
+
+After the card, a short note in softer ink says one thing from the chapter you can now explain or notice, and the question the next chapter takes up.
 It never praises you, scores you or counts a streak: it only points at something true in the book.
 Your AI helper writes it as you near the end of the chapter, so it is there when you arrive, and the server keeps it for next time.
 Without an AI helper, or if one is not available, it says what the book and your own marks show instead: the passage you highlighted, that this was the longest chapter, that half the book is behind you, or that the next chapter is a short one.
-Turn it off under **Aa → Reader preferences** with **End-of-chapter notes**.
+Turn the card and the note off under **Aa → Reader preferences** with **End-of-chapter notes**.
 
 ### 8. Listen
 
@@ -1456,6 +1471,7 @@ To work against the data folder instead, put `DEEPREAD_STORAGE=local` in front, 
 | `src/reader/highlights.ts`, `HighlightGroup.tsx`, `useHighlightChoice.ts` | Highlights: deciding whether a selection lies inside one, the colour row shared by the selection bar and the word card, and the choice and last colour behind it |
 | `server/ask.ts`, `src/reader/ask/` | Ask the book: which text is sent, checking the quoted lines and the reply as it streams; and the card, the chapter's box, the thread and its drafts; `answers.ts` and `AskModels.tsx` are the answers of several models to one question, their names and the list to pick a model from |
 | `src/reader/ChapterClosing.tsx`, `closingPresets.ts` | The note after a chapter: asked for near the end, shown only once the reader gets there and never swapped after, and the note built from the book's shape and the reader's marks when no AI writes one |
+| `src/reader/pause/`, `src/reader/QuizAnswer.tsx` | The pause after a chapter: the words kept in it, one thought for the notebook, a question, and the way to the next chapter; and the options and the reason under a question, shared with the card after a run of speed reading |
 | `shared/bytes.ts` | Sizes as text, such as `1.2 GB`, the same in server messages and on the library page |
 | `server/parser/` | PDF to chapters and paragraphs |
 | `server/prompts.ts` | Every prompt sent to the model |

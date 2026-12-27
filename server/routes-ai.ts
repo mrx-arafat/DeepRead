@@ -222,7 +222,7 @@ async function quizAid(
   try {
     const questions = await generateQuiz(helper, prompt, c.req.raw.signal, count);
     if (!questions) {
-      return apiError(c, 502, "quiz_invalid", "The AI did not produce a usable quiz. Please try again.");
+      return apiError(c, 502, "quiz_invalid", "The AI did not write a usable question. Please try again.");
     }
     await library.writeCache(bookId, key, { questions });
     return c.json({ kind, questions } satisfies ChapterAid);

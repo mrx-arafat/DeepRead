@@ -563,7 +563,7 @@ export const ReadingSettings = memo(function ReadingSettings({ label, prefs, rea
             <span className="switch-track" aria-hidden />
           </button>
           <p id={`${PANEL}-chapter-notes-hint`} className="settings-hint">
-            A short line after each chapter about what you just read.
+            After each chapter: a short line about what you read, the words you kept, and room for a thought.
           </p>
         </div>
 

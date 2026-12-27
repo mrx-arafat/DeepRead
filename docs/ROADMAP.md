@@ -266,7 +266,7 @@ The first release should combine reading comfort with returning to a book; the n
 - [x] UX-05: My edition notebook and personal reflections.
 - [x] UX-06: Passage-grounded questions.
 - [ ] UX-07: Seamless reading and listening.
-- [ ] UX-08: Optional reflection and saved vocabulary. Saved vocabulary (**My words**) is built; the chapter pause is not started.
+- [ ] UX-08: Optional reflection and saved vocabulary. Built; a physical phone and a screen reader remain.
 - [ ] UX-09: Connections between ideas, subject to reader evidence.
 - [ ] UX-10: Practise reading faster. Built; a physical phone and a screen reader remain.
 - [ ] UX-11: Scans and damaged PDFs. Built; a real book with a real service remains.
@@ -617,7 +617,8 @@ Acceptance:
 **Reader outcome:** "I carry something away."
 
 Built: **Keep** on the word card, and **My words** (the list, Practise, and the way back to the page); see [Keep a word](../README.md#keep-a-word).
-Not started: the chapter pause, its reflection and its quiz feedback.
+Built: the pause after a chapter, with the words kept in it, one thought for the notebook and a question on request; see [Before and after a chapter](../README.md#7-before-and-after-a-chapter).
+A physical phone and a screen reader have not been tried on the pause.
 
 Scope:
 
@@ -632,10 +633,10 @@ Implementation starting points: `src/reader/ChapterClosing.tsx`, `ChapterAid.tsx
 
 Acceptance:
 
-- [ ] All reflection and recall prompts can be skipped without penalty or extra navigation.
-- [ ] A saved reflection appears in the notebook at the correct chapter.
+- [x] All reflection and recall prompts can be skipped without penalty or extra navigation.
+- [x] A saved reflection appears in the notebook at the correct chapter.
 - [x] Saving a word is explicit, avoids accidental duplicates, and preserves its contextual sense rather than only a dictionary headword.
-- [ ] Quiz feedback handles unusable AI output and retry without inventing a score or losing submitted answers.
+- [x] Quiz feedback handles unusable AI output and retry without inventing a score or losing submitted answers.
 - [x] Readers can remove saved vocabulary and choose whether to revisit it.
 
 ### UX-09: Connections between ideas

@@ -596,6 +596,15 @@ export const api = {
     }
     return aid.text.trim();
   },
+  /** Questions on a whole chapter, sent whole like the closing line and kept by the server for the next time. */
+  chapterQuiz: async (bookId: string, chapterId: string, lang: LangCode, signal?: AbortSignal): Promise<QuizQuestion[]> => {
+    const body: ChapterAidRequest = { bookId, chapterId, kind: "quiz", lang };
+    const aid = await request<ChapterAid | undefined>("/api/ai/chapter", { ...json("POST", body), signal });
+    if (aid?.kind !== "quiz" || !Array.isArray(aid.questions) || aid.questions.length === 0) {
+      throw new ApiFailure("quiz_invalid", "The question did not come back. Please try again.", 502);
+    }
+    return aid.questions;
+  },
   /**
    * The questions after a run of speed reading, on the text between two places of a chapter: the server cuts that text
    * itself. Sent whole like the closing line, and anything but a list of questions rejects with a sentence to show.

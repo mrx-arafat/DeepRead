@@ -20,7 +20,7 @@ const actions: TextActions = {
   onDeeper: noop, handoffFor: () => null, onSent: noop, onChooseHandoff: noop, onSaveReflection: noop, onCloseSent: noop, onSaveSent: noop,
 };
 const render = (chapter: Chapter) => renderToStaticMarkup(
-  <ChapterSection chapter={chapter} book={book} notes={[]} highlights={[]} actions={actions} lang="fr" translate translateNow onTranslationRefused={noop} />,
+  <ChapterSection chapter={chapter} book={book} notes={[]} highlights={[]} reflections={[]} onSaveThought={noop} actions={actions} lang="fr" translate translateNow onTranslationRefused={noop} />,
 );
 
 it("renders the same rows, title translation and progress fields with hidden running matter as without it", () => {
@@ -50,7 +50,7 @@ it("offers to ask about a chapter of 50 words or more after its text, and about 
   const whole: AskNote = { id: "whole", chapterId: "c1", blockId: "p1", quote: "", lang: "fr", mode: "ask", turns: [{ question: "What is it about?", scope: "read", answer: "A body.", sources: [] }] };
   const show = (words: number, asks: AskNote[], given = chapter) => renderToStaticMarkup(
     <ChapterSection chapter={given} book={{ ...book, chapters: [{ id: "c1", title: "Title", wordCount: words } as BookDetail["chapters"][number]] }} notes={[]} highlights={[]}
-      actions={actions} asks={asks} askActions={askActions} lang="fr" translate={false} onTranslationRefused={noop} />,
+      reflections={[]} onSaveThought={noop} actions={actions} asks={asks} askActions={askActions} lang="fr" translate={false} onTranslationRefused={noop} />,
   );
   // After the text, closed until the reader asks for it. A short chapter, too: it gets no preview and no summary.
   const plain = show(50, []);

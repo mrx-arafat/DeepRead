@@ -47,7 +47,7 @@ describe("figure paging", () => {
     class Card {
       readonly bottom: number;
       constructor(bottom: number) { this.bottom = bottom; }
-      matches(selector: string) { return selector === ".run-card"; }
+      matches(selector: string) { return selector.split(", ").includes(".run-card"); }
       getBoundingClientRect() { return { top: 200, bottom: this.bottom, left: 0, right: 600, width: 600, height: this.bottom - 200 }; }
     }
     let card = new Card(500);

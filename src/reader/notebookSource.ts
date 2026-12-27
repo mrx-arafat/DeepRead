@@ -1,11 +1,11 @@
-import type { Block, Chapter } from "../../shared/types.ts";
+import type { Block, Chapter, Note } from "../../shared/types.ts";
 import { readableBlocks } from "./book.ts";
 import { matchQuoteAt } from "./quoteSource.ts";
 
 export type NotebookSource = { chapterId: string; blockId: string; offset: number; matchLength: number };
 
-/** Where words of the book are: a note's passage, or a line under an answer. No quote means the chapter as a whole. */
-export type Passage = { chapterId: string; blockId: string; quote: string; offset?: number };
+/** Where words of the book are: a note's passage, or a line under an answer. No quote means the chapter as a whole. `mode` is the note's, when it is one. */
+export type Passage = { chapterId: string; blockId: string; quote: string; offset?: number; mode?: Note["mode"] };
 
 /** What the reader is told when a kept passage or a line under an answer is not in the book any more. */
 export const PASSAGE_GONE = "This passage is no longer available in the book.";

@@ -858,6 +858,11 @@ describe("DeepRead API", () => {
         { ...reflection("bad", "x"), color: "yellow" },
       ]) expect((await put(bad, "bad")).status).toBe(400);
       expect((await notesOf(id)).length).toBe(4);
+
+      // A thought about the chapter as a whole stands on no passage.
+      const thought = { ...reflection("thought", "What stayed"), quote: "" };
+      expect((await put(thought, "thought")).status).toBe(204);
+      expect((await notesOf(id)).at(-1)).toEqual(thought);
     });
 
     it("should retain a saved AI answer against a stale same-question write", async () => {

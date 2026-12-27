@@ -56,7 +56,7 @@ export function NotebookNote({ note, chapterTitle, onBack, onOpenSource, onOpenL
         <h3 id={titleId}><EntryTag note={note} /></h3>
         <p>{chapterTitle}</p>
       </header>
-      {/* A question about a chapter as a whole has no passage to show. */}
+      {/* A question or a thought about a chapter as a whole has no passage to show. */}
       {note.quote && <blockquote className="notebook-note__quote" data-color={note.mode === "highlight" ? note.color : undefined}>{note.quote}</blockquote>}
       {note.mode === "ask" ? (
         <div className="notebook-note__words notebook-note__asks">
