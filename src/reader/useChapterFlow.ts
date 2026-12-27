@@ -59,7 +59,9 @@ function keepInPlace(chapterId: string, change: () => void): void {
   const before = anchor?.getBoundingClientRect().top;
   root.style.overflowAnchor = "none";
   flushSync(change);
-  if (anchor && before !== undefined) window.scrollBy({ top: anchor.getBoundingClientRect().top - before, behavior: "instant" });
+  const shift = anchor && before !== undefined ? anchor.getBoundingClientRect().top - before : 0;
+  // Not by nothing: even that would stop a smooth scroll on its way.
+  if (shift !== 0) window.scrollBy({ top: shift, behavior: "instant" });
   requestAnimationFrame(() => root.style.removeProperty("overflow-anchor"));
 }
 

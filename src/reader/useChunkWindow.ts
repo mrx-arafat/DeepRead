@@ -120,7 +120,9 @@ function holdRow(): HeldRow {
 function releaseRow(held: HeldRow): void {
   if (!held) return;
   const element = held.element.isConnected ? held.element : held.id ? document.getElementById(held.id) : null;
-  if (element) window.scrollBy({ top: element.getBoundingClientRect().top - held.top, behavior: "instant" });
+  const shift = element ? element.getBoundingClientRect().top - held.top : 0;
+  // Not by nothing: even that would stop a smooth scroll on its way.
+  if (shift !== 0) window.scrollBy({ top: shift, behavior: "instant" });
   const root = document.documentElement;
   if (held.previous !== "none") {
     requestAnimationFrame(() => {
