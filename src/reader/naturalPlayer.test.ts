@@ -169,6 +169,19 @@ describe("the natural voice's player", () => {
     expect(sources[0]!.stopped).toBeNull();
   });
 
+  it("should say when a sentence is three seconds late, and when it comes", async () => {
+    const late: boolean[] = [];
+    let made = (_clip: Clip) => {};
+    player.read({ text: "One.", silence: 0, from: 0 }, () => new Promise((resolve) => void (made = resolve)), { ...none, onLate: (is) => late.push(is) });
+    clock.currentTime += 2.9;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(late).toEqual([]);
+    clock.currentTime += 0.2;
+    await vi.waitFor(() => expect(late).toEqual([true]));
+    made(clipOf(1));
+    await vi.waitFor(() => expect(late).toEqual([true, false]));
+  });
+
   it("should not read the next sentence when the reader stops as one ends", async () => {
     const stop = player.read({ text: "One.", silence: 0, from: 0 }, async () => clipOf(2), none);
     player.readNext({ text: "Two.", silence: 0.45 }, Promise.resolve(clipOf(1)));

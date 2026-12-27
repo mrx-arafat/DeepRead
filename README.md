@@ -513,7 +513,9 @@ On a computer the natural voice gets ready as a book opens.
 On a phone it starts only when you press **Listen** or choose **Natural**, so opening a book and scrolling stay smooth.
 While it downloads or gets ready, reading aloud carries on with the built-in voice, and a single word said from its card always uses it.
 The built-in voice also takes over if the natural one cannot be loaded or reached, and the player tells you when it does.
+If a sentence of the natural voice is more than 3 seconds late, the player says it is waiting; after 10 seconds without an answer from the server the built-in voice reads on, and the natural one takes over again once it answers.
 If the browser stops the natural voice's sound partway, as it may for a call, the player says so, and **Play** goes on from the same word.
+The player also says so when the built-in voice stops in the middle of a sentence: a few seconds after its last word, or later when that voice does not report its words.
 Choosing **This device** again lets go of the natural voice and its memory.
 The code for it (kokoro-js, pinned to one version) comes from jsDelivr and the voice model from Hugging Face, and only that download uses the network.
 The book text is never sent anywhere to be read aloud, except to your own DeepRead server's voice box when it has one.

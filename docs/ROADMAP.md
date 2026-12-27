@@ -610,8 +610,8 @@ Acceptance:
 - [x] Manual reading ahead is not repeatedly overridden by the voice.
 - [x] Chapter-end stop works with lazy chapter loading and both reading layouts.
 - [ ] Missing voice support, download failure, and interrupted playback have clear recovery states.
-  Built for a missing voice, a failed download, a voice server that is down or silent, and a natural voice whose sound is cut.
-  Open: a built-in voice that stalls in the middle of a sentence is not noticed.
+  Built for a missing voice, a failed download, a voice server that is down or silent, a natural voice whose sound is cut, and a built-in voice that stops in the middle of a sentence.
+  A built-in voice that does not report its words is noticed later: after the time a very slow voice needs for the whole sentence.
 - [ ] Audible playback and interruptions are checked on real supported devices, not inferred from DOM state alone.
   Still to do on a phone: a call and a locked screen while listening, with each of the two voices.
 

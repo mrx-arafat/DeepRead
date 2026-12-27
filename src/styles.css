@@ -3914,6 +3914,7 @@ h5[data-block] {
 }
 
 .listen-note {
+  text-wrap: balance;
   margin: 0;
   padding: 0.5rem 0.75rem;
   color: var(--ink-soft);

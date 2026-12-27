@@ -258,6 +258,13 @@ describe("the natural voice", () => {
     expect(page.naturalReady()).toBe(false);
     now.mockReturnValue(1_000_000 + 60_000);
     expect(page.naturalReady()).toBe(true);
+    // It may be asked, but until a sentence has come nobody should wait for it in silence.
+    expect(page.naturalAnswers()).toBe(false);
+    expect(page.naturalAway()).toBe("The natural voice cannot be reached.");
+    server.failing = false;
+    await page.synthesize("The sea-reach of the Thames.");
+    expect(page.naturalAnswers()).toBe(true);
+    expect(page.naturalAway()).toBeNull();
     now.mockRestore();
   });
 

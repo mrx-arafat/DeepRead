@@ -29,6 +29,8 @@ export type Listen = {
   error: string | null;
   /** The browser took the sound away in the middle of a sentence (a call, another app). Play goes on from there. */
   cut: boolean;
+  /** The natural voice keeps the reader waiting for this sentence. */
+  late: boolean;
   /** Why the device's voice has taken over from the natural one. Told while it reads its first sentence. */
   instead: string | null;
   /** The voice reached the end of what is loaded and is waiting for the next chapter (or for a retry). */
@@ -139,6 +141,7 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
   // Whether reading goes on by itself into the next chapter, after a silence. Asked for with Play, it comes at once.
   const byItself = useRef(true);
   const [cut, setCut] = useState(false);
+  const [late, setLate] = useState(false);
   const [instead, setInstead] = useState<string | null>(null);
   // Whether the device's voice read the last sentence in the natural one's place, so that is told once.
   const byDevice = useRef(false);
@@ -332,6 +335,7 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
     setWaiting(false);
     until.current.since = performance.now();
     setCut(false);
+    setLate(false);
     setInstead(null);
     let silent = false;
     const told = byDevice.current;
@@ -379,6 +383,7 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
         silent = gone;
         setCut(gone);
       },
+      onLate: setLate,
       onInstead: (why) => {
         byDevice.current = true;
         if (!told) setInstead(why);
@@ -508,6 +513,7 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
     playing: playing && !cut,
     error,
     cut: playing && cut,
+    late: playing && late && !cut,
     instead: playing ? instead : null,
     waiting: waiting ? (nextChapter.error ? "failed" : "opening") : null,
     retry,

@@ -117,6 +117,8 @@ let serverAnswer: Promise<boolean> | null = null;
 let fromServer = false;
 let book: string | null = null;
 let pausedUntil = 0;
+/** The last sentence asked of the server did not come, and none has come since. */
+let missed = false;
 /** How long the device voice reads by itself after the server could not make a sentence. */
 const SERVER_PAUSE_MS = 60_000;
 /**
@@ -150,6 +152,7 @@ function useServer() {
   fromServer = true;
   ready = true;
   pausedUntil = 0;
+  missed = false;
   set({ status: "ready", progress: 1, message: null });
 }
 
@@ -183,11 +186,17 @@ export function useNaturalState(): NaturalState {
 export const naturalReady = (): boolean => ready && (!fromServer || Date.now() >= pausedUntil);
 
 /**
+ * False from a sentence the server could not make until one has come again. It may be asked by then (naturalReady), but
+ * one that never answers would leave a silence each time, so a voice that is reading goes on until it does.
+ */
+export const naturalAnswers = (): boolean => !missed;
+
+/**
  * What went wrong when the natural voice was chosen and another reads, as a sentence for the reader. Null while there is
  * nothing to say: it can read, it is still on its way, or it does not suit this device, which the settings say.
  */
 export function naturalAway(): string | null {
-  if (ready) return naturalReady() ? null : "The natural voice cannot be reached.";
+  if (ready) return missed ? "The natural voice cannot be reached." : null;
   return state.status === "failed" ? NOT_LOADED : null;
 }
 
@@ -309,6 +318,7 @@ export function disableNatural(): void {
   ahead = [];
   fromServer = false;
   pausedUntil = 0;
+  missed = false;
   watchPage(false);
   remember(null);
   loading = null;
@@ -418,10 +428,13 @@ async function serverClip(text: string, speed: number): Promise<Clip> {
   const waiting = new AbortController();
   const timer = setTimeout(() => waiting.abort(), SERVER_CLIP_MS);
   try {
-    return await decoded(await api.voiceClip(book, text, speed, waiting.signal), speed);
+    const clip = await decoded(await api.voiceClip(book, text, speed, waiting.signal), speed);
+    missed = false;
+    return clip;
   } catch (error) {
     // The server or its voice box could not make it: the device voice reads for a minute, then the server is asked again.
     pausedUntil = Date.now() + SERVER_PAUSE_MS;
+    missed = true;
     throw error;
   } finally {
     clearTimeout(timer);

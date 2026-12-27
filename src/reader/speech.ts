@@ -1,6 +1,6 @@
 // Read-aloud through the browser's built-in voices (works offline, no keys), or through the natural voice (natural.ts)
 // when the reader chose it and it is ready.
-import { enableNatural, naturalAway, naturalReady, prepare, synthesize } from "./natural.ts";
+import { enableNatural, naturalAnswers, naturalAway, naturalReady, prepare, synthesize } from "./natural.ts";
 import { quiet, read, readNext, setSpeed } from "./naturalPlayer.ts";
 import { pickVoice } from "./voicing.ts";
 
@@ -64,7 +64,10 @@ function interruptNatural() {
 
 export type SpeakOptions = {
   rate?: number;
-  /** Silence to leave after the sentence before, in milliseconds at the normal speed (pauseBetween). */
+  /**
+   * Silence to leave after the sentence before, in milliseconds at the normal speed (pauseBetween). None when the reader
+   * chose this one, from Play or Next, instead of the voice going on to it by itself.
+   */
   silence?: number;
   /** The place in `text` to begin at: the word the reader stopped at. */
   from?: number;
@@ -78,6 +81,8 @@ export type SpeakOptions = {
   onInterrupted?: () => void;
   /** The browser took the natural voice's sound away (a call, another app), or gave it back. It goes on at `wakeSound`. */
   onCut?: (cut: boolean) => void;
+  /** The natural voice keeps the reader waiting for this sentence, or it has come, or the device's voice reads it. */
+  onLate?: (late: boolean) => void;
   /** The device's voice reads this, though the natural one was chosen: `why` is what went wrong, as a sentence. */
   onInstead?: (why: string) => void;
   onError?: (message: string) => void;
@@ -87,6 +92,20 @@ export type SpeakOptions = {
 const DEVICE_SILENCE_MS = 150;
 /** How long a device voice may take to begin. A device with no voice for it, or with a stuck one, never says so itself. */
 const DEVICE_START_MS = 8_000;
+/**
+ * How long a device voice may be quiet once it has begun, and what each character and each digit it has to say meanwhile
+ * adds. Measured at the slowest speed: half a second between plain words, 7.9 s over a web address, and 0.8 s a digit in
+ * "777,777,777,777,777". Generous on purpose: an alarm that comes late costs seconds, while a false one stops the book
+ * at the same number at every Play.
+ */
+const DEVICE_QUIET_MS = 5_000;
+const DEVICE_CHARACTER_MS = 300;
+const DEVICE_DIGIT_MS = 1_500;
+/** The longest a device voice may be quiet while it says `coming`. */
+const quietOver = (coming: string): number =>
+  DEVICE_QUIET_MS + coming.length * DEVICE_CHARACTER_MS + (coming.match(/\p{N}/gu)?.length ?? 0) * DEVICE_DIGIT_MS;
+/** The page's clock this late means the page was asleep: what the engine said meanwhile has yet to reach it. */
+const ASLEEP_MS = 2_000;
 
 // The device voice's sentence being read or waited for: it cannot change its speed in the middle.
 let deviceSentence: object | null = null;
@@ -161,11 +180,15 @@ function speakNatural(text: string, options: SpeakOptions): () => void {
       onCut: (cut) => {
         if (holds()) options.onCut?.(cut);
       },
+      onLate: (late) => {
+        if (holds()) options.onLate?.(late);
+      },
       onFail: (silence) => {
         if (!holds()) return;
         // The natural voice could not make the sentence (its server is busy or unreachable, or its worker stopped): the
         // device voice reads it, so reading carries on instead of stopping. The reader's events go to that utterance.
         naturalCurrent = null;
+        options.onLate?.(false);
         tellInstead(options);
         instead = speakDevice(text, { ...options, silence: silence * 1000 * rate });
       },
@@ -194,7 +217,10 @@ export function speak(text: string, options: SpeakOptions = {}): () => void {
   // Whichever voice reads this sentence: the natural one may be loading, and makes the next ones at the speed set here.
   if (options.engine !== "device") setSpeed(options.rate ?? 1);
   if (wantNatural && options.engine !== "device") {
-    if (naturalReady()) return speakNatural(text, options);
+    // After a sentence that did not come, a voice going on by itself does not wait for the next: the device's voice reads
+    // on while it is made ahead (prepareSpeech). A reader who pressed Play waits for the voice they chose.
+    const goesOn = canSpeak && (options.silence ?? 0) > 0;
+    if (naturalReady() && (!goesOn || naturalAnswers())) return speakNatural(text, options);
     // Reading aloud is what asks for the natural voice: it starts now, and the device voice reads until it is ready.
     void enableNatural();
     tellInstead(options);
@@ -212,8 +238,30 @@ function speakDevice(text: string, options: SpeakOptions): () => void {
   const rate = options.rate ?? 1;
   const from = options.from ?? 0;
   let stopped = false;
-  let late: ReturnType<typeof setTimeout> | undefined;
-  const utterance = new SpeechSynthesisUtterance(text.slice(from));
+  const said = text.slice(from);
+  let words = 0;
+  let quietFor: ReturnType<typeof setTimeout> | undefined;
+  /** An engine never says that it is stuck: it has `ms` for its next sign of life, or the reader is told of the `trouble`. */
+  const expectSign = (ms: number, trouble: string) => {
+    clearTimeout(quietFor);
+    const due = Date.now() + ms;
+    quietFor = setTimeout(() => {
+      if (stopped || owner !== token) return;
+      if (Date.now() - due > ASLEEP_MS) {
+        expectSign(ms, trouble);
+        return;
+      }
+      stopped = true;
+      speechSynthesis.cancel();
+      release(token);
+      options.onError?.(trouble);
+    }, ms);
+  };
+  /** It is reading: the next sign is due once `coming` is said. */
+  const reading = (coming: string) => {
+    if (!stopped && owner === token) expectSign(quietOver(coming), "The voice stopped. Press Play to go on.");
+  };
+  const utterance = new SpeechSynthesisUtterance(said);
   utterance.rate = rate;
   if (options.lang) {
     utterance.lang = options.lang;
@@ -222,14 +270,16 @@ function speakDevice(text: string, options: SpeakOptions): () => void {
     if (voice) utterance.voice = voice;
     utterance.lang = voice?.lang ?? "en-US";
   }
-  utterance.onstart = () => clearTimeout(late);
+  utterance.onstart = () => reading(said);
   utterance.onboundary = (event) => {
-    // An engine that says where it is has started, whether or not it said so.
-    clearTimeout(late);
+    if (event.name === "word") words++;
+    // Some engines tell only the first word: until the second, the next sign may be the end of the sentence.
+    const rest = said.slice(event.charIndex);
+    reading(words > 1 ? (/^\S+/.exec(rest)?.[0] ?? "") : rest);
     if (!stopped && owner === token && event.name === "word") options.onWord?.(from + event.charIndex, event.charLength ?? 0);
   };
   utterance.onend = () => {
-    clearTimeout(late);
+    clearTimeout(quietFor);
     if (stopped) return;
     // Some engines report a cancelled utterance as ended: only the one holding the voice finished on its own.
     if (owner === token) {
@@ -240,7 +290,7 @@ function speakDevice(text: string, options: SpeakOptions): () => void {
     }
   };
   utterance.onerror = () => {
-    clearTimeout(late);
+    clearTimeout(quietFor);
     if (stopped) return;
     if (owner !== token) {
       options.onInterrupted?.();
@@ -263,14 +313,10 @@ function speakDevice(text: string, options: SpeakOptions): () => void {
       options.onInterrupted?.();
       return;
     }
+    // An engine that the device paused stays so through cancel(), and would say nothing at every Play from then on.
+    speechSynthesis.resume();
     speechSynthesis.speak(utterance);
-    late = setTimeout(() => {
-      if (stopped || owner !== token) return;
-      stopped = true;
-      speechSynthesis.cancel();
-      release(token);
-      options.onError?.("This device's voice did not start. Press Play to try again.");
-    }, DEVICE_START_MS);
+    expectSign(DEVICE_START_MS, "This device's voice did not start. Press Play to try again.");
   };
   if (silence > 0) timer = setTimeout(start, silence);
   else start();
@@ -278,7 +324,7 @@ function speakDevice(text: string, options: SpeakOptions): () => void {
     if (stopped) return;
     stopped = true;
     clearTimeout(timer);
-    clearTimeout(late);
+    clearTimeout(quietFor);
     if (owner !== token) return;
     // Cancelling empties the engine's queue, so only do it while this utterance still holds the voice.
     speechSynthesis.cancel();

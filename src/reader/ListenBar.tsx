@@ -24,7 +24,7 @@ export function ListenBar({
   return (
     <div className="listen-bar" role="region" aria-label="Read aloud">
       {/* Above the controls and out of their flow, so a message never moves the button the reader reaches for. */}
-      {(listen.error || listen.cut || listen.instead || listen.away || listen.waiting || listen.stopped) && (
+      {(listen.error || listen.cut || listen.late || listen.instead || listen.away || listen.waiting || listen.stopped) && (
         <div className="listen-status">
           {listen.error && (
             <p className="listen-note listen-error" role="alert">
@@ -34,6 +34,11 @@ export function ListenBar({
           {listen.cut && (
             <p className="listen-note" role="status">
               The sound was cut off. Press Play to go on.
+            </p>
+          )}
+          {listen.late && (
+            <p className="listen-note" role="status">
+              Waiting for the natural voice...
             </p>
           )}
           {listen.instead && (

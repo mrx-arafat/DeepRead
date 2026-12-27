@@ -19,6 +19,9 @@ function installEngine() {
   const queue: FakeUtterance[] = [];
   const engine = {
     queue,
+    /** The device paused the engine itself. As the standard has it, cancel() leaves it so and nothing is heard. */
+    paused: false,
+    resume: () => void (engine.paused = false),
     getVoices: () => [],
     addEventListener: () => {},
     speak: (utterance: FakeUtterance) => void queue.push(utterance),
@@ -101,26 +104,110 @@ describe("speak", () => {
     expect(events).toEqual(["Reading aloud stopped unexpectedly. Press Play to try again."]);
   });
 
-  it("should say so when the device's voice never starts, and leave one that has started alone however long it reads", async () => {
+  it("should say so when the device's voice never starts, and free the voice", async () => {
     vi.useFakeTimers();
     try {
       const { speak, whenVoiceFree } = await import("./speech.ts");
       const events: string[] = [];
-      const options = { onError: (message: string) => events.push(message), onInterrupted: () => events.push("interrupted") };
-      speak("A whole sentence.", options);
-      engine.queue[0]?.onstart?.();
-      await vi.advanceTimersByTimeAsync(60_000);
-      expect(events).toEqual([]);
-
-      speak("Another sentence.", options);
+      speak("A whole sentence.", { onError: (message) => events.push(message) });
       await vi.advanceTimersByTimeAsync(8_000);
-      expect(events).toEqual(["interrupted", "This device's voice did not start. Press Play to try again."]);
+      expect(events).toEqual(["This device's voice did not start. Press Play to try again."]);
       // Whoever waits for the voice is not left waiting for one that says nothing.
       whenVoiceFree(() => events.push("free"));
       expect(events.at(-1)).toBe("free");
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("should say so when the device's voice stops in the middle, and leave a slow one alone", async () => {
+    vi.useFakeTimers();
+    try {
+      const { speak } = await import("./speech.ts");
+      const stopped = "The voice stopped. Press Play to go on.";
+      const events: string[] = [];
+      const options = { onError: (message: string) => events.push(message), onWord: () => {} };
+      const word = (charIndex: number) => engine.queue.at(-1)?.onboundary?.({ name: "word", charIndex, charLength: 4 });
+      // Real voices took 12.3 s over this number, and 24.9 s over four such in a row without a word of where they were.
+      speak("777,777,777,777,777", options);
+      engine.queue[0]?.onstart?.();
+      await vi.advanceTimersByTimeAsync(13_000);
+      speak("1,234,567,890 9,876,543,210 1,357,924,680 2,468,013,579", options);
+      engine.queue[0]?.onstart?.();
+      await vi.advanceTimersByTimeAsync(26_000);
+      expect(events).toEqual([]);
+
+      const text = "He owed much money to them.";
+      speak(text, options);
+      engine.queue[0]?.onstart?.();
+      word(0);
+      word(3);
+      await vi.advanceTimersByTimeAsync(7_000);
+      expect(events).toEqual([stopped]);
+
+      // A voice that tells no words, or only the first, has the time of the whole sentence.
+      speak(text, options);
+      engine.queue[0]?.onstart?.();
+      word(0);
+      await vi.advanceTimersByTimeAsync(13_000);
+      expect(events).toEqual([stopped]);
+      await vi.advanceTimersByTimeAsync(7_000);
+      expect(events).toEqual([stopped, stopped]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("should not call the device's voice stopped because the page was asleep", async () => {
+    vi.useFakeTimers();
+    try {
+      const { speak } = await import("./speech.ts");
+      const events: string[] = [];
+      speak("A whole sentence.", { onError: (message) => events.push(message), onEnd: () => events.push("ended") });
+      engine.queue[0]?.onstart?.();
+      // The phone slept for ten minutes: the page's clock goes off at once, before the engine's news arrives.
+      vi.setSystemTime(Date.now() + 600_000);
+      await vi.advanceTimersByTimeAsync(11_000);
+      expect(events).toEqual([]);
+      engine.queue[0]?.onend?.();
+      expect(events).toEqual(["ended"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("should be heard again after the device paused its speech engine", async () => {
+    const { speak } = await import("./speech.ts");
+    engine.paused = true;
+    speak("A whole sentence.");
+    expect(engine.paused).toBe(false);
+  });
+
+  it("should read on with the device's voice until the natural one has answered again, unless the reader pressed Play", async () => {
+    let answers = false;
+    const played: string[] = [];
+    vi.doMock("./natural.ts", () => ({
+      naturalReady: () => true,
+      naturalAnswers: () => answers,
+      naturalAway: () => "The natural voice cannot be reached.",
+      enableNatural: () => Promise.resolve(),
+    }));
+    vi.doMock("./naturalPlayer.ts", () => ({
+      quiet: () => {},
+      setSpeed: () => {},
+      read: (line: { text: string }) => (played.push(line.text), () => {}),
+    }));
+    const { speak, setNaturalVoiceWanted } = await import("./speech.ts");
+    setNaturalVoiceWanted(true);
+
+    speak("Goes on by itself.", { silence: 450 });
+    expect(played).toEqual([]);
+    await vi.waitFor(() => expect(engine.queue.map((utterance) => utterance.text)).toEqual(["Goes on by itself."]));
+    speak("The reader pressed Play.");
+    expect(played).toEqual(["The reader pressed Play."]);
+    answers = true;
+    speak("It is back.", { silence: 450 });
+    expect(played.at(-1)).toBe("It is back.");
   });
 
   it("should read a sentence with the natural voice once it is chosen and ready, and still say a single word with the device's", async () => {

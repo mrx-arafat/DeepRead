@@ -19,6 +19,8 @@ export type Handlers = {
   onFail: (silence: number) => void;
   /** The browser took the sound away in the middle (a call, another app), or gave it back: the sentence waits where it is. */
   onCut?: (cut: boolean) => void;
+  /** The sentence is not made yet and the silence before it is long over, or it has come after all. */
+  onLate?: (late: boolean) => void;
 };
 
 /** How far ahead of the clock a sound is placed: it cannot start in the past. */
@@ -29,6 +31,8 @@ const LEAD = 0.2;
 const FADE = 0.012;
 /** How long the speakers may take to start before a sentence counts as cut off. */
 const START_MS = 1000;
+/** How long after its time a sentence may come before the reader is told it is awaited, in seconds. */
+const LATE = 3;
 
 /** A clip played `ratio` times as fast as it was made, ready for the speakers, and where in it the voice is heard. */
 type Sound = { ratio: number; buffer: AudioBuffer; voiced: Voiced };
@@ -52,10 +56,11 @@ type Line = {
   /** The sentence has been read to its end. */
   over: boolean;
   handlers: Handlers | null;
-  /** When its reader asked for it (the page's clock), whether the speakers have run since, and whether it was told of a cut. */
+  /** When its reader asked for it (the page's clock), whether the speakers have run since, and what it was told. */
   asked: number;
   ran: boolean;
   cut: boolean;
+  late: boolean;
 };
 
 let context: AudioContext | null = null;
@@ -185,14 +190,23 @@ function follow(line: Line): void {
   if (word) line.handlers?.onWord?.(word.start, word.length);
 }
 
-/** Tells the sentence's reader when the sound is taken away and when it is back: the clock stands still in between. */
+/**
+ * Tells the sentence's reader when the sound is taken away and when it is back, and when the sentence keeps them waiting.
+ * The clock stands still while the sound is away, so a call makes no sentence late.
+ */
 function watch(line: Line): void {
   const running = audio().state === "running";
   line.ran ||= running;
   const cut = !running && (line.ran || performance.now() - line.asked > START_MS);
-  if (cut === line.cut) return;
-  line.cut = cut;
-  line.handlers?.onCut?.(cut);
+  if (cut !== line.cut) {
+    line.cut = cut;
+    line.handlers?.onCut?.(cut);
+  }
+  const late = !line.placed && audio().currentTime - line.due > LATE;
+  if (late !== line.late) {
+    line.late = late;
+    line.handlers?.onLate?.(late);
+  }
 }
 
 /** The clip of a sentence is made: finds its words, and where to begin when it is read from its middle. */
@@ -223,6 +237,7 @@ const newLine = (text: string, silence: number): Line => ({
   asked: 0,
   ran: false,
   cut: false,
+  late: false,
 });
 
 /**

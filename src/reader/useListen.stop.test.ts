@@ -184,6 +184,11 @@ it("should say that the sound was cut off, and go on with the same sentence at P
 
 it("should tell once that another voice has taken over, not at every sentence it reads", () => {
   press(() => listen.startAt("1-b1"));
+  // The reader waits for the natural voice, and is told so until it comes or the other one reads.
+  press(() => voice.options.onLate?.(true));
+  expect(listen).toMatchObject({ playing: true, late: true });
+  press(() => voice.options.onLate?.(false));
+  expect(listen.late).toBe(false);
   press(() => voice.options.onInstead?.("The natural voice cannot be reached."));
   expect(listen.instead).toBe("The natural voice cannot be reached.");
   read();
