@@ -891,7 +891,9 @@ select {
 .cover-title {
   --title-lines: 6;
 
-  max-height: calc(1.18em * var(--title-lines));
+  /* The last line keeps room for its descenders. */
+  padding-bottom: 0.1em;
+  max-height: calc(1.18em * var(--title-lines) + 0.1em);
   overflow: hidden;
   font-size: 14cqw;
   font-weight: 600;

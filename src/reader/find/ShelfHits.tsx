@@ -50,5 +50,5 @@ export function shelfStatus(shelf: ShelfSearch, asked: string): string {
   const found = shelf.books.length;
   if (shelf.searching) return shelf.query === asked && found > 0 ? `In ${found} of ${shelf.searched} books so far...` : "Looking through your books...";
   if (found === 0) return `None of your books has “${asked}”.${missed}`;
-  return `In ${found} of your ${shelf.searched} ${shelf.searched === 1 ? "book" : "books"}. Press a line to open the book at that place.${missed}`;
+  return `In ${found} of your ${shelf.searched} ${shelf.searched === 1 ? "book" : "books"}. Pick a line to open the book at that place.${missed}`;
 }

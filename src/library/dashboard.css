@@ -444,3 +444,29 @@
   .library[data-shelf] .library-brand { gap: 0.375rem; font-size: 1.125rem; }
   .library[data-shelf] .library-brand .mark { width: 1.75rem; height: 1.75rem; }
 }
+
+/* iOS zooms the page when a menu under 16px is focused. */
+@media (pointer: coarse) {
+  .library .library-sort select, .library .shelf-status select, .library-body[data-view="grid"] .shelf-status select { font-size: 1rem; }
+}
+
+/* The menu button sits on the cover's corner: a smaller disc on the same press area covers less of the title. */
+@media (pointer: coarse) and (max-width: 40rem) {
+  .library-body[data-view="grid"] .shelf-menu .icon-button { position: relative; isolation: isolate; background: transparent; box-shadow: none; }
+  .library-body[data-view="grid"] .shelf-menu .icon-button::before { content: ""; position: absolute; z-index: -1; inset: 0.375rem; border-radius: 50%; background: var(--raised); box-shadow: 0 2px 8px rgb(0 0 0 / 0.35); }
+}
+
+/* A phone on its side: the name and the shelves share one line, so that books show without scrolling. */
+@media (max-height: 30rem) and (min-width: 36rem) and (max-width: 59.999rem) {
+  .library[data-shelf] .library-side { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 0.5rem; padding-block: calc(0.375rem + var(--safe-top)) 0.375rem; }
+  .library[data-shelf] .library-side .library-brand { margin: 0; font-size: 1.125rem; }
+  .library[data-shelf] .library-side .library-brand .mark { width: 1.75rem; height: 1.75rem; }
+  .library[data-shelf] .library-side-foot { grid-column: 1 / -1; margin-top: 0.375rem; }
+  .library[data-shelf] .now-reading-cover { display: none; }
+  .library[data-shelf] .now-reading-row { grid-template-columns: minmax(0, 1fr); padding-block: 0.25rem; }
+  .library[data-shelf] .now-reading-row > * { grid-column: 1; }
+  .library[data-shelf] :is(.now-reading-label, .now-reading-where) { display: none; }
+  .library[data-shelf] .now-reading-title { margin: 0; }
+  .library[data-shelf] .now-reading-context { min-height: 2.75rem; }
+  .library[data-shelf] .library-top:not([data-empty]) { flex-wrap: nowrap; }
+}

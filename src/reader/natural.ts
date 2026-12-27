@@ -179,6 +179,8 @@ export function useNaturalState(): NaturalState {
       return () => void listeners.delete(listener);
     },
     () => state,
+    // Rendering to a string, as the tests do, needs the same answer asked for here.
+    () => state,
   );
 }
 
