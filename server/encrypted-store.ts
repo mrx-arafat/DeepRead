@@ -503,7 +503,7 @@ export function refuseEncryptedObjects(inner: ObjectStore): ObjectStore {
 // plaintext, which still reads: never broken, only less protected.
 const PROFILES_KEY = "profiles.json";
 const STORE_FOLDERS = ["books/", "profiles/"];
-const STORE_FILES = [PROFILES_KEY, "shares.json"];
+const STORE_FILES = [PROFILES_KEY, "shares.json", "words.json"];
 
 // A book's meta.json, at the root or in a profile's library.
 const META_KEY = /^(profiles\/[^/]+\/)?books\/[^/]+\/meta\.json$/;

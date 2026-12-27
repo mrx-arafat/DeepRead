@@ -167,14 +167,9 @@ The existing operational follow-ups below remain separate from the product work 
 [Reader experience roadmap](#reader-experience-roadmap).
 That roadmap records the October 2026 UX review and the desired direction; its unchecked items are not shipped features.
 
-Two small follow-ups from the profiles review, each about ten lines:
+One small follow-up from the profiles review, about ten lines:
 
-1. **Lock IPv6 guessers by network, not by address.**
-   Wrong codes are counted per profile and per client, and the client is the full `cf-connecting-ip`.
-   An attacker on IPv6 can rotate through the addresses of one /64 network and get five fresh tries on each.
-   In `server/routes-session.ts` (`clientOf`), key an IPv6 address by its first four groups (its /64), and keep IPv4 as the whole address.
-   Add a case to the lockout test in `server/profiles-app.test.ts`: two addresses in the same /64 share one count.
-2. **Stop the "Kept ... in books/" line repeating after a crash mid-move.**
+1. **Stop the "Kept ... in books/" line repeating after a crash mid-move.**
    When profiles are first turned on, the books from before move into the admin's profile: copied first, then removed from `books/`.
    If DeepRead stops between the copy and the removal, the next start sees the book as already there, keeps the identical root copy, and logs the "Kept" line on every start.
    In `server/profiles.ts` (the migration), when a skipped book's root copy is identical to the admin's (same `meta.json` `sha256`, and its `notes.json` and progress add nothing the admin's lacks), remove the root copy as well; otherwise keep it as today.
@@ -191,13 +186,14 @@ Two ideas that follow from asking another model (see UX-06), neither started:
    A reader with a key of their own could add it for themselves: kept on the server like the admin's and never sent back to a browser, used for that reader's questions only, and not counted against the admin's limit.
    To decide first: where it is kept for each profile, and whether the admin can turn this off.
 
-Before deploying: change `ADMIN_PASSKEY` to a long passphrase, rotate the R2 access key, and remove the **Test Reader** profile from `/admin`.
+Before deploying: change `ADMIN_PASSKEY` to a long passphrase and rotate the R2 access key.
 
 ### 7. Known gaps to keep in mind
 
 - Pages: page counts are estimates; a page can end one line earlier after the window height changes; read-aloud started mid-page first turns to the page where the sentence begins.
 - Library: two books can share a cloth colour (it is a hash of the title); the Continue card repeats the only book when the library holds one.
 - The journey lint warns that the `word-position` module's name does not match its file name.
+- My words: keeping or removing a word needs DeepRead to be reachable. Unlike notes, a change made offline is not queued and sent later.
 - Storage: run one DeepRead server per bucket folder; the start-up cleanup of book folders without a `meta.json` could remove a book that another server is still adding; the list of books and each `meta.json` are also kept in memory, so changes made to the store by anything else show only after a restart.
 - Notes: a page that was opened earlier picks up notes from another device when the reader comes back to it, and every 30 s while it is in view; it is not instant push.
 - Notes: two tabs of the same browser that are both offline share one outbox key, and can overwrite each other's waiting changes.
@@ -270,7 +266,7 @@ The first release should combine reading comfort with returning to a book; the n
 - [x] UX-05: My edition notebook and personal reflections.
 - [x] UX-06: Passage-grounded questions.
 - [ ] UX-07: Seamless reading and listening.
-- [ ] UX-08: Optional reflection and saved vocabulary.
+- [ ] UX-08: Optional reflection and saved vocabulary. Saved vocabulary (**My words**) is built; the chapter pause is not started.
 - [ ] UX-09: Connections between ideas, subject to reader evidence.
 - [ ] UX-10: Practise reading faster. Built; a physical phone and a screen reader remain.
 - [ ] UX-11: Scans and damaged PDFs. Built; a real book with a real service remains.
@@ -620,6 +616,9 @@ Acceptance:
 
 **Reader outcome:** "I carry something away."
 
+Built: **Keep** on the word card, and **My words** (the list, Practise, and the way back to the page); see [Keep a word](../README.md#keep-a-word).
+Not started: the chapter pause, its reflection and its quiz feedback.
+
 Scope:
 
 - Offer a quiet, optional chapter pause: revisit a marked passage, write one thought, or answer a short recall question.
@@ -635,9 +634,9 @@ Acceptance:
 
 - [ ] All reflection and recall prompts can be skipped without penalty or extra navigation.
 - [ ] A saved reflection appears in the notebook at the correct chapter.
-- [ ] Saving a word is explicit, avoids accidental duplicates, and preserves its contextual sense rather than only a dictionary headword.
+- [x] Saving a word is explicit, avoids accidental duplicates, and preserves its contextual sense rather than only a dictionary headword.
 - [ ] Quiz feedback handles unusable AI output and retry without inventing a score or losing submitted answers.
-- [ ] Readers can remove saved vocabulary and choose whether to revisit it.
+- [x] Readers can remove saved vocabulary and choose whether to revisit it.
 
 ### UX-09: Connections between ideas
 

@@ -212,17 +212,22 @@ describe("copyLibrary", () => {
     expect(await to.read("profiles.json")).toBeNull();
     expect(await readdir(tempDir)).toEqual([]);
   });
-  it("should carry each reader's pins, and leave pins the other store already has as they are", async () => {
+  it("should carry each reader's pins and kept words, and leave those the other store already has as they are", async () => {
     await from.write("pins.json", '{"alpha-11111111":"2026-10-01T00:00:00.000Z"}');
     await from.write("profiles/mina-bbbbbb/pins.json", '{"gamma-33333333":"2026-10-02T00:00:00.000Z"}');
     await from.write("profiles/admin-aaaaaa/pins.json", '{"beta-22222222":"2026-10-03T00:00:00.000Z"}');
     await to.write("pins.json", '{"other-44444444":"2026-09-01T00:00:00.000Z"}');
+    await from.write("words.json", '[{"id":"from"}]');
+    await from.write("profiles/mina-bbbbbb/words.json", '[{"id":"mina"}]');
+    await to.write("words.json", '[{"id":"to"}]');
 
     await copyLibrary(from, to, { tempDir, limit: null });
 
     expect((await to.read("pins.json"))?.toString()).toBe('{"other-44444444":"2026-09-01T00:00:00.000Z"}');
     expect((await to.read("profiles/mina-bbbbbb/pins.json"))?.toString()).toBe('{"gamma-33333333":"2026-10-02T00:00:00.000Z"}');
     expect((await to.read("profiles/admin-aaaaaa/pins.json"))?.toString()).toBe('{"beta-22222222":"2026-10-03T00:00:00.000Z"}');
+    expect((await to.read("words.json"))?.toString()).toBe('[{"id":"to"}]');
+    expect((await to.read("profiles/mina-bbbbbb/words.json"))?.toString()).toBe('[{"id":"mina"}]');
   });
 
   it("should carry the shares and what readers kept of the books shared with them, so a move loses neither", async () => {

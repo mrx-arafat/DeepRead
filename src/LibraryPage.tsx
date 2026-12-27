@@ -1,6 +1,6 @@
 import { reviewPending } from "../shared/pdf-review.ts";
-import { ArrowUpDown, FileUp, LayoutGrid, LibraryBig, List, Plus, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { ArrowUpDown, BookA, FileUp, LayoutGrid, LibraryBig, List, Plus, X } from "lucide-react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Link, useLocation } from "wouter";
 import { formatBytes } from "../shared/bytes.ts";
 import { LANGUAGES } from "../shared/types.ts";
@@ -33,7 +33,13 @@ import { ReadingAs } from "./profiles/ReadingAs.tsx";
 import { useSession } from "./profiles/session.tsx";
 import { forgetHeldNotes, noteOwner } from "./reader/noteSync.ts";
 import { flushPlaces } from "./reader/placeStore.ts";
+import { entriesOf } from "./words/entries.ts";
+import { useWords } from "./words/wordsStore.ts";
 
+// Fetched the first time it is opened, so the shelf does not wait for it.
+const WordsView = lazy(() => import("./words/WordsView.tsx").then((module) => ({ default: module.WordsView })));
+
+const WORDS_PATH = "/words";
 const ADD_BUTTON = "add";
 const READER_AFTER_MS = 500;
 /** Where this device remembers whether the shelf is drawn as covers or as a list. */
@@ -55,12 +61,15 @@ export function LibraryPage() {
   const [path, navigate] = useLocation();
   // The Collections window has an address of its own: a reload, a copied link and Back all find it where it was.
   const collecting = path === COLLECTIONS_PATH;
-  useDocumentTitle(`${collecting ? "Collections" : "Your books"} - ${APP_NAME}`);
+  const wordsOpen = path === WORDS_PATH;
+  useDocumentTitle(`${wordsOpen ? "My words" : collecting ? "Collections" : "Your books"} - ${APP_NAME}`);
   const { lang } = usePrefs();
   const { info } = useSession();
   // Null with no profiles (nobody to show or switch) and while nobody is signed in (App shows the profiles then).
   const session = info?.mode === "profiles" ? info.session : null;
   const reader = readerKey(info);
+  const { list: keptWords } = useWords(reader);
+  const wordCount = useMemo(() => (keptWords ? entriesOf(keptWords).length : null), [keptWords]);
   // Coming back paints the shelf as it was last time, while the request below brings it up to date. It is read from the
   // cache, not kept in state, so a progress save that is still on its way as this page opens lands on it as well.
   const { books, storage } = useSyncExternalStore(watchShelves, () => readShelf(reader));
@@ -136,7 +145,7 @@ export function LibraryPage() {
   // A file dropped on a dialog over the shelf is not meant for the shelf.
   const showingContext = context?.reader === reader && books?.some((book) => book.id === context.book.id) === true;
   const inDialog = active?.kind === "edit" || active?.kind === "share" || showingContext || collecting;
-  const dragging = useFileDrop(onDrop, !inDialog);
+  const dragging = useFileDrop(onDrop, !inDialog && !wordsOpen);
 
   useEffect(() => {
     // `current` drops the answer of a request the reader has already replaced by pressing "Try again".
@@ -480,9 +489,14 @@ export function LibraryPage() {
         {shelf && (
           <LibrarySidebar
             filters={STATUS_FILTERS}
-            selected={statusFilter}
+            selected={wordsOpen ? null : statusFilter}
             selectedRef={selectedFilter}
-            onSelect={setStatusFilter}
+            onSelect={(value) => {
+              setStatusFilter(value);
+              if (wordsOpen) navigate("/");
+            }}
+            words={wordCount}
+            wordsOpen={wordsOpen}
             count={(value) => (value === "all" ? searchedBooks.length : searchedBooks.filter((book) => book.readingStatus === value).length)}
           >
             {(showResume || showUpNext) && (
@@ -493,6 +507,13 @@ export function LibraryPage() {
             )}
           </LibrarySidebar>
         )}
+        {wordsOpen ? (
+          <div className="library-body">
+            <Suspense fallback={<p className="words-loading" role="status">Loading...</p>}>
+              <WordsView reader={reader} books={books} alone={!shelf} />
+            </Suspense>
+          </div>
+        ) : (
         <div className="library-body" data-view={view}>
         {/* Held back until the list has loaded: a first visit turns this into the welcome below, and showing the add button first would make it jump. */}
         <div className="library-top" data-empty={empty || undefined} data-profiles={session ? true : undefined} data-waiting={(books === null && !loadError) || undefined}>
@@ -565,6 +586,12 @@ export function LibraryPage() {
                   >
                     <LibraryBig size={18} aria-hidden /> Collections
                   </button>
+                  {/* With no book left there is no sidebar, and the kept words still need a way in. */}
+                  {empty && Boolean(wordCount) && (
+                    <Link href={WORDS_PATH} className="quiet-button">
+                      <BookA size={18} aria-hidden /> My words
+                    </Link>
+                  )}
                   <span className="drop-hint">
                     {dragging ? "Drop PDF or EPUB files to add them" : empty ? "or drop PDF or EPUB files here" : "or drop PDF or EPUB files anywhere"}
                   </span>
@@ -669,8 +696,9 @@ export function LibraryPage() {
           </section>
         )}
         {collecting && <CollectionsDialog reader={reader} owned={fromCollections} onClose={closeCollections} />}
-        {showingContext && context && <ResumeContext key={`${reader}:${context.book.id}`} book={context.book} onClose={() => setContext(null)} />}
         </div>
+        )}
+        {showingContext && context && <ResumeContext key={`${reader}:${context.book.id}`} book={context.book} onClose={() => setContext(null)} />}
       </main>
     </>
   );

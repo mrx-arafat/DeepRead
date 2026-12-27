@@ -80,6 +80,8 @@ export const STRONG_PASSKEY_CHARS = 12;
 const PROFILES_KEY = "profiles.json";
 /** Where a library keeps when each of its books was pinned (library.ts). */
 const PINS_KEY = "pins.json";
+/** Where it keeps the words its reader kept. */
+const WORDS_KEY = "words.json";
 // In the data folder on this computer, never in the store: the locks belong to this server, which counts the tries it saw.
 const LOCKS_FILE = "locks.json";
 const ADMIN_PRESET: AvatarPreset = "smile-blue";
@@ -434,6 +436,22 @@ export function createProfiles(options: ProfilesOptions): Profiles {
   }
 
   /**
+   * The words kept before profiles become the admin's as well, whether or not any book is left. When the admin has words
+   * of their own already, the older list stays where it is and is said to be there.
+   */
+  async function moveSingleWords(admin: StoredProfile): Promise<void> {
+    const words = await store.read(WORDS_KEY);
+    if (!words) return;
+    const target = storeOf(admin.id);
+    if ((await target.size(WORDS_KEY)) !== null) {
+      console.log(`Kept the words from before profiles in ${WORDS_KEY}, because ${admin.name} has kept words of their own.`);
+      return;
+    }
+    await target.write(WORDS_KEY, words);
+    await store.remove([WORDS_KEY]);
+  }
+
+  /**
    * With DEEPREAD_ENCRYPTION_KEY set, refuses an unencrypted profiles.json once this computer has seen it encrypted
    * (SEALED_FILE). Returns whether it had: if not, sealProfiles() encrypts it once the profiles are open.
    */
@@ -491,6 +509,7 @@ export function createProfiles(options: ProfilesOptions): Profiles {
       );
       if (!sealed) await sealProfiles();
       await moveSingleLibrary(admin);
+      await moveSingleWords(admin);
       await restoreLocks();
     })().catch((error: unknown) => {
       opened = null;

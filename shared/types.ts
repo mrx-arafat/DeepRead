@@ -500,6 +500,35 @@ export type AskNote = NotePassage & {
 
 export type Note = QuestionNote | HighlightNote | ReflectionNote | BookmarkNote | AskNote;
 
+/**
+ * A word the reader chose to keep, with the line of the book they met it in. It belongs to the reader, not to the book:
+ * the titles are copied into it, so it stays whole when the book is removed. How changes to the list apply, and the
+ * lengths of its fields, are in words.ts.
+ */
+export type KeptWord = {
+  id: string;
+  /** As it stands in the line: a word, or a short term ("a priori"). */
+  word: string;
+  /** What it means in that line, in `lang`. */
+  native: string;
+  /** What it means in that line, in simple English. Absent when only the dictionary could answer. */
+  meaning?: string;
+  lang: LangCode;
+  /** The sentence it was met in, cut around the word when long, and where the word starts in it. */
+  line: string;
+  lineOffset: number;
+  /** As the reader's shelf names the book. */
+  bookId: string;
+  bookTitle: string;
+  chapterId: string;
+  chapterTitle: string;
+  blockId: string;
+  /** Where it starts in its paragraph, as notes count it: tells apart the same word twice in one. */
+  offset: number;
+  /** ISO 8601. */
+  keptAt: string;
+};
+
 /** How much room the books take, where they are kept, and the most they may take (null: no limit). */
 export type StorageUsage = {
   /** This reader's books. */

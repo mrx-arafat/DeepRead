@@ -267,7 +267,7 @@ export function rangeInBlock(blockId: string, span: Span): Range | null {
 // highlights lie under those, so the sentence and word being read aloud still show on a highlighted passage.
 // The text Skim softens lies under even the highlights: they bring the full ink back, as soft ink is too faint to
 // read on their colours. The mark of the pacer gives way only to a word looked up and the word cursor.
-const LAYERS = ["dr-soft", ...HIGHLIGHT_COLORS.map(highlightMark), "dr-note", "dr-note-active", "dr-search", "dr-found", "dr-sentence", "dr-spoken", "dr-found-now", "dr-pace", "dr-word", "dr-cursor"];
+const LAYERS = ["dr-soft", ...HIGHLIGHT_COLORS.map(highlightMark), "dr-kept", "dr-note", "dr-note-active", "dr-search", "dr-found", "dr-sentence", "dr-spoken", "dr-found-now", "dr-pace", "dr-word", "dr-cursor"];
 
 /** The named mark a highlight colour is painted with, styled by its own `::highlight(dr-hl-<colour>)` rule. */
 export function highlightMark(color: HighlightColor): string {

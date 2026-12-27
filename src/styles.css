@@ -241,6 +241,12 @@ a {
   text-underline-offset: 0.25em;
 }
 
+/* A word kept in My words: dots under it, so it is not taken for a note's line. */
+::highlight(dr-kept) {
+  text-decoration: underline dotted 2px var(--pen);
+  text-underline-offset: 0.25em;
+}
+
 /* Pointing at a note marks its passage in the note's own wash and a firm line, so the two read as a pair. */
 ::highlight(dr-note-active) {
   background-color: var(--pen-wash);
@@ -3581,6 +3587,74 @@ h5[data-block] {
 
 .word-lines dd {
   min-width: 0;
+}
+
+/* The word in the reader's language, with Keep beside it. */
+.word-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+}
+
+.word-row .word-native {
+  min-width: 0;
+  margin: 0;
+}
+
+.keep {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-width: 5.5rem;
+  min-height: 2.75rem;
+  padding: 0 0.875rem 0 0.6875rem;
+  border: 1px solid var(--pen);
+  border-radius: var(--radius);
+  background: var(--pen);
+  color: var(--pen-ink);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.keep[aria-pressed="true"] {
+  background: var(--pen-wash);
+  color: var(--pen);
+}
+
+.keep:disabled {
+  border-color: var(--rule);
+  background: transparent;
+  color: var(--ink-faint);
+  cursor: default;
+}
+
+/* Empty until the word is kept, and always there, so a screen reader hears it arrive. */
+.word-said:not(:empty) {
+  margin-top: 0.625rem;
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+}
+
+.word-was {
+  margin-top: 0.625rem;
+  padding: 0.625rem 0.75rem;
+  border-radius: var(--radius);
+  background: var(--wash);
+  color: var(--ink);
+  font-size: 0.875rem;
+}
+
+.word-was q {
+  display: block;
+  margin-top: 0.25rem;
+  font-family: var(--font-book);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  quotes: none;
 }
 
 .word-popover .inline-error,

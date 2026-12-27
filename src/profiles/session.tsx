@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { Session, SessionInfo } from "../../shared/types.ts";
 import { api, SIGNED_OUT_EVENT } from "../api.ts";
 import { forgetShelves, readerKey, setReader } from "../library/shelfCache.ts";
+import { forgetWords } from "../words/wordsStore.ts";
 
 export type SessionState = {
   /** Null while DeepRead is first asked; then whether there are profiles, and who is signed in. */
@@ -35,7 +36,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setError(null);
     api
       .session()
-      .then((answer) => current && setInfo(answer))
+      .then((answer) => {
+        if (!current) return;
+        // Said here as well as below: the pages this brings up ask for their reader's things before the effect runs,
+        // and offline the kept copy is only handed to the reader it was kept for.
+        setReader(readerKey(answer));
+        setInfo(answer);
+      })
       .catch((err: Error) => current && setError(err.message));
     return () => {
       current = false;
@@ -56,6 +63,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const signedOut = () => {
       forgetShelves();
+      forgetWords();
       setChoosing(false);
       setInfo((now) => (now?.mode === "profiles" ? { mode: "profiles", session: null } : now));
     };
@@ -73,6 +81,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     await api.signOut();
     forgetShelves();
+    forgetWords();
     setSession(null);
   }, [setSession]);
 

@@ -300,7 +300,7 @@ const figureHeaders = (etag: string): Record<string, string> => ({
 });
 
 /** JSON that revalidates: the tag is the hash of the bytes sent, so an unchanged body answers 304 without one. */
-function revalidatedJson(c: Context, text: string): Response {
+export function revalidatedJson(c: Context, text: string): Response {
   const headers = { "Content-Type": "application/json", "Cache-Control": "private, no-cache", ETag: strongTag(text) };
   return notModified(c, headers.ETag) ? c.body(null, 304, headers) : c.body(text, 200, headers);
 }

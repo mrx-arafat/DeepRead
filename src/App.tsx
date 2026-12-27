@@ -17,7 +17,7 @@ import { Startup } from "./profiles/Startup.tsx";
 // The library is the page most visits start on: its list is asked for now, beside the session question, not after it.
 // A visit that starts on a book asks for the reader's code instead, beside the same question.
 if (typeof location !== "undefined") {
-  if (location.pathname === "/" || location.pathname === COLLECTIONS_PATH) api.prefetchBooks();
+  if (location.pathname === "/" || location.pathname === COLLECTIONS_PATH || location.pathname === "/words") api.prefetchBooks();
   else if (location.pathname.startsWith("/book/")) loadReader().catch(() => {});
 }
 

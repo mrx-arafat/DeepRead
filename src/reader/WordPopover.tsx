@@ -1,8 +1,10 @@
 import { autoUpdate, flip, offset, shift, useFloating } from "@floating-ui/react";
 import { Headphones, Volume2, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import type { ReactNode } from "react";
 import { LANGUAGES, type ExplainRequest, type LangCode } from "../../shared/types.ts";
 import { api } from "../api.ts";
+import { KeepButton, KeepNote, useKeepWord } from "../words/KeepWord.tsx";
 import { HighlightGroup, type HighlightChoice } from "./HighlightGroup.tsx";
 import { inline } from "./RichText.tsx";
 import { BOTTOM_EDGE, clearSpan, TOP_EDGE } from "./sentenceView.ts";
@@ -25,6 +27,9 @@ export type Lookup = {
 type Props = {
   lookup: Lookup;
   bookId: string;
+  /** Kept with the word, so My words can say where it was met even after the book is gone. */
+  bookTitle: string;
+  chapterTitle: string;
   lang: LangCode;
   onListenFromHere: () => void;
   onClose: () => void;
@@ -48,21 +53,36 @@ type AnswerProps = {
   lang: LangCode;
   /** The dictionary translation, shown in the reader's language when the tutor's answer failed. */
   fallback: string | null;
+  /** Beside the word in the reader's language: Keep. */
+  action?: ReactNode;
 };
 
-/** The word in the reader's language, then what it means here and an example, filling in as the answer streams. */
-export function WordAnswer({ text, status, lang, fallback }: AnswerProps) {
+/** What the answer has said so far: the word in the reader's language, what it means, and an example. */
+export function answerParts(text: string, lang: LangCode): { said?: string; meaning?: string; example?: string } {
   const lines = labelled(text);
-  const said = lines.get(LANGUAGES[lang].toLowerCase());
+  return { said: lines.get(LANGUAGES[lang].toLowerCase()), meaning: lines.get("meaning"), example: lines.get("example") };
+}
+
+/** The word in the reader's language, then what it means here and an example, filling in as the answer streams. */
+export function WordAnswer({ text, status, lang, fallback, action }: AnswerProps) {
+  const { said, meaning, example } = answerParts(text, lang);
   // The tutor marks emphasis the markdown way; the dictionary's translation is plain text and stays as it is.
   const native = said == null ? (status === "error" ? fallback : null) : inline(said);
-  const meaning = lines.get("meaning");
-  const example = lines.get("example");
+  const word = (
+    <p className="word-native" lang={lang} aria-live="polite">
+      {native ?? (status !== "error" && <span className="skeleton" style={{ width: "7rem" }} />)}
+    </p>
+  );
   return (
     <>
-      <p className="word-native" lang={lang} aria-live="polite">
-        {native ?? (status !== "error" && <span className="skeleton" style={{ width: "7rem" }} />)}
-      </p>
+      {action ? (
+        <div className="word-row">
+          {word}
+          {action}
+        </div>
+      ) : (
+        word
+      )}
 
       {/* Without an answer (no AI helper, or it failed) there is nothing to label: the error below says why. */}
       {(meaning || status !== "error") && (
@@ -111,7 +131,7 @@ function sentencesToKeep(lookup: Lookup): Range[] {
   return [highlighted("dr-sentence"), own ? rangeInBlock(lookup.blockId, own) : null].filter((range) => range !== null);
 }
 
-export function WordPopover({ lookup, bookId, lang, onListenFromHere, onClose, highlight }: Props) {
+export function WordPopover({ lookup, bookId, bookTitle, chapterTitle, lang, onListenFromHere, onClose, highlight }: Props) {
   const margin = useSyncExternalStore(watchMargin, hasMargin);
   const compact = useCompactReader();
   // Taken as the card opens, so it stays put while the voice moves on to the next sentence.
@@ -180,6 +200,11 @@ export function WordPopover({ lookup, bookId, lang, onListenFromHere, onClose, h
   };
   const answer = useAiStream("/api/ai/explain", request);
 
+  // Kept once the whole answer is in, never half of it; without the tutor, the dictionary's word can still be kept.
+  const settled = answer.status === "done" || answer.status === "error";
+  const parts = answerParts(answer.text, lang);
+  const keeping = useKeepWord({ lookup, bookId, bookTitle, chapterTitle, lang, native: settled ? (parts.said ?? quick) : null, meaning: settled ? (parts.meaning ?? null) : null });
+
   return (
     <div
       ref={refs.setFloating}
@@ -207,7 +232,7 @@ export function WordPopover({ lookup, bookId, lang, onListenFromHere, onClose, h
         </button>
       </header>
 
-      <WordAnswer text={answer.text} status={answer.status} lang={lang} fallback={quick} />
+      <WordAnswer text={answer.text} status={answer.status} lang={lang} fallback={quick} action={<KeepButton keeping={keeping} />} />
 
       {answer.status === "error" && (
         <p className="inline-error">
@@ -217,6 +242,8 @@ export function WordPopover({ lookup, bookId, lang, onListenFromHere, onClose, h
           </button>
         </p>
       )}
+
+      <KeepNote keeping={keeping} />
 
       {(canSpeak || highlight) && (
         <div className="word-foot" data-editing={highlight?.editing || undefined}>

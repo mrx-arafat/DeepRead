@@ -84,6 +84,8 @@ const PROFILES_KEY = "profiles.json";
 const SHARES_KEY = "shares.json";
 /** Where a library keeps when each of its books was pinned (library.ts). */
 const PINS_KEY = "pins.json";
+/** Where it keeps the words its reader kept. */
+const WORDS_KEY = "words.json";
 const PHOTO_FILES = ["avatar.webp", "avatar.jpg"];
 
 export type ProfileRef = { id: string; name: string };
@@ -192,14 +194,16 @@ export async function copyLibrary(from: ObjectStore, to: ObjectStore, options: L
     }
   }
 
-  /** A reader's pins, unless the other store keeps pins of its own: like its books, what is there is left as it is. */
-  async function copyPins(source: ObjectStore, target: ObjectStore): Promise<void> {
-    const pins = await source.read(PINS_KEY);
-    if (pins && (await target.size(PINS_KEY)) === null) await target.write(PINS_KEY, pins);
+  /** A reader's pins and kept words, each unless the other store has its own: like its books, what is there is left as it is. */
+  async function copyOwn(source: ObjectStore, target: ObjectStore): Promise<void> {
+    for (const key of [PINS_KEY, WORDS_KEY]) {
+      const own = await source.read(key);
+      if (own && (await target.size(key)) === null) await target.write(key, own);
+    }
   }
 
   const books = await copyShelf(from, to, null);
-  await copyPins(from, to);
+  await copyOwn(from, to);
   if (listed === null) return { books, profiles: { outcome: "none", list: [] } };
   if (refused) return { books, profiles: { outcome: "refused", list: [] } };
 
@@ -213,7 +217,7 @@ export async function copyLibrary(from: ObjectStore, to: ObjectStore, options: L
     used += photo ?? 0;
     // What this reader kept of the books other profiles share with them.
     await copyKept(source, target, "shared/");
-    await copyPins(source, target);
+    await copyOwn(source, target);
     list.push({ ...profile, books: shelf, photo: photo !== null });
   }
   const complete = list.every((profile) => profile.books.noRoom.length === 0);

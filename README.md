@@ -39,6 +39,7 @@ The explanation appears beside the paragraph you are reading, and you keep going
 | Know a word | A card in your language with a simple English meaning and an example, chosen for the sentence you are in ([Tap a word](#4-tap-a-word)) |
 | Understand a passage | The passage in simple words, in context, with its deeper meaning and hard words, pinned beside the paragraph like a teacher's note ([Explain a passage](#5-explain-a-passage)) |
 | Ask what you really want to know | An answer to your own question, in your language, with the lines of the book it comes from one tap away, and nothing from the pages you have not read ([Ask the book](#6-ask-the-book)) |
+| Keep the words you learn | **My words**: a dictionary of your own, made from the words you chose to keep, each with the line you met it in and the way back to its page ([Keep a word](#keep-a-word)) |
 | Listen instead of read | The book read aloud with the sentence and word marked, in your browser's voice or an optional natural voice that works offline ([Listen](#8-listen), [A more natural voice](#9-a-more-natural-voice)) |
 | Practise reading faster | A pace mark, a skim view and a flash view at the speed you set, with three questions after a run to show what stayed ([Read faster](#10-read-faster)) |
 | Never lose your place | Every book opens on the line you stopped at, on any device, and the shelf shows how far you are ([Your library](#2-your-library)) |
@@ -324,6 +325,25 @@ The speaker button says the word aloud.
 
 On a wide screen the card sits in the margin, level with the word, so it never covers the text.
 On a narrow screen it opens above or below, clear of the sentence you are reading.
+
+#### Keep a word
+
+Press **Keep** on the card to put the word in **My words**.
+Looking a word up keeps nothing: only the words you choose are there.
+A kept word holds the line you met it in, what it means in that line, and the book and chapter.
+On the page it gets a dotted underline, and if you tap the same word in another book, the card shows where you kept it before.
+Press **Kept** to take it out again.
+
+**My words** is in the library, under the reading filters (on a phone, the **Words** tab).
+It is set out like a dictionary, A to Z.
+The same word kept from two places is one entry with both lines.
+Open an entry to hear the word, **Go to page**, or **Remove** it, with **Undo**.
+Search finds a word, its meaning, its line or its book.
+**Practise** shows each word in its own line and asks what it means there; nothing is scored or scheduled.
+
+A kept word stays when its book is removed or no longer shared with you.
+Each profile has its own list, of up to 2,000 words.
+The list can be read offline; keeping or removing a word needs DeepRead to be reachable.
 
 ### 5. Explain a passage
 
@@ -619,6 +639,7 @@ The rules behind sharing are under [Sharing a book](#sharing-a-book).
 DeepRead can be installed as an app: **Install** in the address bar or menu of Chrome, or **Share → Add to Home Screen** on an iPhone. It then opens without the browser's bars, and the **Continue reading** shortcut opens the book you read last.
 
 - A chapter you have opened opens again with no network, with its pictures, and your place is sent when the network returns. Chapters you have not opened, explanations, word cards and translation need a connection.
+- **My words** can be read offline, as it was when DeepRead was last reachable.
 - Offline, **Find in this book** searches the chapters you have opened. Searching all books and showing saved bookmarks need a connection.
 - The offline copies belong to whoever is reading. Signing out or switching profile deletes them from that device.
 - After an update, DeepRead shows **Reload** and changes nothing until you tap it.
@@ -887,7 +908,7 @@ If you already have books on your computer, copy them into the bucket once:
    If Terminal does not know `pnpm`, `npm run storage:migrate` does the same.
 4. Start DeepRead again.
 
-It copies every book the bucket does not have yet, with its notes and saved AI answers.
+It copies every book the bucket does not have yet, with its notes and saved AI answers, and the lists of pinned books and kept words.
 With profiles on, it also copies the profiles, each with its books and photo, the books shared between them with what readers kept of them, and the list of profiles last.
 If the bucket already has profiles of its own, it copies none from your computer: the two lists are not merged.
 It skips books that are already in the bucket, and books that would not fit under your limit.
@@ -981,7 +1002,7 @@ A profile can carry a small badge beside its name, such as **Editor** or **Kid**
 
 ### What each profile gets
 
-- Its own library: its own books, reading progress, notes and saved answers.
+- Its own library: its own books, reading progress, notes, saved answers and kept words.
   Other profiles cannot see them.
 - Its own picture: one of the built-in ones, or a photo the admin uploads.
 - Its own code, which it types to sign in.
@@ -1143,6 +1164,7 @@ If you set PDF review up before it used your AI services, its address and key ke
 - What a profile keeps of a book shared with it (its place, notes and saved answers) is under `profiles/<id>/shared/`.
 - The books a profile pinned are in `profiles/<id>/pins.json`, or `pins.json` next to `books/` without profiles.
   The book itself stays in its owner's folder.
+- The words a profile kept are in `profiles/<id>/words.json`, or `words.json` next to `books/` without profiles.
 - The sign-in secret is a file named `session-secret` in the `data` folder, on this computer even when your books are in R2.
   Deleting it signs everyone out.
 
@@ -1206,7 +1228,12 @@ books/<id>/meta.json
 books/<id>/notes.json
 books/<id>/cover.webp            (cover.jpg where WebP cannot be written)
 books/<id>/cache/<sha256>.json   (one saved AI answer)
+words.json                       (the words kept in My words)
 ```
+
+`words.json` sits beside the books, not inside one, so a word outlives its book; each word carries its own line, meaning, and book and chapter titles ([`server/routes-words.ts`](server/routes-words.ts)).
+`GET /api/words` lists them, `PUT /api/words/:id` keeps one and `DELETE /api/words/:id` removes it, one word at a time so two devices never overwrite each other's list.
+A `words.json` that cannot be read refuses changes rather than being overwritten.
 
 `meta.json` is written last and removed first, so a book exists exactly while its `meta.json` does.
 It holds everything the shelf shows, so listing the library never opens `book.json`.
@@ -1235,6 +1262,7 @@ shares.json
 profiles/<id>/books/<book id>/...    (the same keys as books/<id>/ above)
 profiles/<id>/shared/<owner id>--<book id>/{progress.json, notes.json, cache/<sha256>.json}
 profiles/<id>/pins.json
+profiles/<id>/words.json
 ```
 
 `pins.json` maps each pinned book's id to when it was pinned, a shared book under its `<owner id>--<book id>` id; without profiles it sits at the root of the store.
@@ -1363,7 +1391,7 @@ Each sentence is made while the one before it is read, the silence the voice lea
 
 ## Privacy
 
-- By default, your PDFs, locally rendered covers, the parsed books, your notes and the answer cache stay in `data/` on your computer.
+- By default, your PDFs, locally rendered covers, the parsed books, your notes, the words you keep and the answer cache stay in `data/` on your computer.
   Cover rendering sends nothing to another service.
   If you choose Cloudflare R2, those go to your own bucket instead (see [Keep your books in Cloudflare R2](#keep-your-books-in-cloudflare-r2)).
 - The server listens on `127.0.0.1` only and rejects requests from other websites.

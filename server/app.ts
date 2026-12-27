@@ -17,6 +17,7 @@ import { handoffAdminRoutes, handoffRoutes } from "./routes-handoff.ts";
 import { translationAdminRoutes, translationRoutes } from "./routes-translation.ts";
 import { voiceRoutes } from "./routes-voice.ts";
 import { searchRoutes } from "./routes-search.ts";
+import { wordsRoutes } from "./routes-words.ts";
 import { sharesRoutes } from "./routes-shares.ts";
 import { sessionRoutes } from "./routes-session.ts";
 import { readerGuard } from "./sessions.ts";
@@ -71,6 +72,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   // Sharing is between profiles, so without them these addresses are unknown like any other.
   if (deps.accounts) app.route("/api", sharesRoutes(deps.accounts));
   app.route("/api/search", searchRoutes());
+  app.route("/api/words", wordsRoutes());
   app.route("/api/books", reviewRoutes(deps.pdfReview?.jobs));
   if (deps.accounts && deps.pdfReview?.settings) app.route("/api/admin/pdf-review", reviewAdminRoutes({ settings: deps.pdfReview.settings, jobs: deps.pdfReview.jobs }));
   app.route("/api/books", booksRoutes({ uploadAnswerMs: deps.uploadAnswerMs, parsePdf: deps.parsePdf, parseEpub: deps.parseEpub, fetchBook: deps.fetchBook, renderCover: deps.renderCover, reviewJobs: deps.pdfReview?.jobs }));

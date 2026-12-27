@@ -1,5 +1,6 @@
 import type { BookPlaces, ShelfPlaces } from "../shared/search.ts";
 import type { BookReview, ReviewChoice, ReviewSettingsPatch, ReviewSettingsView, ReviewSource, ReviewTest } from "../shared/pdf-review.ts";
+import type { WordChange } from "../shared/words.ts";
 import type { NoteChange } from "../shared/notes.ts";
 import type { CollectionsSource, SourceEntry, SourcePage, SourceShelf } from "../shared/collections.ts";
 import { MAX_ASK_NEXT } from "../shared/types.ts";
@@ -24,6 +25,7 @@ import type {
   ChapterAidRequest,
   ChapterTranslation,
   HandoffSettings,
+  KeptWord,
   LangCode,
   NewProfile,
   Note,
@@ -527,6 +529,12 @@ export const api = {
       ? request<void>(`/api/books/${bookId}/notes/${encodeURIComponent(change.note.id)}`, json("PUT", { note: change.note, before: change.before }))
       : request<void>(`/api/books/${bookId}/notes/${encodeURIComponent(change.id)}`, { method: "DELETE" }),
   storage: () => request<StorageView>("/api/storage"),
+  /** The words the reader kept; the copy on this device answers when DeepRead cannot be reached. */
+  getWords: () => keptBook<KeptWord[]>("/api/words"),
+  changeWord: (change: WordChange) =>
+    change.kind === "put"
+      ? request<void>(`/api/words/${encodeURIComponent(change.word.id)}`, json("PUT", change.word))
+      : request<void>(`/api/words/${encodeURIComponent(change.id)}`, { method: "DELETE" }),
   /** Whether this DeepRead server reads the natural voice itself (it has a voice box), so devices load nothing for it. */
   voice: () => request<{ server: boolean }>("/api/voice"),
   /** A sentence of the book read aloud by the server's natural voice: the MP3's bytes. */

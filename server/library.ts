@@ -6,7 +6,8 @@
 // leaves files no listing shows, and the next start clears them away. meta.json carries everything the list view
 // needs, so listing never opens book.json. Once read, the list of books and each meta.json are kept in
 // memory, so listing again asks the store nothing. pins.json, at the root of the store, says when the reader pinned each
-// book to the top of the library, and is kept in memory the same way.
+// book to the top of the library, and is kept in memory the same way. words.json, beside it, holds the words the reader
+// kept: theirs, not a book's, so removing a book leaves them.
 // Uploads are parsed from <dataDir>/tmp on this computer whatever the store, because the parser reads a file.
 import { createHash, randomUUID } from "node:crypto";
 import { EventEmitter, once } from "node:events";
@@ -21,12 +22,15 @@ import { renderSourcePageIsolated } from "./source-page.ts";
 import type { SourcePageImage } from "./source-page.ts";
 import { applyNoteChange } from "../shared/notes.ts";
 import type { NoteChange } from "../shared/notes.ts";
+import { applyWordChange, MAX_KEPT_WORDS } from "../shared/words.ts";
+import type { WordChange } from "../shared/words.ts";
 import type {
   BookDetail,
   BookSummary,
   BookUpdate,
   Chapter,
   ChapterSummary,
+  KeptWord,
   LangCode,
   Note,
   ParsedBook,
@@ -66,6 +70,8 @@ let activeSourcePages = 0;
 const sourcePageSlots = new EventEmitter();
 // Not a book id either, so pin changes queue apart from any one book's work.
 const PINNING = "pinning books";
+const WORDS_KEY = "words.json";
+const KEEPING_WORDS = "keeping words";
 
 /** The key an answer is cached under: a SHA-256 in hex. */
 export const isCacheKey = (key: string): boolean => CACHE_KEY.test(key);
@@ -93,6 +99,19 @@ function parsePins(data: Buffer | null): ReadonlyMap<string, string> {
     throw new Error(`${PINS_KEY} is damaged, so the pinned books cannot be read. Restore it from a copy, or mend it by hand.`);
   }
   return new Map(Object.entries(parsed as Record<string, string>));
+}
+
+/** The words words.json holds. A file that is not a list is damaged, never taken for empty: the next word would write over it. */
+function parseWords(data: Buffer | null): readonly KeptWord[] {
+  if (!data) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(data.toString("utf8"));
+  } catch {
+    parsed = null;
+  }
+  if (!Array.isArray(parsed)) throw new Error(`${WORDS_KEY} is damaged, so the kept words cannot be read. Restore it from a copy, or mend it by hand.`);
+  return parsed as KeptWord[];
 }
 
 /** `fallback` names what has no Latin letters at all (a Bangla or Arabic title). */
@@ -296,6 +315,10 @@ export type Library = {
   pin(id: string, sharedIds?: ReadonlySet<string>): Promise<string | null>;
   /** False when the book does not exist; true also when it was not pinned. `sharedIds` as for `pin`. */
   unpin(id: string, sharedIds?: ReadonlySet<string>): Promise<boolean>;
+  /** The words the reader kept, oldest first. They stay when the book they came from is removed. */
+  words(): Promise<readonly KeptWord[]>;
+  /** One word kept or let go (shared/words.ts), never the whole list. False when the list is full. */
+  changeWords(change: WordChange): Promise<boolean>;
   usage(): Promise<StorageUsage>;
   readCache(id: string, key: string): Promise<unknown>;
   writeCache(id: string, key: string, value: unknown): Promise<void>;
@@ -521,6 +544,18 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
   /** The book is gone: so is its pin. */
   const forgetPin = (id: string): Promise<void> =>
     serialized(PINNING, () => writePins((current) => new Map([...current].filter(([other]) => other !== id))));
+
+  // The kept words, as words.json holds them once read, kept in memory by the same rules as the pins above.
+  let keptWords: readonly KeptWord[] | null = null;
+  let wordWrites = 0;
+
+  async function readWords(): Promise<readonly KeptWord[]> {
+    if (keptWords) return keptWords;
+    const seen = wordWrites;
+    const read = parseWords(await store.read(WORDS_KEY));
+    if (wordWrites === seen) keptWords = read;
+    return read;
+  }
 
   function toSummary(meta: BookMeta, pinnedAt?: string): BookSummary {
     return {
@@ -1139,6 +1174,26 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
     },
 
     unpin: (id, sharedIds) => changePin(id, null, sharedIds),
+
+    words: readWords,
+
+    changeWords(change) {
+      return serialized(KEEPING_WORDS, async () => {
+        const next = applyWordChange(await readWords(), change);
+        if (change.kind === "put" && next.length > MAX_KEPT_WORDS) return false;
+        try {
+          await store.write(WORDS_KEY, JSON.stringify(next));
+          keptWords = next;
+        } catch (error) {
+          // It may have reached the store all the same.
+          keptWords = null;
+          throw error;
+        } finally {
+          wordWrites += 1;
+        }
+        return true;
+      });
+    },
 
     usage,
 

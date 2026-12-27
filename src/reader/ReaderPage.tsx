@@ -50,6 +50,9 @@ import { useHighlightChoice } from "./useHighlightChoice.ts";
 import { useListen } from "./useListen.ts";
 import { useNaturalVoice } from "./useNaturalVoice.ts";
 import { useNoteMarks } from "./useNoteMarks.ts";
+import { useWordMarks } from "../words/useWordMarks.ts";
+import { useWords } from "../words/wordsStore.ts";
+import { readerKey } from "../library/shelfCache.ts";
 import { useNotes } from "./useNotes.ts";
 import { usePages } from "./usePages.ts";
 import { useBackCloses } from "./useBackCloses.ts";
@@ -398,6 +401,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   const askModels = useAiStatus()?.ask;
   const { asks, actions: askActions } = useAsks({ bookId, lang: prefs.lang, notes: allNotes, changeWith, book, onRemoveKept: closeNote, onOpenSource: visits.openSource, models: askModels });
   useNoteMarks(notes, highlights, shown, asks);
+  useWordMarks(useWords(readerKey(useSession().info)).list, bookId, shown);
 
   /**
    * Puts the removed note back. Focus on Undo goes back to the note's Remove button, as if it had never gone, or, for a
@@ -963,6 +967,8 @@ export function ReaderPage({ bookId, chapterId }: Props) {
           key={`${word.blockId}-${offsetInBlock(blockOf(word.range.startContainer), word.range.startContainer, word.range.startOffset)}-${word.text}`}
           lookup={word}
           bookId={bookId}
+          bookTitle={book?.title ?? ""}
+          chapterTitle={flow.chapters.find((chapter) => chapter.id === word.chapterId)?.title ?? ""}
           lang={prefs.lang}
           onListenFromHere={() => listenFrom(word)}
           onClose={dismiss}

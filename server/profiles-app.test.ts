@@ -16,6 +16,7 @@ import type {
   BookDetail,
   BookShare,
   BookSummary,
+  KeptWord,
   Note,
   OpenRouterAdminView,
   ParsedBook,
@@ -710,6 +711,8 @@ describe("DeepRead with profiles", () => {
     expect(await json<PublicProfile[]>(single.request("/api/profiles"))).toEqual([]);
     const before = await uploadSingle(single, "Kept From Before");
     const pinned = await json<{ pinnedAt: string }>(single.request(`/api/books/${before}/pin`, { method: "PUT" }));
+    const kept: KeptWord = { id: "w1", word: "so", native: "তাই", lang: "bn", line: "It was so.", lineOffset: 7, bookId: before, bookTitle: "Kept From Before", chapterId: "c1", chapterTitle: "One", blockId: "c1-b0", offset: 7, keptAt: "2026-12-27T10:00:00.000Z" };
+    expect((await single.request("/api/words/w1", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(kept) })).status).toBe(204);
 
     await start();
     const owner = (await json<PublicProfile[]>(call("GET", "/api/profiles")))[0]!;
@@ -718,13 +721,23 @@ describe("DeepRead with profiles", () => {
     // The pin goes with the book: the admin's shelf still has it at the top.
     expect((await json<BookSummary[]>(call("GET", "/api/books", adminCookie)))[0]?.pinnedAt).toBe(pinned.pinnedAt);
     await expect(readdir(dataDir)).resolves.not.toContain("pins.json");
+    // So do the words, which are the admin's alone: another reader starts with none.
+    expect(await json<KeptWord[]>(call("GET", "/api/words", adminCookie))).toEqual([kept]);
+    await expect(readdir(dataDir)).resolves.not.toContain("words.json");
+    const mina = await addProfile(adminCookie, "Mina", "246810");
+    expect(await json<KeptWord[]>(call("GET", "/api/words", await signIn(mina.id, "246810")))).toEqual([]);
     expect(await readdir(join(dataDir, "books"))).toEqual([]);
     expect(await readdir(join(dataDir, "profiles", owner.id, "books"))).toEqual([before]);
 
     // Starting again moves nothing twice and keeps the same admin.
     await start();
-    expect((await json<PublicProfile[]>(call("GET", "/api/profiles"))).map((p) => p.id)).toEqual([owner.id]);
+    expect((await json<PublicProfile[]>(call("GET", "/api/profiles"))).map((p) => p.id)).toEqual([owner.id, mina.id]);
     expect(await titles(adminCookie)).toEqual(["Kept From Before"]);
+
+    // A word outlives the book it came from.
+    expect((await call("DELETE", `/api/books/${before}`, adminCookie)).status).toBe(204);
+    expect(await titles(adminCookie)).toEqual([]);
+    expect(await json<KeptWord[]>(call("GET", "/api/words", adminCookie))).toEqual([kept]);
   });
 
   it("should leave a book from before profiles where it is when the admin's profile already has one with its id", async () => {
