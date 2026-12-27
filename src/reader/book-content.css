@@ -159,3 +159,10 @@
   box-sizing: border-box;
   contain: strict;
 }
+
+/* A finger needs more than the figure to aim at: the press area reaches past it without moving the line. */
+@media (pointer: coarse) {
+  .footnote-marker { position: relative; }
+  .footnote-marker::after { content: ""; position: absolute; inset: -0.75rem -0.625rem; }
+  .footnote-backlinks a, .footnote-popover a { display: inline-block; padding-block: 0.625rem; }
+}

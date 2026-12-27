@@ -42,14 +42,14 @@ steps:
   - click: More actions for The Problems of Philosophy
   - click: Remove The Problems of Philosophy
   - click: the red Remove button in the question under the cover
-  - checkPageContains: No books yet. Add a PDF to start reading.
+  - checkPageContains: No books yet. Add a PDF or EPUB to start reading.
   - javascript:
       code: |-
         return { focusTag: document.activeElement.tagName, focusText: document.activeElement.innerText?.slice(0, 40), hasBooks: !!document.querySelector(".shelf-item") };
       environment: browser
       saveAs: AFTER_REMOVE
   - refresh
-  - checkPageContains: No books yet. Add a PDF to start reading.
+  - checkPageContains: No books yet. Add a PDF or EPUB to start reading.
   - checkPageDoesNotContain: The Problems of Philosophy
   - javascript:
       code: |-

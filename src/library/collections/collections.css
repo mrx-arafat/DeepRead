@@ -1344,3 +1344,8 @@
   max-width: 44rem;
   overflow-wrap: anywhere;
 }
+
+/* The narrowest phones: a smaller name, so the search box can say what it is for. */
+@media (max-width: 22.5rem) {
+  .spot-name h2 { font-size: 1.0625rem; }
+}

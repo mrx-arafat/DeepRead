@@ -21,9 +21,9 @@ async (page) => {
 
   await page.goto(origin);
   assert((await shelf()).length === 0, 'Run only against a fresh, empty local shelf');
-  await page.getByText('No books yet. Add a PDF to start reading.').waitFor();
+  await page.getByText('No books yet. Add a PDF or EPUB to start reading.').waitFor();
   const emptyBefore = await page.getByRole('main').ariaSnapshot();
-  assert(emptyBefore.includes('No books yet. Add a PDF to start reading.'), 'Empty state must explain the next action');
+  assert(emptyBefore.includes('No books yet. Add a PDF or EPUB to start reading.'), 'Empty state must explain the next action');
   await upload('e2e/fixtures/problems-of-philosophy.pdf');
   const [first] = await shelf();
   assert(first?.title === 'The Problems of Philosophy', 'First book upload did not persist');
