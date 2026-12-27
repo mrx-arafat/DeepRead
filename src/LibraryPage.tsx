@@ -555,7 +555,7 @@ export function LibraryPage() {
             <div className="drop-body">
               {empty && !upload && !batchRunning && (
                 <>
-                  <p className="library-empty">No books yet. Add a PDF to start reading.</p>
+                  <p className="library-empty">No books yet. Add a PDF or EPUB to start reading.</p>
                   <p className="library-empty-more">
                     Each book gets a cover here, and the one you read last waits under Continue reading, so you can pick up where you stopped.
                   </p>

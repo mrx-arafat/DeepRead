@@ -468,5 +468,18 @@
   .library[data-shelf] :is(.now-reading-label, .now-reading-where) { display: none; }
   .library[data-shelf] .now-reading-title { margin: 0; }
   .library[data-shelf] .now-reading-context { min-height: 2.75rem; }
+  .library[data-shelf] .library-side .library-nav { gap: 0; }
+  .library[data-shelf] .library-side .library-nav :is(button, a) { gap: 0.25rem; padding-inline: 0.5rem; }
+  .library[data-shelf] .library-top:not([data-empty]) .drop .classics-button { width: auto; }
+  .library[data-shelf] .library-top:not([data-empty]) .drop { display: flex; gap: 0.5rem; }
+}
+
+/* The shorter landscape phones have no room for the name in words beside five shelves. */
+@media (max-height: 30rem) and (min-width: 36rem) and (max-width: 52rem) {
+  .library[data-shelf] .library-side .library-brand { gap: 0; font-size: 0; }
+}
+
+/* One row for search and adding, where it fits. */
+@media (max-height: 30rem) and (min-width: 46rem) and (max-width: 59.999rem) {
   .library[data-shelf] .library-top:not([data-empty]) { flex-wrap: nowrap; }
 }
