@@ -118,7 +118,7 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
       </header>
       {/* Always there, so a screen reader hears the line as it changes; with nothing to say it takes no room. */}
       <div className="translation-status" role="status">
-        {translation.status === "loading" && <p>Translating this chapter into {LANGUAGES[lang]}...</p>}
+        {translation.status === "loading" && <p>Getting this chapter in {LANGUAGES[lang]}...</p>}
         {translation.status === "ready" && translation.translating && <p>Translating the rest of this chapter into {LANGUAGES[lang]}...</p>}
         {translation.status === "ready" && translation.stalled && (
           <p>

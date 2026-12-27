@@ -1,15 +1,15 @@
 // A whole chapter in the reader's language, paragraph by paragraph, kept with the book so every reader and device reuses it.
-// Two ways make it. The reader's AI helper reads the book around each paragraph, in batches of consecutive paragraphs, and
+// Two ways make it. An AI, which the admin chooses, reads the book around each paragraph, in batches of consecutive paragraphs, and
 // writes what a published edition would say (ai-translation.ts); it takes minutes for a chapter, so the paragraphs done so
 // far are shown while the rest are made. A keyless public service is instant and free but works a paragraph at a time with
 // no memory of the book: Microsoft's Edge endpoint answers first, Google's gtx endpoint stands in when it cannot, and the
 // admin may choose either alone. Both are unofficial, so any request can fail: each has a timeout, and a failure is a
 // TranslationError with a short reason for the server log, never a translation.
-// Under Automatic the AI helper comes first and the services stand in for it when the reader has none, or it fails.
+// Under Automatic the AI helper comes first and the services stand in for it when the reader may not use it, or it fails.
 // Each block is translated once by whatever makes it. The translation is kept with the book (library.ts), beside a fingerprint
 // of the block's text and what made it, so a book parsed again has only the blocks that changed translated again, and a block
-// a service made is made again by an AI helper the next time a reader who has one opens the chapter.
-// The admin's choice, whether readers may and which engine translates, is kept in <dataDir>/translation.json.
+// a service made is made again by the AI the next time a reader who may use it opens the chapter.
+// The admin's choice, whether readers may, which engine translates and which AI, is kept in <dataDir>/translation.json.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
@@ -44,17 +44,25 @@ const SETTINGS_FILE = "translation.json";
 // helper that is down must not make every chapter wait for its timeout.
 const AI_COOL_OFF_MS = 3 * 60_000;
 const AI_FAILURES_TO_GIVE_UP = 2;
+// How many openings of a chapter may ask an AI helper for the same paragraph in vain. Each asking can be paid for, so after
+// these the paragraph is left as it is.
+const AI_TRIES = 3;
 
 /** What the admin's test translates: a plain sentence with a clause in the middle, as books have. */
 export const TRANSLATION_SAMPLE = "The real table, if it exists, we will call a physical object.";
 
-const DEFAULT_SETTINGS: TranslationSettings = { enabled: true, engine: "auto" };
+/** The admin's choice as it is kept. `model` is the AI that translates every book without a choice of its own, null for the usual helper. */
+export type KeptTranslationSettings = TranslationSettings & { model: string | null };
+
+const DEFAULT_SETTINGS: KeptTranslationSettings = { enabled: true, engine: "auto", model: null };
 
 /** A free public service that makes translations. */
-type Service = Exclude<TranslationMaker, "ai">;
+export type Service = Exclude<TranslationMaker, "ai">;
 
 /** The engines that are services alone: no AI helper takes part. */
 type ServiceEngine = Exclude<TranslationEngine, "ai">;
+
+export const isService = (value: string | null): value is Service => value === "microsoft" || value === "google";
 
 const NAMES: Record<Service, string> = { microsoft: "Microsoft", google: "Google" };
 
@@ -97,6 +105,8 @@ export type AiHelp = {
    * before it, so a batch gets the notes of the people who speak in it.
    */
   notes?: (passage: string) => Promise<string>;
+  /** Makes those notes, or adds to them what the chapter brings. Asked only when the helper is about to translate some of it. */
+  prepare?: () => Promise<void>;
 };
 
 export const isTranslationEngine = (value: unknown): value is TranslationEngine =>
@@ -267,12 +277,18 @@ export type TranslationHome = { library: Pick<Library, "readTranslation" | "writ
 
 /** A block's translation as it is kept: `source` is the fingerprint of the text it was made from. */
 type Kept = {
+  /** "" for a paragraph the AI helper alone may make and could not (`aiFails` says how often): it is shown in English only. */
   text: string;
   engine: TranslationMaker;
   source: string;
   /** An AI helper was asked for this text and its answer was refused, so a service made it: the helper is not asked again. */
   aiTried?: true;
+  /** How many openings of the chapter asked an AI helper for this text and got nothing usable. */
+  aiFails?: number;
 };
+
+/** Whether an AI helper has been asked for this text often enough. */
+const aiSpent = (had: Kept | undefined): boolean => had?.aiTried === true || (had?.aiFails ?? 0) >= AI_TRIES;
 
 const fingerprint = (text: string): string => createHash("sha256").update(text).digest("hex").slice(0, FINGERPRINT_CHARS);
 
@@ -283,9 +299,11 @@ function readKept(value: unknown): Map<string, Kept> {
   const kept = new Map<string, Kept>();
   const blocks = isRecord(value) && isRecord(value.blocks) ? value.blocks : {};
   for (const [id, entry] of Object.entries(blocks)) {
-    if (!isRecord(entry) || typeof entry.source !== "string" || typeof entry.text !== "string" || entry.text.trim() === "") continue;
+    if (!isRecord(entry) || typeof entry.source !== "string" || typeof entry.text !== "string") continue;
+    const aiFails = typeof entry.aiFails === "number" && entry.aiFails > 0 ? entry.aiFails : 0;
+    if (entry.text.trim() === "" && aiFails === 0) continue;
     const engine = MAKERS.find((maker) => maker === entry.engine);
-    if (engine) kept.set(id, { source: entry.source, text: entry.text, engine, ...(entry.aiTried === true && { aiTried: true as const }) });
+    if (engine) kept.set(id, { source: entry.source, text: entry.text, engine, ...(entry.aiTried === true && { aiTried: true as const }), ...(aiFails > 0 && { aiFails }) });
   }
   return kept;
 }
@@ -336,7 +354,9 @@ type Run = {
   done: Promise<void>;
 };
 
-const NO_HELPER = "Translating a chapter with the AI helper needs one. Ask the admin for an AI helper, or to choose another way to translate.";
+const NO_HELPER = "There is no AI on this server to translate with just now. Ask the admin to add one, or to choose another way to translate.";
+/** For an AI that is not signed in or not there: that is the admin's to know of and to put right, not the reader's. */
+const NOT_SET_UP = "The AI that translates is not working just now. The admin can see why with Try it, under Chapter translation on the admin page.";
 
 export function createChapterTranslator(options: EngineOptions = {}): ChapterTranslator {
   const now = options.now ?? Date.now;
@@ -352,13 +372,13 @@ export function createChapterTranslator(options: EngineOptions = {}): ChapterTra
   const writing = new WeakMap<object, Map<string, Promise<unknown>>>();
   // How many times each chapter's file has been written, so a run can tell that no one wrote it since it last read it.
   const writes = new WeakMap<object, Map<string, number>>();
-  // When each reader's AI helper may be asked again, after it failed them.
+  // When the AI may be asked again for each reader, after it failed them.
   const coolOff = new Map<string, number>();
   const gate = createGate(AI_AT_ONCE);
 
   const coolingOff = (ai: AiHelp): boolean => (coolOff.get(ai.who) ?? 0) > now();
 
-  /** Translate with an AI helper only for a reader who has one, and, under Automatic, while it has not just failed them. */
+  /** Translate with an AI only for a reader who may use one, and, under Automatic, while it has not just failed them. */
   function modeOf(engine: TranslationEngine, ai: AiHelp | undefined): Run["mode"] {
     if (!ai || engine === "microsoft" || engine === "google") return "plain";
     return engine === "ai" || !coolingOff(ai) ? "ai" : "plain";
@@ -401,7 +421,7 @@ export function createChapterTranslator(options: EngineOptions = {}): ChapterTra
         const fresh = run.syncedAt === written ? new Map(run.kept) : readKept(await home.library.readTranslation(home.bookId, lang, chapter.id));
         for (const [id, entry] of entries) {
           const had = fresh.get(id);
-          if (had?.engine === "ai" && had.source === entry.source && entry.engine !== "ai") continue;
+          if (had?.engine === "ai" && had.text !== "" && had.source === entry.source && entry.engine !== "ai") continue;
           fresh.set(id, entry);
         }
         // The chapter's blocks as they are now: a block the book no longer has goes.
@@ -427,47 +447,57 @@ export function createChapterTranslator(options: EngineOptions = {}): ChapterTra
       if (chars + one.text.length > CONTEXT_CHARS) break;
       chars += one.text.length;
       const had = run.kept.get(one.id);
-      const made = had?.engine === "ai" && had.source === fingerprint(one.text) && !run.pending.has(one.id);
+      const made = had?.engine === "ai" && had.text !== "" && had.source === fingerprint(one.text) && !run.pending.has(one.id);
       before.unshift({ text: one.text, ...(made && { translation: had.text }) });
     }
     return before;
   }
 
-  const entryFrom = (block: Block, made: Translated, refused: boolean): [string, Kept] => [
+  const entryFrom = (block: Block, made: Translated, ai: Pick<Kept, "aiTried" | "aiFails"> = {}): [string, Kept] => [
     block.id,
-    { text: made.text, engine: made.engine, source: fingerprint(block.text), ...(refused && { aiTried: true as const }) },
+    { text: made.text, engine: made.engine, source: fingerprint(block.text), ...ai },
   ];
+
+  /** What is kept for the block's text as it is now, if anything. */
+  const keptFor = (run: Run, block: Block): Kept | undefined => {
+    const had = run.kept.get(block.id);
+    return had?.source === fingerprint(block.text) ? had : undefined;
+  };
 
   /** The free services alone, all the missing blocks at once. */
   async function workWithServices(run: Run, home: TranslationHome, chapter: Chapter, lang: LangCode, engine: TranslationEngine, todo: Block[]): Promise<void> {
-    if (engine === "ai") throw new TranslationError("the AI helper was chosen to translate, and this reader has none", NO_HELPER);
+    if (engine === "ai") throw new TranslationError("the AI helper was chosen to translate, and there is none", NO_HELPER);
     const made = await translateTexts(todo.map((block) => block.text), lang, engine, options);
-    await commit(run, home, chapter, lang, todo.flatMap((block, at) => (made[at] ? [entryFrom(block, made[at], false)] : [])), todo.map((block) => block.id));
+    await commit(run, home, chapter, lang, todo.flatMap((block, at) => (made[at] ? [entryFrom(block, made[at])] : [])), todo.map((block) => block.id));
   }
 
   /**
    * The prose with the AI helper, a batch of consecutive paragraphs at a time and in order, each read with the paragraphs
    * before it. Every batch is kept as soon as it is made. Under Automatic a paragraph the helper cannot make is made by the
    * services; after two failed batches in a row, or a helper that is missing or signed out, the services make the rest and
-   * the helper is left alone for a while. When the AI helper alone was chosen, a failure ends the run, with what was made kept.
+   * the helper is left alone for a while. When the AI helper alone was chosen, a helper that fails ends the run, with what was
+   * made kept, and a paragraph it answered badly twice stays in English: the chapter goes on around it.
    */
   async function workWithAi(run: Run, home: TranslationHome, chapter: Chapter, lang: LangCode, engine: TranslationEngine, ai: AiHelp, todo: Block[], blocks: Block[]): Promise<void> {
     const strict = engine === "ai";
-    const prose = todo.filter(proseBlock);
-    const rest = todo.filter((block) => !proseBlock(block));
+    // A paragraph the helper was asked for often enough is the services' too. (Chosen alone, the helper's is not here at all.)
+    const forAi = (block: Block): boolean => proseBlock(block) && !aiSpent(keptFor(run, block));
+    const prose = todo.filter(forAi);
+    const rest = todo.filter((block) => !forAi(block));
     // Code, tables and the like go to the services. If they cannot, the prose is still made and kept, and then the run fails
     // as a run by the services alone does: a chapter is never called whole with a block missing.
     let restFailure: TranslationError | null = null;
     if (rest.length > 0) {
       try {
         const made = await translateTexts(rest.map((block) => block.text), lang, "auto", options);
-        await commit(run, home, chapter, lang, rest.flatMap((block, at) => (made[at] ? [entryFrom(block, made[at], false)] : [])), rest.map((block) => block.id));
+        await commit(run, home, chapter, lang, rest.flatMap((block, at) => (made[at] ? [entryFrom(block, made[at], proseBlock(block) ? { aiTried: true } : {})] : [])), rest.map((block) => block.id));
       } catch (error) {
         if (!(error instanceof TranslationError)) throw error;
         console.warn(`translating the code and tables of a chapter failed: ${error.message}`);
         restFailure = error;
       }
     }
+    if (prose.length > 0) await ai.prepare?.();
     let failures = 0;
     let down = false;
     for (const batch of planBatches(prose)) {
@@ -475,6 +505,9 @@ export function createChapterTranslator(options: EngineOptions = {}): ChapterTra
       const refused = new Map<string, string>();
       let missing: Block[] = batch;
       let stopped: TranslationError | null = null;
+      // The helper worked and ran out of time, which a paid one charges for: counted, so it does not go on for ever. One
+      // that is busy, out of credit or not set up did no work, and is asked again once it is back.
+      let broke = false;
       if (!down) {
         const release = await gate.acquire();
         try {
@@ -504,9 +537,11 @@ export function createChapterTranslator(options: EngineOptions = {}): ChapterTra
         } catch (error) {
           if (!(error instanceof LlmError)) throw error;
           failures += 1;
+          broke = error.kind === "timeout";
           console.warn(`the AI helper could not translate a batch of a chapter: ${error.message}`);
-          if (strict) stopped = new TranslationError(`the AI helper could not translate: ${error.message}`, error.message);
-          else if (failures >= AI_FAILURES_TO_GIVE_UP || error.kind === "cli_missing" || error.kind === "not_logged_in") {
+          const unusable = error.kind === "cli_missing" || error.kind === "not_logged_in";
+          if (strict) stopped = new TranslationError(`the AI helper could not translate: ${error.message}`, unusable ? NOT_SET_UP : error.message);
+          else if (failures >= AI_FAILURES_TO_GIVE_UP || unusable) {
             down = true;
             coolOff.set(ai.who, now() + AI_COOL_OFF_MS);
           }
@@ -515,16 +550,14 @@ export function createChapterTranslator(options: EngineOptions = {}): ChapterTra
         }
       }
       if (missing.length > 0 && !stopped) {
+        const failsOf = (block: Block): number => (keptFor(run, block)?.aiFails ?? 0) + 1;
         if (strict) {
-          stopped = new TranslationError(
-            `the AI helper's translation of ${missing.length} paragraph(s) was refused: ${[...refused.values()][0] ?? "no answer"}`,
-            "The AI helper could not translate part of this chapter just now. Please try again.",
-          );
+          for (const block of missing) entries.push([block.id, { text: "", engine: "ai", source: fingerprint(block.text), aiFails: failsOf(block) }]);
         } else {
           try {
             const made = await translateTexts(missing.map((block) => block.text), lang, "auto", options);
             missing.forEach((block, at) => {
-              if (made[at]) entries.push(entryFrom(block, made[at], refused.has(block.id)));
+              if (made[at]) entries.push(entryFrom(block, made[at], refused.has(block.id) ? { aiTried: true } : broke ? { aiFails: failsOf(block) } : {}));
             });
           } catch (error) {
             // What the helper did make is kept before the failure is told.
@@ -548,17 +581,21 @@ export function createChapterTranslator(options: EngineOptions = {}): ChapterTra
     // Under an AI helper a block a service made is made again, unless the helper has already failed at that very text.
     const upgrade = run.mode === "ai";
     const todo = blocks.filter((block) => {
-      const had = run.kept.get(block.id);
-      if (had?.source !== fingerprint(block.text)) return true;
-      return upgrade && proseBlock(block) && had.engine !== "ai" && !had.aiTried;
+      const had = keptFor(run, block);
+      if (!had) return true;
+      // Left in English by the AI helper: its again until it has had its tries, and the services' where they may translate.
+      if (had.text === "") return engine === "ai" ? upgrade && !aiSpent(had) : true;
+      return upgrade && proseBlock(block) && had.engine !== "ai" && !aiSpent(had);
     });
     run.pending = new Set(todo.map((block) => block.id));
-    if (todo.length === 0) {
-      run.clean = true;
-      return;
-    }
-    if (run.mode === "ai" && ai) await workWithAi(run, home, chapter, lang, engine, ai, todo, blocks);
+    if (todo.length === 0) run.clean = true;
+    else if (run.mode === "ai" && ai) await workWithAi(run, home, chapter, lang, engine, ai, todo, blocks);
     else await workWithServices(run, home, chapter, lang, engine, todo);
+    // A gap shows for itself between translated paragraphs. A chapter with nothing translated at all has to say why.
+    const prose = blocks.filter(proseBlock);
+    if (prose.length > 0 && prose.every((block) => keptFor(run, block)?.text === "")) {
+      throw new TranslationError("the AI helper's translation of every paragraph was refused", "The AI helper could not translate this chapter. Ask the admin to try another model, or another way to translate.");
+    }
   }
 
   /** Starts the run for a chapter and puts it where every request for the chapter will find it. */
@@ -582,7 +619,7 @@ export function createChapterTranslator(options: EngineOptions = {}): ChapterTra
     const sent = readable(chapter)
       .filter((block) => !run.pending.has(block.id))
       .map((block) => [block.id, run.kept.get(block.id)] as const)
-      .filter((pair): pair is readonly [string, Kept] => pair[1] !== undefined);
+      .filter((pair): pair is readonly [string, Kept] => pair[1] !== undefined && pair[1].text !== "");
     // The last batch is kept before the run is over: with nothing left to make, the chapter is whole.
     const complete = run.settled || run.pending.size === 0;
     // Shared by every request that finds it kept, so nobody may change it.
@@ -637,15 +674,15 @@ export function createChapterTranslator(options: EngineOptions = {}): ChapterTra
       const started = performance.now();
       const took = () => Math.round(performance.now() - started);
       if (engine === "ai" || (engine === "auto" && ai && !coolingOff(ai))) {
+        if (!ai) return { ok: false, message: "There is no AI to translate with yet. Add one under AI services, or choose another way to translate." };
         try {
-          if (!ai) throw new TranslationError(NO_HELPER);
           const result = await translateBatch({ llm: ai.llm, lang, book: { title: "A sample sentence", author: null }, chapterTitle: "Sample", before: [], paragraphs: [{ id: "sample", text: TRANSLATION_SAMPLE }] });
           const text = result.made.get("sample");
           if (text !== undefined) return { ok: true, engine: "ai", ms: took(), sample: TRANSLATION_SAMPLE, translation: text };
           throw new TranslationError(`its answer was refused: ${result.failed.get("sample") ?? "no answer"}`);
         } catch (error) {
           const why = error instanceof Error ? error.message : String(error);
-          if (engine === "ai") return { ok: false, message: `The AI helper could not translate the sample sentence: ${why}.` };
+          if (engine === "ai") return { ok: false, message: `The AI helper could not translate the sample sentence: ${why.replace(/\.$/, "")}.` };
           // Under Automatic the services carry on, as they do for a chapter.
         }
       }
@@ -667,13 +704,13 @@ export type Translation = { settings: TranslationSettingsStore; translator: Chap
 /** The admin's choice for chapter translation, which holds for every reader. */
 export type TranslationSettingsStore = {
   /** What the admin chose, or the defaults until they choose: translation on, with auto. */
-  get(): TranslationSettings;
+  get(): KeptTranslationSettings;
   /** Keeps what the admin chose; the caller has checked the fields. */
-  save(patch: Partial<TranslationSettings>): Promise<TranslationSettings>;
+  save(patch: Partial<KeptTranslationSettings>): Promise<KeptTranslationSettings>;
 };
 
 /** What the file holds, field by field; a field that is missing or makes no sense is the default. */
-function readSettings(file: string): TranslationSettings {
+function readSettings(file: string): KeptTranslationSettings {
   let parsed: unknown;
   try {
     parsed = JSON.parse(readFileSync(file, "utf8"));
@@ -686,6 +723,7 @@ function readSettings(file: string): TranslationSettings {
   return {
     enabled: typeof saved.enabled === "boolean" ? saved.enabled : DEFAULT_SETTINGS.enabled,
     engine: isTranslationEngine(saved.engine) ? saved.engine : DEFAULT_SETTINGS.engine,
+    model: typeof saved.model === "string" ? saved.model : DEFAULT_SETTINGS.model,
   };
 }
 

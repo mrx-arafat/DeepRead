@@ -36,6 +36,11 @@ export type StoredProfile = {
    * there is one (withAi keeps it so), which is what an older DeepRead put back on this data goes by.
    */
   aiServices?: string[];
+  /**
+   * AI translates chapters for this profile; absent for no. Apart from the helpers above: a chapter is translated by what the
+   * admin chose, once for everyone who reads the book, so who may set that going is a decision of its own.
+   */
+  aiTranslation?: true;
   /** Which of the helpers the reader prefers. */
   aiChoice?: AiProviderId;
   /** The helpers this profile has asked for and the admin has not answered, each with when it asked. */
@@ -133,6 +138,7 @@ function isStoredProfile(value: unknown): value is StoredProfile {
     (value.badge === undefined || typeof value.badge === "string") &&
     (value.aiAccess === undefined || (Array.isArray(value.aiAccess) && value.aiAccess.every(isAiProviderId))) &&
     (value.aiServices === undefined || (Array.isArray(value.aiServices) && value.aiServices.every((id) => typeof id === "string"))) &&
+    (value.aiTranslation === undefined || value.aiTranslation === true) &&
     (value.aiChoice === undefined || isAiProviderId(value.aiChoice)) &&
     (value.aiRequests === undefined || (isRecord(value.aiRequests) && Object.keys(value.aiRequests).every(isAiProviderId))) &&
     isAvatarPreset(value.preset) &&
@@ -686,6 +692,11 @@ export function createProfiles(options: ProfilesOptions): Profiles {
             }
             next = withAi(next, patch.ai, services);
           }
+          if (patch.aiTranslation !== undefined) {
+            if (profile.admin) throw adminHasAll();
+            if (patch.aiTranslation) next.aiTranslation = true;
+            else delete next.aiTranslation;
+          }
           // Giving a helper answers a request for it, and so does turning it down.
           next = answered(next, [...(patch.ai ?? []), ...(patch.aiDismiss ?? [])]);
           return [replace(current, next), next];
@@ -857,6 +868,7 @@ export function createProfiles(options: ProfilesOptions): Profiles {
         ...publicProfile(profile),
         ai: profile.aiAccess ?? [],
         aiServices: profile.aiServices ?? [],
+        aiTranslation: profile.admin || profile.aiTranslation === true,
         aiChoice: profile.aiChoice ?? null,
         aiRequested: inProviderOrder(Object.keys(profile.aiRequests ?? {}).filter(isAiProviderId)),
         createdAt: profile.createdAt,

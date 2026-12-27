@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef } from "react";
 import type { BookSummary, BookUpdate } from "../../shared/types.ts";
+import { BookTranslationModel } from "../reader/BookTranslationModel.tsx";
 import { BookEditForm } from "./BookEditForm.tsx";
 import type { CoverActions } from "./BookEditForm.tsx";
 
@@ -41,7 +42,9 @@ export function BookEditDialog({ book, saving, onSave, onCover, onClose }: Props
       onClose={onClose}
     >
       <h2 id={headingId}>Edit book</h2>
-      <BookEditForm book={book} saving={saving} onSave={onSave} onCover={onCover} onClose={onClose} />
+      <BookEditForm book={book} saving={saving} onSave={onSave} onCover={onCover} onClose={onClose}>
+        <BookTranslationModel bookId={book.id} place="library" />
+      </BookEditForm>
     </dialog>
   );
 }

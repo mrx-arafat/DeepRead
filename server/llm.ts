@@ -62,6 +62,10 @@ export const TASK_PROFILES: Record<
   style: { model: "sonnet", effort: "high", timeoutMs: 180_000 },
 };
 
+/** The models Claude Code can be asked for, by the names its --model takes, each the latest of its kind. */
+export const CLAUDE_MODELS = { sonnet: "Sonnet", opus: "Opus", fable: "Fable", haiku: "Haiku" } as const;
+export type ClaudeModel = keyof typeof CLAUDE_MODELS;
+
 export type LlmRequest = {
   task: LlmTask;
   system: string;
@@ -70,6 +74,8 @@ export type LlmRequest = {
   signal?: AbortSignal;
   /** The most the answer may run to, in tokens. Only a model reached over an API honours it; a command-line tool does not. */
   maxTokens?: number;
+  /** The model Claude Code answers with, in place of the task's own. Nothing else has these models, so only it reads this. */
+  claudeModel?: ClaudeModel;
 };
 
 export type Llm = {
@@ -431,7 +437,7 @@ export function createClaudeLlm(options: CliLlmOptions = {}): CliLlm {
       bin: "claude",
       protocols: [
         promptOnStdin(
-          (request) => ["-p", "--model", TASK_PROFILES[request.task].model, "--system-prompt", request.system, ...CLAUDE_FLAGS],
+          (request) => ["-p", "--model", request.claudeModel ?? TASK_PROFILES[request.task].model, "--system-prompt", request.system, ...CLAUDE_FLAGS],
           parseStreamLine,
         ),
       ],

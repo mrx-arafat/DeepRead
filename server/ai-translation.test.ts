@@ -17,6 +17,9 @@ describe("whyNotTranslation", () => {
     // A translation that stops before its last sentence ends, though it is long enough not to look short; a heading has no end mark to need.
     expect(whyNotTranslation(ENGLISH, bangla.slice(0, -1), "bn")).toContain("stopped before the end");
     expect(whyNotTranslation("The Problems of Philosophy", "দর্শনের সমস্যাবলি", "bn")).toBeNull();
+    // A line cut off with dots is not an ending, unless the author trails off too.
+    expect(whyNotTranslation(ENGLISH, `${bangla.slice(0, -1)}...`, "bn")).toContain("trailed off");
+    expect(whyNotTranslation(`${ENGLISH.slice(0, -1)}...`, `${bangla.slice(0, -1)}…`, "bn")).toBeNull();
     // A Latin-script language is told apart from English by being the same text, not by its letters.
     expect(whyNotTranslation(ENGLISH, ENGLISH, "fr")).toContain("English text");
     expect(whyNotTranslation(ENGLISH, "La vraie table, si elle existe, nous l'appellerons un objet physique. Ce n'est pas ce que nous voyons.", "fr")).toBeNull();

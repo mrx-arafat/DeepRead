@@ -145,6 +145,8 @@ function chapterWords(chapter: Chapter): number {
 type BookMeta = Omit<BookSummary, "hasCover" | "readingStatus"> & {
   /** Absent for books stored before shelf status was introduced. */
   readingStatus?: ReadingStatus;
+  /** What the admin chose to translate this book (the id of a TranslatorChoice). Never sent with the book: it is the admin's to see. */
+  translationModel?: string;
   reviewPlan?: ReviewPlan;
   reviewedText?: boolean;
   sha256: string;
@@ -299,6 +301,10 @@ export type Library = {
   setProgress(id: string, chapterId: string, blockId: string, offset: number): Promise<ReadingProgress | null>;
   /** A manual correction; saving reading progress does not change this. */
   setReadingStatus(id: string, status: ReadingStatus): Promise<ReadingStatus | null>;
+  /** What the admin chose to translate this book (the id of a TranslatorChoice), or null for the usual one. */
+  translationModel(id: string): Promise<string | null>;
+  /** False when there is no such book. */
+  setTranslationModel(id: string, model: string | null): Promise<boolean>;
   /** The caller has validated and trimmed `patch`. False when the book does not exist. */
   update(id: string, patch: BookUpdate): Promise<boolean>;
   remove(id: string): Promise<boolean>;
@@ -1146,6 +1152,20 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
         if (!meta) return null;
         await writeMeta({ ...meta, readingStatus: status });
         return status;
+      });
+    },
+
+    async translationModel(id) {
+      return (await readMeta(id))?.translationModel ?? null;
+    },
+
+    setTranslationModel(id, model) {
+      return serialized(id, async () => {
+        const meta = await readMeta(id);
+        if (!meta) return false;
+        const { translationModel: _before, ...rest } = meta;
+        await writeMeta({ ...rest, ...(model !== null && { translationModel: model }) });
+        return true;
       });
     },
 

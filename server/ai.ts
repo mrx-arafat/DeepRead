@@ -5,11 +5,11 @@
 import { execFile } from "node:child_process";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { AI_PROVIDERS, isAiProviderId, type AiProviderId, type AiStatus, type AskAnswerer, type AskModels, type ServiceReach } from "../shared/types.ts";
+import { AI_PROVIDERS, isAiProviderId, type AiProviderId, type AiStatus, type AskAnswerer, type AskModels, type ServiceReach, type TranslatorChoice } from "../shared/types.ts";
 import { parsePick } from "./api-services.ts";
 import { writeFileAtomic } from "./atomic-write.ts";
-import { createClaudeLlm, createCodexLlm, helperEnv, LlmError } from "./llm.ts";
-import type { CliLlm, Llm, LlmRequest } from "./llm.ts";
+import { CLAUDE_MODELS, createClaudeLlm, createCodexLlm, helperEnv, LlmError } from "./llm.ts";
+import type { ClaudeModel, CliLlm, Llm, LlmRequest } from "./llm.ts";
 import type { ApiScope, OpenRouter } from "./openrouter.ts";
 
 type CliId = Exclude<AiProviderId, "openrouter">;
@@ -18,6 +18,9 @@ const BINS: Record<CliId, string> = { claude: "claude", codex: "codex" };
 /** How long a look at what is installed holds. Starting a program per question would let one reader keep the server busy. */
 const LOOK_HOLDS_MS = 30_000;
 const IDS = Object.keys(AI_PROVIDERS) as AiProviderId[];
+const CLAUDE_IDS = Object.keys(CLAUDE_MODELS) as ClaudeModel[];
+/** What the tools on the server are listed under. */
+const ON_SERVER = "On this server";
 
 export const NO_AI_MESSAGE =
   "DeepRead needs an AI helper to explain the book: Claude Code or Codex on this computer, or the admin's API model. Install one and sign in, then pick it under Aa.";
@@ -57,6 +60,14 @@ export type Ai = Llm & {
   for(access: AiAccess): Llm;
   /** Which model answers one reader, or everyone, by the name its answers carry. Throws LlmError for a pick they may not have. */
   answerer(access?: AiAccess): AskAnswerer | null;
+  /** Every AI the admin may have books translated by: the tools on this server, then each model of each API service. Call ensureStatus first. */
+  translators(): TranslatorChoice[];
+  /**
+   * What translates books, on the admin's word: the first of `picks` (ids of `translators`) that is there, else the helper
+   * that answers everyone; null when nothing can. Looked up again at each request, as the admin may have taken one away.
+   * Whether this reader may have anything translated by AI is not decided here. Their requests count against their day as ever.
+   */
+  translator(picks: readonly string[], access: AiAccess): Llm | null;
   /** Answers with `id` from now on, and remembers it. Throws LlmError if it is not installed. */
   choose(id: AiProviderId): Promise<AiStatus>;
   close(): void;
@@ -181,6 +192,47 @@ export function createAi(options: AiOptions): Ai {
     return id && { id, name: AI_PROVIDERS[id] };
   }
 
+  function translators(): TranslatorChoice[] {
+    const claude: TranslatorChoice[] = available.get("claude")
+      ? CLAUDE_IDS.map((id) => ({ id: `claude/${id}`, name: `${AI_PROVIDERS.claude} (${CLAUDE_MODELS[id]})`, group: ON_SERVER, ready: true }))
+      : [{ id: "claude", name: AI_PROVIDERS.claude, group: ON_SERVER, ready: false }];
+    const codex: TranslatorChoice = { id: "codex", name: AI_PROVIDERS.codex, group: ON_SERVER, ready: available.get("codex") === true };
+    const models = options.openrouter?.every() ?? [];
+    return [...claude, codex, ...models.map((one) => ({ id: one.id, name: one.name, group: one.service ?? AI_PROVIDERS.openrouter, ready: true }))];
+  }
+
+  /** The translator with this id, while it is there. `paid` is the API model, whose every request costs the admin money. */
+  function translatorBy(id: string): { helper: Llm; paid: boolean } | null {
+    if (id === "codex") return available.get("codex") ? { helper: llmFor("codex", ANYTHING), paid: false } : null;
+    const claudeModel = CLAUDE_IDS.find((one) => id === `claude/${one}`);
+    if (claudeModel) {
+      if (!available.get("claude")) return null;
+      const claude = llmFor("claude", ANYTHING);
+      return { helper: { streamText: (request) => claude.streamText({ ...request, claudeModel }), model: () => claudeModel }, paid: false };
+    }
+    const helper = options.openrouter?.model(id);
+    return helper ? { helper, paid: true } : null;
+  }
+
+  function translator(picks: readonly string[], access: AiAccess): Llm | null {
+    const chosen = (): { helper: Llm; paid: boolean } | null => {
+      for (const id of picks) {
+        const found = translatorBy(id);
+        if (found) return found;
+      }
+      return active ? { helper: everyones, paid: active === "openrouter" } : null;
+    };
+    if (!chosen()) return null;
+    return {
+      async *streamText(request) {
+        const found = chosen();
+        if (found?.paid && access.allowed !== "all" && access.reader) options.openrouter?.admit(access.reader);
+        yield* (found?.helper ?? everyones).streamText(request);
+      },
+      model: (task) => (chosen()?.helper ?? everyones).model(task),
+    };
+  }
+
   async function choose(id: AiProviderId): Promise<AiStatus> {
     if (id === "openrouter") {
       if (!(await openrouterReady())) {
@@ -273,14 +325,18 @@ export function createAi(options: AiOptions): Ai {
     yield* llmFor(active, ANYTHING).streamText(request);
   }
 
+  /** The helper that answers for everyone: the admin's, and the one reader's of a library without profiles. */
+  const everyones: Llm = { streamText, model: (task) => (active ? llmFor(active, ANYTHING).model(task) : "none") };
+
   return {
-    streamText,
-    model: (task) => (active ? llmFor(active, ANYTHING).model(task) : "none"),
+    ...everyones,
     status,
     ensureStatus,
     statusFor,
     for: forReader,
     answerer,
+    translators,
+    translator,
     choose,
     close() {
       for (const llm of llms.values()) llm.close();

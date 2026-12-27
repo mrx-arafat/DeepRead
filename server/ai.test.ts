@@ -44,6 +44,8 @@ function fakeOpenRouter(ready: boolean): OpenRouter {
       },
     }),
     shareable: () => ready,
+    every: () => [],
+    model: () => null,
     describe: async () => ({
       keySet: true,
       keySource: "env",

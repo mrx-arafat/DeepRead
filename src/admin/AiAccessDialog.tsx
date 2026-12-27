@@ -38,6 +38,7 @@ export function AiAccessDialog({ profile, helpers, view, viewProblem, onChange, 
   const serverId = useId();
   const servicesId = useId();
   const whyId = useId();
+  const translationId = useId();
   // One change at a time across every switch: a switch sent from an out-of-date profile would undo the one before it.
   const [changing, setChanging] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,7 +63,7 @@ export function AiAccessDialog({ profile, helpers, view, viewProblem, onChange, 
     }
   }
 
-  const update = (patch: { ai?: AiProviderId[]; aiDismiss?: AiProviderId[] }) => save(() => api.updateProfile(profile.id, patch));
+  const update = (patch: { ai?: AiProviderId[]; aiDismiss?: AiProviderId[]; aiTranslation?: boolean }) => save(() => api.updateProfile(profile.id, patch));
 
   // The API Model stays in the list exactly when the profile has it: it is given and taken by sharing services.
   const toggle = (id: AiProviderId) => update({ ai: profile.ai.includes(id) ? profile.ai.filter((one) => one !== id) : [...profile.ai, id] });
@@ -187,6 +188,32 @@ export function AiAccessDialog({ profile, helpers, view, viewProblem, onChange, 
             </li>
           );
         })}
+      </ul>
+
+      <h3 id={translationId} className="access-group">
+        Chapter translation
+      </h3>
+      <ul className="share-people" aria-labelledby={translationId}>
+        <li className="share-person ai-person">
+          <span className="share-who">
+            <span className="share-name">AI translation</span>
+            <span id={`${translationId}-hint`} className="share-state">
+              Whole chapters, by the AI you chose for translation. {profile.name} does not need any of the above for it.
+            </span>
+          </span>
+          <button
+            type="button"
+            role="switch"
+            className="switch"
+            aria-checked={profile.aiTranslation}
+            aria-label={`AI translation for ${profile.name}`}
+            aria-describedby={`${translationId}-hint`}
+            aria-disabled={changing || undefined}
+            onClick={changing ? undefined : () => void update({ aiTranslation: !profile.aiTranslation })}
+          >
+            <span className="switch-track" aria-hidden />
+          </button>
+        </li>
       </ul>
 
       {error && (

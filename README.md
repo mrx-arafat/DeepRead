@@ -605,24 +605,31 @@ Tapping a word still looks it up, and read-aloud turns the page as the voice rea
 Explanation languages: Bangla (the default), Hindi, Urdu, Arabic, Spanish, French, Indonesian and Turkish.
 
 **Translation** in **Aa** shows the whole chapter in your language as well, each paragraph's translation right under it, like a bilingual edition.
-Under **Automatic** (the default), when you have an AI helper (Claude Code, Codex or the API Model), the helper makes it.
-It reads the book around each paragraph (up to 20 paragraphs before each batch, with the Bangla it has already written for them) and follows the book's translator's notes, so it knows who is speaking to whom and what a word means at that point.
+Under **Automatic** (the default), an AI makes it: with profiles on, for the readers the admin allows AI translation.
+The AI reads the book around each paragraph (up to 20 paragraphs before each batch, with the Bangla it has already written for them) and follows the book's translator's notes, so it knows who is speaking to whom and what a word means at that point.
 It writes the way a published edition would: natural spoken-style Bangla, with the right level of address (আপনি, তুমি or তুই) and verb forms for each pair of people, kept the same through the book.
 The first chapter translated in a book waits about half a minute, once, while its notes are made; after that, a chapter that brings a character the notes have not seen adds the name to them behind the translation.
 It works through the chapter a few paragraphs at a time, so the first ones show after about ten to twenty seconds (about half a minute for the first chapter of a book, which also makes the book's notes) and the rest follow while you read, with a line under the chapter title saying it is still translating.
 Each batch is checked before it is kept: every paragraph must be there once, in Bangla, ending where the English ends, and not cut short or padded, and the helper must close its answer with an end line.
 A paragraph the helper cannot get right is made by a free translation service instead.
+When the admin chose the AI helper alone, such a paragraph stays in English and the rest of the chapter goes on; the helper is asked for it on at most three tries.
+A translated chapter is kept with the book for everyone who reads it, so opening it again, on any device, asks no AI helper and costs nothing.
+Changing what translates does not make it again either.
+The admin can choose what translates one book, under the Translation switch in **Aa** or with **Edit** in the book's menu in the library (there it can be set before the first chapter is translated).
+It can be anything the server has: Claude Code with Sonnet, Opus, Fable or Haiku, Codex, any model added under AI services (whether or not readers may pick it in Ask), or a free service for that book alone.
+Every other book is translated by the library's own choice, on the admin page.
+The choice holds for everyone who may translate the book, and only for chapters not translated yet; if it is taken away, the library's choice translates again.
 Code, tables and text with no words in it are never sent to the helper: a free translation service translates them, whatever the admin chose.
-Without a helper, or when the helper fails, a free translation service (Microsoft Translator, or Google Translate when Microsoft cannot answer) makes the chapter at once and at no cost.
+For a reader without AI translation, or when the AI fails, a free translation service (Microsoft Translator, or Google Translate when Microsoft cannot answer) makes the chapter at once and at no cost.
 It works a paragraph at a time with no memory of the book, so it can miss what a word means in its context, for example "table" as a chart instead of the furniture.
-A chapter a free service made is made again by the AI helper the next time a reader who has one opens it, except for a paragraph the helper already failed at.
+A chapter a free service made is made again by the AI the next time a reader who may use AI translation opens it, except for a paragraph the helper already failed at.
 Each paragraph is translated once by whatever made it and kept with the book, together with what made it, so the chapter shows translated at once the next time, on any device, and for anyone it is shared with.
 The chapter you open starts first; other chapters begin translating as you approach them, keeping distant chapters from competing with reading on your phone.
-The helper's translation uses your AI: with the API Model, each question to it counts as one request towards your daily limit.
+The translation uses the admin's AI: with a model of an API service, each question to it counts as one request towards your daily limit.
 A batch of paragraphs is one question, a second question for paragraphs that failed the checks is another, and the first batch of a chapter is smaller (about 1,500 characters) than the rest (about 4,000).
 When the meaning matters, select the passage and choose **Explain** or **In Bangla**.
-With profiles on, the admin decides whether readers may use it and what makes it.
-If the admin picks **Microsoft Translator** or **Google Translate**, only that free service is used, with no helper and no notes.
+With profiles on, the admin decides whether readers may use it, what makes it, and who may use AI for it.
+If the admin picks **Microsoft Translator** or **Google Translate**, only that free service is used, with no AI and no notes, except for a book they put to an AI.
 
 <table><tr><td><img src="docs/images/translation.webp" alt="A chapter with Translation on: each English paragraph followed by its Bangla translation in a softer colour" width="900"></td></tr></table>
 
@@ -1133,7 +1140,7 @@ From there you can:
 - **Answer requests for AI.**
   **Waiting for you** at the top lists what readers asked for, with **Approve** and **Not now** on each.
 - **Give AI helpers.**
-  **AI helpers** on a profile's row switches Claude Code, Codex and each of your AI services on or off for that reader, shows what they get now, and shows what they have asked for.
+  **AI helpers** on a profile's row switches Claude Code, Codex, each of your AI services and AI translation on or off for that reader, shows what they get now, and shows what they have asked for.
 - **Set up the API Model.**
   Under the profiles, the **AI services** card shows whether it works (**Ready** or what it still needs), the usual model and its service, how much credit the key has used, and how many requests were made today.
   Below that is each service with who it is shared with and a **Share** button, then its key and its models: **Test**, **Make usual** and the **In Ask** switch beside each model, **Add a model** under them, and **Add a service** for one more (see [More services and models](#more-services-and-models)).
@@ -1142,9 +1149,12 @@ From there you can:
   A reader who asked for an AI service is marked, with a **Choose** button.
 - **Turn chapter translation on or off.**
   The **Chapter translation** card under **AI services** lets readers show chapters in their language or not, chooses what translates them, and has a **Try it** button that translates a sample sentence.
-  **Automatic** uses the reader's AI helper when they have one and falls back to Microsoft, then Google.
-  **AI helper, book-aware** uses only the reader's helper for the text, which reads the book around each paragraph, and shows an error instead of a lesser translation when it cannot (code, tables and text with no words still go to the free services).
+  **Automatic** uses AI for the readers you allow, and Microsoft, then Google, for everyone else or when the AI fails.
+  **AI only, book-aware** uses only AI for the text, which reads the book around each paragraph, and shows an error instead of a lesser translation when it cannot (code, tables and text with no words still go to the free services); a reader you have not allowed cannot translate at all.
   **Microsoft Translator** and **Google Translate** are the free services alone.
+  **Which AI** chooses what translates every book without a choice of its own: Claude Code with the Claude model you want, Codex, or any model under AI services; left alone, it is the usual AI helper.
+  **Who can use AI translation** has a switch for each reader, off until you turn it on.
+  They need no AI helper of their own for it: it runs on yours, and each request to an API service counts in their day.
   The admin can always translate.
 - **Check scans and damaged PDFs.**
   On the **PDF review** card, an AI repairs the doubtful pages of new uploads (see [PDF review](#pdf-review)).
@@ -1465,7 +1475,7 @@ Each sentence is made while the one before it is read, the silence the voice lea
   The first **In Bangla** answer in a book also sends the helper about 30,000 characters of the book's text, from up to 12 chapters, once, to make the book's translator's notes.
   A chapter that brings characters the notes have not seen sends the helper up to 10,000 characters of that chapter, once, to add them.
 - A fallback word translation uses an unofficial Google endpoint, or Microsoft's when Google refuses, and only if the AI answer fails or there is no AI helper.
-- **Translation**, only while you have it switched on, sends the chapter's text, with the book's title and author, to the reader's AI helper (the companies above) when they have one, and otherwise to Microsoft Translator or Google Translate through their free public services, with no account; nothing goes while it is off.
+- **Translation**, only while you have it switched on, sends the chapter's text, with the book's title and author, to the AI the admin chose for it (the companies above) when the reader may use AI translation, and otherwise to Microsoft Translator or Google Translate through their free public services, with no account; nothing goes while it is off.
   The free services get only the paragraphs, a paragraph at a time, and they get code, tables and text with no words in it whichever engine the admin chose.
   Each paragraph is sent once, since the translation is kept with the book.
   The first chapter translated in a book also sends the helper the same sample of the book as the first **In Bangla** answer, once, to make the book's translator's notes.

@@ -180,6 +180,8 @@ const fold = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]
 const SENTENCE_END = /[.!?]["'\u201D\u2019)\]]*$/;
 const TRANSLATION_END = /[\u0964\u0965.!?\u2026\u061F\u06D4]["'\u201D\u2019\u00BB)\]]*$|["'\u201D\u2019\u00BB)\]]$/;
 
+const TRAILS_OFF = /(?:\.\s?\.|\u2026)["'\u201D\u2019\u00BB)\]]*$/;
+
 /**
  * Why `translation` cannot stand for `source`, or null when it can: nothing there, English left in it, text lost, or text
  * added. These are the faults a model's answer has when it is cut short, shifted by a paragraph, or has stopped
@@ -200,7 +202,10 @@ export function whyNotTranslation(source: string, translation: string, lang: Lan
     if (ratio < 0.3) return "it was far shorter than the English, so part was left out";
     if (ratio > 3.5) return "it was far longer than the English, so something was added";
   }
-  if (SENTENCE_END.test(source.trim()) && !TRANSLATION_END.test(translation.trim())) return "it stopped before the end of the last sentence";
+  const ended = SENTENCE_END.test(source.trim());
+  if (ended && !TRANSLATION_END.test(translation.trim())) return "it stopped before the end of the last sentence";
+  // Seen from Sonnet in 1 answer of 30: a line begun, cut off with dots, and the rest left out.
+  if (ended && !TRAILS_OFF.test(source.trim()) && TRAILS_OFF.test(translation.trim())) return "it trailed off with dots where the English ends its sentence";
   return null;
 }
 

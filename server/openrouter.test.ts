@@ -68,7 +68,8 @@ describe("createOpenRouter", () => {
   });
 
   afterEach(async () => {
-    await rm(dataDir, { recursive: true, force: true });
+    // The day's count is saved behind the answers, so it can land while the folder goes.
+    await rm(dataDir, { recursive: true, force: true, maxRetries: 5 });
   });
 
   it("should take the key and model from the environment, and let what the admin saves win, kept in a file only its owner reads", async () => {

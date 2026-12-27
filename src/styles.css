@@ -6602,9 +6602,25 @@ h5[data-block] {
   font-weight: 600;
 }
 
-.api-try select {
+.api-try select,
+.translation-ai select {
   min-height: 2.75rem;
   border-color: var(--ink-faint);
+}
+
+/* The longest name fits, and a longer one is cut rather than squeezing the words beside it. */
+.translation-ai select {
+  max-width: 18rem;
+}
+
+/* Under its own hint, and the setting's rule closes it. */
+.translation-people {
+  margin-top: 0.75rem;
+}
+
+.translation-people .share-person:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 
 .api-try .quiet-button {
@@ -6653,13 +6669,16 @@ h5[data-block] {
     padding: 1rem 1rem 1.25rem;
   }
 
-  .api-try {
+  .api-try,
+  .translation-ai {
     flex: 1 1 100%;
   }
 
-  .api-try select {
+  .api-try select,
+  .translation-ai select {
     flex: 1 1 8rem;
     min-width: 0;
+    max-width: none;
   }
 }
 

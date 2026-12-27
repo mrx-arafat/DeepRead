@@ -152,7 +152,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   useEffect(() => {
     let cancelled = false;
     api
-      .translationSettings()
+      .translationSettings(bookId)
       .then((settings) => !cancelled && setReadersTranslate(settings.enabled))
       .catch(() => {
         // Unknown, the switch stays usable: the server still refuses a reader it would not translate for.
@@ -160,7 +160,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [bookId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -175,11 +175,10 @@ export function ReaderPage({ bookId, chapterId }: Props) {
     };
   }, []);
 
-  // The server refused a chapter's translation: the admin has turned it off since. The switch goes off on this device
-  // and shows why, so the next chapter does not ask again.
+  // The server refused a chapter's translation: the admin has turned it off since. The switch shows why, and the next chapter
+  // does not ask again. The reader's own setting stays: another book of theirs may still be translated.
   const refuseTranslation = useCallback(() => {
     setReadersTranslate(false);
-    setPrefs({ translation: false });
   }, []);
 
   /** A book whose address names a passage is opened as a visit to it, before any of its text is on the page. */
@@ -305,7 +304,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   const speed = useSpeedReading({ prefs, bookId, chapters: flow.chapters, blocks, nextChapter, listen, busy: cardOpen || tocOpen || notebookOpen || connections.busy, finding });
   // A run of speed reading keeps its bar: Pause and Leave are on it.
   const barsAway = (turning ? pages.barAway : quiet.away) && !tocOpen && !speed.running;
-  const aa = <ReadingSettings label={compact ? "Display" : undefined} prefs={prefs} readersTranslate={readersTranslate} readersHandoff={readersHandoff} speed={speed.panel} />;
+  const aa = <ReadingSettings label={compact ? "Display" : undefined} bookId={bookId} prefs={prefs} readersTranslate={readersTranslate} readersHandoff={readersHandoff} speed={speed.panel} />;
 
   // Stopping from inside the player must not drop a keyboard reader's focus into the page body.
   const stopListening = useCallback(() => {
@@ -878,7 +877,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
                 asks={asks}
                 askActions={askActions}
                 onDismissTip={chapter === flow.start && tipOpen ? closeTip : undefined}
-                translate={prefs.translation}
+                translate={prefs.translation && readersTranslate !== false}
                 translateNow={chapter.id === (position.chapterId ?? flow.start?.id)}
                 onTranslationRefused={refuseTranslation}
                 sent={sent?.chapterId === chapter.id ? sent : null}

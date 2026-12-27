@@ -4,11 +4,11 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { TRANSLATION_ENGINES } from "../shared/types.ts";
-import type { Chapter, LangCode, ParsedBook, TranslationSettings } from "../shared/types.ts";
+import type { AdminTranslationSettings, Chapter, LangCode, ParsedBook, TranslationEngine, TranslationSettings, TranslatorChoice, TranslatorPick } from "../shared/types.ts";
 import type { Ai } from "./ai.ts";
 import type { AppEnv } from "./app-env.ts";
-import { isTranslationEngine, TranslationError } from "./chapter-translation.ts";
-import type { AiHelp, Translation } from "./chapter-translation.ts";
+import { isService, isTranslationEngine, TranslationError } from "./chapter-translation.ts";
+import type { AiHelp, KeptTranslationSettings, Translation } from "./chapter-translation.ts";
 import type { Accounts } from "./deps.ts";
 import { adminOnly, apiError, bookNotFound, chapterNotFound, invalidBody, invalidId, isLangCode, LANG_HELP, readJsonObject } from "./http.ts";
 import { jsonBody, sendJsonBody } from "./routes-books.ts";
@@ -28,6 +28,37 @@ const SETTINGS_HELP = 'send JSON like {"enabled": true, "engine": "auto"}.';
 function mayTranslate(c: Context<AppEnv>, settings: TranslationSettings): boolean {
   const { session } = c.var;
   return session === null || settings.enabled || session.actor.admin;
+}
+
+/**
+ * Whether AI may translate for this reader: the admin decides, person by person. Of whoever is reading, so the admin viewing
+ * as someone else sees what that person has; without profiles there is one reader, and it is theirs.
+ */
+function mayUseAi(c: Context<AppEnv>): boolean {
+  const { session } = c.var;
+  return session === null || session.profile.admin || session.profile.aiTranslation === true;
+}
+
+/** The free services, as the admin can put one book to them. */
+const FREE: readonly TranslatorChoice[] = [
+  { id: "microsoft", name: "Microsoft Translator", group: "Free, without AI", ready: true },
+  { id: "google", name: "Google Translate", group: "Free, without AI", ready: true },
+];
+
+const nameOf = (choices: readonly TranslatorChoice[], id: string | null): string | null => choices.find((one) => one.id === id && one.ready)?.name ?? null;
+
+/** What translates a book: with which engine and, when AI does, the admin's picks for it, best first. */
+type Plan = { engine: TranslationEngine; picks: string[] };
+
+/**
+ * A book's own choice (`pick`) comes before the library's, whichever way: a free service for this book alone, or an AI for it
+ * in a library the free services translate (which then stand in where the AI fails). A pick that is gone counts for nothing.
+ */
+function planOf(settings: KeptTranslationSettings, pick: string | null, llm: Ai | undefined): Plan {
+  if (isService(pick)) return { engine: pick, picks: [] };
+  const picks = [pick, settings.model].filter((id) => id !== null);
+  const own = nameOf(llm?.translators() ?? [], pick) !== null;
+  return { engine: own && isService(settings.engine) ? "auto" : settings.engine, picks };
 }
 
 // A chapter's latest translation in each language, as sent: with its tag and its gzip, which are made once rather than on
@@ -64,26 +95,29 @@ export function bookHome(c: Context<AppEnv>, accounts: Accounts | undefined, id:
 type Notable = { styles: StyleKeeper; library: Library; bookId: string; lang: LangCode; book: ParsedBook; chapter: Chapter };
 
 /**
- * The AI helper that would translate for whoever is asking, or undefined when they have none (or the admin chose the free
- * services alone, which need none). It is their helper and nobody else's: with profiles it is the one the admin gave them,
- * and when it is the API model each request counts against their day, as every other use of it does.
+ * The AI that translates for whoever is asking, or undefined when the admin has not allowed them AI translation, the plan is a
+ * free service alone, or there is no AI. It is what the admin chose and not the reader's own helper, because a chapter is made
+ * once for everyone who reads the book. When it is an API model each request counts against the reader's day, as every other
+ * use of one does.
  * With `notable`, it carries the book's translator's notes (translation-style.ts), so a name, a term and who says আপনি or
  * তুমি to whom are the same in a chapter as in an "In Bangla" answer. A book with no notes yet has them made first, which
- * takes a minute once; with notes, the names this chapter brings that they have not seen are added behind the translation.
+ * takes a minute once; with notes, the names this chapter brings that they have not seen are added behind the translation. A
+ * chapter that is already translated asks for neither.
  */
-async function helpFor(c: Context<AppEnv>, llm: Ai | undefined, engine: TranslationSettings["engine"], book: Pick<ParsedBook, "title" | "author">, notable?: Notable): Promise<AiHelp | undefined> {
-  if (!llm || (engine !== "auto" && engine !== "ai")) return undefined;
+async function helpFor(c: Context<AppEnv>, llm: Ai | undefined, { engine, picks }: Plan, book: Pick<ParsedBook, "title" | "author">, notable?: Notable): Promise<AiHelp | undefined> {
+  if (!llm || isService(engine) || !mayUseAi(c)) return undefined;
   const { session } = c.var;
-  // Without profiles the one reader may use anything that works, and the helper they picked answers.
-  const access = session ? accessOf(session.profile) : ({ allowed: "all" } as const);
-  if ((await llm.statusFor(access)).active === null) return undefined;
-  const helper = session ? llm.for(access) : llm;
+  const helper = llm.translator(picks, session ? accessOf(session.profile) : { allowed: "all" });
+  if (!helper) return undefined;
   const help: AiHelp = { llm: helper, who: session?.profile.id ?? "all", book: { title: book.title, author: book.author } };
   if (notable) {
     const { styles, library, bookId, lang, chapter } = notable;
     const request = { library, bookId, book: notable.book, lang, helper, chapter };
-    if (await styles.style(library, bookId, lang)) void styles.ensure(request);
-    else await styles.ensure(request);
+    // Not on every visit: a chapter that is already translated needs no notes, and making them asks the helper.
+    help.prepare = async () => {
+      if (await styles.style(library, bookId, lang)) void styles.ensure(request);
+      else await styles.ensure(request);
+    };
     help.notes = async (passage) => {
       try {
         return styleNotes(await styles.style(library, bookId, lang), { text: passage });
@@ -96,14 +130,55 @@ async function helpFor(c: Context<AppEnv>, llm: Ai | undefined, engine: Translat
   return help;
 }
 
+/** The `model` of a request's body: null for the usual one, or one of `choices` that is ready. The Response is the 400 to send instead. */
+function readPick(c: Context, body: Record<string, unknown> | null, choices: readonly TranslatorChoice[]): string | null | Response {
+  const model = body?.model;
+  if (model === null) return null;
+  if (typeof model !== "string") return invalidBody(c, 'send JSON like {"model": "main:claude-haiku-5-5"}, or null for the usual one.');
+  if (nameOf(choices, model) !== null) return model;
+  return apiError(c, 400, "unknown_model", "That is not something this server can translate with now. Pick another, or add it on the admin page first.");
+}
+
 /** What every reader reaches: a chapter's translation, and whether they may have one. */
 export function translationRoutes(deps: Translation & { accounts?: Accounts; llm?: Ai }): Hono<AppEnv> {
   const { settings, translator, accounts, llm, styles = bookStyles } = deps;
   const routes = new Hono<AppEnv>();
 
-  routes.get("/translation", (c) => {
+  // With `book`, for that book: the admin may have put it to a free service, which every reader may use.
+  routes.get("/translation", async (c) => {
     const chosen = settings.get();
-    return c.json({ ...chosen, enabled: mayTranslate(c, chosen) } satisfies TranslationSettings);
+    const id = c.req.query("book");
+    let pick: string | null = null;
+    if (id !== undefined && isReadableBookId(id) && (await c.var.library.book(id))) {
+      const home = bookHome(c, accounts, id);
+      pick = await home.library.translationModel(home.bookId);
+    }
+    const { engine } = planOf(chosen, pick, llm);
+    return c.json({ enabled: mayTranslate(c, chosen) && (engine !== "ai" || mayUseAi(c)), engine } satisfies TranslationSettings);
+  });
+
+  // What translates one book: the admin's to see and to choose, or the one reader's of a library without profiles.
+  const bookPick = async (library: Library, bookId: string): Promise<TranslatorPick> => {
+    const { engine, model } = settings.get();
+    const choices = [...(llm?.translators() ?? []), ...FREE];
+    const usual = isService(engine) ? nameOf(FREE, engine) : (nameOf(choices, model) ?? llm?.answerer()?.name ?? null);
+    return { model: await library.translationModel(bookId), usual, choices };
+  };
+
+  routes.on(["GET", "PUT"], "/books/:id/translation-model", bodyLimit({ maxSize: 4 * 1024, onError: (c) => invalidBody(c, "the body is too large.") }), async (c) => {
+    const id = c.req.param("id");
+    if (!isReadableBookId(id)) return invalidId(c);
+    const { session } = c.var;
+    if (session && !session.actor.admin) return adminOnly(c);
+    if (!(await c.var.library.book(id))) return bookNotFound(c);
+    const { library, bookId } = bookHome(c, accounts, id);
+    await llm?.ensureStatus();
+    if (c.req.method === "PUT") {
+      const model = readPick(c, await readJsonObject(c), [...(llm?.translators() ?? []), ...FREE]);
+      if (model instanceof Response) return model;
+      if (!(await library.setTranslationModel(bookId, model))) return bookNotFound(c);
+    }
+    return c.json(await bookPick(library, bookId));
   });
 
   routes.get("/books/:id/chapters/:chapterId/translation", async (c) => {
@@ -120,8 +195,12 @@ export function translationRoutes(deps: Translation & { accounts?: Accounts; llm
     if (!chapter) return chapterNotFound(c);
     try {
       const home = bookHome(c, accounts, id);
-      const help = await helpFor(c, llm, chosen.engine, book, { styles, library: home.library, bookId: home.bookId, lang, book, chapter });
-      const translation = await translator.chapter(home, chapter, lang, chosen.engine, help);
+      await llm?.ensureStatus();
+      const plan = planOf(chosen, await home.library.translationModel(home.bookId), llm);
+      // Only AI translates this book, and this reader may not have it.
+      if (plan.engine === "ai" && !mayUseAi(c)) return apiError(c, 403, "translation_off", "The admin has not turned on AI translation for you.");
+      const help = await helpFor(c, llm, plan, book, { styles, library: home.library, bookId: home.bookId, lang, book, chapter });
+      const translation = await translator.chapter(home, chapter, lang, plan.engine, help);
       // As big as the chapter: revalidating and gzipped, like it.
       return await sendJsonBody(c, translationBody(chapter, lang, JSON.stringify(translation)));
     } catch (error) {
@@ -147,12 +226,17 @@ export function translationAdminRoutes(deps: Translation & { llm?: Ai }): Hono<A
 
   routes.use("*", async (c, next) => (c.var.session?.actor.admin ? next() : adminOnly(c)));
 
-  routes.get("/", (c) => c.json(settings.get()));
+  const view = async (): Promise<AdminTranslationSettings> => {
+    await llm?.ensureStatus();
+    return { ...settings.get(), usual: llm?.answerer()?.name ?? null, choices: llm?.translators() ?? [] };
+  };
+
+  routes.get("/", async (c) => c.json(await view()));
 
   routes.put("/", jsonLimit, async (c) => {
     const body = await readJsonObject(c);
     if (!body) return invalidBody(c, SETTINGS_HELP);
-    const patch: Partial<TranslationSettings> = {};
+    const patch: Partial<KeptTranslationSettings> = {};
     if (Object.hasOwn(body, "enabled")) {
       if (typeof body.enabled !== "boolean") {
         return apiError(c, 400, "invalid_enabled", "enabled is true or false: whether readers may have a chapter translated.");
@@ -165,16 +249,26 @@ export function translationAdminRoutes(deps: Translation & { llm?: Ai }): Hono<A
       }
       patch.engine = body.engine;
     }
+    if (Object.hasOwn(body, "model")) {
+      await llm?.ensureStatus();
+      const model = readPick(c, body, llm?.translators() ?? []);
+      if (model instanceof Response) return model;
+      patch.model = model;
+    }
     if (Object.keys(patch).length === 0) return invalidBody(c, SETTINGS_HELP);
-    return c.json(await settings.save(patch));
+    await settings.save(patch);
+    return c.json(await view());
   });
 
   // One sentence with the chosen engine: the admin sees at once whether it answers from this computer, and how it reads.
   routes.post("/test", jsonLimit, async (c) => {
     const lang = (await readJsonObject(c))?.lang;
     if (!isLangCode(lang)) return apiError(c, 400, "invalid_lang", LANG_HELP);
-    const { engine } = settings.get();
-    return c.json(await translator.test(lang, engine, await helpFor(c, llm, engine, { title: "A sample sentence", author: null })));
+    await llm?.ensureStatus();
+    const { engine, picks } = planOf(settings.get(), null, llm);
+    // The admin's own, whoever they are viewing as: neither that person's permission nor their day has a part in it.
+    const helper = isService(engine) ? null : llm?.translator(picks, { allowed: "all" });
+    return c.json(await translator.test(lang, engine, helper ? { llm: helper, who: "the admin's try", book: { title: "A sample sentence", author: null } } : undefined));
   });
 
   return routes;

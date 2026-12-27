@@ -24,7 +24,7 @@ import type { ReachedModel } from "../shared/apiReach.ts";
 import { makerOf, plainModelName, shortModelName } from "../shared/modelMakers.ts";
 import type { ReviewSource } from "../shared/pdf-review.ts";
 import { MAX_ASK_MODEL_NAME_CHARS, OPENROUTER_BASE_URL } from "../shared/types.ts";
-import type { ApiServiceModel, ApiServicePatch, AskAnswerer, AskModels, NewApiService, OpenRouterModel, OpenRouterPatch, OpenRouterTest, OpenRouterView, ServiceReach } from "../shared/types.ts";
+import type { ApiServiceModel, ApiServicePatch, AskAnswerer, AskModel, AskModels, NewApiService, OpenRouterModel, OpenRouterPatch, OpenRouterTest, OpenRouterView, ServiceReach } from "../shared/types.ts";
 import {
   canAnswer,
   dailyLimitOf,
@@ -124,6 +124,10 @@ export type ForgetService = (service: string) => Promise<void>;
  */
 export type OpenRouter = {
   within(reach: ServiceReach): ApiScope;
+  /** Every model the admin has added to a service that can answer, on offer to readers or not: what they may put a book's translation to. */
+  every(): AskModel[];
+  /** One of `every`, ready to answer whoever the admin means it for, or null once it is gone. */
+  model(id: string): Llm | null;
   /** Whether some service could answer a reader, so that there is one to ask for and to share, whatever the usual model can do. */
   shareable(): boolean;
   describe(): Promise<OpenRouterView>;
@@ -864,6 +868,21 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter & Servi
   const answererOf = ({ id, service, model }: ReachedModel<Service>): AskAnswerer => ({ id, name: model.name, service: service.settings.name });
   const configOf = (one: ReachedModel<Service> | null | undefined): Resolved | null => (one ? { ...one.service.settings, model: one.model.id } : null);
 
+  const everyModel = (): ReachedModel<Service>[] =>
+    servicesNow()
+      .filter((service) => service.canAnswer)
+      .flatMap((service) => service.models.map((model) => ({ id: pickId({ service: service.id, model: model.id }), service, model })));
+
+  const toAskModel = (one: ReachedModel<Service>): AskModel => {
+    const maker = makerOf(one.model.id);
+    return { ...answererOf(one), ...(maker !== undefined && { maker }) };
+  };
+
+  function model(id: string): Llm | null {
+    const find = () => everyModel().find((one) => one.id === id);
+    return find() ? helperOf(() => configOf(find())) : null;
+  }
+
   function within(reach: ServiceReach): ApiScope {
     const reached = () => {
       const usual = usualPick(saved, env);
@@ -876,10 +895,7 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter & Servi
         if (!usual) return null;
         return {
           usual: usual.id,
-          models: models.map((one) => {
-            const maker = makerOf(one.model.id);
-            return { ...answererOf(one), ...(maker !== undefined && { maker }) };
-          }),
+          models: models.map(toAskModel),
         };
       },
       usual() {
@@ -989,6 +1005,8 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter & Servi
     changeService,
     removeService,
     setUsual,
+    every: () => everyModel().map(toAskModel),
+    model,
     models: async (id) => {
       const service = id === undefined ? usualNow() : serviceById(saved, env, id);
       if (!service) throw new OpenRouterError("models_unavailable", "That service is not there any more. Load the page again.");

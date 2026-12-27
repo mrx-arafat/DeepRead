@@ -21,8 +21,8 @@ export function modelsFrom({ services, usual }: ServicesView, shared: readonly s
  * helpers that work on this server. As on the server (pickFor in ai.ts), the one they picked answers while it can, else
  * Claude Code, Codex and the API services, in that order.
  */
-export function getsText(view: ServicesView, reader: Pick<AdminProfile, "ai" | "aiServices" | "aiChoice">, installed: readonly AiProviderId[]): string {
-  if (reader.ai.length === 0) return "No AI yet.";
+export function getsText(view: ServicesView, reader: Pick<AdminProfile, "ai" | "aiServices" | "aiChoice" | "aiTranslation">, installed: readonly AiProviderId[]): string {
+  if (reader.ai.length === 0) return reader.aiTranslation ? "Chapter translation only." : "No AI yet.";
   const { answers, others } = modelsFrom(view, reader.aiServices);
   const able = Object.keys(AI_PROVIDERS)
     .filter(isAiProviderId)

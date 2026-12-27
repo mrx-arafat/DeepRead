@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import type { FormEvent, KeyboardEvent } from "react";
+import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import type { BookSummary, BookUpdate } from "../../shared/types.ts";
 import { Cover } from "./Cover.tsx";
 import { maybePicture, NOT_A_PICTURE, prepareCover } from "./coverImage.ts";
@@ -21,9 +21,11 @@ type Props = {
   onSave: (update: BookUpdate) => Promise<void>;
   onCover: CoverActions;
   onClose: () => void;
+  /** A field after the author that saves itself, as the cover does. */
+  children?: ReactNode;
 };
 
-export function BookEditForm({ book, saving, onSave, onCover, onClose }: Props) {
+export function BookEditForm({ book, saving, onSave, onCover, onClose, children }: Props) {
   const titleId = useId();
   const titleErrorId = useId();
   const authorId = useId();
@@ -198,6 +200,7 @@ export function BookEditForm({ book, saving, onSave, onCover, onClose }: Props) 
           onChange={(event) => setAuthor(event.target.value)}
         />
       </div>
+      {children}
       {error && (
         <p className="inline-error" role="alert">
           {error}

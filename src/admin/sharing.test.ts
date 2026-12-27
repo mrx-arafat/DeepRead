@@ -16,13 +16,15 @@ const service = (id: string, models: [string, boolean][]): ApiServiceView => ({
 const view = { services: [service("main", [["Haiku", true]]), service("work", [["Qwen", true], ["Llama", true], ["GPT", false]])], usual: "main:haiku" };
 
 const gets = (services: string[], more: Partial<Parameters<typeof getsText>[1]> = {}) =>
-  getsText(view, { ai: services.length > 0 ? ["openrouter"] : [], aiServices: services, aiChoice: null, ...more }, ["claude", "openrouter"]);
+  getsText(view, { ai: services.length > 0 ? ["openrouter"] : [], aiServices: services, aiChoice: null, aiTranslation: false, ...more }, ["claude", "openrouter"]);
 
 describe("getsText", () => {
   it("should say what answers a reader and what else they may pick, from their services alone", () => {
     expect(gets(["main", "work"])).toBe("Haiku answers. In Ask: also Qwen and Llama.");
     expect(gets(["work"])).toBe("Qwen answers. In Ask: also Llama.");
     expect(gets(["main"])).toBe("Haiku answers.");
+    expect(gets([])).toBe("No AI yet.");
+    expect(gets([], { aiTranslation: true })).toBe("Chapter translation only.");
   });
 
   it("should say that Claude Code answers first, unless the reader picked the API model or it does not work here", () => {

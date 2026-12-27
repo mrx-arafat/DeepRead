@@ -6,6 +6,7 @@ import type { NoteChange } from "../shared/notes.ts";
 import type { CollectionsSource, SourceEntry, SourcePage, SourceShelf } from "../shared/collections.ts";
 import { MAX_ASK_NEXT } from "../shared/types.ts";
 import type {
+  AdminTranslationSettings,
   AdminProfile,
   AdminShare,
   AiProviderId,
@@ -49,6 +50,7 @@ import type {
   SpeedCheckRequest,
   StorageView,
   TranslationSettings,
+  TranslatorPick,
   TranslationTest,
 } from "../shared/types.ts";
 import { currentReader, progressFiler } from "./library/shelfCache.ts";
@@ -677,14 +679,18 @@ export const api = {
   /** A chapter in the reader's language, paragraph by paragraph. 403 translation_off when the admin turned it off for readers. */
   chapterTranslation: (bookId: string, chapterId: string, lang: LangCode, signal?: AbortSignal) =>
     request<ChapterTranslation>(`/api/books/${bookId}/chapters/${encodeURIComponent(chapterId)}/translation?lang=${lang}`, { signal }),
+  /** Which model translates this book, and the ones the admin may choose. Refused to anyone else. */
+  bookTranslationModel: (bookId: string) => request<TranslatorPick>(`/api/books/${bookId}/translation-model`),
+  saveBookTranslationModel: (bookId: string, model: string | null) =>
+    request<TranslatorPick>(`/api/books/${bookId}/translation-model`, json("PUT", { model })),
   /** Whether this reader may show translations, and which service makes them. */
-  translationSettings: () => request<TranslationSettings>("/api/translation"),
+  translationSettings: (bookId: string) => request<TranslationSettings>(`/api/translation?book=${bookId}`),
   /** Whether this reader gets the button that opens a deep dive in an outside chat (Open in ChatGPT). */
   handoffSettings: () => request<HandoffSettings>("/api/handoff"),
   adminHandoff: () => request<HandoffSettings>("/api/admin/handoff"),
   saveAdminHandoff: (patch: Partial<HandoffSettings>) => request<HandoffSettings>("/api/admin/handoff", json("PUT", patch)),
-  adminTranslation: () => request<TranslationSettings>("/api/admin/translation"),
-  saveAdminTranslation: (patch: Partial<TranslationSettings>) => request<TranslationSettings>("/api/admin/translation", json("PUT", patch)),
+  adminTranslation: () => request<AdminTranslationSettings>("/api/admin/translation"),
+  saveAdminTranslation: (patch: Partial<TranslationSettings & { model: string | null }>) => request<AdminTranslationSettings>("/api/admin/translation", json("PUT", patch)),
   /** Translates one sample sentence with the chosen service, so the admin sees it work. */
   testAdminTranslation: (lang: LangCode) => request<TranslationTest>("/api/admin/translation/test", json("POST", { lang })),
 };

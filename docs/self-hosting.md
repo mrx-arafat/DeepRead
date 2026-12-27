@@ -375,12 +375,13 @@ DeepRead explains words and passages with an AI helper, and on a server one choi
   Install one as that user and sign in once, for example `sudo -u deepread -H claude`, and check that the account's terms allow sharing it.
 
 Reading, listening and notes work without any helper.
-So does **chapter translation** (each paragraph shown in the reader's language under it): with no helper it uses Microsoft Translator or Google Translate's free public services, which need no key, and it keeps every translated paragraph with the book.
-A reader who has a helper gets a better one: the helper reads the book around each paragraph, so it knows who is speaking to whom, and a chapter takes up to a few minutes, and the first paragraphs show after ten to twenty seconds (about half a minute for the first chapter of a book, which also makes the book's notes) while the rest follow.
-That uses the helper like any other question does, and with the API Model each question to it counts as one request against the reader's daily limit.
+So does **chapter translation** (each paragraph shown in the reader's language under it): without AI it uses Microsoft Translator or Google Translate's free public services, which need no key, and it keeps every translated paragraph with the book.
+A reader the admin allows AI translation gets a better one, from the AI the admin chose for it (the usual helper until they choose): it reads the book around each paragraph, so it knows who is speaking to whom, and a chapter takes up to a few minutes, and the first paragraphs show after ten to twenty seconds (about half a minute for the first chapter of a book, which also makes the book's notes) while the rest follow.
+With a model of an API service, each question to it counts as one request against the reader's daily limit.
 A batch of paragraphs (about 4,000 characters, or about 1,500 for the first batch of a chapter) is one, and a second question for paragraphs that failed the checks is another.
 The first chapter translated in a book also makes the book's translator's notes, one or two more requests, once.
-The admin turns it on or off for readers on the admin page, under **Chapter translation**, and chooses whether the helper, the free services, or the helper with the services behind it (Automatic, the default) translate.
+The admin turns it on or off for readers on the admin page, under **Chapter translation**, and chooses whether AI, the free services, or AI with the services behind it (Automatic, the default) translate, which AI does it, and for which readers.
+AI translation is off for every reader until the admin turns it on for them.
 Kept translations count towards the books' storage limit, in the book owner's space also when a reader the book is shared with asks for them; when the books are full, the reader still sees the translation, but it is not kept and is made again next time.
 
 ### A voice box for the natural voice

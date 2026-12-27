@@ -325,7 +325,7 @@ export function AdminDashboard({ session }: { session: Session }) {
             onAnnounce={setAnnouncement}
           />
           <AdminPdfReview profiles={profiles} services={apiView?.services ?? null} servicesProblem={apiProblem} onAnnounce={setAnnouncement} />
-          <AdminTranslation />
+          <AdminTranslation profiles={profiles} onProfileChanged={profileChanged} />
           <AdminHandoff />
         </>
       )}

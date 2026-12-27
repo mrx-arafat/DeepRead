@@ -66,6 +66,13 @@ function readProfileFields(c: Context, body: Record<string, unknown>, whole: boo
     }
   }
 
+  if (!whole && Object.hasOwn(body, "aiTranslation")) {
+    if (typeof body.aiTranslation !== "boolean") {
+      return apiError(c, 400, "invalid_ai_translation", "aiTranslation is true or false: whether AI may translate chapters for this profile.");
+    }
+    fields.aiTranslation = body.aiTranslation;
+  }
+
   if (Object.hasOwn(body, "badge")) {
     const badge = typeof body.badge === "string" ? body.badge.trim() : null;
     if (badge === null || badge.length > MAX_BADGE_CHARS) {

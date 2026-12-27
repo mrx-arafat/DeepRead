@@ -5,6 +5,7 @@ import { api, OFFLINE } from "../api.ts";
 import { refreshDeviceTier, useDeviceTier } from "../deviceTier.ts";
 import { FONT_SIZES, setPrefs, type Prefs } from "../prefs.ts";
 import { useSession } from "../profiles/session.tsx";
+import { BookTranslationModel } from "./BookTranslationModel.tsx";
 import { setAiStatus, useReaderKey } from "./aiStatusStore.ts";
 import { HANDOFF_TARGET_IDS, HANDOFF_TARGETS, type HandoffTarget } from "./handoff.ts";
 import { helperRows } from "./helperState.ts";
@@ -404,7 +405,7 @@ function TranslationSwitch({ prefs, blocked }: { prefs: Prefs; blocked: boolean 
       </button>
       <p id={`${PANEL}-translation-hint`} className="settings-hint">
         {blocked
-          ? "The admin has turned translation off."
+          ? "The admin has not turned translation on for you."
           : // Said here too: the message at the chapter's head is out of sight for a reader part-way down.
             prefs.translation && offline
             ? OFFLINE
@@ -417,17 +418,17 @@ function TranslationSwitch({ prefs, blocked }: { prefs: Prefs; blocked: boolean 
 /**
  * Appearance, reader preferences and voice setup use separate native popovers.
  * The same saved preferences and reflow path apply whichever panel holds a control.
- * `readersTranslate` is whether the admin lets readers show translations, null until known.
+ * `readersTranslate` is whether the admin lets this reader show translations of this book, null until known.
  * Memoized: the reader re-renders as the reading position moves, and these panels change only with their props.
  */
-export const ReadingSettings = memo(function ReadingSettings({ label, prefs, readersTranslate, readersHandoff, speed }: { /** A name under the Aa, in a phone's dock. */ label?: string; prefs: Prefs; readersTranslate: boolean | null; readersHandoff: boolean | null; /** Starts speed reading from the panel: the same object for as long as the page is open. */ speed: SpeedPanel }) {
+export const ReadingSettings = memo(function ReadingSettings({ label, bookId, prefs, readersTranslate, readersHandoff, speed }: { /** A name under the Aa, in a phone's dock. */ label?: string; bookId: string; prefs: Prefs; readersTranslate: boolean | null; readersHandoff: boolean | null; /** Starts speed reading from the panel: the same object for as long as the page is open. */ speed: SpeedPanel }) {
   const [open, setOpen] = useState(false);
+  const [shown, setShown] = useState(false);
   const { info } = useSession();
   // With profiles, the admin's own profile sees every helper as theirs; a reader sees which the admin has given them.
   const viewer: Viewer = info?.mode === "profiles" ? (info.session?.admin && !info.session.impersonatedBy ? "admin" : "reader") : "single";
-  // As the server has it: the admin may always translate, viewing as someone else too, and without profiles anyone may.
-  const translationBlocked = readersTranslate === false && info?.mode === "profiles" && !info.session?.admin;
-  // The server already answers for who is asking: the admin is never blocked.
+  // The server already answers for who is asking, and for this book: the admin is never blocked.
+  const translationBlocked = readersTranslate === false;
   const handoffBlocked = readersHandoff === false;
   const handoffName = HANDOFF_TARGETS[prefs.handoff].name;
   return (
@@ -442,7 +443,10 @@ export const ReadingSettings = memo(function ReadingSettings({ label, prefs, rea
         className="popover settings"
         aria-label="Reading settings"
         onBlur={closeWhenTabbedAway}
-        onToggle={returnFocus}
+        onToggle={(event: ToggleEvent<HTMLElement>) => {
+          setShown(event.newState === "open");
+          returnFocus(event);
+        }}
       >
         <PanelHeading title="Appearance" />
         <p className="settings-intro">Make yourself comfortable. Changes save automatically.</p>
@@ -527,6 +531,7 @@ export const ReadingSettings = memo(function ReadingSettings({ label, prefs, rea
         <Choice name="layout" legend="Layout" value={prefs.layout} options={LAYOUT_OPTIONS} onChange={(layout) => reflow({ layout })} />
 
         <TranslationSwitch prefs={prefs} blocked={translationBlocked} />
+        {shown && <BookTranslationModel bookId={bookId} place="reader" />}
 
         <button type="button" className="quiet-button settings-next" aria-label="Reader preferences" onClick={() => switchPanel(PANEL, "reader-preferences")}>
           <Settings size={18} aria-hidden /> Reader preferences <ChevronRight className="settings-chevron" size={16} aria-hidden />

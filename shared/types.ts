@@ -304,10 +304,10 @@ export type OpenRouterView = {
 export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 
 /**
- * How a chapter is put into the reader's language under each paragraph. `ai` is the reader's AI helper, which reads the
+ * How a chapter is put into the reader's language under each paragraph. `ai` is the AI the admin chose for it, which reads the
  * book's own words around each paragraph and so gets the meaning, the voice and who is speaking to whom; it never falls
- * back for text (code, tables and text with no words are still left to the services). `auto` asks that helper when the
- * reader has one, then Microsoft, then Google. `microsoft` and `google` are the free
+ * back for text (code, tables and text with no words are still left to the services). `auto` asks that AI for a
+ * reader the admin allows it, then Microsoft, then Google. `microsoft` and `google` are the free
  * public services alone, a paragraph at a time with no context.
  */
 export const TRANSLATION_ENGINES = ["auto", "ai", "microsoft", "google"] as const;
@@ -322,6 +322,22 @@ export type TranslationSettings = {
   enabled: boolean;
   engine: TranslationEngine;
 };
+
+/**
+ * One thing the admin can have a book translated by: a tool on the server ("claude/opus", "codex"), a model of one of their
+ * API services ("service:model"), or a free service ("microsoft", "google"). `group` is what it is listed under. One that is
+ * not `ready` is not on this server: it is shown, so the admin knows it could be, and cannot be chosen.
+ */
+export type TranslatorChoice = { id: string; name: string; group: string; ready: boolean };
+
+/**
+ * What the admin chose, by its id in `choices`, or null for the usual one, whose name is `usual`. A choice that is no longer
+ * there is still told, and the usual one translates meanwhile.
+ */
+export type TranslatorPick = { model: string | null; usual: string | null; choices: TranslatorChoice[] };
+
+/** The admin's view of chapter translation: `model` is the AI that translates every book without a choice of its own. */
+export type AdminTranslationSettings = TranslationSettings & TranslatorPick;
 
 /** The admin's choice for Open in ChatGPT: whether readers get the button that hands a deep dive to an outside chat. */
 export type HandoffSettings = { enabled: boolean };
@@ -624,6 +640,8 @@ export type AdminProfile = PublicProfile & {
   ai: AiProviderId[];
   /** The API services the admin shares with this profile, by id. `ai` has the API Model exactly while there is one. */
   aiServices: string[];
+  /** Whether AI translates chapters for this profile. The admin decides, person by person; the admin's own always may. */
+  aiTranslation: boolean;
   /** The helper this profile picked, which answers it first while it can. Null without a pick. */
   aiChoice: AiProviderId | null;
   /** The helpers this profile has asked for, and the admin has not answered. */
@@ -665,6 +683,8 @@ export type ProfileUpdate = {
   ai?: AiProviderId[];
   /** Turns down these requests for a helper, without giving it. */
   aiDismiss?: AiProviderId[];
+  /** Whether AI may translate chapters for this profile. */
+  aiTranslation?: boolean;
 };
 
 export type ExplainRequest = {

@@ -82,6 +82,7 @@ export function ProfileRow({
   const helpers = [
     ...profile.ai.filter((id) => id !== "openrouter").map((id) => AI_PROVIDERS[id]),
     ...(shared.length > 0 || profile.aiServices.length === 0 ? shared : [AI_PROVIDERS.openrouter]),
+    ...(profile.aiTranslation ? ["chapter translation"] : []),
   ];
   return (
     <li className="admin-row" onKeyDown={handleKeyDown}>

@@ -27,6 +27,8 @@ const fakeLlm: Ai = {
   statusFor: async () => ({ active: null, providers: [] }),
   for: () => fakeLlm,
   answerer: () => null,
+  translators: () => [],
+  translator: () => null,
   choose: async () => ({ active: null, providers: [] }),
   close() {},
 };

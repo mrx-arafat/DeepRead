@@ -1,30 +1,34 @@
 import { useEffect, useId, useState } from "react";
 import { DEFAULT_LANG, LANGUAGES, TRANSLATION_ENGINES } from "../../shared/types.ts";
-import type { LangCode, TranslationEngine, TranslationSettings, TranslationTest } from "../../shared/types.ts";
+import type { AdminProfile, AdminTranslationSettings, LangCode, TranslationEngine, TranslationTest } from "../../shared/types.ts";
 import { api } from "../api.ts";
+import { Avatar } from "../profiles/Avatar.tsx";
 import { reason } from "./profileText.ts";
+import { isGone, TranslatorSelect } from "./TranslatorSelect.tsx";
 
 const ENGINES: Record<TranslationEngine, { name: string; about: string }> = {
-  auto: { name: "Automatic", about: "The reader's AI helper when they have one, else Microsoft, and Google if Microsoft cannot answer." },
-  ai: { name: "AI helper, book-aware", about: "Only the reader's AI helper for the text, which reads the book around each paragraph (code and tables still go to the free services). A chapter can take a few minutes." },
-  microsoft: { name: "Microsoft Translator", about: "Every chapter from Microsoft, a paragraph at a time." },
-  google: { name: "Google Translate", about: "Every chapter from Google, a paragraph at a time." },
+  auto: { name: "Automatic", about: "AI for the people you allow below. Everyone else gets Microsoft, or Google if Microsoft cannot answer, and so does a chapter the AI fails on." },
+  ai: { name: "AI only, book-aware", about: "Only AI for the text, and only for the people you allow below: nobody else can translate (code and tables still go to the free services). A chapter can take a few minutes." },
+  microsoft: { name: "Microsoft Translator", about: "Every chapter from Microsoft, a paragraph at a time. A book you put to an AI still gets that." },
+  google: { name: "Google Translate", about: "Every chapter from Google, a paragraph at a time. A book you put to an AI still gets that." },
 };
 
+type Props = { profiles: readonly AdminProfile[]; onProfileChanged: (profile: AdminProfile) => void };
+
 /** Who answered a try, in a sentence. */
-const ANSWERED_BY = { ai: "The AI helper", microsoft: "Microsoft", google: "Google" } as const;
+const ANSWERED_BY = { ai: "The AI", microsoft: "Microsoft", google: "Google" } as const;
 
 /**
  * Chapter translation, as a card on the admin's page like the API Model's: whether readers may show a chapter in their own
- * language under each paragraph, what translates it (the reader's AI helper, which reads the book around each paragraph, or a
- * free service), and a try of that on one sentence.
+ * language under each paragraph, what translates it (an AI, which reads the book around each paragraph, or a free service),
+ * which AI, for whom, and a try of that on one sentence.
  */
-export function AdminTranslation() {
+export function AdminTranslation({ profiles, onProfileChanged }: Props) {
   const id = useId();
-  const [settings, setSettings] = useState<TranslationSettings | null>(null);
+  const [settings, setSettings] = useState<AdminTranslationSettings | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [busy, setBusy] = useState<"enabled" | "engine" | "test" | null>(null);
+  const [busy, setBusy] = useState<"enabled" | "engine" | "model" | "person" | "test" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lang, setLang] = useState<LangCode>(DEFAULT_LANG);
   // The try's answer with the language it was in, which the select may since have moved from.
@@ -44,17 +48,43 @@ export function AdminTranslation() {
   }, [attempt]);
 
   /** Shows the change at once, and puts back what was there if the server does not keep it. */
-  async function change(name: "enabled" | "engine", patch: Partial<TranslationSettings>) {
+  async function change(name: "enabled" | "engine", patch: Partial<Pick<AdminTranslationSettings, "enabled" | "engine">>) {
     if (settings === null || busy !== null) return;
     const before = settings;
     setSettings({ ...settings, ...patch });
     setBusy(name);
     setError(null);
-    if (name === "engine") setTried(null);
+    if (name !== "enabled") setTried(null);
     try {
       setSettings(await api.saveAdminTranslation(patch));
     } catch (err) {
       setSettings(before);
+      setError(reason(err, "That could not be saved. Please try again."));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function chooseAi(model: string | null): Promise<void> {
+    setBusy("model");
+    setError(null);
+    setTried(null);
+    try {
+      setSettings(await api.saveAdminTranslation({ model }));
+    } catch (err) {
+      setError(reason(err, "That could not be saved. Please try again."));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function allow(profile: AdminProfile) {
+    if (busy !== null) return;
+    setBusy("person");
+    setError(null);
+    try {
+      onProfileChanged(await api.updateProfile(profile.id, { aiTranslation: !profile.aiTranslation }));
+    } catch (err) {
       setError(reason(err, "That could not be saved. Please try again."));
     } finally {
       setBusy(null);
@@ -77,21 +107,25 @@ export function AdminTranslation() {
   }
 
   const result = tried?.result;
+  const readers = profiles.filter((profile) => !profile.admin);
+  // Where AI is the only way, "on" is only for the readers it is allowed to.
+  const allowed = settings?.engine === "ai" ? readers.filter((reader) => reader.aiTranslation).length : readers.length;
+  const onFor = allowed === readers.length ? "On for readers" : allowed === 0 ? "Only you" : `On for ${allowed} of ${readers.length} readers`;
+  const free = settings?.engine === "microsoft" || settings?.engine === "google";
   return (
     <section id="chapter-translation" className="api-card" aria-labelledby="chapter-translation-heading">
       <header className="api-card-head">
         <div>
           <h2 id="chapter-translation-heading">Chapter translation</h2>
           <p className="admin-hint api-card-intro">
-            Readers can show a whole chapter in their own language, under each paragraph. An AI helper reads the book around each
-            paragraph and writes it the way a published edition would; a free translation service does it when the reader has no
-            helper or it fails. Each paragraph is translated once and kept with the book for everyone.
+            Readers can show a whole chapter in their own language, under each paragraph. You decide what translates, and who may
+            use AI for it. Each paragraph is translated once and kept with the book for everyone.
           </p>
         </div>
         {settings && (
           <div className="api-card-actions">
-            <span className="api-chip" data-tone={settings.enabled ? "ready" : undefined}>
-              {settings.enabled ? "On for readers" : "Off for readers"}
+            <span className="api-chip" data-tone={settings.enabled && (allowed > 0 || readers.length === 0) ? "ready" : undefined}>
+              {settings.enabled ? onFor : "Off for readers"}
             </span>
           </div>
         )}
@@ -174,8 +208,7 @@ export function AdminTranslation() {
               </div>
             </fieldset>
             <p id={`${id}-engines-note`} className="admin-hint api-choices-note">
-              The AI helper is what makes a chapter read like a book: it knows who is speaking to whom and what a word means here. It
-              uses the reader&apos;s AI, and with the API Model each batch of paragraphs counts as a request in their day. Microsoft and
+              AI is what makes a chapter read like a book: it knows who is speaking to whom and what a word means here. Microsoft and
               Google are free public services that need no account and have no memory of the book. Now and then one is slow or
               refuses, which is why Automatic tries the other.
             </p>
@@ -184,8 +217,59 @@ export function AdminTranslation() {
           <li className="api-setting">
             <div className="api-setting-row">
               <div>
+                <h3 id={`${id}-model`}>Which AI</h3>
+                <p id={`${id}-model-hint`} className="admin-hint">
+                  {isGone(settings)
+                    ? "What you chose is not available now, so the usual AI translates. Choose another."
+                    : free
+                      ? `Not used while ${ENGINES[settings.engine].name} translates. To put one book to an AI, open it, then Aa, or Edit in its menu in the library.`
+                      : "For every book. To choose another for one book, open it, then Aa, or Edit in its menu in the library."}
+                </p>
+              </div>
+              <div className="api-setting-actions translation-ai">
+                <TranslatorSelect pick={settings} usual="Usual AI" onChoose={chooseAi} labelledBy={`${id}-model`} describedBy={`${id}-model-hint`} />
+              </div>
+            </div>
+          </li>
+
+          <li className="api-setting">
+            <h3 id={`${id}-people`}>Who can use AI translation</h3>
+            <p className="admin-hint">
+              {readers.length === 0
+                ? "Only you so far. Add a profile above, then allow them here."
+                : "You always can. Off for everyone else until you turn it on. It runs on your AI, and each request to an API service counts in that person's day."}
+            </p>
+            {readers.length > 0 && (
+              <ul className="api-share-people translation-people" aria-labelledby={`${id}-people`}>
+                {readers.map((reader) => (
+                  <li key={reader.id} className="share-person">
+                    <Avatar profile={reader} size={36} />
+                    <span className="share-who">
+                      <span className="share-name">{reader.name}</span>
+                      <span className="share-state">{reader.aiTranslation ? "Can use it" : "Cannot use it"}</span>
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      className="switch"
+                      aria-checked={reader.aiTranslation}
+                      aria-label={`AI translation for ${reader.name}`}
+                      aria-disabled={busy !== null || undefined}
+                      onClick={() => void allow(reader)}
+                    >
+                      <span className="switch-track" aria-hidden />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+
+          <li className="api-setting">
+            <div className="api-setting-row">
+              <div>
                 <h3>Try it</h3>
-                <p className="admin-hint">Translates one sentence with the engine chosen above.</p>
+                <p className="admin-hint">Translates one sentence with what you chose above.</p>
               </div>
               <div className="api-setting-actions api-try">
                 <label htmlFor={`${id}-lang`} className="api-try-label">

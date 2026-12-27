@@ -72,6 +72,8 @@ const fakeLlm: Ai = {
   statusFor: async () => ({ active: null, providers: [] }),
   for: () => fakeLlm,
   answerer: () => null,
+  translators: () => [],
+  translator: () => null,
   choose: async () => ({ active: null, providers: [] }),
   close() {},
 };
@@ -509,6 +511,7 @@ describe("DeepRead with profiles", () => {
       badge: null,
       ai: [],
       aiServices: [],
+      aiTranslation: false,
       aiChoice: null,
       aiRequested: [],
       createdAt: expect.any(String),

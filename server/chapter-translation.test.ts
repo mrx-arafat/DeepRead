@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ApiError, BookSummary, Chapter, ChapterTranslation, ParsedBook, PublicProfile, TranslationSettings, TranslationTest } from "../shared/types.ts";
+import type { ApiError, BookSummary, Chapter, ChapterTranslation, ParsedBook, PublicProfile, TranslationSettings, TranslationTest, TranslatorPick } from "../shared/types.ts";
+import { createAi } from "./ai.ts";
 import type { Ai } from "./ai.ts";
 import { createApp } from "./app.ts";
 import { createChapterTranslator, createTranslationSettings, TRANSLATION_SAMPLE, TranslationError, translateTexts } from "./chapter-translation.ts";
@@ -15,9 +16,10 @@ import type { ParsePdf } from "./deps.ts";
 import { createLibrary } from "./library.ts";
 import type { Library } from "./library.ts";
 import { LlmError } from "./llm.ts";
+import { createOpenRouter } from "./openrouter.ts";
 import { parseStyleReply } from "./translation-style.ts";
 import type { BookStyle, StyleKeeper } from "./translation-style.ts";
-import type { Llm } from "./llm.ts";
+import type { CliLlm, Llm } from "./llm.ts";
 import { createProfiles } from "./profiles.ts";
 import type { Profiles } from "./profiles.ts";
 import { sessionKey } from "./session-token.ts";
@@ -424,9 +426,48 @@ describe("createChapterTranslator", () => {
 
       // Chosen alone, the AI never falls back: the reader is told why, and no service is asked.
       const before = calls.length;
-      await expect(translator.chapter({ library, bookId }, chapter(TEXTS), "id", "ai", help)).rejects.toMatchObject({ readerMessage: "Claude Code is not signed in on this computer." });
-      await expect(translator.chapter({ library, bookId }, chapter(TEXTS), "tr", "ai")).rejects.toMatchObject({ readerMessage: expect.stringContaining("needs one") });
+      await expect(translator.chapter({ library, bookId }, chapter(TEXTS), "id", "ai", help)).rejects.toMatchObject({ readerMessage: expect.stringContaining("Try it") });
+      await expect(translator.chapter({ library, bookId }, chapter(TEXTS), "tr", "ai")).rejects.toMatchObject({ readerMessage: expect.stringContaining("no AI on this server") });
       expect(calls).toHaveLength(before);
+    });
+
+    it("should finish the chapter around a paragraph only the AI may make and cannot, and stop paying for that paragraph after three openings", async () => {
+      const { fetchImpl, calls } = services();
+      // The second paragraph comes back in English every time.
+      const { help, questions } = helper((asked) => [...asked.map(({ id, text }) => `=== ${id} ===\n${id === "c1-b1" ? text : bangla(id, text)}`), END].join("\n\n"));
+      const open = () => createChapterTranslator({ fetchImpl }).chapter({ library, bookId }, chapter(LONG), "bn", "ai", help);
+      await vi.waitFor(async () => expect((await open()).complete).toBeUndefined());
+      const made = await open();
+      expect(Object.keys(made.blocks)).toEqual(["c1-b0", "c1-b2", "c1-b3", "c1-b4"]);
+      await open();
+      const paid = questions.length;
+      await open();
+      await open();
+      expect(questions).toHaveLength(paid);
+      expect(questions.filter((one) => one.asked.some((ask) => ask.id === "c1-b1"))).toHaveLength(6);
+      expect(calls).toHaveLength(0);
+      // Under Automatic the services may make it, and do, without asking the AI once more.
+      const filled = await createChapterTranslator({ fetchImpl }).chapter({ library, bookId }, chapter(LONG), "bn", "auto", help);
+      expect(filled.blocks["c1-b1"]).toMatch(/^ms:/);
+      expect(questions).toHaveLength(paid);
+    });
+
+    it("should stop asking the AI for a part it broke down on three times, and keep what a service made of it", async () => {
+      const { fetchImpl } = services();
+      const { help, questions } = helper(() => {
+        throw new LlmError("timeout", "The AI took too long to answer. Please try again.");
+      });
+      for (let nth = 0; nth < 5; nth += 1) {
+        const made = await createChapterTranslator({ fetchImpl }).chapter({ library, bookId }, chapter(TEXTS), "bn", "auto", help);
+        expect(made.blocks["c1-b1"]).toBe("ms:Appearance and reality.");
+      }
+      expect(questions).toHaveLength(3);
+      // An API that is busy or out of credit was asked for nothing: once it is back, the AI is asked again.
+      const down = helper(() => {
+        throw new LlmError("failed", "The API account is out of credit.");
+      });
+      for (let nth = 0; nth < 4; nth += 1) await createChapterTranslator({ fetchImpl }).chapter({ library, bookId }, chapter(TEXTS), "hi", "auto", down.help);
+      expect(down.questions).toHaveLength(4);
     });
 
     it("should keep the paragraphs the AI got right when its second question fails, and let a service make only the one left", async () => {
@@ -514,6 +555,8 @@ const fakeLlm: Ai = {
   statusFor: async () => ({ active: null, providers: [] }),
   for: () => fakeLlm,
   answerer: () => null,
+  translators: () => [],
+  translator: () => null,
   choose: async () => ({ active: null, providers: [] }),
   close() {},
 };
@@ -541,7 +584,7 @@ describe("chapter translation over HTTP", () => {
     vi.restoreAllMocks();
     // Signing in saves the locks without waiting for them.
     await Promise.all(started.map((profiles) => profiles.flush()));
-    await rm(dataDir, { recursive: true, force: true });
+    await rm(dataDir, { recursive: true, force: true, maxRetries: 5 });
   });
 
   const translation = () => ({ settings: createTranslationSettings(dataDir), translator: createChapterTranslator({ fetchImpl: net.fetchImpl }) });
@@ -647,7 +690,7 @@ describe("chapter translation over HTTP", () => {
     const minas = await upload(call, mina, book("Problems", TEXTS));
     const admins = await upload(call, admin, book("Analysis of Mind", TEXTS));
 
-    expect(await (await call("GET", "/api/admin/translation", admin)).json()).toEqual({ enabled: true, engine: "auto" });
+    expect(await (await call("GET", "/api/admin/translation", admin)).json()).toEqual({ enabled: true, engine: "auto", model: null, usual: null, choices: [] });
     for (const [method, path, body] of [
       ["GET", "/api/admin/translation", undefined],
       ["PUT", "/api/admin/translation", { enabled: false }],
@@ -662,7 +705,7 @@ describe("chapter translation over HTTP", () => {
       expect(response.status).toBe(400);
       expect(((await response.json()) as ApiError).message).toMatch(/\.$/);
     }
-    expect(await (await call("PUT", "/api/admin/translation", admin, { enabled: false, engine: "google" })).json()).toEqual({ enabled: false, engine: "google" });
+    expect(await (await call("PUT", "/api/admin/translation", admin, { enabled: false, engine: "google" })).json()).toMatchObject({ enabled: false, engine: "google" });
 
     // The choice outlives a restart.
     call = await start();
@@ -703,37 +746,117 @@ describe("chapter translation over HTTP", () => {
     expect(failed).toEqual({ ok: false, message: expect.stringMatching(/^Neither Microsoft nor Google could translate .*Microsoft answered 503.*\.$/) });
   });
 
-  it("should translate with the AI helper for the reader who has one, tell the one who has none why not, and let the admin try it", async () => {
-    const llm: Llm = {
+  /** Answers a chapter's prompt with a translation of each paragraph asked for. */
+  const translated = (prompt: string): string =>
+    [...new Set([...(prompt.split("The paragraphs:\n")[1] ?? "").matchAll(/^=== (\S+) ===$/gm)].map(([, id]) => `=== ${id} ===\nবাংলা অনুবাদ এখানে আছে ।`)), "=== end ==="].join("\n\n");
+
+  it("should translate with AI only for the readers the admin allows, whatever AI they have themselves", async () => {
+    let asked = 0;
+    const ai: Llm = {
       model: () => "fake",
-      streamText: (request) =>
-        (async function* () {
-          const asked = [...(request.user.split("The paragraphs:\n")[1] ?? "").matchAll(/^=== (\S+) ===\n([\s\S]*?)(?=\n\n=== |$)/gm)];
-          yield [...asked.map(([, id, text]) => `=== ${id} ===\nবাংলা ${id} ${"ক".repeat(Math.max(0, (text ?? "").length))}।`), "=== end ==="].join("\n\n");
-        })(),
+      async *streamText(request) {
+        asked += 1;
+        yield translated(request.user);
+      },
     };
-    // Only the admin (who may use anything that works) has a helper; Mina has none.
-    const call = await start({ ...fakeLlm, statusFor: async (access) => ({ active: access.allowed === "all" ? "claude" : null, providers: [] }), for: () => llm });
+    const call = await start({ ...fakeLlm, translator: () => ai });
     const { admin, adminId, mina, minaId } = await signedIn(call);
     const id = await upload(call, admin, book("Problems", TEXTS));
     expect((await call("PUT", `/api/books/${id}/shares/${minaId}`, admin)).status).toBe(204);
     const shared = `${adminId}--${id}`;
+    const open = async (lang: string) => call("GET", `/api/books/${shared}/chapters/c1/translation?lang=${lang}`, mina);
+    const offered = async () => ((await (await call("GET", `/api/translation?book=${shared}`, mina)).json()) as TranslationSettings).enabled;
+
+    // Not allowed: the free services under Automatic, and nothing at all where AI is the only way.
+    expect(((await (await open("bn")).json()) as ChapterTranslation).engine).toBe("microsoft");
     expect((await call("PUT", "/api/admin/translation", admin, { engine: "ai" })).status).toBe(200);
+    expect(await offered()).toBe(false);
+    const refused = await open("hi");
+    expect([refused.status, ((await refused.json()) as ApiError).error]).toEqual([403, "translation_off"]);
+    // One book put to a free service is everyone's again.
+    const pick = `/api/books/${id}/translation-model`;
+    expect((await call("PUT", pick, admin, { model: "google" })).status).toBe(200);
+    expect(await offered()).toBe(true);
+    expect(((await (await open("hi")).json()) as ChapterTranslation).engine).toBe("google");
+    expect((await call("PUT", pick, admin, { model: null })).status).toBe(200);
+    expect(asked).toBe(0);
 
-    const made = (await (await call("GET", `/api/books/${id}/chapters/c1/translation?lang=bn`, admin)).json()) as ChapterTranslation;
-    expect(made.engine).toBe("ai");
-    expect(made.blocks["c1-b1"]).toContain("বাংলা c1-b1");
-    expect(net.calls).toHaveLength(0);
-
-    // Mina has none, and nothing is kept for this chapter in Hindi: she is told what is missing.
-    const refused = await call("GET", `/api/books/${shared}/chapters/c1/translation?lang=hi`, mina);
-    expect(refused.status).toBe(502);
-    expect(((await refused.json()) as ApiError).message).toContain("needs one");
-    // What the admin's helper made is hers to read, too.
-    expect(((await (await call("GET", `/api/books/${shared}/chapters/c1/translation?lang=bn`, mina)).json()) as ChapterTranslation).engine).toBe("ai");
+    // Only the admin can allow it. Mina has no AI helper of her own, and needs none.
+    expect((await call("PATCH", `/api/admin/profiles/${minaId}`, mina, { aiTranslation: true })).status).toBe(403);
+    expect(await (await call("PATCH", `/api/admin/profiles/${minaId}`, admin, { aiTranslation: true })).json()).toMatchObject({ ai: [], aiTranslation: true });
+    expect(await offered()).toBe(true);
+    expect(((await (await open("bn")).json()) as ChapterTranslation).engine).toBe("ai");
+    expect(asked).toBeGreaterThan(0);
 
     const tried = (await (await call("POST", "/api/admin/translation/test", admin, { lang: "bn" })).json()) as TranslationTest;
     expect(tried).toMatchObject({ ok: true, engine: "ai", sample: TRANSLATION_SAMPLE });
+    expect((await call("PATCH", `/api/admin/profiles/${minaId}`, admin, { aiTranslation: false })).status).toBe(200);
+    expect(await offered()).toBe(false);
+    // The try is the admin's own, also while they view as someone who may not use AI.
+    const viewing = ((await call("POST", `/api/admin/impersonate/${minaId}`, admin)).headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+    expect(await (await call("POST", "/api/admin/translation/test", viewing, { lang: "bn" })).json()).toMatchObject({ ok: true, engine: "ai" });
+  });
+
+  it("should translate a book by whatever the admin chose for it: a tool on the server or any API model, else the library's choice, else the usual one", async () => {
+    const asked: string[] = [];
+    const api = (async (_url: string | URL | Request, init?: RequestInit) => {
+      const sent = JSON.parse(String(init?.body)) as { model: string; messages: Array<{ content: string }> };
+      asked.push(sent.model);
+      const text = translated(sent.messages.at(-1)?.content ?? "");
+      return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\ndata: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
+    }) as typeof fetch;
+    const tool = (name: string): CliLlm => ({
+      model: () => name,
+      async *streamText(request) {
+        asked.push(request.claudeModel ? `${name} ${request.claudeModel}` : name);
+        yield translated(request.user);
+      },
+      close() {},
+    });
+    const openrouter = createOpenRouter({ dataDir, env: { OPENROUTER_API_KEY: "sk-or-test", OPENROUTER_MODEL: "vendor/usual" }, fetch: api, retryDelaysMs: [] });
+    const nobody = async (): Promise<void> => {};
+    // Not on offer in Ask: only the admin may put a book to it.
+    await openrouter.changeService("main", { models: [{ id: "vendor/usual", offered: true }, { id: "vendor/best", offered: false }] }, nobody);
+    const ai = createAi({ dataDir, installed: async () => true, create: tool, openrouter });
+    await ai.choose("openrouter");
+    const call = await start(ai);
+    const { admin, adminId, mina, minaId } = await signedIn(call);
+    expect((await call("PATCH", `/api/admin/profiles/${minaId}`, admin, { aiTranslation: true })).status).toBe(200);
+    expect((await call("PUT", "/api/admin/translation", admin, { engine: "ai" })).status).toBe(200);
+    let books = 0;
+    /** A new book of the admin's, shared with Mina and put to `model`. */
+    const bookBy = async (model: string | null): Promise<string> => {
+      const id = await upload(call, admin, book(`Book ${(books += 1)}`, TEXTS));
+      expect((await call("PUT", `/api/books/${id}/shares/${minaId}`, admin)).status).toBe(204);
+      expect((await call("PUT", `/api/books/${id}/translation-model`, admin, { model })).status).toBe(200);
+      return id;
+    };
+    /** Who is asked when Mina opens the book's chapter. */
+    const madeBy = async (id: string): Promise<string[]> => {
+      asked.length = 0;
+      expect((await call("GET", `/api/books/${adminId}--${id}/chapters/c1/translation?lang=bn`, mina)).status).toBe(200);
+      return [...new Set(asked)];
+    };
+
+    const first = await bookBy(null);
+    const listed = (await (await call("GET", `/api/books/${first}/translation-model`, admin)).json()) as TranslatorPick;
+    expect(listed).toMatchObject({ model: null, usual: "Usual" });
+    expect(listed.choices.map((one) => one.id)).toEqual(["claude/sonnet", "claude/opus", "claude/fable", "claude/haiku", "codex", "main:vendor/usual", "main:vendor/best", "microsoft", "google"]);
+    expect((await call("PUT", `/api/books/${first}/translation-model`, admin, { model: "main:vendor/unknown" })).status).toBe(400);
+    expect((await call("GET", `/api/books/${adminId}--${first}/translation-model`, mina)).status).toBe(403);
+    expect((await call("PUT", `/api/books/${adminId}--${first}/translation-model`, mina, { model: "codex" })).status).toBe(403);
+
+    expect(await madeBy(first)).toEqual(["vendor/usual"]);
+    expect(await madeBy(await bookBy("claude/opus"))).toEqual(["claude opus"]);
+    expect(await madeBy(await bookBy("main:vendor/best"))).toEqual(["vendor/best"]);
+    // The library's own choice is for the books without one.
+    expect((await call("PUT", "/api/admin/translation", admin, { model: "codex" })).status).toBe(200);
+    expect(await madeBy(await bookBy(null))).toEqual(["codex"]);
+    const last = await bookBy("main:vendor/best");
+    await openrouter.changeService("main", { models: [{ id: "vendor/usual", offered: true }] }, nobody);
+    expect(await madeBy(last)).toEqual(["codex"]);
+    // What is translated stays as it is, whoever is chosen since: nobody is asked again.
+    expect(await madeBy(first)).toEqual([]);
   });
 
   it("should translate a chapter with the book's translator's notes, making them first when the book has none, and add the names a chapter brings", async () => {
@@ -760,7 +883,7 @@ describe("chapter translation over HTTP", () => {
     const prompts: string[] = [];
     const llm: Ai = {
       ...fakeLlm,
-      statusFor: async () => ({ active: "claude", providers: [] }),
+      translator: () => llm,
       streamText: (request) =>
         (async function* () {
           prompts.push(request.user);
@@ -779,6 +902,9 @@ describe("chapter translation over HTTP", () => {
     expect(prompts[0]).toContain("মার্লো");
     // The chapter went to the keeper, which grows the notes with the names it brings.
     expect(asked[0]?.chapter?.id).toBe("c1");
+    // Opened again there is nothing to translate, so nobody is asked for notes either: that would be paid for on every visit.
+    await app.request(`/api/books/${id}/chapters/c1/translation?lang=bn`);
+    expect(asked).toHaveLength(1);
   });
 });
 
@@ -786,10 +912,10 @@ describe("createTranslationSettings", () => {
   it("should start from translation on with auto, and keep what the admin saves across a restart", async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "deepread-translation-settings-"));
     try {
-      expect(createTranslationSettings(dataDir).get()).toEqual({ enabled: true, engine: "auto" } satisfies TranslationSettings);
+      expect(createTranslationSettings(dataDir).get()).toEqual({ enabled: true, engine: "auto", model: null });
       await createTranslationSettings(dataDir).save({ engine: "microsoft" });
-      await createTranslationSettings(dataDir).save({ enabled: false });
-      expect(createTranslationSettings(dataDir).get()).toEqual({ enabled: false, engine: "microsoft" });
+      await createTranslationSettings(dataDir).save({ enabled: false, model: "codex" });
+      expect(createTranslationSettings(dataDir).get()).toEqual({ enabled: false, engine: "microsoft", model: "codex" });
     } finally {
       await rm(dataDir, { recursive: true, force: true });
     }
