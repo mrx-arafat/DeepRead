@@ -23,16 +23,20 @@ class FakeSource {
   }
 }
 
-let clock: { currentTime: number };
+let clock: { currentTime: number; state: string; resumed: number };
 let sources: FakeSource[];
 
 class FakeAudioContext {
   readonly sampleRate = RATE;
-  readonly state = "running";
+  state = "running";
   readonly destination = {};
   currentTime = 10;
+  resumed = 0;
   constructor() {
     clock = this;
+  }
+  async resume() {
+    this.resumed++;
   }
   createGain() {
     const ramp = { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {} };
@@ -144,6 +148,25 @@ describe("the natural voice's player", () => {
     player.read({ ...line, from: words[0]! }, async () => clip, none);
     await settle();
     expect(sources.at(-1)!.begin).toBeLessThan(sources[0]!.begin + 1.99);
+  });
+
+  it("should say when a call cuts the sound off and when it is back, and start it again only when asked", async () => {
+    const cuts: boolean[] = [];
+    player.read({ text: "One.", silence: 0, from: 0 }, async () => clipOf(4), { ...none, onCut: (cut) => cuts.push(cut) });
+    await settle();
+    clock.state = "interrupted";
+    await vi.waitFor(() => expect(cuts).toEqual([true]));
+    // The next sentence arrives meanwhile. It waits with this one, and nothing sounds into the call.
+    player.readNext({ text: "Two.", silence: 0.45 }, Promise.resolve(clipOf(1)));
+    await settle();
+    expect(clock.resumed).toBe(0);
+
+    player.wakeSound();
+    expect(clock.resumed).toBe(1);
+    clock.state = "running";
+    await vi.waitFor(() => expect(cuts).toEqual([true, false]));
+    // The clock stood still, so the sentence goes on where it was.
+    expect(sources[0]!.stopped).toBeNull();
   });
 
   it("should not read the next sentence when the reader stops as one ends", async () => {

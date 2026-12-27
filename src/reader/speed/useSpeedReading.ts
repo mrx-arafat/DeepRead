@@ -9,7 +9,7 @@ import type { UnderBlock } from "../ChapterText.tsx";
 import { isTitleId } from "../listenBlocks.ts";
 import { blockOf, highlighted, rangeInBlock, sentencesOf, wordRangeAtPoint, type SentenceAt } from "../textRanges.ts";
 import type { NextChapter } from "../useListen.ts";
-import { blockAtTop, eyeLine } from "../useReadingPosition.ts";
+import { blockAtLine, eyeLine } from "../useReadingPosition.ts";
 import { CAN_MARK } from "./canMark.ts";
 import { PACE } from "./pace.ts";
 import { createPacerStore, usePacerState, type PacerStore } from "./pacerStore.ts";
@@ -95,19 +95,6 @@ export type SpeedReading = {
   /** Escape, after everything that is open: ends the run, and with none closes the run's card. False with neither. */
   escape: () => boolean;
 };
-
-/** The block at the line being read, the way Listen picks its place; else the first one that reaches below that line. */
-function blockAtLine(blocks: Block[]): Block | undefined {
-  const known = (id: string | undefined): Block | undefined => (id ? blocks.find((block) => block.id === id) : undefined);
-  const line = eyeLine();
-  const here = known(blockAtTop()?.dataset.block);
-  if (here) return here;
-  for (const element of document.querySelectorAll<HTMLElement>("main.page [data-block]")) {
-    const block = element.getBoundingClientRect().bottom > line ? known(element.dataset.block) : undefined;
-    if (block) return block;
-  }
-  return undefined;
-}
 
 /** The sentence being read at that line: the first one of its block that still reaches below it. */
 function sentenceAtLine(blocks: Block[]): SentenceAt | null {

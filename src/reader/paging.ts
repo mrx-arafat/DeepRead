@@ -182,10 +182,11 @@ export function setShownEnd(end: number | null): void {
 /**
  * Turns to the page that shows `box` (window coordinates), with its first line at the top, unless it is already
  * all on the page. Returns whether it turned. For whatever follows the reader's place by itself: the voice reading
- * aloud, the word cursor.
+ * aloud, the word cursor. With `onward` it never turns back, for a page that follows the voice without being asked.
  */
-export function showOnPage(box: Box): boolean {
+export function showOnPage(box: Box, onward = false): boolean {
   const frame = pageFrame();
+  if (onward && box.top < frame.top - 0.5) return false;
   if (box.top >= frame.top - 0.5 && box.bottom <= (shownEnd ?? frame.bottom) + 0.5) return false;
   window.scrollTo({ top: window.scrollY + box.top - frame.top, behavior: "instant" });
   return true;

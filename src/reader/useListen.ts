@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Block } from "../../shared/types.ts";
 import { scrollBehavior } from "../motion.ts";
 import { inPages, showOnPage } from "./paging.ts";
-import { changeRate, prepareSpeech, speak, whenVoiceFree, type Coming } from "./speech.ts";
+import { changeRate, prepareSpeech, speak, wakeSound, whenVoiceFree, type Coming } from "./speech.ts";
 import { placeInView, scrollTopFor, type Place } from "./sentenceView.ts";
 import { rangeInBlock, sentenceIndex, sentencesOf, setHighlight, wordAt, type Sentence, type SentenceAt } from "./textRanges.ts";
 import { isTitleId, titleId } from "./listenBlocks.ts";
@@ -27,6 +27,10 @@ export type Listen = {
   active: boolean;
   playing: boolean;
   error: string | null;
+  /** The browser took the sound away in the middle of a sentence (a call, another app). Play goes on from there. */
+  cut: boolean;
+  /** Why the device's voice has taken over from the natural one. Told while it reads its first sentence. */
+  instead: string | null;
   /** The voice reached the end of what is loaded and is waiting for the next chapter (or for a retry). */
   waiting: "opening" | "failed" | null;
   /** Try again to open the next chapter. */
@@ -47,7 +51,10 @@ export type Listen = {
   previous: () => void;
   /** Start reading at the sentence containing `offset` of the given block. */
   startAt: (blockId: string, offset?: number) => void;
-  /** Start reading at the sentence of the given block that is at `line` (window y), or the first one under it. */
+  /**
+   * Start reading at the sentence of the given block that is at `line` (window y), or the first one under it. If the
+   * reader stopped the voice on a sentence that is still in view below the line, it goes on with that one.
+   */
   startAtLine: (blockId: string, line: number) => void;
 };
 
@@ -131,6 +138,12 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
   const finished = useRef<string | null>(null);
   // Whether reading goes on by itself into the next chapter, after a silence. Asked for with Play, it comes at once.
   const byItself = useRef(true);
+  const [cut, setCut] = useState(false);
+  const [instead, setInstead] = useState<string | null>(null);
+  // Whether the device's voice read the last sentence in the natural one's place, so that is told once.
+  const byDevice = useRef(false);
+  // The sentence the player was closed on. It may be far down the window, well below the line Listen starts at.
+  const left = useRef<SentenceAt | null>(null);
   const setStopAt = useCallback((choice: StopAt | null) => {
     until.current = { choice, left: typeof choice === "number" ? choice * 60_000 : 0, since: performance.now() };
     showStopAt(choice);
@@ -191,17 +204,18 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
     setStopAt(null);
   }, [at, index]);
 
-  const scrollTo = useCallback((range: Range) => {
+  /** Shows the sentence. With `onward`, for a page that follows the voice by itself, only by moving on, never back. */
+  const scrollTo = useCallback((range: Range, onward = false) => {
     if (sentence) {
       mountBlock(sentence.blockId);
       range = rangeInBlock(sentence.blockId, sentence) ?? range;
     }
     // Turning pages, the voice turns to the page the sentence is on, rather than sliding the text up mid-page.
     if (inPages()) {
-      if (showOnPage(range.getBoundingClientRect())) scrolledAt.current = performance.now();
+      if (showOnPage(range.getBoundingClientRect(), onward)) scrolledAt.current = performance.now();
       return;
     }
-    const top = scrollTopFor(range.getBoundingClientRect(), window.innerHeight, window.scrollY);
+    const top = scrollTopFor(range.getBoundingClientRect(), window.innerHeight, window.scrollY, onward);
     if (top === null) return;
     scrolledAt.current = performance.now();
     window.scrollTo({ top, behavior: scrollBehavior() });
@@ -218,13 +232,13 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
     setHighlight("dr-sentence", range);
     const before = shown.current;
     shown.current = range;
-    // The page follows the voice only while the reader is still with it. One who scrolled away to read
+    // The page follows the voice only while the reader is still with it, and only onward. One who scrolled away to read
     // ahead or look at a note is left where they are: the player offers a way back instead.
     const withReader =
       !before ||
       placeInView(before.getBoundingClientRect(), window.innerHeight) === "in" ||
       performance.now() - scrolledAt.current < 1500;
-    if (range && withReader) scrollTo(range);
+    if (range && withReader) scrollTo(range, before !== null);
     return () => setHighlight("dr-sentence", null);
   }, [place, mounts]);
 
@@ -317,6 +331,11 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
     if (!playing || !sentence || !place || finished.current) return;
     setWaiting(false);
     until.current.since = performance.now();
+    setCut(false);
+    setInstead(null);
+    let silent = false;
+    const told = byDevice.current;
+    byDevice.current = false;
     const from = resume.current?.place === place ? resume.current.offset : 0;
     const voiced = forSpeech(sentence.text);
     // A pause during the silence starts this sentence at once when the reader presses Play again.
@@ -353,6 +372,17 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
       onInterrupted: () => {
         unwait = whenVoiceFree(() => setAgain((count) => count + 1));
       },
+      // The sentence waits in the speakers, and a call is not listening: it takes nothing off the time left.
+      onCut: (gone) => {
+        if (gone) countTime();
+        else until.current.since = performance.now();
+        silent = gone;
+        setCut(gone);
+      },
+      onInstead: (why) => {
+        byDevice.current = true;
+        if (!told) setInstead(why);
+      },
       onError: (message) => {
         setPlaying(false);
         setError(message);
@@ -369,7 +399,7 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
     }
     prepareSpeech(coming);
     return () => {
-      countTime();
+      if (!silent) countTime();
       unwait();
       cancel();
       setHighlight("dr-spoken", null);
@@ -402,11 +432,14 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
 
   const begin = useCallback((target: SentenceAt | undefined) => {
     if (!target) return;
+    left.current = null;
     resume.current = null;
     finished.current = null;
     setError(null);
     setStopped(null);
     setAt({ blockId: target.blockId, start: target.start });
+    // Asked for by the reader, who may have the player open and be far from the sentence it was on.
+    setReveal((count) => count + 1);
     setPlaying(true);
   }, []);
 
@@ -420,6 +453,12 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
 
   const startAtLine = useCallback(
     (blockId: string, line: number) => {
+      const stoppedOn = left.current && allSentences()[sentenceIndex(allSentences(), left.current)];
+      const box = stoppedOn && rangeInBlock(stoppedOn.blockId, stoppedOn)?.getBoundingClientRect();
+      if (box && box.bottom > line && placeInView(box, window.innerHeight) === "in") {
+        begin(stoppedOn);
+        return;
+      }
       mountBlock(blockId);
       const inBlock = allSentences().filter((s) => s.blockId === blockId);
       // The first sentence that still reaches below the line: the one being read there, not the paragraph's first.
@@ -430,6 +469,12 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
   );
 
   const toggle = useCallback(() => {
+    if (playing && cut) {
+      // Its sound is still in the speakers. Once they run again the voice goes on and the note goes (onCut).
+      setReveal((count) => count + 1);
+      wakeSound();
+      return;
+    }
     setError(null);
     setWaiting(false);
     setStopped(null);
@@ -439,16 +484,19 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
       if (sentence && finished.current === place && !goOn(sentence, false)) finished.current = null;
     }
     setPlaying(!playing);
-  }, [playing, place, sentence, goOn]);
+  }, [playing, cut, place, sentence, goOn]);
 
   const stop = useCallback(() => {
     pin("listen", []);
+    // One that was read to its end is not read again.
+    left.current = sentence && ((finished.current === place && sentenceAfter(sentence)) || sentence);
     resume.current = null;
+    byDevice.current = false;
     setPlaying(false);
     setWaiting(false);
     setAt(null);
     setStopAt(null);
-  }, []);
+  }, [sentence, place, sentenceAfter]);
 
   const forward = useCallback(() => move(1), [move]);
   const previous = useCallback(() => move(-1), [move]);
@@ -457,8 +505,10 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
 
   return {
     active: sentence !== null,
-    playing,
+    playing: playing && !cut,
     error,
+    cut: playing && cut,
+    instead: playing ? instead : null,
     waiting: waiting ? (nextChapter.error ? "failed" : "opening") : null,
     retry,
     away,

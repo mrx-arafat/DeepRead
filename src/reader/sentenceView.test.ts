@@ -30,6 +30,17 @@ describe("scrollTopFor", () => {
   it("should scroll back up for a sentence above the window", () => {
     expect(scrollTopFor({ top: -2000, bottom: -1950 }, WINDOW, 2500)).toBe(2500 - 2000 - 270);
   });
+
+  it("should leave the page alone when the sentence is whole on it, and show one cut by the top bar with the least move", () => {
+    expect(scrollTopFor({ top: 58, bottom: 118 }, WINDOW, 1000)).toBeNull();
+    expect(scrollTopFor({ top: 20, bottom: 118 }, WINDOW, 1000)).toBe(1000 + 20 - 90);
+  });
+
+  it("should only ever move onward when the page follows the voice by itself", () => {
+    // The reader is a little ahead: the sentence is at the top edge, and a third of the way down would be back up.
+    expect(scrollTopFor({ top: 58, bottom: 118 }, WINDOW, 1000, true)).toBeNull();
+    expect(scrollTopFor({ top: 800, bottom: 860 }, WINDOW, 1000, true)).toBe(1000 + 800 - 270);
+  });
 });
 
 describe("clearSpan", () => {

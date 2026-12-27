@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BookDetail, Chapter } from "../../shared/types.ts";
+import type { Block, BookDetail, Chapter } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { refreshDeviceTier } from "../deviceTier.ts";
 import { markStoredCopy } from "../offline/bookStore.ts";
 import { registerWindow } from "./mountRegistry.ts";
 import { resetPlaces } from "./placeStore.ts";
-import { blockAtTop, detourIn, interpolatedOffset, keepingLine, placeIn, useReadingPosition } from "./useReadingPosition.ts";
+import { blockAtLine, blockAtTop, detourIn, interpolatedOffset, keepingLine, placeIn, useReadingPosition } from "./useReadingPosition.ts";
 
 const hooks = vi.hoisted(() => ({
   refs: [] as Array<{ current: unknown }>, states: [] as unknown[], effects: [] as Array<{ dependencies?: unknown[]; effect: () => void | (() => void); cleanup?: () => void; changed: boolean; layout: boolean }>,
@@ -825,5 +825,20 @@ describe("useReadingPosition detours", () => {
     page.scroll(1400);
     expect(page.render().visitPlace(returnTo, { from: held })).toBe(true);
     expect(detourIn(history.state, "book")?.returnTo).toEqual(held);
+  });
+});
+
+describe("blockAtLine", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("should go on with the next chapter from the end of one, not start that one over", () => {
+    const element = (id: string, bottom: number) => ({ dataset: { block: id }, getBoundingClientRect: () => ({ bottom }) });
+    const text = (id: string): Block => ({ id, type: "paragraph", text: id, page: 1 });
+    const page = [element("c1-first", -2000), element("c1-last", -14), element("picture", 500), element("c2-first", 1200)];
+    vi.stubGlobal("document", {
+      documentElement: { dataset: {} },
+      querySelectorAll: (which: string) => (which.includes("[data-block]") ? page : []),
+    });
+    expect(blockAtLine([text("c1-first"), text("c1-last"), text("c2-first")])?.id).toBe("c2-first");
   });
 });

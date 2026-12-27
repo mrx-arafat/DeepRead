@@ -3889,9 +3889,10 @@ h5[data-block] {
     transform: none;
   }
 
-  /* -1px: offsets start inside the player's border, and the two frames should line up. */
+  /* 1px: offsets start inside the player's border, and the two frames should line up on both sides. */
   .listen-bar .listen-status {
     left: -1px;
+    max-width: calc(100% + 2px);
     transform: none;
   }
 }
@@ -3924,9 +3925,17 @@ h5[data-block] {
   color: var(--danger);
 }
 
+/* The way back to the voice, and the other way round: the voice comes to the reader. */
+.listen-ways {
+  display: flex;
+  flex-wrap: wrap;
+}
+
 .listen-back {
   display: inline-flex;
+  flex: 1 0 auto;
   align-items: center;
+  justify-content: center;
   gap: 0.4rem;
   min-height: 2.25rem;
   padding: 0 0.75rem;

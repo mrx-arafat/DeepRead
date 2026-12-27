@@ -6,6 +6,8 @@ vi.mock("react", () => ({ useSyncExternalStore: (_subscribe: unknown, get: () =>
 const server = vi.hoisted(() => ({
   reads: false,
   failing: false,
+  /** Takes the question and never answers, as when the connection is gone. */
+  silent: false,
   asked: [] as Array<{ bookId: string; text: string; speed: number }>,
   /** How many sentences were being made at once, at most. */
   most: 0,
@@ -14,12 +16,13 @@ const server = vi.hoisted(() => ({
 vi.mock("../api.ts", () => ({
   api: {
     voice: async () => ({ server: server.reads }),
-    voiceClip: async (bookId: string, text: string, speed: number) => {
+    voiceClip: async (bookId: string, text: string, speed: number, signal: AbortSignal) => {
       server.asked.push({ bookId, text, speed });
       server.most = Math.max(server.most, ++server.making);
+      if (server.silent) await new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
       await new Promise((resolve) => setTimeout(resolve, 5));
       server.making--;
-      if (server.failing) throw new Error("The natural voice cannot be reached just now.");
+      if (server.failing) throw new Error("The natural voice cannot be reached.");
       return new ArrayBuffer(8);
     },
   },
@@ -78,6 +81,7 @@ async function openPage() {
 beforeEach(() => {
   server.reads = false;
   server.failing = false;
+  server.silent = false;
   server.asked = [];
   server.most = 0;
   server.making = 0;
@@ -150,7 +154,7 @@ describe("the natural voice", () => {
     await loading;
     await page.enableNatural();
     expect(FakeWorker.made).toHaveLength(1);
-    expect(page.useNaturalState()).toMatchObject({ status: "failed", message: "Failed to fetch" });
+    expect(page.useNaturalState()).toMatchObject({ status: "failed", message: "The natural voice could not be loaded. Choose This device, then Natural, to try again." });
     // Nothing is remembered: the next visit tries again.
     expect(stored.has(KEY)).toBe(false);
   });
@@ -255,6 +259,26 @@ describe("the natural voice", () => {
     now.mockReturnValue(1_000_000 + 60_000);
     expect(page.naturalReady()).toBe(true);
     now.mockRestore();
+  });
+
+  it("should give up on a server that never answers, and say why another voice reads", async () => {
+    server.reads = true;
+    const page = await openPage();
+    page.setNaturalBook("heart-of-darkness-fb9585e9");
+    await page.enableNatural();
+    expect(page.naturalAway()).toBeNull();
+
+    server.silent = true;
+    vi.useFakeTimers();
+    try {
+      const failed = expect(page.synthesize("The sea-reach of the Thames.")).rejects.toThrow();
+      await vi.advanceTimersByTimeAsync(10_000);
+      await failed;
+      expect(page.naturalReady()).toBe(false);
+      expect(page.naturalAway()).toBe("The natural voice cannot be reached.");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("should load the voice on this device, as before, when the server does not read it", async () => {

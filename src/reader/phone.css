@@ -162,6 +162,9 @@
 }
 
 .reader[data-compact] .listen-back {
+  min-height: 2.75rem;
+  /* Both ways in one row on the narrowest phone. */
+  padding-inline: 0.5rem;
   font-size: 0.875rem;
 }
 

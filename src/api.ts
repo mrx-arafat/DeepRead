@@ -538,8 +538,8 @@ export const api = {
   /** Whether this DeepRead server reads the natural voice itself (it has a voice box), so devices load nothing for it. */
   voice: () => request<{ server: boolean }>("/api/voice"),
   /** A sentence of the book read aloud by the server's natural voice: the MP3's bytes. */
-  voiceClip: async (bookId: string, text: string, speed: number): Promise<ArrayBuffer> =>
-    (await accept(`/api/books/${bookId}/voice`, json("POST", { text, speed }))).arrayBuffer(),
+  voiceClip: async (bookId: string, text: string, speed: number, signal?: AbortSignal): Promise<ArrayBuffer> =>
+    (await accept(`/api/books/${bookId}/voice`, { ...json("POST", { text, speed }), signal })).arrayBuffer(),
 
   /** Who one of the reader's own books is shared with. */
   bookShares: (bookId: string) => request<BookShare[]>(`/api/books/${bookId}/shares`),

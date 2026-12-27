@@ -39,20 +39,31 @@ vi.mock("react", () => {
 });
 vi.mock("./paging.ts", () => ({ inPages: () => true, showOnPage: () => false }));
 vi.mock("./mountRegistry.ts", () => ({ useMountVersion: () => 0, blockElement: () => null, ensureMounted: () => {}, pin: () => {} }));
-vi.mock("./textRanges.ts", async (original) => ({ ...(await original<typeof import("./textRanges.ts")>()), rangeInBlock: () => null, setHighlight: () => {} }));
+/** Where each sentence is in the window, by the place in its block it starts at; a sentence not named here is not drawn. */
+const drawn = vi.hoisted(() => ({ tops: {} as Record<string, number> }));
+vi.mock("./textRanges.ts", async (original) => ({
+  ...(await original<typeof import("./textRanges.ts")>()),
+  rangeInBlock: (blockId: string, { start }: { start: number }) => {
+    const top = drawn.tops[`${blockId}:${start}`];
+    return top === undefined ? null : { getBoundingClientRect: () => ({ top, bottom: top + 30 }) };
+  },
+  setHighlight: () => {},
+}));
 
 /** What was read aloud, in order, the silence before the last of it, and how to say that the voice has finished it. */
-const voice = vi.hoisted(() => ({ said: [] as string[], silence: 0, end: () => {} }));
+const voice = vi.hoisted(() => ({ said: [] as string[], silence: 0, end: () => {}, options: {} as SpeakOptions, woken: 0 }));
 vi.mock("./speech.ts", () => ({
   speak: (text: string, options: SpeakOptions) => {
     voice.said.push(text);
     voice.silence = options.silence ?? 0;
     voice.end = () => options.onEnd?.();
+    voice.options = options;
     return () => {};
   },
   prepareSpeech: () => {},
   changeRate: () => true,
   whenVoiceFree: () => () => {},
+  wakeSound: () => void voice.woken++,
 }));
 
 const chapter = (id: string, text: string): Block[] => [
@@ -84,6 +95,8 @@ beforeEach(() => {
   now = 0;
   react.cells = [];
   voice.said = [];
+  voice.woken = 0;
+  drawn.tops = {};
   page = { blocks: both, next: { coming: false, error: null, open: vi.fn() } };
   vi.spyOn(performance, "now").mockImplementation(() => now);
   vi.stubGlobal("window", { innerHeight: 720, setTimeout: () => 0, clearTimeout: () => {}, addEventListener: () => {}, removeEventListener: () => {} });
@@ -132,4 +145,48 @@ it("should finish the sentence it is on when the time is up, and count only the 
 
   press(() => listen.toggle());
   expect(voice.said.at(-1)).toBe("Chapter 2");
+});
+
+it("should start again at the sentence it was stopped on while that is in view, and else where the reader is", () => {
+  const LINE = 96;
+  drawn.tops = { "1-b1:0": 100, "1-b1:12": 400 };
+  press(() => listen.startAtLine("1-b1", LINE));
+  read();
+  expect(voice.said).toEqual(["First line.", "Last line."]);
+
+  press(() => listen.stop());
+  press(() => listen.startAtLine("1-b1", LINE));
+  expect(voice.said.at(-1)).toBe("Last line.");
+
+  press(() => listen.stop());
+  drawn.tops = { "1-b1:0": 100, "1-b1:12": 2000 };
+  press(() => listen.startAtLine("1-b1", LINE));
+  expect(voice.said.at(-1)).toBe("First line.");
+});
+
+it("should say that the sound was cut off, and go on with the same sentence at Play", () => {
+  press(() => listen.startAt("1-b1"));
+  press(() => listen.setStopAt(15));
+  press(() => voice.options.onCut?.(true));
+  expect(listen).toMatchObject({ active: true, playing: false, cut: true });
+
+  // A long call is not listening: it takes nothing off the timer.
+  now += 60 * 60_000;
+  press(() => listen.toggle());
+  expect(voice.woken).toBe(1);
+  press(() => voice.options.onCut?.(false));
+  expect(listen).toMatchObject({ playing: true, cut: false });
+  // The sentence was waiting in the speakers: it is not said again.
+  expect(voice.said).toEqual(["First line."]);
+  read();
+  expect(listen).toMatchObject({ playing: true, stopAt: 15 });
+});
+
+it("should tell once that another voice has taken over, not at every sentence it reads", () => {
+  press(() => listen.startAt("1-b1"));
+  press(() => voice.options.onInstead?.("The natural voice cannot be reached."));
+  expect(listen.instead).toBe("The natural voice cannot be reached.");
+  read();
+  press(() => voice.options.onInstead?.("The natural voice cannot be reached."));
+  expect(listen.instead).toBeNull();
 });

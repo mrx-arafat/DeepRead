@@ -7,18 +7,20 @@ const natural = vi.hoisted(() => ({
   disableNatural: vi.fn(),
   connectServerVoice: vi.fn(() => Promise.resolve()),
   setNaturalBook: vi.fn(),
+  useNaturalState: vi.fn(),
 }));
+const speech = vi.hoisted(() => ({ canSpeak: true, setNaturalVoiceWanted: vi.fn() }));
 
 vi.mock("react", () => ({ useEffect: (effect: () => void) => void device.effects.push(effect) }));
 vi.mock("../deviceTier.ts", async (original) => ({ ...(await original<typeof import("../deviceTier.ts")>()), useDeviceTier: () => device.tier }));
 vi.mock("./natural.ts", () => natural);
-vi.mock("./speech.ts", () => ({ setNaturalVoiceWanted: vi.fn() }));
+vi.mock("./speech.ts", () => speech);
 
-async function openReader(tier: Tier) {
+async function openReader(tier: Tier, voice: "natural" | "device" = "natural") {
   device.tier = tier;
   device.effects = [];
   const { useNaturalVoice } = await import("./useNaturalVoice.ts");
-  useNaturalVoice("natural", "heart-of-darkness-fb9585e9");
+  useNaturalVoice(voice, "heart-of-darkness-fb9585e9");
   for (const effect of device.effects) effect();
 }
 
@@ -38,5 +40,17 @@ describe("useNaturalVoice", () => {
   it("should have the natural voice ready when a book opens on a computer", async () => {
     await openReader("desktop");
     expect(natural.enableNatural).toHaveBeenCalledOnce();
+  });
+
+  it("should let the server read in a browser with no voice of its own, loading nothing on the device", async () => {
+    speech.canSpeak = false;
+    try {
+      await openReader("desktop", "device");
+    } finally {
+      speech.canSpeak = true;
+    }
+    expect(speech.setNaturalVoiceWanted).toHaveBeenCalledWith(true);
+    expect(natural.connectServerVoice).toHaveBeenCalledOnce();
+    expect(natural.enableNatural).not.toHaveBeenCalled();
   });
 });

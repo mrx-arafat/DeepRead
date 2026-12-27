@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
-import type { BookDetail, Chapter, ReadingProgress } from "../../shared/types.ts";
+import type { Block, BookDetail, Chapter, ReadingProgress } from "../../shared/types.ts";
 import { tierParams } from "../deviceTier.ts";
 import { isStoredCopy } from "../offline/bookStore.ts";
 import { bookPercent, chapterMinutesLeft, indexAtLine } from "./book.ts";
@@ -121,6 +121,22 @@ function spotAtEyeLine(): Spot | null {
 /** The book block at the top of the window, if any. */
 export function blockAtTop(): HTMLElement | null {
   return spotAtEyeLine()?.block ?? null;
+}
+
+/**
+ * Where reading begins from here, aloud or at speed: the one of `blocks` at the eye line, or with none there (a picture,
+ * the card at the end of a chapter) the first one below it.
+ */
+export function blockAtLine(blocks: Block[]): Block | undefined {
+  const known = (id: string | undefined): Block | undefined => (id ? blocks.find((block) => block.id === id) : undefined);
+  const here = known(blockAtTop()?.dataset.block);
+  if (here) return here;
+  const line = eyeLine();
+  for (const element of document.querySelectorAll<HTMLElement>("main.page [data-block]")) {
+    const block = element.getBoundingClientRect().bottom > line ? known(element.dataset.block) : undefined;
+    if (block) return block;
+  }
+  return undefined;
 }
 
 /** A range over the character at `offset`, moved on past spaces: one where a line wraps may have no box of its own. */

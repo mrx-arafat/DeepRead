@@ -13,7 +13,7 @@
 import { useSyncExternalStore } from "react";
 import { api } from "../api.ts";
 import { voiceSpeed } from "../../shared/speech-audio.ts";
-import { readingSpeed, speakers, type Clip } from "./naturalPlayer.ts";
+import { audio, readingSpeed, type Clip } from "./naturalPlayer.ts";
 
 export const NATURAL_DOWNLOAD_MB = 326;
 
@@ -119,6 +119,12 @@ let book: string | null = null;
 let pausedUntil = 0;
 /** How long the device voice reads by itself after the server could not make a sentence. */
 const SERVER_PAUSE_MS = 60_000;
+/**
+ * How long a sentence from the server may take: on a phone it took 2 to 4.3 s. A connection that is gone without saying so
+ * would otherwise leave the reader in silence, and every sentence after it waiting for this one.
+ */
+const SERVER_CLIP_MS = 10_000;
+const NOT_LOADED = "The natural voice could not be loaded.";
 
 /** The book whose sentences the server reads: the one open in the reader, or none. */
 export function setNaturalBook(id: string | null): void {
@@ -176,6 +182,15 @@ export function useNaturalState(): NaturalState {
 /** Whether the natural voice can read the next sentence now. */
 export const naturalReady = (): boolean => ready && (!fromServer || Date.now() >= pausedUntil);
 
+/**
+ * What went wrong when the natural voice was chosen and another reads, as a sentence for the reader. Null while there is
+ * nothing to say: it can read, it is still on its way, or it does not suit this device, which the settings say.
+ */
+export function naturalAway(): string | null {
+  if (ready) return naturalReady() ? null : "The natural voice cannot be reached.";
+  return state.status === "failed" ? NOT_LOADED : null;
+}
+
 // The "loading" mark stands only while the reader can see the page: a tab the phone closes in the background, or a page
 // the reader leaves, is not the voice stopping the page.
 const markWhileSeen = () => remember(document.visibilityState === "hidden" ? null : "loading");
@@ -195,6 +210,12 @@ function stop() {
   for (const clip of asked.values()) clip.reject(new Error("The natural voice was stopped."));
   asked.clear();
   clips.clear();
+}
+
+/** Loading it failed: `why` is for whoever looks into it, and the reader is told how to try again. */
+function fail(why: unknown) {
+  console.warn("natural voice not loaded:", why);
+  settle({ status: "failed", progress: 0, message: `${NOT_LOADED} Choose This device, then Natural, to try again.` }, null);
 }
 
 /** The load under way is over: `next` is how it went, and `verdict` what to remember of this device. */
@@ -263,7 +284,7 @@ function load(): Promise<void> {
       } else if (reply.type === "slow") settle(SLOW, "slow");
       else if (reply.type === "unsupported") {
         settle({ status: "unsupported", progress: 0, message: "This browser cannot use the graphics card for it. Try Chrome or Edge on a recent computer." }, null);
-      } else if (reply.type === "failed") settle({ status: "failed", progress: 0, message: reply.message }, null);
+      } else if (reply.type === "failed") fail(reply.message);
       else if (reply.type === "clip") {
         const request = asked.get(reply.id);
         request?.resolve(decoded(wavOf(reply.audio, reply.sampleRate), request.speed));
@@ -274,8 +295,8 @@ function load(): Promise<void> {
       }
     };
     // The worker's own code could not start or stopped: the voice is gone, whether it was loading or reading.
-    voice.onerror = () => {
-      if (voice === worker) settle({ status: "failed", progress: 0, message: "The natural voice could not be loaded." }, null);
+    voice.onerror = (event) => {
+      if (voice === worker) fail(event.message);
     };
     voice.postMessage({ type: "load" } satisfies VoiceRequest);
   });
@@ -394,18 +415,22 @@ function make(text: string): Promise<Clip> {
 /** A sentence of the open book from the server, as sound. */
 async function serverClip(text: string, speed: number): Promise<Clip> {
   if (!book || Date.now() < pausedUntil) throw new Error("The natural voice is not ready.");
+  const waiting = new AbortController();
+  const timer = setTimeout(() => waiting.abort(), SERVER_CLIP_MS);
   try {
-    return await decoded(await api.voiceClip(book, text, speed), speed);
+    return await decoded(await api.voiceClip(book, text, speed, waiting.signal), speed);
   } catch (error) {
     // The server or its voice box could not make it: the device voice reads for a minute, then the server is asked again.
     pausedUntil = Date.now() + SERVER_PAUSE_MS;
     throw error;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
 /** An MP3 or WAV of a sentence read at `speed`, as sound at the rate the speakers run at: the browser changes the rate well here, and badly as it plays. */
 async function decoded(file: ArrayBuffer, speed: number): Promise<Clip> {
-  const sound = await new OfflineAudioContext(1, 1, speakers().sampleRate).decodeAudioData(file);
+  const sound = await new OfflineAudioContext(1, 1, audio().sampleRate).decodeAudioData(file);
   return { audio: new Float32Array(sound.getChannelData(0)), sampleRate: sound.sampleRate, speed };
 }
 

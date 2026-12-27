@@ -486,14 +486,17 @@ Turn the card and the note off under **Aa → Reader preferences** with **End-of
 
 Press **Listen** in the top bar, or at the foot of the screen on a phone.
 DeepRead reads from the line you are looking at, chapter titles included, and marks the sentence in green and the word being spoken in a stronger green.
+If you stop and press **Listen** again on the same page, it goes on with the sentence it was in.
 The player has previous and next sentence, pause, speed (0.6x to 1.5x), a timer, voice settings and stop.
 The timer makes the voice stop by itself: at the end of the chapter, or after 15 or 30 minutes of listening.
 It finishes its sentence first, and **Play** goes on from the next one.
-If you scroll away, the page stays where you put it, and the player offers a way back to the voice.
+Read ahead as you like: the page stays where you put it, and it follows the voice again once the voice has caught up with you.
+Until then the player offers **Back to the voice**, and **Listen from here** to bring the voice to you.
 
 <table><tr><td><img src="docs/images/listen.webp" alt="Reading aloud with the sentence and spoken word highlighted, and the player at the bottom with its timer set to 15 minutes" width="900"></td></tr></table>
 
 Listening uses the voices built into your browser and computer, so it works without an AI helper.
+A browser that has none can still listen when the DeepRead server has a [voice box](docs/self-hosting.md#a-voice-box-for-the-natural-voice).
 DeepRead pauses where a person would: a little after each sentence, longer between paragraphs, and longest after a chapter title.
 
 ### 9. A more natural voice
@@ -509,6 +512,8 @@ It remembers that in this browser, so the next book opens without trying the voi
 On a computer the natural voice gets ready as a book opens.
 On a phone it starts only when you press **Listen** or choose **Natural**, so opening a book and scrolling stay smooth.
 While it downloads or gets ready, reading aloud carries on with the built-in voice, and a single word said from its card always uses it.
+The built-in voice also takes over if the natural one cannot be loaded or reached, and the player tells you when it does.
+If the browser stops the natural voice's sound partway, as it may for a call, the player says so, and **Play** goes on from the same word.
 Choosing **This device** again lets go of the natural voice and its memory.
 The code for it (kokoro-js, pinned to one version) comes from jsDelivr and the voice model from Hugging Face, and only that download uses the network.
 The book text is never sent anywhere to be read aloud, except to your own DeepRead server's voice box when it has one.

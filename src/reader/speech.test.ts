@@ -5,6 +5,7 @@ class FakeUtterance {
   voice: unknown = null;
   lang = "";
   rate = 1;
+  onstart: (() => void) | null = null;
   onboundary: ((event: { name: string; charIndex: number; charLength?: number }) => void) | null = null;
   onend: (() => void) | null = null;
   onerror: ((event: { error: string }) => void) | null = null;
@@ -97,8 +98,31 @@ describe("speak", () => {
     speak("A whole sentence.", { onError: (message) => events.push(message) });
 
     engine.queue[0]?.onerror?.({ error: "synthesis-failed" });
-    expect(events).toEqual(["Reading aloud stopped unexpectedly. Press play to try again."]);
+    expect(events).toEqual(["Reading aloud stopped unexpectedly. Press Play to try again."]);
   });
+
+  it("should say so when the device's voice never starts, and leave one that has started alone however long it reads", async () => {
+    vi.useFakeTimers();
+    try {
+      const { speak, whenVoiceFree } = await import("./speech.ts");
+      const events: string[] = [];
+      const options = { onError: (message: string) => events.push(message), onInterrupted: () => events.push("interrupted") };
+      speak("A whole sentence.", options);
+      engine.queue[0]?.onstart?.();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(events).toEqual([]);
+
+      speak("Another sentence.", options);
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect(events).toEqual(["interrupted", "This device's voice did not start. Press Play to try again."]);
+      // Whoever waits for the voice is not left waiting for one that says nothing.
+      whenVoiceFree(() => events.push("free"));
+      expect(events.at(-1)).toBe("free");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("should read a sentence with the natural voice once it is chosen and ready, and still say a single word with the device's", async () => {
     const played: string[] = [];
     let finish = () => {};
@@ -133,7 +157,7 @@ describe("speak", () => {
 
   it("should start the natural voice when a sentence is read before it has loaded, and not for a single word", async () => {
     const enableNatural = vi.fn(() => Promise.resolve());
-    vi.doMock("./natural.ts", () => ({ naturalReady: () => false, enableNatural }));
+    vi.doMock("./natural.ts", () => ({ naturalReady: () => false, naturalAway: () => null, enableNatural }));
     const { speak, setNaturalVoiceWanted } = await import("./speech.ts");
     setNaturalVoiceWanted(true);
 
@@ -153,6 +177,7 @@ describe("speak", () => {
     const after = (text: string) => ({ text, silence: 450 });
     vi.doMock("./natural.ts", () => ({
       naturalReady: () => ready,
+      naturalAway: () => null,
       enableNatural: () => new Promise<void>((resolve) => void (finishLoading = resolve)),
       prepare: (texts: string[]) => {
         made.push(...texts);
@@ -193,17 +218,22 @@ describe("speak", () => {
     vi.stubGlobal("AudioContext", class { currentTime = 0; state = "running"; });
     vi.doMock("./natural.ts", () => ({
       naturalReady: () => true,
+      naturalAway: () => "The natural voice cannot be reached.",
       enableNatural: () => Promise.resolve(),
-      synthesize: () => Promise.reject(new Error("The natural voice cannot be reached just now.")),
+      synthesize: () => Promise.reject(new Error("503")),
     }));
     const { speak, setNaturalVoiceWanted } = await import("./speech.ts");
     setNaturalVoiceWanted(true);
     const events: string[] = [];
 
-    speak("A whole sentence.", { onEnd: () => events.push("ended"), onError: (message) => events.push(message) });
+    speak("A whole sentence.", {
+      onEnd: () => events.push("ended"),
+      onError: (message) => events.push(message),
+      onInstead: (why) => events.push(why),
+    });
     await settle();
     expect(engine.queue.map((utterance) => utterance.text)).toEqual(["A whole sentence."]);
     engine.queue[0]?.onend?.();
-    expect(events).toEqual(["ended"]);
+    expect(events).toEqual(["The natural voice cannot be reached.", "ended"]);
   });
 });

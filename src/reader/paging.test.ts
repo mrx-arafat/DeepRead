@@ -200,5 +200,11 @@ describe("showOnPage", () => {
     expect(scrollTo).not.toHaveBeenCalled();
     expect(showOnPage({ top: 680, bottom: 700 })).toBe(true);
     expect(scrollTo).toHaveBeenCalledWith({ top: 720, behavior: "instant" });
+
+    // The reader has turned ahead of the voice: a page is turned back only when that is asked for.
+    scrollTo.mockClear();
+    expect(showOnPage({ top: -4, bottom: 80 }, true)).toBe(false);
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(showOnPage({ top: -4, bottom: 80 })).toBe(true);
   });
 });

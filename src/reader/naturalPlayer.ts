@@ -17,6 +17,8 @@ export type Handlers = {
   onEnd: () => void;
   /** The sentence could not be made; `silence` is what is left of the silence before it, in seconds. */
   onFail: (silence: number) => void;
+  /** The browser took the sound away in the middle (a call, another app), or gave it back: the sentence waits where it is. */
+  onCut?: (cut: boolean) => void;
 };
 
 /** How far ahead of the clock a sound is placed: it cannot start in the past. */
@@ -25,6 +27,8 @@ const SOON = 0.02;
 const LEAD = 0.2;
 /** A sound begun or ended in its middle fades this long, so it does not click. */
 const FADE = 0.012;
+/** How long the speakers may take to start before a sentence counts as cut off. */
+const START_MS = 1000;
 
 /** A clip played `ratio` times as fast as it was made, ready for the speakers, and where in it the voice is heard. */
 type Sound = { ratio: number; buffer: AudioBuffer; voiced: Voiced };
@@ -48,6 +52,10 @@ type Line = {
   /** The sentence has been read to its end. */
   over: boolean;
   handlers: Handlers | null;
+  /** When its reader asked for it (the page's clock), whether the speakers have run since, and whether it was told of a cut. */
+  asked: number;
+  ran: boolean;
+  cut: boolean;
 };
 
 let context: AudioContext | null = null;
@@ -65,14 +73,18 @@ let timer: ReturnType<typeof setInterval> | undefined;
 const sounds = new WeakMap<Clip, Sound>();
 
 /**
- * The speakers, started if they are not. Called as the reader presses Play: a phone allows sound only then. Clips are
- * decoded at the rate they run at, because a browser that has to change the rate while playing dulls the voice and adds
- * a metallic ghost of it.
+ * The speakers as they are, running or not. Clips are decoded at the rate they run at, because a browser that has to
+ * change the rate while playing dulls the voice and adds a metallic ghost of it.
  */
-export function speakers(): AudioContext {
+export function audio(): AudioContext {
   context ??= new AudioContext();
-  if (context.state !== "running") void context.resume();
   return context;
+}
+
+/** Starts the speakers if they are not running. Called as the reader presses Play: a phone allows sound only then. */
+export function wakeSound(): void {
+  // Refused while a call has the sound: `watch` sees that they do not run, and the reader is told.
+  if (audio().state !== "running") audio().resume().catch(() => {});
 }
 
 /** The speed the reader hears now, which is the one to make the coming sentences at. */
@@ -82,10 +94,10 @@ function soundOf(clip: Clip): Sound {
   const ratio = speed / clip.speed;
   const made = sounds.get(clip);
   if (made?.ratio === ratio) return made;
-  const audio = stretch(clip.audio, clip.sampleRate, ratio);
-  const buffer = speakers().createBuffer(1, Math.max(1, audio.length), clip.sampleRate);
-  buffer.copyToChannel(audio, 0);
-  const sound = { ratio, buffer, voiced: voicedIn(audio, clip.sampleRate) };
+  const samples = stretch(clip.audio, clip.sampleRate, ratio);
+  const buffer = audio().createBuffer(1, Math.max(1, samples.length), clip.sampleRate);
+  buffer.copyToChannel(samples, 0);
+  const sound = { ratio, buffer, voiced: voicedIn(samples, clip.sampleRate) };
   sounds.set(clip, sound);
   return sound;
 }
@@ -99,7 +111,7 @@ const endOf = ({ at, begin, sound }: Placed): number => at + sound.voiced.to - b
 function place(line: Line): void {
   if (!line.clip) return;
   const sound = soundOf(line.clip);
-  const { currentTime, destination } = speakers();
+  const { currentTime, destination } = audio();
   // From its middle at that very place; from its beginning with a moment of the silence before its first sound.
   const begin = line.position === null ? Math.max(0, sound.voiced.from - LEAD) : Math.min(line.position / sound.ratio, sound.buffer.duration);
   const early = line.position === null ? sound.voiced.from - begin : 0;
@@ -173,6 +185,16 @@ function follow(line: Line): void {
   if (word) line.handlers?.onWord?.(word.start, word.length);
 }
 
+/** Tells the sentence's reader when the sound is taken away and when it is back: the clock stands still in between. */
+function watch(line: Line): void {
+  const running = audio().state === "running";
+  line.ran ||= running;
+  const cut = !running && (line.ran || performance.now() - line.asked > START_MS);
+  if (cut === line.cut) return;
+  line.cut = cut;
+  line.handlers?.onCut?.(cut);
+}
+
 /** The clip of a sentence is made: finds its words, and where to begin when it is read from its middle. */
 function take(line: Line, clip: Clip, from = 0): void {
   line.clip = clip;
@@ -198,6 +220,9 @@ const newLine = (text: string, silence: number): Line => ({
   word: -1,
   over: false,
   handlers: null,
+  asked: 0,
+  ran: false,
+  cut: false,
 });
 
 /**
@@ -210,7 +235,8 @@ export function read(
   clip: () => Promise<Clip>,
   handlers: Handlers,
 ): () => void {
-  const now = speakers().currentTime;
+  wakeSound();
+  const now = audio().currentTime;
   forget(current);
   let line = next;
   next = null;
@@ -221,6 +247,8 @@ export function read(
   const reading = line;
   current = reading;
   reading.handlers = handlers;
+  reading.asked = performance.now();
+  reading.ran = audio().state === "running";
   if (!reading.placed) {
     // Counted from the end of the last sentence's sound, however long ago the page was told of it.
     reading.due = silence > 0 ? (endedAt ?? now) + silence / speed : now;
@@ -241,18 +269,21 @@ export function read(
         if (current !== reading) return;
         current = null;
         clearInterval(timer);
-        handlers.onFail(Math.max(0, reading.due - speakers().currentTime));
+        handlers.onFail(Math.max(0, reading.due - audio().currentTime));
       },
     );
   }
   clearInterval(timer);
   // An interval, not animation frames: a page in the background still reads aloud.
-  timer = setInterval(() => follow(reading), 40);
+  timer = setInterval(() => {
+    watch(reading);
+    follow(reading);
+  }, 40);
 
   return () => {
     if (current === reading) {
       const placed = reading.placed;
-      const time = speakers().currentTime;
+      const time = audio().currentTime;
       if (placed && reading.clip && time > placed.at) held = { clip: reading.clip, from: reading.words[reading.word]?.start ?? 0, position: positionAt(placed, time) };
       quiet();
       return;

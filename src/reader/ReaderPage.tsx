@@ -41,14 +41,13 @@ import { useCompactReader } from "./readerViewport.ts";
 import { SelectionBar } from "./SelectionBar.tsx";
 import { SpeedBars, SpeedStage } from "./speed/SpeedReading.tsx";
 import { useSpeedReading } from "./speed/useSpeedReading.ts";
-import { canSpeak } from "./speech.ts";
 import { blockOf, rangeInBlock, setHighlight } from "./textRanges.ts";
 import { offsetInBlock } from "./domText.ts";
 import { UndoToast } from "./UndoToast.tsx";
 import { useChapterFlow } from "./useChapterFlow.ts";
 import { useHighlightChoice } from "./useHighlightChoice.ts";
 import { useListen } from "./useListen.ts";
-import { useNaturalVoice } from "./useNaturalVoice.ts";
+import { useCanListen, useNaturalVoice } from "./useNaturalVoice.ts";
 import { useNoteMarks } from "./useNoteMarks.ts";
 import { useWordMarks } from "../words/useWordMarks.ts";
 import { useWords } from "../words/wordsStore.ts";
@@ -57,7 +56,7 @@ import { useNotes } from "./useNotes.ts";
 import { usePages } from "./usePages.ts";
 import { useBackCloses } from "./useBackCloses.ts";
 import { onBarePaper, useQuietBars } from "./useQuietBars.ts";
-import { blockAtTop, eyeLine, useReadingPosition } from "./useReadingPosition.ts";
+import { blockAtLine, eyeLine, useReadingPosition } from "./useReadingPosition.ts";
 import { WordPopover, type Lookup } from "./WordPopover.tsx";
 import { overlayOpen } from "../overlayOpen.ts";
 import "./phone.css";
@@ -222,6 +221,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
     [flow.hasMore, flow.nextError, flow.loadNext],
   );
   useNaturalVoice(prefs.voice, bookId);
+  const canListen = useCanListen();
   const listen = useListen(blocks, prefs.rate, nextChapter);
   const { active: listenActive, stop: stopListen } = listen;
   const listenButton = useRef<HTMLButtonElement>(null);
@@ -601,11 +601,17 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   }
 
   function listenFromView() {
-    const current = flow.chapters.find((chapter) => chapter.id === position.chapterId);
-    const start = blockAtTop()?.dataset.block ?? (current && readableBlocks(current)[0]?.id) ?? blocks[0]?.id;
+    // Past the last text on the page, that text: the voice goes on from it into the next chapter.
+    const start = blockAtLine(blocks) ?? blocks.at(-1);
     if (!start) return;
     rememberKeyboardStart();
-    listen.startAtLine(start, eyeLine());
+    listen.startAtLine(start.id, eyeLine());
+  }
+
+  /** From the player, whose button for it goes once the voice is where the reader is: the focus stays in the player. */
+  function listenHere() {
+    listenFromView();
+    playButton.current?.focus({ preventScroll: true });
   }
 
   // Painted as long as the visit, but a linked paragraph fades from the page's attention after a few seconds.
@@ -734,7 +740,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
                   <button type="button" className="icon-button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" aria-keyshortcuts="?" onClick={openShortcuts}>
                     {ICON.keys}
                   </button>
-                  {canSpeak && (
+                  {canListen && (
                     <button
                       ref={listenButton}
                       type="button"
@@ -771,7 +777,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
       {compact && book && (
         <ReaderDock
           away={barsAway || finding}
-          listen={canSpeak ? { active: listen.active, button: listenButton, onPress: toggleListening } : undefined}
+          listen={canListen ? { active: listen.active, button: listenButton, onPress: toggleListening } : undefined}
           findButton={findButton}
           finding={finding}
           notebookButton={notebookButton}
@@ -801,7 +807,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
       )}
 
       {/* Right after the top bar in the page order, so a keyboard reader reaches it in a Tab or two. It is fixed to the window, so it looks the same. */}
-      {listen.active && <ListenBar listen={listen} rate={prefs.rate} playRef={playButton} onStop={stopListening} />}
+      {listen.active && <ListenBar listen={listen} rate={prefs.rate} playRef={playButton} onListenHere={listenHere} onStop={stopListening} />}
 
       {tocOpen && book && <ChapterList book={book} currentId={position.chapterId ?? chapterId} onClose={() => setTocOpen(false)}
         bookmarks={bookmarks}

@@ -11,21 +11,34 @@ export function ListenBar({
   listen,
   rate,
   playRef,
+  onListenHere,
   onStop,
 }: {
   listen: Listen;
   rate: number;
   playRef: Ref<HTMLButtonElement>;
+  /** Read on from where the reader is now, instead of from the sentence they have left. */
+  onListenHere: () => void;
   onStop: () => void;
 }) {
   return (
     <div className="listen-bar" role="region" aria-label="Read aloud">
       {/* Above the controls and out of their flow, so a message never moves the button the reader reaches for. */}
-      {(listen.error || listen.away || listen.waiting || listen.stopped) && (
+      {(listen.error || listen.cut || listen.instead || listen.away || listen.waiting || listen.stopped) && (
         <div className="listen-status">
           {listen.error && (
             <p className="listen-note listen-error" role="alert">
               {listen.error}
+            </p>
+          )}
+          {listen.cut && (
+            <p className="listen-note" role="status">
+              The sound was cut off. Press Play to go on.
+            </p>
+          )}
+          {listen.instead && (
+            <p className="listen-note" role="status">
+              {listen.instead} This device's voice reads for now.
             </p>
           )}
           {listen.stopped && (
@@ -43,10 +56,15 @@ export function ListenBar({
             </p>
           )}
           {listen.away && (
-            <button type="button" className="listen-back" onClick={listen.showSentence}>
-              {listen.away === "above" ? <ArrowUp size={16} aria-hidden /> : <ArrowDown size={16} aria-hidden />}
-              Back to the sentence being read
-            </button>
+            <div className="listen-ways">
+              <button type="button" className="listen-back" onClick={listen.showSentence}>
+                {listen.away === "above" ? <ArrowUp size={16} aria-hidden /> : <ArrowDown size={16} aria-hidden />}
+                Back to the voice
+              </button>
+              <button type="button" className="listen-back" onClick={onListenHere}>
+                Listen from here
+              </button>
+            </div>
           )}
         </div>
       )}

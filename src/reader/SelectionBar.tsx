@@ -8,9 +8,9 @@ import { useHelperCredit } from "./aiStatusStore.ts";
 import type { HandoffLink, HandoffTarget } from "./handoff.ts";
 import { HandoffControl } from "./HandoffControl.tsx";
 import { HighlightGroup, type HighlightChoice } from "./HighlightGroup.tsx";
-import { canSpeak } from "./speech.ts";
 import { blockOf } from "./textRanges.ts";
 import { useDock } from "./useDock.ts";
+import { useCanListen } from "./useNaturalVoice.ts";
 
 type Props = {
   range: Range;
@@ -69,6 +69,7 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
 export function SelectionBar({ range, compact, lang, autoFocus, touch, onExplain, onAsk, onListen, onReflect, onBookmark, onCopyLink, onShare, highlight, handoff, onSent, onChooseHandoff }: Props) {
   // For a reader the admin shared an AI with: whose it is, where they choose to use it. Sharing is caring.
   const credit = useHelperCredit();
+  const canListen = useCanListen();
   const [expanded, setExpanded] = useState(false);
   // Another passage selected with the mouse while the bar is up: it starts from the short row again.
   const [shownFor, setShownFor] = useState(range);
@@ -171,7 +172,7 @@ export function SelectionBar({ range, compact, lang, autoFocus, touch, onExplain
       {compact && <Languages size={18} aria-hidden />} In {LANGUAGES[lang]}
     </button>
   );
-  const listen = canSpeak && (
+  const listen = canListen && (
     <button type="button" aria-label="Listen from here" title="Listen from here" onClick={onListen}>
       {compact && <Headphones size={18} aria-hidden />} Listen
     </button>

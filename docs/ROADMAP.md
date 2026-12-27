@@ -606,11 +606,14 @@ Implementation starting points: `src/reader/ListenBar.tsx`, `useListen.ts`, `use
 
 Acceptance:
 
-- [ ] Switching modes resumes at the intended sentence without unexpected backward jumps or skipped passages.
-- [ ] Manual reading ahead is not repeatedly overridden by the voice.
+- [x] Switching modes resumes at the intended sentence without unexpected backward jumps or skipped passages.
+- [x] Manual reading ahead is not repeatedly overridden by the voice.
 - [x] Chapter-end stop works with lazy chapter loading and both reading layouts.
 - [ ] Missing voice support, download failure, and interrupted playback have clear recovery states.
+  Built for a missing voice, a failed download, a voice server that is down or silent, and a natural voice whose sound is cut.
+  Open: a built-in voice that stalls in the middle of a sentence is not noticed.
 - [ ] Audible playback and interruptions are checked on real supported devices, not inferred from DOM state alone.
+  Still to do on a phone: a call and a locked screen while listening, with each of the two voices.
 
 ### UX-08: Optional reflection and saved vocabulary
 

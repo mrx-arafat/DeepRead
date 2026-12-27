@@ -15,10 +15,20 @@ export function placeInView(box: Box, windowHeight: number): Place {
   return "in";
 }
 
-/** The scroll position that puts a sentence a third of the way down the window, or null if it is comfortably placed already. */
-export function scrollTopFor(box: Box, windowHeight: number, scrollY: number): number | null {
-  if (box.top >= 90 && box.bottom <= windowHeight - 140) return null;
-  return scrollY + box.top - windowHeight * 0.3;
+/** How far down the window a sentence comes that the top bar cut: clear of the bar, and no further. */
+const CLEAR_TOP = 90;
+
+/**
+ * The scroll position that shows a sentence, or null when it is well in view already. One the top bar cuts comes down
+ * just clear of it, so the page hardly moves under a reader who is on those lines; any other goes a third of the way down.
+ * With `onward`, for a page that follows the voice by itself, null too when that is further back: a reader who has read a
+ * little ahead keeps the lines they are on, and the voice comes down the window to them.
+ */
+export function scrollTopFor(box: Box, windowHeight: number, scrollY: number, onward = false): number | null {
+  if (box.top >= TOP_EDGE && box.bottom <= windowHeight - 140) return null;
+  const cut = box.top < TOP_EDGE && box.bottom > TOP_EDGE;
+  const move = box.top - (cut ? CLEAR_TOP : windowHeight * 0.3);
+  return onward && move < 0 ? null : scrollY + move;
 }
 
 /**
