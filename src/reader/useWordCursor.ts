@@ -2,7 +2,9 @@ import { useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { footTop, inPages, showOnPage } from "./paging.ts";
 import { setHighlight, stepWord, type Span } from "./textRanges.ts";
 import { blockText, offsetInBlock, rangeWithin } from "./domText.ts";
+import { bringIn } from "./bringIn.ts";
 import { ensureMounted } from "./mountRegistry.ts";
+import { coverOf } from "./tongue/covered.ts";
 
 export type WordCursor = {
   /** The one block in this chapter that Tab stops on: the text is a single stop, the arrows move inside it. */
@@ -91,13 +93,23 @@ export function useWordCursor(
     const text = target && textOf(target);
     if (!target || !text) return;
     dropSelection();
+    // Under its translation read alone, the paragraph is reached by the button that opens it.
+    if (coverOf(target)) return focusCovered(target);
     target.focus();
     const word = stepWord(text, null, end);
     if (word) put(target, word);
   }
 
+  function focusCovered(block: HTMLElement) {
+    const button = block.closest(".alone")?.querySelector<HTMLElement>(".see-original");
+    button?.focus({ preventScroll: true });
+    const cover = coverOf(block);
+    if (cover) bringIn(cover, "auto");
+  }
+
   function onFocus(event: FocusEvent<HTMLElement>) {
     const block = event.target;
+    if (block.dataset.originalOf) return setEntry(block.dataset.originalOf);
     const text = textOf(block);
     if (!block.dataset.block || !text) return;
     setEntry(block.dataset.block);
@@ -118,6 +130,14 @@ export function useWordCursor(
 
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
     const block = event.target as HTMLElement;
+    // On a paragraph's button in a page in the reader's language alone, Up and Down go to the next paragraph's.
+    if (block.dataset.originalOf) {
+      if ((event.key !== "ArrowDown" && event.key !== "ArrowUp") || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+      const own = block.closest(".alone")?.querySelector<HTMLElement>("[data-block]");
+      event.preventDefault();
+      if (own) moveBlock(own, event.key === "ArrowDown" ? 1 : -1, 1, event.currentTarget);
+      return;
+    }
     const text = textOf(block);
     if (!block.dataset.block || !text || event.altKey || event.ctrlKey || event.metaKey) return;
     const current = at.current?.block === block ? at.current.word : null;

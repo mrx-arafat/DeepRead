@@ -272,3 +272,26 @@ describe("the reader's own questions beside the text", () => {
     expect(html).not.toContain('data-note="elsewhere"');
   });
 });
+
+describe("a chapter read in the reader's language alone", () => {
+  const blocks: Block[] = [
+    { id: "p1", type: "paragraph", page: 1, text: "I went to the woods." },
+    { id: "h1", type: "heading", level: 2, page: 1, text: "Economy" },
+    { id: "t1", type: "table", page: 1, rows: [["Boards", "8"]], text: "Boards\t8" },
+    { id: "p2", type: "paragraph", page: 1, text: "Still in English." },
+  ];
+  const said = { p1: "\u0645\u06CC\u06BA \u062C\u0646\u06AF\u0644 \u06AF\u06CC\u0627\u06D4", h1: "\u0645\u0639\u06CC\u0634\u062A", t1: "Boards 8" };
+  const row = (html: string, id: string) => html.split('<div class="row"').find((part) => part.includes(`data-block="${id}"`)) ?? "";
+  const alone = renderToStaticMarkup(<ChapterText blocks={blocks} notes={[]} bookId="shared-book" chapterId="c1" actions={actions} translation={{ lang: "ur", blocks: said, view: "only" }} />);
+
+  it("puts the translation in the paragraph's place, in its own direction, with the book's own text still under it", () => {
+    expect(row(alone, "p1")).toMatch(/<p class="translated"[^>]*lang="ur" dir="rtl"[^>]*>.*<p data-block="p1"[^>]*>I went to the woods\.<\/p>/s);
+    expect(row(alone, "h1")).toMatch(/<h3 class="translated"/);
+  });
+
+  it("keeps a table, and a paragraph with no translation yet, as the book has them", () => {
+    expect(row(alone, "t1")).not.toContain('class="translated"');
+    expect(row(alone, "t1")).toContain("<table");
+    expect(row(alone, "p2")).not.toContain("translated");
+  });
+});

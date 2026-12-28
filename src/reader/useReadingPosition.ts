@@ -8,6 +8,7 @@ import { bookPercent, chapterMinutesLeft, indexAtLine } from "./book.ts";
 import { footTop, inPages, pageFrame } from "./paging.ts";
 import { blockText, rangeWithin } from "./domText.ts";
 import { blockElement, ensureMounted } from "./mountRegistry.ts";
+import { coverOf, uncover } from "./tongue/covered.ts";
 import { BOOK_START } from "./passageLink.ts";
 import { forgetPlace, resumeAt, retryPlace, savePlace } from "./placeStore.ts";
 
@@ -150,6 +151,9 @@ function charRange(block: HTMLElement, offset: number): Range {
 /** Where the line at `line` starts in the full block text. */
 function offsetAtLine(block: HTMLElement, line: number): number {
   const text = blockText(block);
+  // Under a translation read alone, the same share of the paragraph: the two run at different lengths.
+  const cover = coverOf(block)?.getBoundingClientRect();
+  if (cover) return interpolatedOffset(text.length, cover.top, cover.bottom, line);
   const box = block.getBoundingClientRect();
   // While the translated paragraph is at the eye line its source is already above it.
   // Preserve the exact end offset without binary-searching source character rectangles.
@@ -171,12 +175,14 @@ export function interpolatedOffset(length: number, top: number, bottom: number, 
 
 /** `offsetAtLine`, estimated, for the tick that runs while the page moves and the exact line is not needed. */
 function offsetNearLine(block: HTMLElement, line: number): number {
-  const box = block.getBoundingClientRect();
+  const box = (coverOf(block) ?? block).getBoundingClientRect();
   return interpolatedOffset(blockText(block).length, box.top, box.bottom, line);
 }
 
 /** The line holding a logical character offset, even when inline styles split its text nodes. */
 function lineTop(block: HTMLElement, offset: number): number {
+  const cover = coverOf(block)?.getBoundingClientRect();
+  if (cover) return cover.top + (cover.height * offset) / Math.max(1, blockText(block).length);
   return blockText(block).length > 0 ? charRange(block, offset).getBoundingClientRect().top : block.getBoundingClientRect().top;
 }
 
@@ -335,8 +341,8 @@ const landedIn = (state: unknown): boolean => typeof state === "object" && state
  */
 const visitLead = (): number => (inPages() ? 0 : Math.max(0, Math.round((footTop() - EYE_LINE) / 5)));
 
-/** Resolves the logical text anchor against the current viewport, in either reading layout. */
-function restorePlace(place: Place, lead = 0): HTMLElement | null {
+/** Resolves the logical text anchor against the current viewport, in either reading layout. `seen`: its own words are to be read there. */
+function restorePlace(place: Place, lead = 0, seen = false): HTMLElement | null {
   if (place.blockId === BOOK_START) {
     const section = document.querySelector<HTMLElement>(`[data-chapter="${CSS.escape(place.chapterId)}"]`);
     section?.scrollIntoView({ block: "start", behavior: "instant" });
@@ -345,6 +351,7 @@ function restorePlace(place: Place, lead = 0): HTMLElement | null {
   ensureMounted(place.chapterId, place.blockId);
   const element = blockElement(place.blockId);
   if (!element || element.closest<HTMLElement>("[data-chapter]")?.dataset.chapter !== place.chapterId) return null;
+  if (seen) uncover(element);
   window.scrollBy({ top: lineTop(element, place.offset) - eyeLine() - lead, behavior: "instant" });
   return element;
 }
@@ -447,7 +454,7 @@ export function useReadingPosition(
     const state = { ...before, ...(replace && origin ? { cameFrom: origin } : {}), place, landed: true, readingDetour: { bookId, returnTo } };
     if (!replace) visited.current = true;
     navigate(`/book/${bookId}/${place.chapterId}`, { state, replace });
-    const element = restorePlace(place, visitLead());
+    const element = restorePlace(place, visitLead(), true);
     if (element) {
       restored.current = { place, scrollY: window.scrollY };
       if (focus) element.focus({ preventScroll: true });

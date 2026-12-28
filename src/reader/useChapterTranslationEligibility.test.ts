@@ -45,10 +45,10 @@ class Observer {
   emit(visible: boolean) { this.callback([{ isIntersecting: visible }]); }
 }
 
-function render({ on = true, now = false, book = "book", chapter = "c1", lang = "bn" as LangCode } = {}) {
+function render({ on = true, now = false, book = "book", chapter = "c1", lang = "bn" as LangCode, resting = false } = {}) {
   react.state.slot = 0;
   react.state.effect = 0;
-  return useChapterTranslationEligibility(book, chapter, lang, on, now);
+  return useChapterTranslationEligibility(book, chapter, lang, on, now, resting);
 }
 
 describe("chapter translation eligibility", () => {
@@ -81,6 +81,13 @@ describe("chapter translation eligibility", () => {
     expect(render({ now: true }).eligible).toBe(true);
     expect(Observer.instances).toHaveLength(0);
     expect(render({ now: false }).eligible).toBe(true);
+  });
+
+  it("leaves a chapter that was not asked for yet waiting while the page rests on the book's language, and keeps one that was", () => {
+    expect(render({ now: true, resting: true }).eligible).toBe(false);
+    expect(Observer.instances).toHaveLength(0);
+    expect(render({ now: true }).eligible).toBe(true);
+    expect(render({ resting: true }).eligible).toBe(true);
   });
 
   it("clears activation when translation is turned off and ignores queued observer callbacks", () => {

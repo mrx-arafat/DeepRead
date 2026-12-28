@@ -53,7 +53,7 @@ type Options = {
    */
   ahead?: boolean;
   /** Translations are shown under the rows, which changes every height. */
-  translated: boolean;
+  tongue: string;
 };
 
 /** The typography attributes on the root that reflow the book (prefs.ts). */
@@ -169,12 +169,12 @@ function initialLayout(): Layout {
   return { signature: typographySignature(), width: column.getBoundingClientRect().width || DEFAULT_LAYOUT.width, fontSize, lineHeight: parseFloat(style.lineHeight) || fontSize * 1.6 };
 }
 
-export function useChunkWindow({ container, bookId, chapterId, chunks, noteChunks, params, openAt, ahead = false, translated }: Options): ChunkWindow {
+export function useChunkWindow({ container, bookId, chapterId, chunks, noteChunks, params, openAt, ahead = false, tongue }: Options): ChunkWindow {
   const { windowing } = params;
   const keyOf = useMemo(() => chunkKeys(chunks), [chunks]);
   const [layout, setLayout] = useState<Layout>(() => (windowing ? initialLayout() : DEFAULT_LAYOUT));
   // A chunk is a grouping of rows: heights measured under another grouping belong to other chunks with the same key.
-  const epoch = epochOf([layout.signature, layout.width, translated, params.rowsPerChunk, params.charsPerChunk]);
+  const epoch = epochOf([layout.signature, layout.width, tongue, params.rowsPerChunk, params.charsPerChunk]);
   const chapterKey = `${bookId}:${chapterId}`;
   // Measured in this epoch, for calibrating the estimates of chunks not measured yet.
   const samples = useRef<{ epoch: string; byKey: Map<string, HeightSample> }>({ epoch: "", byKey: new Map() });
@@ -535,11 +535,12 @@ export function useChunkWindow({ container, bookId, chapterId, chunks, noteChunk
       if (known !== undefined) return known;
       const fallback = defaultCalibration(layout.fontSize, layout.lineHeight, layout.width);
       const calibration = calibrate([...samples.current.byKey.values()], fallback);
-      // Translations roughly double a row; estimated from the source alone until a translated chunk is measured.
+      // A translation under each paragraph roughly doubles a row, and one in its place is a little taller than the English;
+      // estimated from the source alone until a translated chunk is measured.
       const estimated = estimateHeight(chunk.blocks, calibration, layout.width);
-      return translated && samples.current.byKey.size === 0 ? estimated * 2 : estimated;
+      return tongue && samples.current.byKey.size === 0 ? estimated * (tongue.startsWith("both") ? 2 : 1.2) : estimated;
     },
-    [heightKey, epoch, layout, translated],
+    [heightKey, epoch, layout, tongue],
   );
 
   return { mounted: windowing ? mounted : "all", heightFor, chunkRef };

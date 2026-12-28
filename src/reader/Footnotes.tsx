@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { noteRefsIn, type NoteRef } from "../../shared/footnotes.ts";
 import type { Block } from "../../shared/types.ts";
 import { ensureMounted } from "./mountRegistry.ts";
+import { uncover } from "./tongue/covered.ts";
 import { inPages, showOnPage } from "./paging.ts";
 
 type Reference = { blockId: string; markerId: string };
@@ -33,6 +34,7 @@ export function ChapterFootnotes({ chapterId, blocks, dismiss, children }: {
 
 function jumpTo(chapterId: string, blockId: string, id = blockId) {
   const block = ensureMounted(chapterId, blockId);
+  uncover(block);
   const element = id === blockId ? block : document.getElementById(id);
   if (!element) return;
   element.focus({ preventScroll: true });

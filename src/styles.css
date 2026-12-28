@@ -6817,19 +6817,6 @@ p[data-block] + .block-translation:is(:lang(ar), :lang(ur)) {
   text-align: center;
 }
 
-/* Turned off by the admin: the switch is greyed and does nothing, and the line under it says why. */
-.settings-translation .switch:disabled {
-  cursor: not-allowed;
-}
-
-.settings-translation .switch:disabled .switch-track {
-  opacity: 0.45;
-}
-
-.settings-translation:has(.switch:disabled) .settings-label {
-  cursor: default;
-}
-
 @media (max-width: 40rem) {
   .library {
     padding-inline: 1rem;

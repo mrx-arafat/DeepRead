@@ -1,6 +1,6 @@
-import { Fragment, memo, useEffect, useEffectEvent, useMemo, useRef, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { noteRefsIn } from "../../shared/footnotes.ts";
-import type { AskNote, Block, LangCode, QuestionNote } from "../../shared/types.ts";
+import type { AskNote, Block, HighlightColor, HighlightNote, LangCode, QuestionNote } from "../../shared/types.ts";
 import { TIER_PARAMS, useDeviceTier } from "../deviceTier.ts";
 import { AskCard } from "./ask/AskCard.tsx";
 import { askHere, type AskActions } from "./ask/useAsks.ts";
@@ -9,8 +9,10 @@ import { ChapterFootnotes, FootnoteBacklinks, FootnoteMarker } from "./Footnotes
 import { type Chunk, chunksOf, pinnedForNotes } from "./chunkWindow.ts";
 import { HandoffCard, type SentPassage } from "./HandoffCard.tsx";
 import { NoteCard, type CardActions } from "./NoteCard.tsx";
+import { bumpMounts } from "./mountRegistry.ts";
 import { useCompactReader } from "./readerViewport.ts";
 import { blockOf, termSpan, wordRangeAtPoint } from "./textRanges.ts";
+import { Alone, toggleOriginal } from "./tongue/Alone.tsx";
 import { useChunkWindow } from "./useChunkWindow.ts";
 import { useWordCursor } from "./useWordCursor.ts";
 import type { Lookup } from "./WordPopover.tsx";
@@ -59,7 +61,9 @@ type Props = {
   chapterId: string;
   actions: TextActions;
   /** The chapter in the reader's language, by block id, while translation is on and has arrived. */
-  translation?: { lang: LangCode; blocks: Record<string, string> };
+  translation?: { lang: LangCode; blocks: Record<string, string>; /** Under each paragraph of the book, or in its place. */ view: "both" | "only" };
+  /** The reader's highlights in the book: with the translation alone, a paragraph that has one shows a dab of it. */
+  highlights?: HighlightNote[];
   /** The block the chapter opens at (the reader's saved place), so its text is on the page before the rest. */
   openAt?: string;
   /** The chapter comes after the one the reader opened, below it: its text opens as the reader nears it (useChunkWindow). */
@@ -182,6 +186,9 @@ const BlockText = memo(function BlockText({ block, bookId, hasSourcePages, pageL
 
 type Translation = NonNullable<Props["translation"]>;
 
+/** Prose is read in the reader's language alone. A table, code and the words in a figure keep the book's own layout. */
+const readsAlone = (block: Block): boolean => block.type === "heading" || (block.type === "paragraph" && block.format !== "figure-text" && block.format !== "footnote");
+
 /** What every ask's card in a chapter is given, the same object until the screen changes. `here` is the ribbon on a card's page edge (askHere). */
 type AskRow = { actions: AskActions; inline: boolean; here: (note: AskNote) => number };
 
@@ -207,6 +214,10 @@ type ChunkProps = {
   bookId: string;
   actions: TextActions;
   translation: Translation | undefined;
+  /** The colour of the reader's highlight in a block, by block id. */
+  dabs: ReadonlyMap<string, HighlightColor>;
+  /** The blocks translated since the chapter was last drawn in the same way: they are written in. */
+  fresh: ReadonlySet<string>;
   /** The one block in the chapter that Tab stops on, when it is in this chunk. */
   tabbable: string | undefined;
   /** Chunks are block wrappers while far ones can be placeholders; on the desktop they stay out of the layout. */
@@ -223,17 +234,21 @@ function sameRows(previous: ChunkProps, next: ChunkProps): boolean {
   if (previous.ask !== next.ask || previous.asks.length !== next.asks.length || previous.asks.some((note, at) => note !== next.asks[at])) return false;
   if (previous.sent !== next.sent || previous.under !== next.under || previous.beside !== next.beside) return false;
   if ((previous.latestNoteId !== next.latestNoteId) && (previous.notes.length > 0 || next.notes.length > 0)) return false;
+  if (previous.dabs !== next.dabs && next.chunk.blocks.some((block) => previous.dabs.get(block.id) !== next.dabs.get(block.id))) return false;
   if (previous.translation === next.translation) return true;
-  if (!previous.translation || !next.translation || previous.translation.lang !== next.translation.lang) return false;
+  if (!previous.translation || !next.translation || previous.translation.lang !== next.translation.lang || previous.translation.view !== next.translation.view) return false;
   return next.chunk.blocks.every((block) => previous.translation!.blocks[block.id] === next.translation!.blocks[block.id]);
 }
 
-/** The rows of one chunk: each block, the notes on it, and its translation under it. */
-const TextChunk = memo(function TextChunk({ chunk, hasSourcePages, pageLabels, tags, charsBefore, notes, latestNoteId, asks, ask, sent, under, beside, bookId, actions, translation, tabbable, windowed, attach }: ChunkProps) {
+/** The rows of one chunk: each block, the notes on it, and its translation under it or in its place. */
+const TextChunk = memo(function TextChunk({ chunk, hasSourcePages, pageLabels, tags, charsBefore, notes, latestNoteId, asks, ask, sent, under, beside, bookId, actions, translation, dabs, fresh, tabbable, windowed, attach }: ChunkProps) {
   return (
     <div ref={attach} className="text-chunk" data-chunk={chunk.key} data-window={windowed ? "" : undefined}>
       {chunk.blocks.map((block, at) => {
         const translated = translation?.blocks[block.id];
+        const tag = tags[chunk.start + at] ?? null;
+        const alone = translation?.view === "only" && translated && readsAlone(block);
+        const own = <BlockText hasSourcePages={hasSourcePages} block={block} bookId={bookId} pageLabel={pageLabels?.[block.page]} tag={tag} tabbable={block.id === tabbable} charsBefore={charsBefore.get(block.id) ?? 0} />;
         return (
           <div className="row" key={block.id}>
             {notes
@@ -251,9 +266,12 @@ const TextChunk = memo(function TextChunk({ chunk, hasSourcePages, pageLabels, t
                 ))}
             {beside?.blockId === block.id && beside.node}
             {sent?.blockId === block.id && <HandoffCard sent={sent} onClose={actions.onCloseSent} onSave={actions.onSaveSent} />}
-            <BlockText hasSourcePages={hasSourcePages} block={block} bookId={bookId} pageLabel={pageLabels?.[block.page]} tag={tags[chunk.start + at] ?? null} tabbable={block.id === tabbable} charsBefore={charsBefore.get(block.id) ?? 0} />
+            {alone ? (
+              <Alone blockId={block.id} text={translated} lang={translation.lang} tag={block.type === "heading" ? tag : null} listItem={block.format === "list-item"}
+                dab={dabs.get(block.id)} arrived={fresh.has(block.id)} tabbable={block.id === tabbable}>{own}</Alone>
+            ) : own}
             {/* Translations stay beside the block, so every source offset remains in the original book text. */}
-            {translation && translated ? (
+            {translation?.view === "both" && translated ? (
               <p className="block-translation" lang={translation.lang} dir="auto" data-translation-of={block.id}>
                 {translated}
               </p>
@@ -286,13 +304,15 @@ function bookText(selection: Selection): string {
 
 const EMPTY_NOTES: QuestionNote[] = [];
 const EMPTY_ASKS: AskNote[] = [];
+const EMPTY_HIGHLIGHTS: HighlightNote[] = [];
+const NONE_FRESH: ReadonlySet<string> = new Set();
 
 /**
  * The text of one chapter. A tap on a word looks it up; a selection offers explanations. Both work by keyboard too.
  * On a phone only the chunks of rows near the reader are on the page; the rest hold their place as empty boxes of the
  * same height (useChunkWindow), so a chapter of thousands of paragraphs costs what is near the reader.
  */
-export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true, pageLabels, notes, asks = EMPTY_ASKS, askActions, bookId, chapterId, actions, translation, openAt, ahead, sent = null, under = null, beside = null }: Props) {
+export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true, pageLabels, notes, asks = EMPTY_ASKS, askActions, bookId, chapterId, actions, translation, highlights = EMPTY_HIGHLIGHTS, openAt, ahead, sent = null, under = null, beside = null }: Props) {
   const { onWord, onSelect, onDismiss, onBlank } = actions;
   const container = useRef<HTMLDivElement>(null);
   const params = TIER_PARAMS[useDeviceTier()];
@@ -362,7 +382,21 @@ export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true,
     for (const [key, list] of asksByChunk) if (list.some((note) => note.turns.length === 0)) keys.add(key);
     return keys;
   }, [notesByChunk, sentChunk, underChunk, besideChunk, asksByChunk]);
-  const chunkWindow = useChunkWindow({ container, bookId, chapterId, chunks, noteChunks, params, openAt, ahead, translated: translation !== undefined });
+  const chunkWindow = useChunkWindow({ container, bookId, chapterId, chunks, noteChunks, params, openAt, ahead, tongue: translation ? `${translation.view}:${translation.lang}` : "" });
+  const dabs = useMemo(() => new Map(highlights.filter((mark) => mark.chapterId === chapterId).map((mark) => [mark.blockId, mark.color])), [highlights, chapterId]);
+  // What the last drawing had, to tell a paragraph that has just been translated from a page that has just been turned.
+  const drawn = useRef(translation);
+  const fresh = useMemo(() => {
+    const before = drawn.current;
+    if (!before || !translation || before.view !== translation.view || before.lang !== translation.lang) return NONE_FRESH;
+    return new Set(Object.keys(translation.blocks).filter((id) => !before.blocks[id]));
+  }, [translation]);
+  useLayoutEffect(() => {
+    const before = drawn.current;
+    drawn.current = translation;
+    // The book's paragraphs were drawn anew, into or out of their translation's cover: what is painted on them is too.
+    if (before !== translation && (before?.view === "only" || translation?.view === "only")) bumpMounts();
+  }, [translation]);
   const latestNoteId = notes.at(-1)?.id;
 
   /** Ask about the selected text if there is any, else about `word`; with neither, close what is open. */
@@ -399,10 +433,17 @@ export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true,
     // A selection dragged from the book text may end on a translation. One made in a translation alone asks nothing.
     const target = event.target instanceof Element ? event.target : null;
     if (event.button !== 0 || !target?.closest("[data-block], [data-translation-of]")) return;
+    const alone = target.closest<HTMLElement>(".translated")?.dataset.translationOf;
     if (target.closest(".footnote-marker, .connection-rings") && window.getSelection()?.isCollapsed !== false) return;
     const { clientX, clientY } = event;
     // Wait a tick: a plain click only clears an old selection after mouseup.
     setTimeout(() => {
+      // In the reader's language alone a press opens the book's own words. Text selected there is only to be copied.
+      if (alone) {
+        const selection = window.getSelection();
+        if (!selection || selection.isCollapsed) return toggleOriginal(alone);
+        if (!bookText(selection).trim()) return;
+      }
       const word = wordRangeAtPoint(clientX, clientY);
       if (word) cursor.placeAt(word);
       ask(word, "mouse");
@@ -478,6 +519,8 @@ export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true,
             bookId={bookId}
             actions={actions}
             translation={translation}
+            dabs={dabs}
+            fresh={fresh}
             tabbable={chunk.blocks.some((block) => block.id === cursor.tabbable) ? cursor.tabbable : undefined}
             windowed={windowed}
             attach={chunkWindow.chunkRef(chunk.key)}

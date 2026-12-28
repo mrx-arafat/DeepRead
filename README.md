@@ -216,7 +216,7 @@ Every service is yours alone until you share it: a new one is shared with nobody
 - **Choose models** gives one person only some models of a service, private ones too: press **Change** beside their name under **Who gets what**, then **Choose models** under the service, then **Only these**, and tick them.
   They are answered by those and no other, also when your usual model is in the same service, and a model you add later is not given to them until you tick it.
   **All models on offer** goes back to the whole service, and unticking the last one takes the service away from them.
-  Chapter translation has its own choice of model, the same for everyone who reads the book (**Translation** in [Make it yours](#12-make-it-yours)).
+  Chapter translation has its own choice of model, the same for everyone who reads the book (**Read in** in [Make it yours](#12-make-it-yours)).
 - **Change** on a service renames it or replaces its key, and **Take this service away** removes it with its key and models, and everyone's use of it; the answers readers saved stay.
 - The daily limit is shared: it is one count for each reader over all services, so an answer from a second model uses it like any other request.
 
@@ -612,7 +612,21 @@ The footer then counts the pages left in the chapter and shows how far through t
 Tapping a word still looks it up, and read-aloud turns the page as the voice reaches the next one.
 Explanation languages: Bangla (the default), Hindi, Urdu, Arabic, Spanish, French, Indonesian and Turkish.
 
-**Translation** in **Aa** shows the whole chapter in your language as well, each paragraph's translation right under it, like a bilingual edition.
+**Read in** in **Aa** chooses the language of the page, in any of the eight languages you can pick under Reader preferences:
+
+- **English** is the book as it was written.
+- **Both** puts each paragraph's translation right under it, like a bilingual edition.
+- **Bangla only** (named after your language) is the whole page in your language, the chapter's title too.
+  Press a paragraph to see its English: it opens under the paragraph, or in the margin on a wide screen, and there you can tap a word, highlight or make a note as usual.
+  Tables, code and figures keep the book's own words, and so does a paragraph that has no translation yet.
+  A paragraph with a highlight of yours ends with a dab of the same colour.
+  Find, a note's passage and a link to a passage open the English they point at.
+  While you listen or read with Pacer, Flash or Skim, the English shows as well, since that is what is being read.
+
+With translation on, a small switch in the top bar turns the page into the other language and back without losing your line.
+Hold it, or the `T` key, to glance at the English for as long as you hold.
+While the switch rests on English, a chapter that is not translated yet is not sent to the AI.
+
 Under **Automatic** (the default), an AI makes it: with profiles on, for the readers the admin allows AI translation.
 The AI reads the book around each paragraph (up to 20 paragraphs before each batch, with the Bangla it has already written for them) and follows the book's translator's notes, so it knows who is speaking to whom and what a word means at that point.
 It writes the way a published edition would: natural spoken-style Bangla, with the right level of address (আপনি, তুমি or তুই) and verb forms for each pair of people, kept the same through the book.
@@ -639,7 +653,7 @@ When the meaning matters, select the passage and choose **Explain** or **In Bang
 With profiles on, the admin decides whether readers may use it, what makes it, and who may use AI for it.
 If the admin picks **Microsoft Translator** or **Google Translate**, only that free service is used, with no AI and no notes, except for a book they put to an AI.
 
-<table><tr><td><img src="docs/images/translation.webp" alt="A chapter with Translation on: each English paragraph followed by its Bangla translation in a softer colour" width="900"></td></tr></table>
+<table><tr><td><img src="docs/images/translation.webp" alt="A chapter read in Both: each English paragraph followed by its Bangla translation in a softer colour" width="900"></td></tr></table>
 
 On a phone, the reading tools sit at the foot of the screen, where your thumb is: **Chapters**, **Find**, **Listen**, **Notebook** and **Display**.
 They step aside as you scroll on, so the page has the whole screen; scroll up a little, or tap bare paper, to bring them back.
@@ -693,6 +707,7 @@ The rules behind sharing are under [Sharing a book](#sharing-a-book).
 | `↑` `↓` | In Pacer and Flash, faster or slower |
 | `Esc` | In Pacer and Flash, ends the run and shows how it went |
 | `Enter` | In Skim, brings back the whole paragraph the word cursor is in |
+| `T` | With translation on, turns the page into the other language and back; hold it to glance at the English |
 | `?` | Shows every key, also from the keyboard button in the reader toolbar |
 
 ## Install it, and read offline
@@ -1485,7 +1500,7 @@ Each sentence is made while the one before it is read, the silence the voice lea
   The first **In Bangla** answer in a book also sends the helper about 30,000 characters of the book's text, from up to 12 chapters, once, to make the book's translator's notes.
   A chapter that brings characters the notes have not seen sends the helper up to 10,000 characters of that chapter, once, to add them.
 - A fallback word translation uses an unofficial Google endpoint, or Microsoft's when Google refuses, and only if the AI answer fails or there is no AI helper.
-- **Translation**, only while you have it switched on, sends the chapter's text, with the book's title and author, to the AI the admin chose for it (the companies above) when the reader may use AI translation, and otherwise to Microsoft Translator or Google Translate through their free public services, with no account; nothing goes while it is off.
+- **Translation**, only while **Read in** is Both or your language only, sends the chapter's text, with the book's title and author, to the AI the admin chose for it (the companies above) when the reader may use AI translation, and otherwise to Microsoft Translator or Google Translate through their free public services, with no account; nothing goes while it is off.
   The free services get only the paragraphs, a paragraph at a time, and they get code, tables and text with no words in it whichever engine the admin chose.
   Each paragraph is sent once, since the translation is kept with the book.
   The first chapter translated in a book also sends the helper the same sample of the book as the first **In Bangla** answer, once, to make the book's translator's notes.

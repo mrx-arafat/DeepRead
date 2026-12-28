@@ -1,0 +1,357 @@
+/* ===== Reader: a page in the reader's language alone, and the switch between the two languages ===== */
+
+/* Each script in a face made for books, with the room its letters need. A face that is not on the device falls to the
+   next one. Latin letters need nothing of their own: the book's face has them. */
+:is(.translated, .chapter-title-alone, .tongue b, .read-in-own):lang(bn) { --own: "Noto Serif Bengali", "Noto Sans Bengali Variable", serif; --own-line: 1.85; }
+:is(.translated, .chapter-title-alone, .tongue b, .read-in-own):lang(hi) { --own: "Noto Serif Devanagari", "Kohinoor Devanagari", "Noto Sans Devanagari", "Nirmala UI", serif; --own-line: 1.85; }
+:is(.translated, .chapter-title-alone, .tongue b, .read-in-own):lang(ar) { --own: "Noto Naskh Arabic", "Geeza Pro", "Traditional Arabic", serif; --own-size: 1.12; --own-line: 2; }
+:is(.translated, .chapter-title-alone, .tongue b, .read-in-own):lang(ur) { --own: "Noto Nastaliq Urdu", "Jameel Noori Nastaleeq", "Urdu Typesetting", "Noto Naskh Arabic", serif; --own-line: 2.5; }
+
+/* ----- The paragraph ----- */
+
+/* On a small screen a row stacks bottom-up (see .row): the paragraph stands on top, its notes under it. */
+.row > .alone {
+  position: relative;
+  order: 1;
+  margin-bottom: calc(var(--book-size) * 1.15);
+}
+
+.translated {
+  margin: 0;
+  border-radius: var(--radius);
+  color: var(--ink);
+  font-family: var(--own, var(--book-face));
+  font-size: calc(var(--own-size, 1) * 1em);
+  line-height: max(var(--leading), var(--own-line, 1.7));
+  overflow-wrap: break-word;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:is(h3, h4, h5).translated {
+  font-weight: 600;
+  line-height: calc(var(--own-line, 1.7) * 0.8);
+  text-wrap: balance;
+}
+
+h3.translated { font-size: 1.3em; }
+h4.translated { font-size: 1.15em; }
+.row > .alone:has(> :is(h3, h4, h5)) { margin-top: calc(var(--book-size) * 1.4); }
+
+.translated[data-kind="list-item"] {
+  padding-inline-start: 1.5em;
+}
+
+:root[data-align="justify"] p.translated {
+  text-align: justify;
+  hyphens: auto;
+}
+
+/* A highlight belongs to the book's own words. Here the paragraph ends with a dab of the same pen, on the line of the last
+   word. */
+.dab-end { white-space: nowrap; }
+
+.dab {
+  display: inline-block;
+  width: 1.375rem;
+  height: 0.625rem;
+  margin-inline-start: 0.5rem;
+  border-radius: 45% 30% 50% 35% / 60% 45% 60% 50%;
+  background: var(--hl-yellow);
+  transform: rotate(-4deg);
+}
+
+.dab-green { background: var(--hl-green); }
+.dab-blue { background: var(--hl-blue); }
+.dab-pink { background: var(--hl-pink); }
+
+/* A paragraph translated while the reader waits is written in, from its first word to its last. */
+.translated[data-written] {
+  -webkit-mask: linear-gradient(105deg, #000 42%, transparent 58%) 100% 0 / 300% 100% no-repeat;
+  mask: linear-gradient(105deg, #000 42%, transparent 58%) 100% 0 / 300% 100% no-repeat;
+  animation: write-in 850ms ease-out forwards;
+}
+
+.translated[data-written][dir="rtl"] {
+  -webkit-mask-image: linear-gradient(-105deg, #000 42%, transparent 58%);
+  mask-image: linear-gradient(-105deg, #000 42%, transparent 58%);
+  -webkit-mask-position: 0 0;
+  mask-position: 0 0;
+  animation-name: write-in-rtl;
+}
+
+@keyframes write-in { to { -webkit-mask-position: 0 0; mask-position: 0 0; } }
+@keyframes write-in-rtl { to { -webkit-mask-position: 100% 0; mask-position: 100% 0; } }
+
+/* ----- The book's own words, under the page ----- */
+
+/* Closed: out of sight and out of the flow, laid out from where its translation starts (covered.ts). */
+.original[inert] {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  overflow: clip;
+  visibility: hidden;
+}
+
+/* Open: the paper has parted, and they lie a little deeper than the page. */
+:root { --paper-lip: rgb(0 0 0 / 0.24); }
+:root[data-theme="sepia"] { --paper-lip: rgb(70 45 10 / 0.32); }
+:root[data-theme="dark"] { --paper-lip: rgb(0 0 0 / 0.8); }
+
+.original:not([inert]) {
+  position: relative;
+  margin: 0.75rem calc(-1 * var(--side)) 0;
+  padding: 1.125rem var(--side) 2.5rem;
+  background: var(--wash);
+  box-shadow:
+    inset 0 0.75rem 0.75rem -0.75rem var(--paper-lip),
+    inset 0 -0.75rem 0.75rem -0.75rem var(--paper-lip);
+}
+
+.original > [data-block] {
+  margin: 0;
+  font-size: 0.95em;
+}
+
+.original-shut {
+  position: absolute;
+  inset: auto 0 0;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 2.5rem;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+/* A finger needs more than the handle to aim at. */
+.original-shut::before {
+  content: "";
+  position: absolute;
+  inset: -0.25rem 0 0;
+}
+
+.original-shut span {
+  width: 2.25rem;
+  height: 0.25rem;
+  border-radius: 1rem;
+  background: var(--ink-faint);
+}
+
+.original-shut:hover span { background: var(--ink-soft); }
+
+/* For the keyboard and screen readers only: it shows itself while it has the focus. */
+.see-original {
+  position: absolute;
+  z-index: 1;
+  bottom: calc(100% - 0.125rem);
+  right: 0;
+  padding: 0.125rem 0.625rem;
+  border: 1px solid var(--pen);
+  border-radius: 1rem;
+  background: var(--paper);
+  color: var(--pen);
+  font-family: var(--font-ui);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.see-original:not(:focus-visible) {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* With room beside the text the English stands in the margin, level with its paragraph, and nothing moves. When the
+   margin holds a card already (a note, the tip), it opens in the text instead. */
+@media (min-width: 72rem) {
+  .translated {
+    transition: background-color 150ms, box-shadow 150ms;
+  }
+
+  /* The wash reaches a little past the text on every side without moving it. */
+  .translated:hover,
+  .alone[data-open] > .translated {
+    background: var(--wash);
+    box-shadow: 0 0 0 0.625rem var(--wash);
+  }
+
+  .reader:not(:has(.note:not(.chapter-ask .note), .tip)) .original:not([inert]) {
+    position: absolute;
+    top: 0;
+    left: calc(100% + 2.5rem);
+    width: min(22rem, calc((100vw - var(--column)) / 2 - 4rem));
+    margin: 0;
+    padding: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  .reader:not(:has(.note:not(.chapter-ask .note), .tip)) .original-shut {
+    display: none;
+  }
+
+  .reader:not(:has(.note:not(.chapter-ask .note), .tip)) .original > [data-block] {
+    font-size: 0.875em;
+    line-height: 1.6;
+  }
+}
+
+/* ----- The chapter's title ----- */
+
+.chapter-head h2.chapter-title-alone:is(:lang(bn), :lang(hi), :lang(ar), :lang(ur)) {
+  font-family: var(--own);
+  font-variant-caps: normal;
+  line-height: calc(var(--own-line) * 0.78);
+}
+
+/* Nastaliq climbs high above its line. */
+.chapter-head h2.chapter-title-alone:lang(ur) { margin-top: 0.875rem; }
+
+.chapter-original {
+  margin-top: 0.625rem;
+  color: var(--ink-faint);
+  font-family: var(--book-face);
+  font-size: 1rem;
+  font-style: italic;
+  line-height: 1.4;
+  text-wrap: balance;
+}
+
+/* ----- The switch in the top bar ----- */
+
+/* Cut like the Listen button it stands beside: the same height, border and corners. */
+.tongue {
+  position: relative;
+  flex: none;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  width: 5rem;
+  height: 2.25rem;
+  margin: 0 0.25rem;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+
+/* In line with the text under it. */
+.reader[data-compact="true"] .tongue { margin: 0 0.25rem 0 0; }
+
+/* A finger gets the bar's whole height. */
+.tongue::after {
+  content: "";
+  position: absolute;
+  inset: -0.3125rem -0.25rem;
+}
+
+.tongue b {
+  position: relative;
+  z-index: 1;
+  font-family: var(--own, var(--font-book));
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-align: center;
+  transition: color 180ms;
+}
+
+.tongue b:is(:lang(bn), :lang(hi), :lang(ar), :lang(ur)) { font-size: 0.875rem; }
+
+/* Nastaliq needs a tall line, so in a small place Urdu wears the level Naskh letters. */
+:is(.tongue b, .read-in-own):lang(ur) { --own: "Noto Naskh Arabic", "Geeza Pro", serif; }
+
+.tongue i {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc(50% - 3px);
+  border-radius: calc(var(--radius) - 2px);
+  background: var(--pen-wash);
+  transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.tongue[data-view="only"] i { transform: translateX(100%); }
+.tongue[data-view="both"] i { width: calc(100% - 6px); }
+.tongue[data-view="book"] b:first-of-type,
+.tongue[data-view="only"] b[lang],
+.tongue[data-view="both"] b { color: var(--pen); }
+
+@media (hover: hover) {
+  .tongue:hover { border-color: var(--pen); }
+}
+
+/* ----- "Read in", in the Aa panel ----- */
+
+.read-in-sample {
+  height: 1.75rem;
+  font-family: var(--font-book);
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.75rem;
+  white-space: nowrap;
+}
+
+.read-in-own {
+  font-family: var(--own, inherit);
+  font-size: 0.95em;
+  line-height: 1;
+}
+
+.settings-group:disabled .segmented { opacity: 0.45; }
+
+/* ----- The page turns: ink spreads from the line being read ----- */
+
+@property --ink-r { syntax: "<length>"; inherits: true; initial-value: 0px; }
+
+:root[data-ink]::view-transition-group(root) { animation: none; }
+
+:root[data-ink]::view-transition-old(root) {
+  animation: none;
+  mix-blend-mode: normal;
+  opacity: 1;
+}
+
+:root[data-ink]::view-transition-new(root) {
+  --ink: linear-gradient(to bottom, transparent calc(var(--ink-from) - var(--ink-r) - 6rem), #000 calc(var(--ink-from) - var(--ink-r)), #000 calc(var(--ink-from) + var(--ink-r)), transparent calc(var(--ink-from) + var(--ink-r) + 6rem));
+
+  mix-blend-mode: normal;
+  -webkit-mask-image: var(--ink);
+  mask-image: var(--ink);
+  animation: ink-out 480ms cubic-bezier(0.35, 0.5, 0.25, 1) both;
+}
+
+:root[data-ink="quick"]::view-transition-new(root) { animation-duration: 240ms; }
+
+@keyframes ink-out {
+  from { --ink-r: 0px; opacity: 0; }
+  14% { opacity: 1; }
+  to { --ink-r: 100vh; opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tongue i,
+  .tongue b,
+  .translated { transition: none; }
+
+  .translated[data-written] {
+    -webkit-mask: none;
+    mask: none;
+    animation: none;
+  }
+}

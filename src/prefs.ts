@@ -22,6 +22,9 @@ export const LIGHT_READING = ["auto", "on", "off"] as const;
 /** Reading as usual, or practising to read faster: a mark that sets the pace, first sentences only, or a few words at a time. */
 export const READING_MODES = ["normal", "pacer", "skim", "flash"] as const;
 
+/** With translation on: in the reader's language under each paragraph of the book, or in the reader's language alone. */
+export const TRANSLATION_VIEWS = ["both", "only"] as const;
+
 export type Prefs = {
   lang: LangCode;
   /** Book text size in px. */
@@ -39,8 +42,10 @@ export type Prefs = {
   highlight: HighlightColor;
   /** A short line after each main chapter about what was just read. */
   chapterNotes: boolean;
-  /** Each paragraph in the reader's own language, under the English. Off until the reader turns it on. */
+  /** The book in the reader's own language too. Off until the reader turns it on. */
   translation: boolean;
+  /** How a translated book is read: with the English above each paragraph, or without it. */
+  translationView: (typeof TRANSLATION_VIEWS)[number];
   /** Lighter reading for slower phones: Auto follows the device, On and Off force it. Kept per device. */
   lightReading: (typeof LIGHT_READING)[number];
   /** Where a deep dive is handed to from the selection bar (Open in ChatGPT): a chat that opens with the prompt, or Copy only. */
@@ -78,6 +83,7 @@ export function readPrefs(saved: unknown, prefersDark: boolean): Prefs {
     highlight: "yellow",
     chapterNotes: true,
     translation: false,
+    translationView: "both",
     lightReading: "auto",
     handoff: "chatgpt",
     readingMode: "normal",
@@ -101,6 +107,7 @@ export function readPrefs(saved: unknown, prefersDark: boolean): Prefs {
   merged.highlight = oneOf(HIGHLIGHT_COLORS, merged.highlight, defaults.highlight);
   merged.chapterNotes = typeof merged.chapterNotes === "boolean" ? merged.chapterNotes : defaults.chapterNotes;
   merged.translation = typeof merged.translation === "boolean" ? merged.translation : defaults.translation;
+  merged.translationView = oneOf(TRANSLATION_VIEWS, merged.translationView, defaults.translationView);
   merged.lightReading = oneOf(LIGHT_READING, merged.lightReading, defaults.lightReading);
   merged.handoff = oneOf(HANDOFF_TARGET_IDS, merged.handoff, defaults.handoff);
   merged.readingMode = oneOf(READING_MODES, merged.readingMode, defaults.readingMode);

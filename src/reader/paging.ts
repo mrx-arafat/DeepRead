@@ -128,6 +128,8 @@ export function linesIn(from: number, to: number): Box[] {
     const walker = document.createTreeWalker(chapter, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
         if (node instanceof Element) {
+          // The book's own words under a translation read alone are laid out but not seen (tongue/covered.ts).
+          if (node.matches(".original[inert], .see-original")) return NodeFilter.FILTER_REJECT;
           // A figure has no text node, but occupies a whole piece of the page like an open note.
           if (node.matches("[data-book-figure]")) {
             const box = node.getBoundingClientRect();

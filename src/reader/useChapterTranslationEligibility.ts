@@ -11,6 +11,8 @@ export function useChapterTranslationEligibility(
   lang: LangCode,
   on: boolean,
   translateNow = false,
+  /** The reader is reading the book's own words for now: a chapter that was not asked for yet waits until they turn back. */
+  resting = false,
 ): { ref: RefObject<HTMLElement | null>; eligible: boolean } {
   const ref = useRef<HTMLElement | null>(null);
   const key = JSON.stringify([bookId, chapterId, lang]);
@@ -31,6 +33,7 @@ export function useChapterTranslationEligibility(
       if (activation.key !== key || activation.active) setActivation({ key, active: false });
       return;
     }
+    if (resting && !active) return;
     if (translateNow) {
       if (!active) setActivation({ key, active: true });
       return;
@@ -60,7 +63,7 @@ export function useChapterTranslationEligibility(
       live = false;
       observer.disconnect();
     };
-  }, [on, translateNow, key, active, activation.key, tier]);
+  }, [on, translateNow, resting, key, active, activation.key, tier]);
 
-  return { ref, eligible: on && (translateNow || active) };
+  return { ref, eligible: on && ((translateNow && !resting) || active) };
 }

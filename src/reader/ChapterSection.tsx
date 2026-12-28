@@ -14,6 +14,7 @@ import { lastTextBlock } from "./notebookSource.ts";
 import { OriginalPage } from "./OriginalPage.tsx";
 import { ChapterPause, NextChapter, type SaveThought } from "./pause/ChapterPause.tsx";
 import { resumeAt } from "./placeStore.ts";
+import { TONGUES, type PageView } from "./tongue/pageView.ts";
 import { useChapterTranslation } from "./useChapterTranslation.ts";
 import { useChapterTranslationEligibility } from "./useChapterTranslationEligibility.ts";
 
@@ -34,8 +35,12 @@ type Props = {
   askActions?: AskActions;
   /** Shows the how-to-look-things-up tip above the text; closing it calls this. */
   onDismissTip?: () => void;
-  /** Each paragraph in `lang` under the English (the reader's switch). */
+  /** The chapter is made in `lang` too (the reader's choice under Read in). */
   translate: boolean;
+  /** How the page is drawn now, once translated: as the book has it, with both languages, or in the reader's alone. */
+  view?: PageView;
+  /** The page is in the book's language for now: a chapter not asked for yet waits. */
+  resting?: boolean;
   /** Start the chapter currently being read immediately; nearby chapters wait until approached. */
   translateNow?: boolean;
   /** The server said the admin turned translation off. The same function for every chapter, so the memo holds. */
@@ -60,14 +65,15 @@ const ASK_MIN_WORDS = 50;
  * One chapter as the book flows past: where it sits, its title, a preview, the text, a recap, a pause and a closing line.
  * Memoized: scrolling and popovers re-render the reader, and a long book must not re-render every chapter with it.
  */
-export const ChapterSection = memo(function ChapterSection({ chapter, book, notes, highlights, reflections, onSaveThought, lang, actions, asks, askActions, onDismissTip, translate, translateNow = false, onTranslationRefused, ahead, sent = null, under = null, beside = null }: Props) {
+export const ChapterSection = memo(function ChapterSection({ chapter, book, notes, highlights, reflections, onSaveThought, lang, actions, asks, askActions, onDismissTip, translate, view = "both", resting = false, translateNow = false, onTranslationRefused, ahead, sent = null, under = null, beside = null }: Props) {
   const blocks = useMemo(() => readableBlocks(chapter), [chapter]);
-  const translationEligibility = useChapterTranslationEligibility(book.id, chapter.id, lang, translate, translateNow);
+  const translationEligibility = useChapterTranslationEligibility(book.id, chapter.id, lang, translate, translateNow, resting);
   const translation = useChapterTranslation(book.id, chapter.id, lang, translationEligibility.eligible && blocks.length > 0, onTranslationRefused);
   const translated = translation.status === "ready" ? translation.blocks : null;
   // Only the visible heading removed as a duplicate chapter title supplies the title translation and its footnote markers.
   const titleBlock = repeatedChapterTitle(chapter);
-  const titleTranslation = translated && titleBlock ? translated[titleBlock.id] : undefined;
+  const titleTranslation = translated && titleBlock && view !== "book" ? translated[titleBlock.id] : undefined;
+  const shown = useMemo(() => (translated && view !== "book" ? { lang, blocks: translated, view } : undefined), [translated, lang, view]);
   const summary = book.chapters.find((item) => item.id === chapter.id);
   const kind = kindOf(summary ?? chapter);
   const position = chapterPosition(book.chapters, chapter.id);
@@ -103,14 +109,19 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
                 ? `Chapter ${position.number} of ${position.count} · about ${minutes(summary?.wordCount ?? 0)} min`
                 : text.chars > 0 && `About ${minutes(summary?.wordCount ?? 0)} min`}
         </p>
-        <h2 id={headingId}>{titleBlock?.noteRefs?.length ? (
+        {titleTranslation && view === "only" ? (
+          <>
+            <h2 id={headingId} className="chapter-title-alone" lang={lang} dir={TONGUES[lang].dir}>{titleTranslation}</h2>
+            <p className="chapter-original" lang="en">{chapter.title}</p>
+          </>
+        ) : <h2 id={headingId}>{titleBlock?.noteRefs?.length ? (
           <ChapterFootnotes chapterId={chapter.id} blocks={chapter.blocks} dismiss={actions.onDismiss}>
             <span id={titleBlock.id}>{formattedText(titleBlock)}</span>
           </ChapterFootnotes>
-        ) : chapter.title}</h2>
+        ) : chapter.title}</h2>}
         {book.sourceFormat !== "epub" && <OriginalPage bookId={book.id} startPage={chapter.startPage} pageCount={book.pageCount} pageLabels={book.pageLabels} />}
         {/* Outside the title: the voice highlights the title's own text node as it reads it. */}
-        {titleTranslation && (
+        {titleTranslation && view === "both" && (
           <p className="chapter-title-translation" lang={lang} dir="auto">
             {titleTranslation}
           </p>
@@ -140,7 +151,7 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
       </div>
 
       {aids && <ChapterAid kind="preview" bookId={book.id} chapterId={chapter.id} lang={lang} />}
-      {onDismissTip && <LookupTip onDismiss={onDismissTip} />}
+      {onDismissTip && view !== "only" && <LookupTip onDismiss={onDismissTip} />}
       <ChapterText
         hasSourcePages={book.sourceFormat !== "epub"}
         blocks={blocks}
@@ -152,7 +163,8 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
         bookId={book.id}
         chapterId={chapter.id}
         actions={actions}
-        translation={translated ? { lang, blocks: translated } : undefined}
+        translation={shown}
+        highlights={highlights}
         openAt={openAt}
         ahead={ahead}
         sent={sent}

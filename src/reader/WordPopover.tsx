@@ -12,6 +12,7 @@ import { useCompactReader } from "./readerViewport.ts";
 import { canSpeak, speak } from "./speech.ts";
 import { blockOf, highlighted, rangeInBlock, sentenceSpans } from "./textRanges.ts";
 import { blockText, offsetInBlock } from "./domText.ts";
+import { inMargin } from "./tongue/covered.ts";
 import { type AiStream, useAiStream } from "./useAiStream.ts";
 import { useDock } from "./useDock.ts";
 import { useCanListen } from "./useNaturalVoice.ts";
@@ -133,7 +134,9 @@ function sentencesToKeep(lookup: Lookup): Range[] {
 }
 
 export function WordPopover({ lookup, bookId, bookTitle, chapterTitle, lang, onListenFromHere, onClose, highlight }: Props) {
-  const margin = useSyncExternalStore(watchMargin, hasMargin);
+  // A paragraph's English may stand in the margin itself (a page in the reader's language alone): there the card would cover it.
+  const [taken] = useState(() => inMargin(blockOf(lookup.range.startContainer)));
+  const margin = useSyncExternalStore(watchMargin, hasMargin) && !taken;
   const compact = useCompactReader();
   const canListen = useCanListen();
   // Taken as the card opens, so it stays put while the voice moves on to the next sentence.

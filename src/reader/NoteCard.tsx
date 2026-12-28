@@ -9,6 +9,7 @@ import { takeFreshNote } from "./freshNote.ts";
 import type { HandoffLink as Link, HandoffTarget } from "./handoff.ts";
 import { HandoffControl } from "./HandoffControl.tsx";
 import { pin } from "./mountRegistry.ts";
+import { uncover } from "./tongue/covered.ts";
 import { footTop } from "./paging.ts";
 import { trackPanel, updatePanels } from "./panelMax.ts";
 import { PasteAnswer } from "./PasteAnswer.tsx";
@@ -143,6 +144,7 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
   function returnToPassage() {
     const source = panelRef.current?.closest(".row")?.querySelector<HTMLElement>("[data-block]");
     if (!source) return;
+    uncover(source);
     const firstLine = note.quote.split(/\s*\n\s*/)[0] ?? "";
     const offset = note.offset ?? Math.max(0, blockText(source).indexOf(firstLine));
     const range = rangeInBlock(note.blockId, { start: offset, end: offset + 1 });

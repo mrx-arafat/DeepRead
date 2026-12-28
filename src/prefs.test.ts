@@ -32,6 +32,7 @@ describe("readPrefs", () => {
       highlight: "yellow",
       chapterNotes: true,
       translation: false,
+      translationView: "both",
       lightReading: "auto",
       handoff: "chatgpt",
       readingMode: "normal",
@@ -97,6 +98,12 @@ describe("readPrefs", () => {
     expect(readPrefs(null, false).translation).toBe(false);
     expect(readPrefs({ translation: true }, false).translation).toBe(true);
     expect(readPrefs({ translation: "yes" }, false).translation).toBe(false);
+  });
+
+  it("should keep a translation turned on before the page could be read in it alone as it was: under each paragraph", () => {
+    expect(readPrefs({ translation: true }, false)).toMatchObject({ translation: true, translationView: "both" });
+    expect(readPrefs({ translation: true, translationView: "only" }, false).translationView).toBe("only");
+    expect(readPrefs({ translationView: "beside" }, false).translationView).toBe("both");
   });
 
   it("should keep the light reading choice that was made, and fall back to auto for anything else", () => {

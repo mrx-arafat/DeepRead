@@ -13,6 +13,8 @@ import type { Viewer } from "./helperState.ts";
 import { checkServerVoice, enableNatural, NATURAL_DOWNLOAD_MB, useNaturalState } from "./natural.ts";
 import { SpeedSettings } from "./speed/SpeedSettings.tsx";
 import type { SpeedPanel } from "./speed/useSpeedReading.ts";
+import { TONGUES } from "./tongue/pageView.ts";
+import type { ReadIn } from "./tongue/usePageTongue.ts";
 import { keepingPlace } from "./useChapterTranslation.ts";
 import { keepingLine } from "./useReadingPosition.ts";
 
@@ -30,9 +32,12 @@ function Choice<T extends string>(props: {
   iconOnly?: boolean;
   showLabel?: boolean;
   className?: string;
+  disabled?: boolean;
+  /** One line under the choices. */
+  hint?: string;
 }) {
   return (
-    <fieldset className="settings-group">
+    <fieldset className="settings-group" disabled={props.disabled} aria-describedby={props.hint ? `${PANEL}-${props.name}-hint` : undefined}>
       <legend className="settings-label">{props.legend}</legend>
       <div className={`segmented ${props.className ?? ""}`}>
         {props.options.map((option) => (
@@ -51,6 +56,7 @@ function Choice<T extends string>(props: {
           </label>
         ))}
       </div>
+      {props.hint && <p id={`${PANEL}-${props.name}-hint`} className="settings-hint">{props.hint}</p>}
     </fieldset>
   );
 }
@@ -380,38 +386,30 @@ function watchNetwork(onChange: () => void): () => void {
 }
 
 /**
- * Each paragraph in the reader's language under the English. The admin may turn it off for readers, and then a reader
- * sees it greyed out, with why. Translations come and go with the paragraph the reader is on held still on screen.
+ * The language the book is read in: its own, the reader's under each paragraph, or the reader's alone. The admin may turn
+ * translation off for readers, and then a reader sees the choice greyed out, with why. The page turns with the paragraph
+ * the reader is on held still on screen.
  */
-function TranslationSwitch({ prefs, blocked }: { prefs: Prefs; blocked: boolean }) {
+function ReadInChoice({ prefs, readIn, blocked }: { prefs: Prefs; readIn: ReadIn; blocked: boolean }) {
   // Watched, not just read: the network can drop while the panel stays as it was drawn.
   const offline = useSyncExternalStore(watchNetwork, () => globalThis.navigator?.onLine === false, () => false);
+  const name = LANGUAGES[prefs.lang];
+  const value = blocked ? "book" : readIn.value;
+  const own = <span lang={prefs.lang} className="read-in-own">{TONGUES[prefs.lang].short}</span>;
+  const options: Option<ReadIn["value"]>[] = [
+    { value: "book", label: "English", content: <span className="read-in-sample" aria-hidden>En</span> },
+    { value: "both", label: "Both", content: <span className="read-in-sample" aria-hidden>En {own}</span> },
+    { value: "only", label: `${name} only`, content: <span className="read-in-sample" aria-hidden>{own}</span> },
+  ];
+  const says = {
+    book: "The book as it was written.",
+    both: `Each paragraph in ${name} under the English.`,
+    only: `The whole page in ${name}. Press a paragraph to see its English.`,
+  }[value];
   return (
-    <div className="settings-group settings-switch settings-translation">
-      <label className="settings-label" htmlFor={`${PANEL}-translation`}>
-        Translation
-      </label>
-      <button
-        id={`${PANEL}-translation`}
-        type="button"
-        role="switch"
-        className="switch"
-        aria-checked={prefs.translation && !blocked}
-        aria-describedby={`${PANEL}-translation-hint`}
-        disabled={blocked}
-        onClick={() => keepingPlace(() => setPrefs({ translation: !prefs.translation }))}
-      >
-        <span className="switch-track" aria-hidden />
-      </button>
-      <p id={`${PANEL}-translation-hint`} className="settings-hint">
-        {blocked
-          ? "The admin has not turned translation on for you."
-          : // Said here too: the message at the chapter's head is out of sight for a reader part-way down.
-            prefs.translation && offline
-            ? OFFLINE
-            : `Show each paragraph in ${LANGUAGES[prefs.lang]} under it.`}
-      </p>
-    </div>
+    <Choice name="read-in" legend="Read in" value={value} options={options} onChange={readIn.choose} showLabel className="settings-illustrated" disabled={blocked}
+      // Said here too: the message at the chapter's head is out of sight for a reader part-way down.
+      hint={blocked ? "The admin has not turned translation on for you." : value !== "book" && offline ? OFFLINE : says} />
   );
 }
 
@@ -421,7 +419,7 @@ function TranslationSwitch({ prefs, blocked }: { prefs: Prefs; blocked: boolean 
  * `readersTranslate` is whether the admin lets this reader show translations of this book, null until known.
  * Memoized: the reader re-renders as the reading position moves, and these panels change only with their props.
  */
-export const ReadingSettings = memo(function ReadingSettings({ label, bookId, prefs, readersTranslate, readersHandoff, speed }: { /** A name under the Aa, in a phone's dock. */ label?: string; bookId: string; prefs: Prefs; readersTranslate: boolean | null; readersHandoff: boolean | null; /** Starts speed reading from the panel: the same object for as long as the page is open. */ speed: SpeedPanel }) {
+export const ReadingSettings = memo(function ReadingSettings({ label, bookId, prefs, readersTranslate, readIn, readersHandoff, speed }: { /** A name under the Aa, in a phone's dock. */ label?: string; bookId: string; prefs: Prefs; readersTranslate: boolean | null; /** The way the book is read: in English, in both languages or in the reader's own. */ readIn: ReadIn; readersHandoff: boolean | null; /** Starts speed reading from the panel: the same object for as long as the page is open. */ speed: SpeedPanel }) {
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState(false);
   const { info } = useSession();
@@ -530,7 +528,7 @@ export const ReadingSettings = memo(function ReadingSettings({ label, bookId, pr
 
         <Choice name="layout" legend="Layout" value={prefs.layout} options={LAYOUT_OPTIONS} onChange={(layout) => reflow({ layout })} />
 
-        <TranslationSwitch prefs={prefs} blocked={translationBlocked} />
+        <ReadInChoice prefs={prefs} readIn={readIn} blocked={translationBlocked} />
         {shown && <BookTranslationModel bookId={bookId} place="reader" />}
 
         <button type="button" className="quiet-button settings-next" aria-label="Reader preferences" onClick={() => switchPanel(PANEL, "reader-preferences")}>

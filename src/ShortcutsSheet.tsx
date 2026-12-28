@@ -33,6 +33,7 @@ const GROUPS: [string, Row[]][] = [
     [["Enter", "Menu"], "Look up the word, or open the bar for the selection"],
     [["←", "→"], "In that bar, move between its buttons"],
     [["Esc"], "Close the word card or the bar; with nothing open, stop listening"],
+    [["T"], "With translation on, turn the page into the other language; hold it to glance at the English"],
   ]],
   ["Pages layout", [
     [["→", "↓", "Page Down", "Space"], "Next page"],

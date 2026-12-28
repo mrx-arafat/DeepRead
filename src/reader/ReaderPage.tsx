@@ -42,6 +42,9 @@ import { useCompactReader } from "./readerViewport.ts";
 import { SelectionBar } from "./SelectionBar.tsx";
 import { SpeedBars, SpeedStage } from "./speed/SpeedReading.tsx";
 import { useSpeedReading } from "./speed/useSpeedReading.ts";
+import { coverOf, openedOriginal, openOriginal, uncover } from "./tongue/covered.ts";
+import { TongueSwitch } from "./tongue/TongueSwitch.tsx";
+import { usePageTongue } from "./tongue/usePageTongue.ts";
 import { blockOf, rangeInBlock, setHighlight } from "./textRanges.ts";
 import { offsetInBlock } from "./domText.ts";
 import { UndoToast } from "./UndoToast.tsx";
@@ -259,6 +262,9 @@ export function ReaderPage({ bookId, chapterId }: Props) {
     if (!sourceTarget || !visiting) return;
     // Among the found words, the one the reader is at has to stand out more than a passage visited by itself.
     const name = finding ? "dr-found-now" : "dr-search";
+    // In a page in the reader's language alone the passage lies under its translation: that one is opened.
+    const block = blockElement(sourceTarget.blockId);
+    if (block && coverOf(block)) openOriginal(sourceTarget.blockId);
     const paint = () => setHighlight(name, rangeInBlock(sourceTarget.blockId, { start: sourceTarget.offset, end: sourceTarget.offset + sourceTarget.matchLength }));
     paint();
     const unsubscribe = subscribeMounts(paint);
@@ -303,9 +309,10 @@ export function ReaderPage({ bookId, chapterId }: Props) {
     onHighlight: ({ chapterId, blockId, quote, offset = 0 }) => addHighlight({ chapterId, blockId, quote, offset, color: prefs.highlight }),
   });
   const speed = useSpeedReading({ prefs, bookId, chapters: flow.chapters, blocks, nextChapter, listen, busy: cardOpen || tocOpen || notebookOpen || connections.busy, finding });
+  const tongue = usePageTongue({ prefs, allowed: readersTranslate !== false, following: listen.active || Boolean(speed.bar), onTurn: dismiss, onTell: setNotice });
   // A run of speed reading keeps its bar: Pause and Leave are on it.
   const barsAway = (turning ? pages.barAway : quiet.away) && !tocOpen && !speed.running;
-  const aa = <ReadingSettings label={compact ? "Display" : undefined} bookId={bookId} prefs={prefs} readersTranslate={readersTranslate} readersHandoff={readersHandoff} speed={speed.panel} />;
+  const aa = <ReadingSettings label={compact ? "Display" : undefined} bookId={bookId} prefs={prefs} readersTranslate={readersTranslate} readIn={tongue.readIn} readersHandoff={readersHandoff} speed={speed.panel} />;
 
   // Stopping from inside the player must not drop a keyboard reader's focus into the page body.
   const stopListening = useCallback(() => {
@@ -346,6 +353,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
     if (tocOpen || overlayOpen()) return;
     if (word || selection) dismiss();
     else if (finding) find.escape();
+    else if (openedOriginal()) openOriginal(null);
     else if (!speed.escape() && listenActive) stopListening();
   });
   useEffect(() => {
@@ -417,7 +425,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   function undoRemove() {
     if (removed && document.activeElement?.closest(".toast")) {
       // The paragraph may be in a chunk that is only a placeholder by now: it is brought back before focus goes to it.
-      if (removed.mode === "highlight") ensureMounted(removed.chapterId, removed.blockId);
+      if (removed.mode === "highlight") uncover(ensureMounted(removed.chapterId, removed.blockId));
       focusAfterUndo.current =
         removed.mode === "highlight"
           ? `[data-block="${CSS.escape(removed.blockId)}"]`
@@ -709,6 +717,9 @@ export function ReaderPage({ bookId, chapterId }: Props) {
     );
   }
 
+  // At the thumb's corner of a phone; on a computer with the other things to do with the page, beside Listen.
+  const tongueSwitch = book && tongue.control && <TongueSwitch lang={prefs.lang} {...tongue.control} />;
+
   return (
     <div className="reader" data-compact={compact || undefined} data-bars={compact && (barsAway || finding) ? "away" : undefined}>
       <header className={barsAway ? "topbar topbar-away" : "topbar"}>
@@ -737,6 +748,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
                 {position.percent}%
               </span>
             )}
+            {compact && tongueSwitch}
             {!compact && (
               <div className="topbar-tools">
                 <section className="topbar-actions">
@@ -754,6 +766,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
                   <button type="button" className="icon-button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" aria-keyshortcuts="?" onClick={openShortcuts}>
                     {ICON.keys}
                   </button>
+                  {tongueSwitch}
                   {canListen && (
                     <button
                       ref={listenButton}
@@ -879,6 +892,8 @@ export function ReaderPage({ bookId, chapterId }: Props) {
                 askActions={askActions}
                 onDismissTip={chapter === flow.start && tipOpen ? closeTip : undefined}
                 translate={prefs.translation && readersTranslate !== false}
+                view={tongue.view}
+                resting={tongue.resting}
                 translateNow={chapter.id === (position.chapterId ?? flow.start?.id)}
                 onTranslationRefused={refuseTranslation}
                 sent={sent?.chapterId === chapter.id ? sent : null}
