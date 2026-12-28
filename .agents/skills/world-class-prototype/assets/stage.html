@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Name of the idea</title>
+<style>
+/* 1. Take these colours from the product: its strongest colour as the ground, its sharpest accent for the step being played. */
+:root { --ground: #1d3bb8; --ink: #ffffff; --soft: #d3dbff; --line: #6f85e0; --on: #ffe94a; --on-ink: #17181c; --title: Georgia, serif; --ui: system-ui, sans-serif; }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.5 var(--ui); overflow: hidden; }
+/* A wrapper of its own, because browser extensions add elements to the body. */
+#page { height: 100dvh; display: grid; grid-template-columns: minmax(17rem, 21rem) minmax(0, 1fr); }
+aside { display: flex; flex-direction: column; gap: 1.125rem; padding: 1.5rem 0 1.25rem 2rem; overflow-y: auto; }
+h1 { margin: 0; font: 600 2.375rem/1.08 var(--title); text-wrap: balance; }
+aside > p { margin: 0; color: var(--soft); }
+button, select { font: inherit; cursor: pointer; }
+ol { display: grid; gap: 0.375rem; margin: 0; padding: 0; list-style: none; }
+ol button { display: block; width: 100%; padding: 0.5625rem 0.875rem; border: 1px solid var(--line); border-radius: 0.5rem; background: transparent; color: inherit; text-align: left; }
+ol button:hover { border-color: var(--ink); }
+ol button[aria-current] { border-color: var(--on); background: var(--on); color: var(--on-ink); }
+ol b { display: block; font-weight: 600; }
+ol span { display: block; color: var(--soft); font-size: 0.9375rem; line-height: 1.35; }
+ol [aria-current] span { color: inherit; }
+#choices { display: grid; gap: 0.5rem; }
+select { width: 100%; min-height: 2.75rem; padding: 0 0.875rem; border: 1px solid var(--line); border-radius: 0.5rem; background: var(--ink); color: var(--ground); font-weight: 600; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--line); border-radius: 0.5rem; overflow: hidden; }
+.seg button { min-height: 2.75rem; border: 0; background: transparent; color: inherit; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--ground); font-weight: 600; }
+aside > .note { font-size: 0.875rem; line-height: 1.45; }
+:focus-visible { outline: 3px solid var(--on); outline-offset: 2px; }
+main { position: relative; display: grid; place-items: center; overflow: hidden; }
+#frame { position: absolute; border: 0; border-radius: 1.75rem; background: #fff; box-shadow: 0 1.5rem 4rem rgb(0 0 0 / 0.35); }
+#frame.computer { border-radius: 0.625rem; }
+/* On a real phone there is only the screen, as in the finished app: no panel, no demo buttons, nothing to explain. */
+@media (max-width: 47rem) {
+  #page { display: block; }
+  aside { display: none; }
+  main { display: block; height: 100dvh; }
+  #frame { position: static; display: block; width: 100% !important; height: 100% !important; border-radius: 0; transform: none !important; box-shadow: none; }
+}
+</style>
+</head>
+<body>
+<div id="page">
+<aside>
+  <h1>Name of the idea</h1>
+  <p>Press a step, or just use the screen.</p>
+  <ol id="steps"></ol>
+  <div id="choices"></div>
+  <p class="note">Say here what is sample content, and which parts are only drawn.</p>
+</aside>
+<main id="stage"><iframe id="frame" src="screen.html" title="The prototype"></iframe></main>
+</div>
+<script>
+{
+  // 2. One step for each thing worth seeing. act is a name in ACTS (screen.js).
+  const STEPS = [
+    { act: "signature", name: "The one new thing", says: "What happens, and what stays put." },
+    { act: "waiting", name: "While it is still loading", says: "What a person sees before it is ready." },
+  ];
+  // 3. Everything a person can choose, with every value. More than four values makes a menu instead of buttons.
+  const CHOICES = [
+    { act: "theme", label: "Theme", options: [["light", "Light"], ["dark", "Dark"]] },
+  ];
+  const DEVICES = { phone: [390, 800], computer: [1360, 850] };
+
+  const $ = (id) => document.getElementById(id), frame = $("frame"), stage = $("stage");
+  const send = (message) => frame.contentWindow.postMessage(message, "*");
+  const buttons = (act, options) => `<div class="seg" role="group" data-choice="${act}">${options.map(([value, name], index) => `<button type="button" value="${value}" aria-pressed="${!index}">${name}</button>`).join("")}</div>`;
+  $("steps").innerHTML = STEPS.map(({ act, name, says }) => `<li><button type="button" data-act="${act}"><b>${name}</b><span>${says}</span></button></li>`).join("");
+  $("choices").innerHTML = CHOICES.map(({ act, label, options }) => options.length > 4
+    ? `<select data-choice="${act}" aria-label="${label}">${options.map(([value, name]) => `<option value="${value}">${name}</option>`).join("")}</select>`
+    : buttons(act, options)).join("") + buttons("device", [["phone", "Phone"], ["computer", "Computer"]]);
+
+  // The frame always has a real device's size and is scaled to fit, so the screen's own breakpoints do the work.
+  let device = "phone";
+  const fit = () => {
+    const [w, h] = DEVICES[device], by = Math.min(1, (stage.clientWidth - 48) / w, (stage.clientHeight - 40) / h);
+    Object.assign(frame.style, { width: `${w}px`, height: `${h}px`, transform: `scale(${by})` });
+    frame.className = device;
+  };
+  const choose = (act, value) => { if (act === "device") { device = value; fit(); } else send({ act, value }); };
+  document.addEventListener("click", ({ target }) => {
+    const step = target.closest("[data-act]");
+    if (step) {
+      for (const one of document.querySelectorAll("#steps [data-act]")) one.toggleAttribute("aria-current", one.dataset.act === step.dataset.act);
+      send({ act: step.dataset.act });
+    }
+    const pick = target.closest(".seg button");
+    if (pick) {
+      for (const one of pick.parentElement.children) one.setAttribute("aria-pressed", String(one === pick));
+      choose(pick.parentElement.dataset.choice, pick.value);
+    }
+  });
+  document.addEventListener("change", ({ target }) => target.matches("select[data-choice]") && choose(target.dataset.choice, target.value));
+  addEventListener("resize", fit);
+  fit();
+}
+</script>
+</body>
+</html>
