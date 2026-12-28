@@ -4,6 +4,7 @@ import { sharedOf } from "../../shared/apiReach.ts";
 import { AI_PROVIDER_HELP, AI_PROVIDERS } from "../../shared/types.ts";
 import type { AdminProfile, AiProviderId, AiStatus, ApiServiceView, OpenRouterAdminView } from "../../shared/types.ts";
 import { api } from "../api.ts";
+import { DailyLimit } from "./DailyLimit.tsx";
 import { reason } from "./profileText.ts";
 import { ServiceModels } from "./ServiceModels.tsx";
 import { getsText, listed, modelsFrom } from "./sharing.ts";
@@ -68,7 +69,7 @@ export function AiAccessDialog({ profile, helpers, view, viewProblem, onChange, 
     }
   }
 
-  const update = (patch: { ai?: AiProviderId[]; aiDismiss?: AiProviderId[]; aiTranslation?: boolean }) => save(() => api.updateProfile(profile.id, patch));
+  const update = (patch: { ai?: AiProviderId[]; aiDismiss?: AiProviderId[]; aiTranslation?: boolean; aiDailyLimit?: number | null }) => save(() => api.updateProfile(profile.id, patch));
 
   // The API Model stays in the list exactly when the profile has it: it is given and taken by sharing services.
   const toggle = (id: AiProviderId) => update({ ai: profile.ai.includes(id) ? profile.ai.filter((one) => one !== id) : [...profile.ai, id] });
@@ -242,6 +243,13 @@ export function AiAccessDialog({ profile, helpers, view, viewProblem, onChange, 
           </button>
         </li>
       </ul>
+
+      {view && (
+        <>
+          <h3 className="access-group">Daily limit</h3>
+          <DailyLimit profile={profile} view={view} busy={changing} onSave={(aiDailyLimit) => update({ aiDailyLimit })} />
+        </>
+      )}
 
       {error && (
         <p className="inline-error" role="alert">

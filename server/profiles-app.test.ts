@@ -1428,6 +1428,31 @@ describe("DeepRead with profiles", () => {
       expect(await explain(minaCookie, bookId)).toContain("A helpful answer.");
     });
 
+    it("should hold one reader to the limit the admin gave them, leave the others at the one for all, and say which models they used", async () => {
+      await startServer({ claude: false, env: { OPENROUTER_API_KEY: KEY, OPENROUTER_MODEL: MODEL, OPENROUTER_DAILY_LIMIT: "2" } });
+      const adminCookie = await signIn(admin, PASSKEY);
+      const mina = await addProfile(adminCookie, "Mina", "246810");
+      const sam = await addProfile(adminCookie, "Sam", "135790");
+      const limit = (id: string, aiDailyLimit: unknown) => call("PATCH", `/api/admin/profiles/${id}`, adminCookie, { aiDailyLimit });
+      for (const { id } of [mina, sam]) await share(adminCookie, id, "main");
+      expect(await json<AdminProfile>(limit(mina.id, 1))).toMatchObject({ id: mina.id, aiDailyLimit: 1 });
+      for (const wrong of [-1, 1.5, "3", 100_001]) expect(await json<ApiError>(limit(mina.id, wrong))).toMatchObject({ error: "invalid_limit" });
+      expect(await json<ApiError>(limit(admin, 5))).toMatchObject({ error: "admin_ai" });
+
+      const [minaCookie, samCookie] = [await signIn(mina.id, "246810"), await signIn(sam.id, "135790")];
+      const [minaBook, samBook] = [await upload(minaCookie, "Mina's Book"), await upload(samCookie, "Sam's Book")];
+      expect(await explain(minaCookie, minaBook)).toContain("A helpful answer.");
+      expect(await explain(minaCookie, minaBook)).toContain("used today's 1 request of");
+      for (let i = 0; i < 2; i++) expect(await explain(samCookie, samBook)).toContain("A helpful answer.");
+      expect(await explain(samCookie, samBook)).toContain("used today's 2 requests of");
+      const used = `main:${MODEL}`;
+      expect(await json(call("GET", "/api/admin/openrouter", adminCookie))).toMatchObject({ modelsToday: { [mina.id]: { [used]: 1 }, [sam.id]: { [used]: 2 } } });
+
+      // Taken back, she has what everyone has again.
+      expect(await json<AdminProfile>(limit(mina.id, null))).not.toHaveProperty("aiDailyLimit");
+      expect(await explain(minaCookie, minaBook)).toContain("A helpful answer.");
+    });
+
     it("should answer a reader from the services shared with them alone, and tell them of no other", async () => {
       await startServer({ claude: false, env: { OPENROUTER_API_KEY: KEY, OPENROUTER_MODEL: MODEL } });
       const adminCookie = await signIn(admin, PASSKEY);

@@ -557,7 +557,7 @@ Added 2026-12-24, the same question to another model:
 
 - A reader who has the API Model can put a question to up to three of the models shared with them and turn between the answers by the models' names; a second answer counts as one more request, and the 8 of a thread count questions, not answers.
 - The admin's **AI services** card holds up to 12 API services (OpenRouter, Anthropic, OpenAI, DeepSeek, Groq, Ollama, LM Studio, or any address that answers like OpenAI's API), each with its own name, key and models.
-  One model is the usual one and answers everyone who has its service; the others are offered in Ask while their **In Ask** switch is on; the daily limit is one count over all services.
+  One model is the usual one and answers everyone who has its service; the others are offered in Ask while their **In Ask** switch is on; the daily limit is one count over all services, and a reader can have a limit of their own.
 - The Notebook and its export show a question once and name the model of each answer.
 
 Where it lives: `server/api-services.ts` (how the services are kept in `openrouter.json`, and which model is the usual one), `server/openrouter.ts` (asking a picked model, the list a reader is offered, the shared count), `askModels` and `answerer` in `server/ai.ts` (who gets the choice, and who answered), `src/admin/AdminApiModel.tsx` with `ApiServiceItem.tsx`, `ApiModelPicker.tsx` and `AdminApiService.tsx` (the card), `src/reader/ask/answers.ts` and `AskModels.tsx` (the answers to one question, their names and the list of models), and `shared/modelMakers.ts` (who makes a model).

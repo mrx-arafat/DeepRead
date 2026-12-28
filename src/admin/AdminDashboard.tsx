@@ -127,6 +127,8 @@ export function AdminDashboard({ session }: { session: Session }) {
     try {
       setHelpers(await api.aiStatus());
       setActive({ kind: "ai", id });
+      // What they used today has moved on since the page was opened. The window does not wait for it.
+      api.adminApiModel().then(setApiView, () => {});
     } catch (err) {
       setError(reason(err, "The AI helpers could not be looked up. Please try again."));
     }

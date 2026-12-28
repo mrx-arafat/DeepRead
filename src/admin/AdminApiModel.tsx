@@ -10,6 +10,7 @@ import { ApiModelStats } from "./ApiModelStats.tsx";
 import { ApiServiceItem } from "./ApiServiceItem.tsx";
 import { serviceAt } from "./apiServices.ts";
 import { reason } from "./profileText.ts";
+import { ownLimitsText } from "./sharing.ts";
 
 type Props = {
   profiles: AdminProfile[];
@@ -56,6 +57,7 @@ export function AdminApiModel({ profiles, view, installed, onView, loadProblem, 
   const ready = usual !== null && (usual.kept.keySet || !usual.service.needsKey);
   const chip = ready ? { tone: "ready", label: "Ready" } : { tone: "warn", label: services.length === 0 ? "Needs a service" : usual ? "Needs an API key" : "Needs a model" };
   const readers = profiles.filter((profile) => !profile.admin);
+  const ownLimits = ownLimitsText(readers);
   const changing = busy !== null;
   // Work on a service or its models is named after the service.
   const failedAt = services.find((service) => failed?.at.includes(`-${service.id}`))?.id ?? null;
@@ -147,7 +149,7 @@ export function AdminApiModel({ profiles, view, installed, onView, loadProblem, 
         </p>
       )}
 
-      <ApiModelStats view={view} usual={usual} />
+      <ApiModelStats view={view} usual={usual} ownLimits={ownLimits !== ""} />
 
       <ul className="api-services">
         {services.map((service) => (
@@ -205,6 +207,7 @@ export function AdminApiModel({ profiles, view, installed, onView, loadProblem, 
               <p className="admin-hint">
                 {view ? `Each reader may make ${view.dailyLimit > 0 ? view.dailyLimit : "any number of"} requests a day, over all services together. Yours are never counted.` : "Looking..."}
               </p>
+              {view && readers.length > 0 && <p className="admin-hint">{ownLimits || "To give one reader their own, press Change beside their name below."}</p>}
             </div>
             <div className="api-setting-actions">
               <button

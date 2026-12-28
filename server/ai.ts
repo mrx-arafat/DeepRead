@@ -36,6 +36,8 @@ export type AiAccess = {
   requested?: readonly AiProviderId[];
   /** Who is reading, so the API model can count their requests against their day. */
   reader?: string;
+  /** The most requests of the API model they may make in a day, where the admin gave them a limit of their own; 0 for none. */
+  dailyLimit?: number;
   /** A model picked for one question (an id of AskModels), instead of the reader's helper. */
   model?: string;
 };
@@ -72,6 +74,9 @@ export type Ai = Llm & {
   choose(id: AiProviderId): Promise<AiStatus>;
   close(): void;
 };
+
+/** An AI that translates books. */
+type Translator = { helper: Llm; paid: { model: string | undefined } | null };
 
 export type AiOptions = {
   /** Where the reader's choice is kept (settings.json). */
@@ -127,6 +132,12 @@ export function createAi(options: AiOptions): Ai {
     }
     return llm;
   };
+
+  /** Counts a request of the API model against the reader's day, before it is made: it costs the admin money. Their own are not counted. */
+  function count({ allowed, reader, dailyLimit }: AiAccess, model: string | undefined): void {
+    if (allowed === "all" || !reader) return;
+    options.openrouter?.admit(reader, { ...(dailyLimit !== undefined && { limit: dailyLimit }), ...(model !== undefined && { model }) });
+  }
 
   const openrouterReady = async (): Promise<boolean> => (await options.openrouter?.available()) ?? false;
 
@@ -201,32 +212,32 @@ export function createAi(options: AiOptions): Ai {
     return [...claude, codex, ...models.map((one) => ({ id: one.id, name: one.name, group: one.service ?? AI_PROVIDERS.openrouter, ready: true }))];
   }
 
-  /** The translator with this id, while it is there. `paid` is the API model, whose every request costs the admin money. */
-  function translatorBy(id: string): { helper: Llm; paid: boolean } | null {
-    if (id === "codex") return available.get("codex") ? { helper: llmFor("codex", ANYTHING), paid: false } : null;
+  /** The translator with this id, while it is there. `paid` is the model of the API services it asks, whose every request costs the admin money; null for a tool. */
+  function translatorBy(id: string): Translator | null {
+    if (id === "codex") return available.get("codex") ? { helper: llmFor("codex", ANYTHING), paid: null } : null;
     const claudeModel = CLAUDE_IDS.find((one) => id === `claude/${one}`);
     if (claudeModel) {
       if (!available.get("claude")) return null;
       const claude = llmFor("claude", ANYTHING);
-      return { helper: { streamText: (request) => claude.streamText({ ...request, claudeModel }), model: () => claudeModel }, paid: false };
+      return { helper: { streamText: (request) => claude.streamText({ ...request, claudeModel }), model: () => claudeModel }, paid: null };
     }
     const helper = options.openrouter?.model(id);
-    return helper ? { helper, paid: true } : null;
+    return helper ? { helper, paid: { model: id } } : null;
   }
 
   function translator(picks: readonly string[], access: AiAccess): Llm | null {
-    const chosen = (): { helper: Llm; paid: boolean } | null => {
+    const chosen = (): Translator | null => {
       for (const id of picks) {
         const found = translatorBy(id);
         if (found) return found;
       }
-      return active ? { helper: everyones, paid: active === "openrouter" } : null;
+      return active ? { helper: everyones, paid: active === "openrouter" ? { model: apiFor(ANYTHING)?.usual()?.id } : null } : null;
     };
     if (!chosen()) return null;
     return {
       async *streamText(request) {
         const found = chosen();
-        if (found?.paid && access.allowed !== "all" && access.reader) options.openrouter?.admit(access.reader);
+        if (found?.paid) count(access, found.paid.model);
         yield* (found?.helper ?? everyones).streamText(request);
       },
       model: (task) => (chosen()?.helper ?? everyones).model(task),
@@ -295,8 +306,8 @@ export function createAi(options: AiOptions): Ai {
         // A reader the admin gave nothing is told so at once: no look at the computer is worth making for them.
         if (access.allowed !== "all" && access.allowed.length === 0) throw noHelperFor(access);
         if (access.model !== undefined) {
-          const { helper } = picked(access, access.model);
-          if (access.allowed !== "all" && access.reader) options.openrouter?.admit(access.reader);
+          const { helper, by } = picked(access, access.model);
+          count(access, by.id);
           yield* helper.streamText(request);
           return;
         }
@@ -307,8 +318,7 @@ export function createAi(options: AiOptions): Ai {
           id = pickFor(access);
         }
         if (!id) throw noHelperFor(access);
-        // The API model costs the admin money per request, so a reader's are counted; the admin's own are not.
-        if (id === "openrouter" && access.allowed !== "all" && access.reader) options.openrouter?.admit(access.reader);
+        if (id === "openrouter") count(access, apiFor(access)?.usual()?.id);
         yield* llmFor(id, access).streamText(request);
       },
       model(task) {

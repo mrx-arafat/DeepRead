@@ -1,11 +1,11 @@
 import type { AdminProfile, AiProviderId, OpenRouterAdminView } from "../../shared/types.ts";
 import { Avatar } from "../profiles/Avatar.tsx";
-import { getsText } from "./sharing.ts";
+import { getsText, modelsUsedText } from "./sharing.ts";
 
 type Props = {
   /** Every profile but the admin's. */
   readers: AdminProfile[];
-  view: Pick<OpenRouterAdminView, "services" | "usual" | "usedToday" | "dailyLimit"> | null;
+  view: Pick<OpenRouterAdminView, "services" | "usual" | "usedToday" | "modelsToday" | "dailyLimit"> | null;
   /** The helpers that work on this server, or null while they are looked up. */
   installed: AiProviderId[] | null;
   /** Opens the window where what this reader can use is changed. */
@@ -14,7 +14,7 @@ type Props = {
 
 /**
  * Who gets what, at the foot of the AI services card: for each reader the model that answers them and what else they may
- * pick in Ask, how much they used today, and the way to the window where it is changed.
+ * pick in Ask, how much they used today and of which models, and the way to the window where it is changed.
  */
 export function ApiModelReaders({ readers, view, installed, onChoose }: Props) {
   if (readers.length === 0) return <p className="admin-hint">Add a profile above, then share a service with them.</p>;
@@ -23,7 +23,8 @@ export function ApiModelReaders({ readers, view, installed, onChoose }: Props) {
       {readers.map((reader) => {
         const asked = reader.aiRequested.includes("openrouter");
         const used = view?.usedToday[reader.id] ?? 0;
-        const limit = view?.dailyLimit ?? 0;
+        const limit = reader.aiDailyLimit ?? view?.dailyLimit ?? 0;
+        const models = view ? modelsUsedText(view, reader.id) : "";
         return (
           <li key={reader.id} className="api-reader" data-asked={asked || undefined}>
             <Avatar profile={reader} size={36} />
@@ -34,17 +35,19 @@ export function ApiModelReaders({ readers, view, installed, onChoose }: Props) {
               ) : (
                 <span className="api-reader-note">{view && installed ? getsText(view, reader, installed) : "Looking..."}</span>
               )}
-              {reader.aiServices.length > 0 && (
+              {/* Chapter translation may use the services for a reader who has none shared with them. */}
+              {(reader.aiServices.length > 0 || used > 0 || reader.aiDailyLimit !== undefined) && (
                 <span className="api-reader-meter">
-                  <span className="api-meter" aria-hidden>
-                    <span style={{ width: limit > 0 ? `${Math.min(100, (used / limit) * 100)}%` : used > 0 ? "100%" : "0%" }} />
-                  </span>
-                  <span className="api-reader-note">
-                    {used}
-                    {limit > 0 ? ` of ${limit}` : ""} today
-                  </span>
+                  {/* No bar without a limit: a full one would look like a day that is used up. */}
+                  {limit > 0 && (
+                    <span className="api-meter" aria-hidden>
+                      <span style={{ width: `${Math.min(100, (used / limit) * 100)}%` }} />
+                    </span>
+                  )}
+                  <span className="api-reader-note">{limit > 0 ? `${used} of ${limit} today` : `${used} today, no limit`}</span>
                 </span>
               )}
+              {models && <span className="api-reader-note">{models}</span>}
             </div>
             <button
               type="button"

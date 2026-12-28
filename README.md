@@ -179,6 +179,7 @@ To set it up:
 One model is the usual one, and the admin chooses it: it answers everyone who has its service.
 The admin can add more services and models beside it, and decide person by person who gets which (see [More services and models](#more-services-and-models)).
 DeepRead also keeps a reader from using up your credit: each reader may make 100 requests of the API Model a day, counted over all services together (set `OPENROUTER_DAILY_LIMIT` or change it on the admin page; 0 means no limit), and the admin's own requests are never counted.
+The admin can give one reader a limit of their own, higher or lower, or none at all (see [Read together](#read-together-profiles-and-sharing)).
 When a provider behind OpenRouter is briefly busy, DeepRead tries again before the reader sees anything.
 
 The API Model does not have to be OpenRouter.
@@ -755,7 +756,7 @@ Reading and listening work in the meantime.
 
 The admin limits how many questions each reader may ask of the API Model in a day, so one reader cannot use up the credit.
 The count is one for all the API Model's services, so an answer from a second model in Ask uses it too.
-It starts again tomorrow, or the admin can raise the limit on their page (**Daily limit** under **AI services**).
+It starts again tomorrow, or the admin can raise the limit on their page: for everyone with **Daily limit** under **AI services**, or for one reader with **Daily limit** in that reader's AI window.
 
 </details>
 
@@ -1148,11 +1149,13 @@ From there you can:
   **Waiting for you** at the top lists what readers asked for, with **Approve** and **Not now** on each.
 - **Give AI helpers.**
   **AI helpers** on a profile's row switches Claude Code, Codex, each of your AI services and AI translation on or off for that reader, shows what they get now, and shows what they have asked for.
+  **Daily limit** at the foot of that window says how many requests they made today and to which models, and lets you keep them at everyone's limit, give them a number of their own, or take the limit off.
+  It counts requests to your AI services only: Claude Code and Codex have no daily limit.
 - **Set up the API Model.**
   Under the profiles, the **AI services** card shows whether it works (**Ready** or what it still needs), the usual model and its service, how much credit the key has used, and how many requests were made today.
   Below that is each service with who it is shared with and a **Share** button, then its key and its models: **Test**, **Make usual** and the **In Ask** switch beside each model, **Add a model** under them, and **Add a service** for one more (see [More services and models](#more-services-and-models)).
   A service is OpenRouter, Anthropic, another OpenAI-compatible API such as OpenAI, DeepSeek or Groq, Ollama or LM Studio on a computer of your own, or any other address that answers the way OpenAI's API does.
-  Then come the daily limit with a button to change it, and **Who gets what**: each reader with what they get in words, a bar for how much of the day's limit they have used, and a **Change** button that opens their AI window.
+  Then come the daily limit with a button to change it, and **Who gets what**: each reader with what they get in words, a bar for how much of the day's limit they have used, which models their requests went to, and a **Change** button that opens their AI window.
   A reader who asked for an AI service is marked, with a **Choose** button.
 - **Turn chapter translation on or off.**
   The **Chapter translation** card under **AI services** lets readers show chapters in their language or not, chooses what translates them, and has a **Try it** button that translates a sample sentence.

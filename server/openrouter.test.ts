@@ -692,6 +692,28 @@ describe("createOpenRouter", () => {
     await usageOnDisk({ day: "2026-10-08", counts: { mina: 51 } });
   });
 
+  it("should hold a reader to a limit of their own, and keep which models their requests went to", async () => {
+    let now = Date.UTC(2026, 9, 7, 12);
+    const open = () => createOpenRouter({ dataDir, env: { OPENROUTER_API_KEY: KEY, OPENROUTER_MODEL: MODEL, OPENROUTER_DAILY_LIMIT: "2" }, fetch: fetcher, now: () => now });
+    const first = open();
+    first.admit("mina", { limit: 3, model: "main:vendor/big" });
+    first.admit("mina", { limit: 3, model: "main:vendor/big" });
+    first.admit("mina", { limit: 3, model: "lab:llama3.2:3b" });
+    expect(() => first.admit("mina", { limit: 3, model: "main:vendor/big" })).toThrow(expect.objectContaining({ kind: "limit", message: expect.stringContaining("today's 3 requests of") }));
+    first.admit("lee", { limit: 1 });
+    expect(() => first.admit("lee", { limit: 1 })).toThrow(expect.objectContaining({ message: expect.stringContaining("today's 1 request of") }));
+    // 0 is no limit, for one reader as for all of them.
+    for (let i = 0; i < 9; i++) first.admit("sam", { limit: 0 });
+    const modelsToday = { mina: { "main:vendor/big": 2, "lab:llama3.2:3b": 1 } };
+    await usageOnDisk({ day: "2026-10-07", counts: { mina: 3, lee: 1, sam: 9 }, models: modelsToday });
+
+    const restarted = open();
+    expect(await restarted.describe()).toMatchObject({ usedToday: { mina: 3, lee: 1, sam: 9 }, modelsToday });
+    now += 24 * 60 * 60 * 1000;
+    expect(await restarted.describe()).toMatchObject({ usedToday: {}, modelsToday: {} });
+    expect((await restarted.describe()).modelsToday).toEqual({});
+  });
+
   describe("the day's counts across a restart", () => {
     const noon = () => Date.UTC(2026, 9, 7, 12);
     const open = (now = noon) =>

@@ -364,7 +364,7 @@ DeepRead explains words and passages with an AI helper, and on a server one choi
 
 - **An OpenRouter API key** (recommended on a server).
   Make a key at [openrouter.ai/keys](https://openrouter.ai/keys), pick a model, and set `OPENROUTER_API_KEY` and `OPENROUTER_MODEL` in `.env`, or on the admin page.
-  `OPENROUTER_DAILY_LIMIT` caps how many requests each reader may make in a day (100 if not set), so a shared server cannot run up your bill.
+  `OPENROUTER_DAILY_LIMIT` caps how many requests each reader may make in a day (100 if not set), so a shared server cannot run up your bill; the admin page can give one reader a limit of their own.
   It does not have to be OpenRouter: set `OPENROUTER_BASE_URL` to any OpenAI-compatible API, such as OpenAI, DeepSeek or Groq, or add it with **Add a service** under **AI services** on the admin page.
   The admin page can hold several services and models at once, and a reader can put one question to more than one of them; the daily limit counts them together (see [More services and models](../README.md#more-services-and-models)).
 - **A free model on a computer of your own**, through [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai).

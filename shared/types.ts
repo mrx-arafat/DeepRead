@@ -281,10 +281,12 @@ export type OpenRouterView = {
   keyHint: string | null;
   model: string | null;
   modelSource: "admin" | "env" | null;
-  /** The most requests a reader may make of it in a day; 0 for no limit. The admin's own profile is never held to it. */
+  /** The most requests a reader without a limit of their own may make of it in a day; 0 for no limit. The admin's own profile is never held to it. */
   dailyLimit: number;
   /** Requests made today, by reader id. */
   usedToday: Record<string, number>;
+  /** The same requests by the model that was asked ("service:model"), which may have been taken away since. */
+  modelsToday: Record<string, Record<string, number>>;
   /**
    * Where the model is asked: the address of an OpenAI-compatible Chat Completions API, without /chat/completions.
    * OpenRouter (https://openrouter.ai/api/v1) unless the admin or .env points it at another, such as OpenAI, DeepSeek,
@@ -643,6 +645,8 @@ export type AdminProfile = PublicProfile & {
   aiServices: string[];
   /** Whether AI translates chapters for this profile. The admin decides, person by person; the admin's own always may. */
   aiTranslation: boolean;
+  /** The most requests of the API services this profile may make in a day; 0 for no limit. Absent for the limit everyone has. */
+  aiDailyLimit?: number;
   /** The helper this profile picked, which answers it first while it can. Null without a pick. */
   aiChoice: AiProviderId | null;
   /** The helpers this profile has asked for, and the admin has not answered. */
@@ -686,6 +690,8 @@ export type ProfileUpdate = {
   aiDismiss?: AiProviderId[];
   /** Whether AI may translate chapters for this profile. */
   aiTranslation?: boolean;
+  /** The most requests of the API services this profile may make in a day; 0 for no limit, null for the limit everyone has. */
+  aiDailyLimit?: number | null;
 };
 
 export type ExplainRequest = {

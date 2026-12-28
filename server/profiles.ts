@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { sharedOf, withoutService } from "../shared/apiReach.ts";
 import { AI_PROVIDERS, AVATAR_PRESETS, isAiProviderId } from "../shared/types.ts";
 import type { AdminProfile, AiProviderId, AvatarPreset, NewProfile, ProfileUpdate, PublicProfile } from "../shared/types.ts";
+import { isLimit } from "./api-services.ts";
 import { writeFileAtomic } from "./atomic-write.ts";
 import type { Photo } from "./avatar.ts";
 import { hashCode, samePasskey, verifyCode } from "./codes.ts";
@@ -44,6 +45,8 @@ export type StoredProfile = {
    * admin chose, once for everyone who reads the book, so who may set that going is a decision of its own.
    */
   aiTranslation?: true;
+  /** The most requests of the API services this profile may make in a day; 0 for no limit. Absent for the limit everyone has. */
+  aiDailyLimit?: number;
   /** Which of the helpers the reader prefers. */
   aiChoice?: AiProviderId;
   /** The helpers this profile has asked for and the admin has not answered, each with when it asked. */
@@ -142,6 +145,7 @@ function isStoredProfile(value: unknown): value is StoredProfile {
     (value.aiAccess === undefined || (Array.isArray(value.aiAccess) && value.aiAccess.every(isAiProviderId))) &&
     (value.aiServices === undefined || (Array.isArray(value.aiServices) && value.aiServices.every((id) => typeof id === "string"))) &&
     (value.aiTranslation === undefined || value.aiTranslation === true) &&
+    (value.aiDailyLimit === undefined || isLimit(value.aiDailyLimit)) &&
     (value.aiChoice === undefined || isAiProviderId(value.aiChoice)) &&
     (value.aiRequests === undefined || (isRecord(value.aiRequests) && Object.keys(value.aiRequests).every(isAiProviderId))) &&
     isAvatarPreset(value.preset) &&
@@ -708,6 +712,11 @@ export function createProfiles(options: ProfilesOptions): Profiles {
             if (patch.aiTranslation) next.aiTranslation = true;
             else delete next.aiTranslation;
           }
+          if (patch.aiDailyLimit !== undefined) {
+            if (profile.admin) throw adminHasAll();
+            if (patch.aiDailyLimit === null) delete next.aiDailyLimit;
+            else next.aiDailyLimit = patch.aiDailyLimit;
+          }
           // Giving a helper answers a request for it, and so does turning it down.
           next = answered(next, [...(patch.ai ?? []), ...(patch.aiDismiss ?? [])]);
           return [replace(current, next), next];
@@ -887,6 +896,7 @@ export function createProfiles(options: ProfilesOptions): Profiles {
         ai: profile.aiAccess ?? [],
         aiServices: profile.aiServices ?? [],
         aiTranslation: profile.admin || profile.aiTranslation === true,
+        ...(profile.aiDailyLimit !== undefined && { aiDailyLimit: profile.aiDailyLimit }),
         aiChoice: profile.aiChoice ?? null,
         aiRequested: inProviderOrder(Object.keys(profile.aiRequests ?? {}).filter(isAiProviderId)),
         createdAt: profile.createdAt,

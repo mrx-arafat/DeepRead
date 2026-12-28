@@ -5,6 +5,8 @@ type Props = {
   view: OpenRouterAdminView | null;
   /** The service of the usual model, as it is kept and as this page knows it; null while there is no usual model. */
   usual: { kept: ApiServiceView; service: ServiceInUse } | null;
+  /** Whether some reader has a daily limit of their own. */
+  ownLimits: boolean;
 };
 
 /** "$0", "under $0.001", "$0.042", "$2.00": the key's cost is small, so a rounded-down zero would mislead. */
@@ -15,7 +17,7 @@ const dollars = (amount: number): string =>
  * The AI services at a glance: the usual model, what its key has cost (OpenRouter says what the key has spent; a model on the
  * admin's computer costs nothing; other services do not say), and how many requests readers made today.
  */
-export function ApiModelStats({ view, usual }: Props) {
+export function ApiModelStats({ view, usual, ownLimits }: Props) {
   const service = usual?.service ?? null;
   const balance = usual?.kept.balance;
   const usedToday = Object.values(view?.usedToday ?? {}).reduce((sum, count) => sum + count, 0);
@@ -57,7 +59,7 @@ export function ApiModelStats({ view, usual }: Props) {
       <div className="api-stat">
         <dt>Requests today</dt>
         <dd>{usedToday}</dd>
-        <dd className="api-stat-sub">{view && view.dailyLimit > 0 ? `up to ${view.dailyLimit} each reader` : "no limit per reader"}</dd>
+        <dd className="api-stat-sub">{view && view.dailyLimit > 0 ? (ownLimits ? `usually up to ${view.dailyLimit} each` : `up to ${view.dailyLimit} each reader`) : ownLimits ? "usually no limit" : "no limit per reader"}</dd>
       </div>
     </dl>
   );

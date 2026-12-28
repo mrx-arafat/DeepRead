@@ -5,7 +5,7 @@ import { bodyLimit } from "hono/body-limit";
 import { AI_PROVIDERS, AVATAR_PRESETS, isAiProviderId } from "../shared/types.ts";
 import type { AdminProfile, AiProviderId, AdminShare, AiRequest, BookSummary, NewProfile, ProfileUpdate, Session } from "../shared/types.ts";
 import type { Ai } from "./ai.ts";
-import { MAX_SERVICE_MODELS, MAX_SERVICES } from "./api-services.ts";
+import { isLimit, MAX_DAILY_LIMIT, MAX_SERVICE_MODELS, MAX_SERVICES } from "./api-services.ts";
 import type { AppEnv } from "./app-env.ts";
 import { isPhotoFile, MAX_PHOTO_BYTES, squarePhoto } from "./avatar.ts";
 import type { Accounts } from "./deps.ts";
@@ -71,6 +71,13 @@ function readProfileFields(c: Context, body: Record<string, unknown>, whole: boo
       return apiError(c, 400, "invalid_ai_translation", "aiTranslation is true or false: whether AI may translate chapters for this profile.");
     }
     fields.aiTranslation = body.aiTranslation;
+  }
+
+  if (!whole && Object.hasOwn(body, "aiDailyLimit")) {
+    if (body.aiDailyLimit !== null && !isLimit(body.aiDailyLimit)) {
+      return apiError(c, 400, "invalid_limit", `The daily limit is a whole number of requests from 0 to ${MAX_DAILY_LIMIT}; 0 means no limit, and null the limit everyone has.`);
+    }
+    fields.aiDailyLimit = body.aiDailyLimit;
   }
 
   if (Object.hasOwn(body, "badge")) {

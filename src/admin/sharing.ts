@@ -1,6 +1,7 @@
 import { reachedModels } from "../../shared/apiReach.ts";
+import { plainModelName } from "../../shared/modelMakers.ts";
 import { AI_PROVIDERS, isAiProviderId } from "../../shared/types.ts";
-import type { AdminProfile, AiProviderId, ApiServiceView } from "../../shared/types.ts";
+import type { AdminProfile, AiProviderId, ApiServiceView, OpenRouterAdminView } from "../../shared/types.ts";
 
 /** The services as the admin page has them, with the usual model as "service:model". */
 export type ServicesView = { services: ApiServiceView[]; usual: string | null };
@@ -31,4 +32,27 @@ export function getsText(view: ServicesView, reader: Pick<AdminProfile, "ai" | "
   if (!first) return "What they have cannot answer right now.";
   const [who, also] = first === "openrouter" ? [answers, others] : [AI_PROVIDERS[first], answers === null ? [] : [answers, ...others]];
   return `${who} answers.${also.length > 0 ? ` In Ask: also ${listed(also)}.` : ""}`;
+}
+
+/** What a reader's requests went to today, the most used model first: "8 on Claude Opus 5, 4 on Claude Haiku 4.5". Empty while that is not known. */
+export function modelsUsedText({ services, modelsToday }: Pick<OpenRouterAdminView, "services" | "modelsToday">, reader: string): string {
+  const used = Object.entries(modelsToday[reader] ?? {})
+    .sort(([, a], [, b]) => b - a)
+    .map(([id, count]) => {
+      const colon = id.indexOf(":");
+      const [serviceId, model] = [id.slice(0, colon), id.slice(colon + 1)];
+      const service = services.find((one) => one.id === serviceId);
+      return { count, service: service?.name, name: service?.models.find((one) => one.id === model)?.name ?? plainModelName(model) };
+    });
+  // The same model at two services costs differently, so there each says which it was.
+  const twice = (name: string): boolean => used.filter((one) => one.name === name).length > 1;
+  return used.map(({ count, name, service }) => `${count} on ${name}${service && twice(name) ? ` (${service})` : ""}`).join(", ");
+}
+
+/** Who has a daily limit of their own, for the line about everyone's: "Mina (10) and Sam (no limit) have their own." Empty for nobody. */
+export function ownLimitsText(readers: readonly Pick<AdminProfile, "name" | "aiDailyLimit">[]): string {
+  const own = readers.filter((reader) => reader.aiDailyLimit !== undefined);
+  if (own.length === 0) return "";
+  const who = own.length > 3 ? `${own.length} readers` : listed(own.map(({ name, aiDailyLimit }) => `${name} (${aiDailyLimit || "no limit"})`));
+  return `${who} ${own.length === 1 ? "has" : "have"} their own.`;
 }

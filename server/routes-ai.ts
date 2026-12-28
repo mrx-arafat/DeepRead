@@ -277,6 +277,7 @@ export function accessOf(profile: StoredProfile): AiAccess {
     choice: profile.aiChoice ?? null,
     requested: Object.keys(profile.aiRequests ?? {}).filter(isAiProviderId),
     reader: profile.id,
+    ...(profile.aiDailyLimit !== undefined && { dailyLimit: profile.aiDailyLimit }),
   };
 }
 

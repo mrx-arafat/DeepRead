@@ -9,8 +9,8 @@
 // The key comes from OPENROUTER_API_KEY in .env, or from the admin page, which wins; the model likewise from
 // OPENROUTER_MODEL, and the address from OPENROUTER_BASE_URL. What the admin saves is kept in <dataDir>/openrouter.json,
 // readable by its owner only, and the key is never sent to a browser: the admin page is told only its last four
-// characters. Beside it, openrouter-usage.json holds each reader's count of requests today (reader ids and numbers
-// only), so the daily limit survives a restart.
+// characters. Beside it, openrouter-usage.json holds each reader's count of requests today, and to which models (reader
+// ids, model ids and numbers only), so the daily limit survives a restart.
 // Like the command-line helpers it gives the model no tools, so text in a book cannot make it act on anything.
 // Anthropic's API (an address at api.anthropic.com) is asked through Anthropic's own SDK rather than Chat Completions:
 // its models think before every answer, which only the Messages API lets DeepRead keep short.
@@ -146,8 +146,11 @@ export type OpenRouter = {
   models(service?: string): Promise<OpenRouterModel[]>;
   /** Asks a model for one word, to show the admin whether its address, key and name work: the usual one unless told which. */
   test(pick?: string): Promise<OpenRouterTest>;
-  /** Counts a request by `reader` against their day, or throws LlmError once they have used all of it. */
-  admit(reader: string): void;
+  /**
+   * Counts a request by `reader` against their day, under the `model` it is for ("service:model"), or throws LlmError once
+   * they have used all of it. `limit` is the reader's own (0 for none); without it they have the one everyone has.
+   */
+  admit(reader: string, request?: { limit?: number; model?: string }): void;
   /** What a service's key has spent and may spend, kept for a minute; null with no key, for any service but OpenRouter, or when OpenRouter cannot say. */
   balance(service?: string): Promise<{ used: number; limit: number | null } | null>;
 };
@@ -187,20 +190,26 @@ export type OpenRouterOptions = {
 const RETRY_STATUSES = new Set([429, 502, 503]);
 const RETRY_DELAYS_MS = [400, 1_200] as const;
 
+/** One day's requests: each reader's count, and the same by the model each was for. */
+type Usage = { day: string; counts: Map<string, number>; models: Map<string, Map<string, number>> };
+
+const entriesOf = (value: unknown): [string, unknown][] => (typeof value === "object" && value !== null ? Object.entries(value) : []);
+
+const readCounts = (value: unknown): Map<string, number> =>
+  new Map(entriesOf(value).filter((entry): entry is [string, number] => typeof entry[1] === "number" && Number.isInteger(entry[1]) && entry[1] > 0));
+
 /** The day's counts as the last run left them. A file that is missing, unreadable or makes no sense is a day with no requests yet. */
-function readUsage(file: string): { day: string; counts: Map<string, number> } {
-  const counts = new Map<string, number>();
+function readUsage(file: string): Usage {
+  const none: Usage = { day: "", counts: new Map(), models: new Map() };
   try {
     const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
-    if (typeof parsed !== "object" || parsed === null) return { day: "", counts };
-    const { day, counts: kept } = parsed as Record<string, unknown>;
-    if (typeof day !== "string" || typeof kept !== "object" || kept === null) return { day: "", counts };
-    for (const [reader, count] of Object.entries(kept)) {
-      if (typeof count === "number" && Number.isInteger(count) && count > 0) counts.set(reader, count);
-    }
-    return { day, counts };
+    if (typeof parsed !== "object" || parsed === null) return none;
+    const { day, counts, models } = parsed as Record<string, unknown>;
+    if (typeof day !== "string" || typeof counts !== "object" || counts === null) return none;
+    // An older DeepRead kept no models: its counts still hold, and only what they went to is not known.
+    return { day, counts: readCounts(counts), models: new Map(entriesOf(models).map(([reader, kept]) => [reader, readCounts(kept)])) };
   } catch {
-    return { day: "", counts: new Map() };
+    return none;
   }
 }
 
@@ -272,17 +281,18 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter & Servi
   // SHORTCUT: one server counts for the data folder; two sharing it each count alone and the last write wins. Count in a
   // shared store if a second server is ever pointed at one folder.
   const usageFile = join(options.dataDir, "openrouter-usage.json");
-  const stored = readUsage(usageFile);
-  let day = stored.day;
-  const usedToday = stored.counts;
-  const today = (): Map<string, number> => {
+  const usage = readUsage(usageFile);
+  const today = (): Usage => {
     const date = new Date(now()).toISOString().slice(0, 10);
-    if (date !== day) {
-      day = date;
-      usedToday.clear();
+    if (date !== usage.day) {
+      usage.day = date;
+      usage.counts.clear();
+      usage.models.clear();
     }
-    return usedToday;
+    return usage;
   };
+  const modelsOfDay = ({ models }: Usage): Record<string, Record<string, number>> =>
+    Object.fromEntries([...models].map(([reader, counts]) => [reader, Object.fromEntries(counts)]));
   // Writes go one at a time, so a slow disk cannot let an older count land last. They never wait on a request: the count in
   // memory is what admit() goes by.
   let writing = Promise.resolve();
@@ -293,7 +303,8 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter & Servi
     waiting = true;
     writing = writing.then(async () => {
       waiting = false;
-      const body = `${JSON.stringify({ day, counts: Object.fromEntries(usedToday) })}\n`;
+      const { day, counts, models } = usage;
+      const body = `${JSON.stringify({ day, counts: Object.fromEntries(counts), ...(models.size > 0 && { models: modelsOfDay(usage) }) })}\n`;
       try {
         await mkdir(options.dataDir, { recursive: true });
         await writeFileAtomic(usageFile, body);
@@ -383,7 +394,8 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter & Servi
       model,
       modelSource,
       dailyLimit: dailyLimitOf(saved, env),
-      usedToday: Object.fromEntries(today()),
+      usedToday: Object.fromEntries(today().counts),
+      modelsToday: modelsOfDay(today()),
       baseUrl,
       baseUrlSource,
       services: servicesNow().map(({ id, canAnswer, models, settings }) => {
@@ -912,17 +924,21 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter & Servi
     };
   }
 
-  function admit(reader: string): void {
-    const dailyLimit = dailyLimitOf(saved, env);
-    const counts = today();
+  function admit(reader: string, { limit, model }: { limit?: number; model?: string } = {}): void {
+    const dailyLimit = limit ?? dailyLimitOf(saved, env);
+    const { counts, models } = today();
     const used = counts.get(reader) ?? 0;
     if (dailyLimit > 0 && used >= dailyLimit) {
       throw new LlmError(
         "limit",
-        `You have used today's ${dailyLimit} requests of the admin's API model. It starts again tomorrow, or ask the admin for more.`,
+        `You have used today's ${dailyLimit} ${dailyLimit === 1 ? "request" : "requests"} of the admin's API model. It starts again tomorrow, or ask the admin for more.`,
       );
     }
     counts.set(reader, used + 1);
+    if (model !== undefined) {
+      const byModel = models.get(reader) ?? new Map<string, number>();
+      models.set(reader, byModel.set(model, (byModel.get(model) ?? 0) + 1));
+    }
     persist();
   }
 
