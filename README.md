@@ -489,7 +489,19 @@ A finished answer stays with the book like your notes: on your other devices, re
 ### 7. Before and after a chapter
 
 Each chapter starts with a **Before you read** box: **Get a preview** gives a short preview with the words to watch.
-It ends with a **What you just read** box: **Get a summary** gives the key ideas in simple words.
+It ends with a **What you just read** box: **Get a summary** tells the whole chapter, so that you could tell it to somebody else.
+
+- **In short** is the chapter in a few sentences, and **Point by point** is every point it makes, in the order of the chapter.
+- **Cause and effect** says what led to what.
+- **Links to earlier chapters** shows where the book spoke of the same before, each with its line.
+  Only chapters before this one are named, so nothing that comes later is given away.
+- **Who and what**, **Lines worth keeping** and **Try this** come only when the chapter has something for them.
+
+The small quote mark after a point opens the line of the book it stands on, and pressing that line takes you to it, with **Back to my page** to return.
+The app looks every line up in the book first, as it does in [Ask the book](#6-ask-the-book), and drops one that is not there.
+The summary is in simple English, or in your own language while **Read in** is your language only, and a link at its foot gives you the other one.
+It is written once and kept, so opening it again asks the AI nothing.
+
 **Ask about this chapter** opens a box for your own questions about it ([Ask the book](#6-ask-the-book)).
 
 Under them is a small card for a pause, if you want one:
@@ -1491,6 +1503,7 @@ Each sentence is made while the one before it is read, the silence the voice lea
   The admin can see everything, by choosing **Read as** your profile.
 - The natural voice, if you choose it, downloads its code from jsDelivr and its model from Hugging Face once.
   The book text is never sent to either.
+- A chapter's summary sends the helper that chapter (a very long one as its first and last 200,000 characters) and up to about 40,000 characters of the chapters before it, once for each language it is asked in.
 - A question of your own ([Ask the book](#6-ask-the-book)) sends the helper more of the book than an explanation does: up to about 120,000 characters of it for each question, with your question and the earlier ones in that card.
   Until you press **Open the rest**, that is only text you have already passed.
 - The text you ask about goes to Anthropic (Claude Code) or OpenAI (Codex) through the sign-in of whoever runs DeepRead, the same as any session they start themselves.
@@ -1543,6 +1556,7 @@ To work against the data folder instead, put `DEEPREAD_STORAGE=local` in front, 
 | `shared/notes.ts`, `src/reader/noteSync.ts`, `src/reader/useNotes.ts`, `src/reader/NoteSyncStatus.tsx` | A note change and the one function that applies it, used by the server and the browser; profile-scoped pending operations, save status and recovery controls; the React hook around them |
 | `src/reader/highlights.ts`, `HighlightGroup.tsx`, `useHighlightChoice.ts` | Highlights: deciding whether a selection lies inside one, the colour row shared by the selection bar and the word card, and the choice and last colour behind it |
 | `server/ask.ts`, `src/reader/ask/` | Ask the book: which text is sent, checking the quoted lines and the reply as it streams; and the card, the chapter's box, the thread and its drafts; `answers.ts` and `AskModels.tsx` are the answers of several models to one question, their names and the list to pick a model from |
+| `server/recap.ts`, `src/reader/recap/` | The summary after a chapter: which text is sent, with its lines checked as in Ask the book; and its parts, the lines under its points, and the way to them and back |
 | `src/reader/ChapterClosing.tsx`, `closingPresets.ts` | The note after a chapter: asked for near the end, shown only once the reader gets there and never swapped after, and the note built from the book's shape and the reader's marks when no AI writes one |
 | `src/reader/pause/`, `src/reader/QuizAnswer.tsx` | The pause after a chapter: the words kept in it, one thought for the notebook, a question, and the way to the next chapter; and the options and the reason under a question, shared with the card after a run of speed reading |
 | `shared/bytes.ts` | Sizes as text, such as `1.2 GB`, the same in server messages and on the library page |

@@ -20,6 +20,7 @@ import { buildChapterText, buildPassage, cacheKey } from "./ai-inputs.ts";
 import type { AppEnv } from "./app-env.ts";
 import { answerQuestion, askPassage } from "./ask.ts";
 import type { AskEvent } from "./ask.ts";
+import { keptRecap, recapEvents, recapPassage, writeRecap } from "./recap.ts";
 import {
   apiError,
   blockNotFound,
@@ -43,7 +44,7 @@ import type { Accounts } from "./deps.ts";
 import type { StoredProfile } from "./profiles.ts";
 import { completeText, LlmError } from "./llm.ts";
 import type { Llm } from "./llm.ts";
-import { chapterAidPrompt, checkClosing, closingPrompt, explainPrompt, speedCheckPrompt } from "./prompts.ts";
+import { chapterAidPrompt, checkClosing, closingPrompt, explainPrompt, recapPrompt, speedCheckPrompt } from "./prompts.ts";
 import type { Prompt } from "./prompts.ts";
 import { parseQuiz, validateQuiz } from "./quiz.ts";
 import { bookHome } from "./routes-translation.ts";
@@ -159,8 +160,8 @@ function answerStream(c: Context, library: Library, plan: StreamPlan): Response 
  * Server-sent events for a question about the book, as ask.ts gives them: `source` {n, chapterId, blockId, offset, quote,
  * before, after, part} and `delta` {text}, then at most one `next` {questions} with the questions the answer leads on
  * to, then exactly one `done` {by}, the model that answered, or `error` {message, retry}. `retry` is false when asking again cannot help: the
- * reader has no requests left today, or the AI helper is not installed or not signed in. Nothing is cached: the answer
- * is kept in the reader's note.
+ * reader has no requests left today, or the AI helper is not installed or not signed in. An answer to a question is not
+ * cached: it is kept in the reader's note.
  */
 function askStream(c: Context, by: () => AskAnswerer | null, answer: (signal: AbortSignal) => AsyncIterable<AskEvent>): Response {
   return streamSSE(c, async (stream) => {
@@ -183,6 +184,23 @@ function askStream(c: Context, by: () => AskAnswerer | null, answer: (signal: Ab
       return;
     }
     await send("done", answerer ? { by: answerer } : {});
+  });
+}
+
+/**
+ * The summary after a chapter, in the events of an answer (askStream): from the cache unless a fresh one is asked for. It
+ * is written in English, or in the reader's own language when that is the language they read the page in (`own`).
+ */
+function recapAid(c: Context, library: Library, helper: Llm, bookId: string, { book, chapter }: Located, ask: { lang: LangCode; own: boolean; refresh: boolean }): Response {
+  const passage = recapPassage(book, chapter);
+  const prompt = recapPrompt({ ...passage, bookTitle: book.title, chapterTitle: chapter.title, language: ask.own ? LANGUAGES[ask.lang] : "English" });
+  const key = cacheKey({ task: "recap", lang: ask.own ? ask.lang : "en", chapterId: chapter.id, model: helper.model("recap"), prompt });
+  return askStream(c, () => null, async function* (signal) {
+    const kept = ask.refresh ? null : keptRecap(await library.readCache(bookId, key));
+    if (kept) return yield* recapEvents(kept);
+    const written = yield* writeRecap(passage, prompt, helper, signal);
+    // Kept before the reader is told it is done, so a request sent at that moment already finds it.
+    if (!signal.aborted) await library.writeCache(bookId, key, written);
   });
 }
 
@@ -507,6 +525,7 @@ export function aiRoutes(deps: { llm: Ai; accounts?: Accounts; styles?: StyleKee
     if (found instanceof Response) return found;
     const { book, chapter } = found;
     if (kind === "closing") return closingAid(c, library, helper, bookId, found, refresh);
+    if (kind === "recap") return recapAid(c, library, helper, bookId, found, { lang, own: body.own === true, refresh });
 
     const prompt = chapterAidPrompt(kind, {
       bookTitle: book.title,

@@ -495,6 +495,10 @@ export function useReadingPosition(
     const from = active.from ?? placeAtEyeLine() ?? placeIn(history.state);
     const state = { ...history.state, place: active.returnTo, readingDetour: { ...active, returning: true, ...(from ? { from } : {}) } };
     changingHistory(() => navigate(`/book/${bookId}/${active.returnTo.chapterId}`, { replace: true, state }));
+    // Mounting the text draws the page, which then puts the place back by itself (the effect below) and may go on to the
+    // very line the reader left from (sourceVisits.ts): doing it here as well would undo that.
+    ensureMounted(active.returnTo.chapterId, active.returnTo.blockId);
+    if (!detourIn(history.state, bookId)) return;
     if (finishReturn(active.returnTo)) return;
     if (start?.id === active.returnTo.chapterId || !book?.chapters.some((chapter) => chapter.id === active.returnTo.chapterId)) {
       setDetourError("The saved passage could not be found. Retry Return or keep reading here.");
@@ -558,6 +562,7 @@ export function useReadingPosition(
       return;
     }
     if (!book || !start || (opened.current === start && (!detour || history.state?.linkHold))) return;
+    const reopening = opened.current === start;
     opened.current = start;
     // A place still waited for in the last chapter is no longer where the reader is going.
     awaiting.current = false;
@@ -565,6 +570,12 @@ export function useReadingPosition(
     // Another chapter: the place put back in the last one no longer says where the reader is.
     if (restored.current && restored.current.place.chapterId !== start.id) restored.current = null;
     const kept = placeIn(history.state);
+    // A visit to another chapter that is on the page already: nothing opens, and `start` is still the chapter opened
+    // before. Its own place would take the reader away from the passage again.
+    if (reopening && kept && kept.chapterId !== start.id) {
+      restorePlace(kept, landedIn(history.state) ? visitLead() : 0, true);
+      return;
+    }
     // The place kept on this device when the server never got it (the network failed as the reader left) is newer than
     // the server's: the book opens there, and the server is sent it again.
     const resume = resumeAt(bookId, book.progress ?? null);

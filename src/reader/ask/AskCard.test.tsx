@@ -66,7 +66,7 @@ describe("AskCard", () => {
     // A line the answer never names has no mark, and so no tab.
     expect(count(html, 'class="ask-tab"')).toBe(2);
     expect(count(html, 'class="ask-slip"')).toBe(1);
-    expect(html).toMatch(/class="ask-slip"><button[^>]*>[\s\S]*<mark>Call me Ishmael\.<\/mark> Some years ago…[\s\S]*Loomings[\s\S]*Read it there/);
+    expect(html).toMatch(/class="ask-slip"[^>]*><button[^>]*>[\s\S]*<mark>Call me Ishmael\.<\/mark> Some years ago…[\s\S]*Loomings[\s\S]*Read it there/);
     // Each stem ends at its line's place between the covers: 7px, then 258px of pages. Line 2 is a quarter into the
     // first chapter. Line 1 is at 0.7 of the book, but an answer from the pages read is never shown past the ribbon.
     expect(html).toContain("L33 28V47");

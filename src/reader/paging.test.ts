@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { chaptersIn, hasNextPage, linesIn, mergeLines, pageEnd, pagesLeft, previousPageTop, showOnPage, snapShift } from "./paging.ts";
+import { chaptersIn, hasNextPage, linesIn, mergeLines, pageEnd, pagesLeft, pointPiece, previousPageTop, showOnPage, snapShift } from "./paging.ts";
 
 /** Lines 20px tall every 30px from `first`, as text set with some leading would give. */
 const linesFrom = (first: number, count: number) =>
@@ -101,6 +101,24 @@ describe("figure paging", () => {
     expect(measured).toEqual([{ top: 200, bottom: 500 }]);
     expect(pageEnd(measured, 100, 400)).toBe(200);
     expect(snapShift(measured, 300)).toBe(-100);
+  });
+});
+
+describe("pointPiece", () => {
+  it("keeps a point of a summary whole, the first of a part with its name, and lets one taller than a page run on", () => {
+    const at = (top: number, bottom: number, first: unknown = null) => ({ getBoundingClientRect: () => ({ top, bottom }), querySelector: () => first });
+    const point = (top: number, bottom: number, firstOfPart: boolean, firstOfAll: boolean) => {
+      const self: Record<string, unknown> = at(top, bottom);
+      const boxes: Record<string, unknown> = { ".aid": at(0, 2_000, firstOfAll ? self : null), ".recap-part": at(top - 40, 900, firstOfPart ? self : null) };
+      self.closest = (selector: string) => boxes[selector];
+      return self as unknown as Element;
+    };
+    expect(pointPiece(point(200, 300, false, false), 500)).toEqual({ top: 200, bottom: 300 });
+    expect(pointPiece(point(200, 300, true, false), 500)).toEqual({ top: 160, bottom: 300 });
+    expect(pointPiece(point(100, 200, true, true), 500)).toEqual({ top: 0, bottom: 200 });
+    expect(pointPiece(point(200, 800, true, false), 500)).toBeNull();
+    // A paragraph runs on over the pages: only its first line stays with the name.
+    expect(pointPiece(point(200, 800, true, false), 500, 30)).toEqual({ top: 160, bottom: 230 });
   });
 });
 

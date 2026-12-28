@@ -49,7 +49,8 @@ export function marksIn(answer: string, sources: number): number[] {
 /** A line of an answer: its words, and the number of a source where its mark stands. */
 export type AskLine = { kind: "text" | "item" | "outside"; pieces: (string | number)[] };
 
-function pieces(text: string, sources: number): (string | number)[] {
+/** A line of an answer cut at its marks. */
+export function pieces(text: string, sources: number): (string | number)[] {
   return knownMarks(text, sources)
     .split(/\[\[(\d+)\]\]/)
     .map((part, at) => (at % 2 === 1 ? Number(part) : part))

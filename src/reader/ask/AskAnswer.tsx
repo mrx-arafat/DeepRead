@@ -34,6 +34,26 @@ function heldWord(piece: string): string {
   return word.length > HELD_CHARS || (word.split("**").length - 1) % 2 === 1 ? "" : word;
 }
 
+/** The words of one line, each mark kept with the word before it. `mark` draws the mark of a source. */
+export function MarkedWords({ pieces, mark }: { pieces: AskLine["pieces"]; mark: (n: number) => ReactNode }) {
+  return pieces.map((piece, at) => {
+    const before = pieces[at - 1];
+    if (typeof piece === "number") return typeof before === "string" && heldWord(before) ? null : <Fragment key={at}>{mark(piece)}</Fragment>;
+    const next = pieces[at + 1];
+    const held = typeof next === "number" ? heldWord(piece) : "";
+    if (!held) return <Fragment key={at}>{inline(piece)}</Fragment>;
+    return (
+      <Fragment key={at}>
+        {inline(piece.slice(0, piece.length - held.length))}
+        <span className="ask-held">
+          {inline(held)}
+          {mark(next as number)}
+        </span>
+      </Fragment>
+    );
+  });
+}
+
 /** One answer: its text with a numbered mark where a line of the book stands, and what it drew on. */
 export function AskAnswer({ turn, writing = false, picked, onPick }: AskAnswerProps) {
   const lines = answerLines(turn.answer, turn.sources.length);
@@ -68,22 +88,7 @@ export function AskAnswer({ turn, writing = false, picked, onPick }: AskAnswerPr
 
   const words = (line: AskLine, last: boolean): ReactNode => (
     <>
-      {line.pieces.map((piece, at) => {
-        const before = line.pieces[at - 1];
-        if (typeof piece === "number") return typeof before === "string" && heldWord(before) ? null : <Fragment key={at}>{mark(piece)}</Fragment>;
-        const next = line.pieces[at + 1];
-        const held = typeof next === "number" ? heldWord(piece) : "";
-        if (!held) return <Fragment key={at}>{inline(piece)}</Fragment>;
-        return (
-          <Fragment key={at}>
-            {inline(piece.slice(0, piece.length - held.length))}
-            <span className="ask-held">
-              {inline(held)}
-              {mark(next as number)}
-            </span>
-          </Fragment>
-        );
-      })}
+      <MarkedWords pieces={line.pieces} mark={mark} />
       {last && dots}
     </>
   );

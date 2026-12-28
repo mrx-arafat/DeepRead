@@ -10,8 +10,11 @@ import { rangeInBlock } from "../textRanges.ts";
 import { detourIn, eyeLine, placeIn, type Place, type ReadingPosition } from "../useReadingPosition.ts";
 import { showChapterAsk } from "./ChapterAsk.tsx";
 
-/** A card's slip (the line of the book it shows), as the reader pressed it: which card, and where the slip stood in the window. */
-type Slip = { noteId: string; top: number };
+/**
+ * A card's slip (the line of the book it shows) or a line of a chapter's summary, as the reader pressed it: how it is
+ * found again on the page, and where it stood in the window.
+ */
+type Slip = { find: string; top: number };
 
 /** How long a card that was taken off the page may take to come back before its slip is given up. */
 const CARD_WAIT_MS = 1_500;
@@ -24,25 +27,29 @@ export function shiftBack(was: number, now: number, inText: boolean): number {
   return inText ? now - was : 0;
 }
 
-/** The slip a press in a card was in. Only its button opens a line of the book; a mark or a tab only picks one. */
+/** The slip a press in a card, or the line a press in a summary, was in. Only its button opens a line of the book; a mark or a tab only picks one. */
 function slipPressed(target: Element): Slip | null {
+  const line = target.closest<HTMLElement>("[data-recap-line]");
+  const chapterId = line?.closest<HTMLElement>("[data-chapter]")?.dataset.chapter;
+  if (line && chapterId) return { find: `[data-chapter="${CSS.escape(chapterId)}"] [data-recap-line="${line.dataset.recapLine}"]`, top: line.getBoundingClientRect().top };
   const slip = target.closest(".ask-slip");
   const noteId = slip?.closest<HTMLElement>("[data-note]")?.dataset.note;
-  return slip && noteId ? { noteId, top: slip.getBoundingClientRect().top } : null;
+  return slip && noteId ? { find: `[data-note="${CSS.escape(noteId)}"] .ask-slip`, top: slip.getBoundingClientRect().top } : null;
 }
 
 /** Puts a card's slip back where the reader pressed it and gives its button the keyboard. False while the card or its slip is not on the page. */
 function bringBack(kept: Slip): boolean {
-  const card = document.querySelector<HTMLElement>(`[data-note="${CSS.escape(kept.noteId)}"]`);
-  const slip = card?.querySelector<HTMLElement>(".ask-slip");
-  if (!card || !slip) return false;
+  const slip = document.querySelector<HTMLElement>(kept.find);
+  if (!slip) return false;
+  const card = slip.closest<HTMLElement>("[data-note]");
   // In pages a page is turned, never moved by a part: the slip's page is the one shown.
   if (inPages()) showOnPage(slip.getBoundingClientRect());
   else {
-    const shift = shiftBack(kept.top, slip.getBoundingClientRect().top, card.dataset.inline !== undefined);
+    const shift = shiftBack(kept.top, slip.getBoundingClientRect().top, !card || card.dataset.inline !== undefined);
     if (shift !== 0) window.scrollBy({ top: shift, behavior: "instant" });
   }
-  slip.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+  // In a summary made again its slips are closed: the mark that opens this one is there.
+  (slip.querySelector<HTMLElement>("button:not([aria-expanded])") ?? slip.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true });
   return true;
 }
 

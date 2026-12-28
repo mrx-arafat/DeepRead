@@ -766,6 +766,8 @@ export type ChapterAidRequest = {
   lang: LangCode;
   /** Ignore the cached answer and generate a fresh one. */
   refresh?: boolean;
+  /** Of a recap: write it in `lang`, the language the reader has the page in, and not in English. */
+  own?: boolean;
 } & ({ kind: Exclude<ChapterAidKind, "check"> } | ({ kind: "check" } & Pick<SpeedCheckRequest, "from" | "to">));
 
 export type SpeechBoundary = {

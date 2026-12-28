@@ -3,7 +3,7 @@ import { LANGUAGES, type AskNote, type BookDetail, type Chapter, type HighlightN
 import { ChapterAsk } from "./ask/ChapterAsk.tsx";
 import { askHere, type AskActions } from "./ask/useAsks.ts";
 import { chapterPosition, kindOf, minutes, readableBlocks, repeatedChapterTitle } from "./book.ts";
-import { ChapterAid } from "./ChapterAid.tsx";
+import { ChapterPreview } from "./ChapterAid.tsx";
 import { ChapterClosing } from "./ChapterClosing.tsx";
 import { ChapterText, formattedText, type TextActions, type UnderBlock } from "./ChapterText.tsx";
 import { ChapterFootnotes } from "./Footnotes.tsx";
@@ -14,6 +14,7 @@ import { lastTextBlock } from "./notebookSource.ts";
 import { OriginalPage } from "./OriginalPage.tsx";
 import { ChapterPause, NextChapter, type SaveThought } from "./pause/ChapterPause.tsx";
 import { resumeAt } from "./placeStore.ts";
+import { Recap } from "./recap/Recap.tsx";
 import { TONGUES, type PageView } from "./tongue/pageView.ts";
 import { useChapterTranslation } from "./useChapterTranslation.ts";
 import { useChapterTranslationEligibility } from "./useChapterTranslationEligibility.ts";
@@ -150,7 +151,7 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
         {translation.status === "refused" && <p>The admin has turned translation off.</p>}
       </div>
 
-      {aids && <ChapterAid kind="preview" bookId={book.id} chapterId={chapter.id} lang={lang} />}
+      {aids && <ChapterPreview bookId={book.id} chapterId={chapter.id} lang={lang} />}
       {onDismissTip && view !== "only" && <LookupTip onDismiss={onDismissTip} />}
       <ChapterText
         hasSourcePages={book.sourceFormat !== "epub"}
@@ -171,7 +172,7 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
         under={under}
         beside={beside}
       />
-      {aids && <ChapterAid kind="recap" bookId={book.id} chapterId={chapter.id} lang={lang} />}
+      {aids && askActions && <Recap bookId={book.id} chapterId={chapter.id} lang={lang} own={view === "only"} chapterTitle={askActions.titleOf} onOpen={askActions.onOpenSource} />}
       {/* Every chapter with some text to ask about, also one too short for a preview and a summary; and any that has questions already. */}
       {askActions && askAt && ((summary?.wordCount ?? 0) >= ASK_MIN_WORDS || chapterAsks.length > 0) && (
         <ChapterAsk bookId={book.id} chapterId={chapter.id} anchor={askAt} asks={chapterAsks} actions={askActions}

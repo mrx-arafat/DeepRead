@@ -1567,7 +1567,7 @@ describe("DeepRead API", () => {
       llm.state.script = (request) => [request.user];
 
       const user = textOf(
-        await readSse(await send("POST", "/api/ai/chapter", { bookId: id, chapterId: "c1", kind: "recap", lang: "bn" })),
+        await readSse(await send("POST", "/api/ai/chapter", { bookId: id, chapterId: "c1", kind: "preview", lang: "bn" })),
       );
       expect(user).toContain("## First Chapter\n\nAlpha paragraph has five words.");
       expect(user).toContain("START-MARK");

@@ -50,6 +50,12 @@ const NEAR_CHARS = 30_000;
 /** Of the pages around the passage, this share comes before it. With the scope "read" nothing comes after it. */
 const NEAR_BEFORE = 0.8;
 const FAR_CHARS = 60_000;
+/** How much of a text is sent: all of it up to `whole`, else `near` of the pages around the passage and `far` of those a search finds. */
+export type SendRoom = { whole: number; near: number; far: number };
+const ASK_ROOM: SendRoom = { whole: WHOLE_CHARS, near: NEAR_CHARS, far: FAR_CHARS };
+/** How long an answer may be, and how many lines of the book may stand in it. */
+export type AnswerRoom = { chars: number; sources: number };
+const ANSWER_ROOM: AnswerRoom = { chars: MAX_ASK_ANSWER_CHARS, sources: MAX_ASK_SOURCES };
 /** The most words the model may name for the search, and the most that are searched for in all. */
 const MAX_MODEL_WORDS = 12;
 const MAX_SEARCH_WORDS = 24;
@@ -61,8 +67,8 @@ const MAX_MARK_CHARS = 600;
 /** Nor may the reader wait for questions that do not come: this much other text after the answer, or this much of them with no end. */
 const MAX_AFTER_ANSWER_CHARS = 200;
 const MAX_NEXT_CHARS = 400;
-/** Past this the answer stops at the next sentence end, so it is whole and still fits a note. */
-const LONG_ANSWER_CHARS = MAX_ASK_ANSWER_CHARS - 400;
+/** This close to its room an answer stops at the next sentence end, so it is whole and still fits. */
+const LAST_SENTENCE_CHARS = 400;
 const NO_ANSWER = "The AI gave no answer this time. Please ask again.";
 
 const STOP_WORDS = new Set(
@@ -70,7 +76,7 @@ const STOP_WORDS = new Set(
 );
 
 /** The text a chapter gives the model: what the reader sees of it, without pictures and empty blocks. */
-const sendable = (chapter: Chapter): Block[] => readableBlocks(chapter).filter((block) => block.type !== "image" && block.text.trim() !== "");
+export const sendable = (chapter: Chapter): Block[] => readableBlocks(chapter).filter((block) => block.type !== "image" && block.text.trim() !== "");
 
 /**
  * The block the asked words end in, as its place in the chapter's blocks; -1 when the block or the words are not there.
@@ -121,19 +127,28 @@ export function askPassage(book: ParsedBook, chapter: Chapter, place: AskPlace, 
 }
 
 /** Whether all of the text is sent: then no search words are needed. */
-export function sentWhole(passage: AskPassage): boolean {
+export function sentWhole(passage: AskPassage, whole = WHOLE_CHARS): boolean {
   let size = 0;
   for (const one of passage.paragraphs) size += one.block.text.length;
-  return size <= WHOLE_CHARS;
+  return size <= whole;
 }
 
-/** The words of a question or of the model's list that are worth searching for: lower case, each once, the common ones left out. */
-export function searchWords(text: string): string[] {
+/** Every word of a text worth searching for, in its order and as often as it is there: lower case, the common ones left out. */
+function wordsWorth(text: string): string[] {
   const words = text.toLowerCase().match(/[\p{L}\p{M}\p{N}'\u2019]+/gu) ?? [];
-  const kept = words
+  return words
     .map((word) => word.replace(/['\u2019]s$/, "").replace(/^['\u2019]+|['\u2019]+$/g, ""))
     .filter((word) => word.length > 2 && word.length <= MAX_SEARCH_WORD_CHARS && !STOP_WORDS.has(word));
-  return [...new Set(kept)];
+}
+
+/** The words of a question or of the model's list that are worth searching for, each once. */
+export const searchWords = (text: string): string[] => [...new Set(wordsWorth(text))];
+
+/** The words a text uses most, for finding where else a book speaks of the same things. */
+export function commonWords(text: string): string[] {
+  const counts = new Map<string, number>();
+  for (const word of wordsWorth(text)) counts.set(word, (counts.get(word) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1]).slice(0, MAX_SEARCH_WORDS).map(([word]) => word);
 }
 
 const INSIDE_WORD = /[\p{L}\p{M}\p{N}]$/u;
@@ -153,14 +168,14 @@ function startsOfWord(text: string, word: string): number {
  * those the search words find anywhere in the text, each with the paragraph before and after it. `words` are lower case.
  * No index is kept: a 1.4 MB book is searched for 24 words in about 20 ms.
  */
-export function chooseParagraphs(passage: AskPassage, words: string[]): AskParagraph[] {
+export function chooseParagraphs(passage: AskPassage, words: string[], room = ASK_ROOM): AskParagraph[] {
   const { paragraphs, at } = passage;
-  if (sentWhole(passage)) return paragraphs;
+  if (sentWhole(passage, room.whole)) return paragraphs;
   const length = (index: number) => paragraphs[index]!.block.text.length;
   const picked = new Set<number>();
   let near = 0;
-  for (let index = at; index >= 0 && near < NEAR_CHARS * NEAR_BEFORE; index--) near += length(index), picked.add(index);
-  for (let index = at + 1; index < paragraphs.length && near < NEAR_CHARS; index++) near += length(index), picked.add(index);
+  for (let index = at; index >= 0 && near < room.near * NEAR_BEFORE; index--) near += length(index), picked.add(index);
+  for (let index = at + 1; index < paragraphs.length && near < room.near; index++) near += length(index), picked.add(index);
 
   // A word that few paragraphs have counts for more, and a long paragraph needs it more often to count the same.
   const counts = paragraphs.map((one) => {
@@ -177,7 +192,7 @@ export function chooseParagraphs(passage: AskPassage, words: string[]): AskParag
     .sort((a, b) => score[b]! - score[a]! || a - b);
   let far = 0;
   for (const index of best) {
-    if (far > FAR_CHARS) break;
+    if (far > room.far) break;
     for (const beside of [index - 1, index, index + 1]) {
       if (!paragraphs[beside] || picked.has(beside) || paragraphs[beside].chapter.id !== paragraphs[index]!.chapter.id) continue;
       picked.add(beside);
@@ -329,7 +344,8 @@ export type AskReader = {
  * are not offered again. Nothing else that comes after the answer is ever sent, and an answer whose closing tag is
  * missing ends where the questions begin.
  */
-export function createAskReader(paragraphs: AskParagraph[], asked: string[] = []): AskReader {
+export function createAskReader(paragraphs: AskParagraph[], asked: string[] = [], { chars, sources: most } = ANSWER_ROOM): AskReader {
+  const long = chars - LAST_SENTENCE_CHARS;
   // "start": nothing but white space so far. "live": the reply began with <answer>, and its text goes out as it comes.
   // "apart": something else came first, so nothing goes out before the reply is over. "closed": the answer has ended.
   let stage: "start" | "live" | "apart" | "closed" = "start";
@@ -424,14 +440,14 @@ export function createAskReader(paragraphs: AskParagraph[], asked: string[] = []
     let text = (sent === 0 ? "" : kept) + piece;
     space = "";
     gap = false;
-    const room = MAX_ASK_ANSWER_CHARS - sent;
+    const room = chars - sent;
     if (text.length > room) {
       done = true;
       if (whole) return;
       text = text.slice(0, room).replace(/[\uD800-\uDBFF]$/, "");
-    } else if (!whole && sent + text.length >= LONG_ANSWER_CHARS) {
+    } else if (!whole && sent + text.length >= long) {
       // A script that puts no space after a full stop: stop at the first one past the mark.
-      SENTENCE_END_NO_SPACE.lastIndex = Math.max(0, LONG_ANSWER_CHARS - sent - 1);
+      SENTENCE_END_NO_SPACE.lastIndex = Math.max(0, long - sent - 1);
       const stop = SENTENCE_END_NO_SPACE.exec(text);
       if (stop) {
         done = true;
@@ -449,7 +465,7 @@ export function createAskReader(paragraphs: AskParagraph[], asked: string[] = []
       (one) => one.chapterId === source.chapterId && one.blockId === source.blockId && one.offset === source.offset && one.quote.length === source.quote.length,
     );
     if (same) return same.n;
-    if (sources.length >= MAX_ASK_SOURCES) return null;
+    if (sources.length >= most) return null;
     const numbered = { n: sources.length + 1, ...source };
     sources.push(numbered);
     // What was written before it goes first, so the order the reader gets is the order of the answer.
@@ -522,7 +538,7 @@ export function createAskReader(paragraphs: AskParagraph[], asked: string[] = []
       const blank = /^\s+/.exec(pending)?.[0];
       if (blank) {
         // A long answer stops where a sentence does.
-        if (sent >= LONG_ANSWER_CHARS && sentenceOver) done = true;
+        if (sent >= long && sentenceOver) done = true;
         space += blank;
         skip(blank.length);
       } else if (pending.startsWith("[")) {

@@ -183,6 +183,7 @@ function reader(initialState: unknown = detourState()) {
     mountReturn: () => { blocks = [sourceBlock, returnBlock]; return true; },
     showReturnChapter: () => { blocks = [returnBlock]; chapters = [section("c2")]; },
     showSourceChapter: () => { blocks = [sourceBlock]; chapters = [section("c1")]; },
+    showBothChapters: () => { blocks = [sourceBlock, returnBlock]; chapters = [section("c1"), section("c2")]; },
     clearChapters: () => { blocks = []; chapters = []; },
     clearText: () => { blocks = []; },
     wheel: () => windowEvents.dispatchEvent(new Event("wheel")),
@@ -675,6 +676,21 @@ describe("useReadingPosition detours", () => {
     page.showReturnChapter();
     vi.advanceTimersByTime(60);
     expect(page.lineOnScreen(page.returnBlock, 80)).toBe(moves ? 2080 - 700 : 96 + 141);
+  });
+
+  it("should stay at a passage in another chapter already on the page, once the text the reader left is there again", () => {
+    const page = reader({ place: source });
+    page.returnBlock.chapterId = "c2";
+    page.showBothChapters();
+    page.render();
+    page.scroll(980);
+    vi.advanceTimersByTime(2000);
+    page.render().visitPlace({ chapterId: "c2", blockId: "return", offset: 80 });
+    page.hideSource();
+    page.render(undefined, "c2");
+    page.showBothChapters();
+    vi.advanceTimersByTime(60);
+    expect(page.lineOnScreen(page.returnBlock, 80)).toBe(96 + 141);
   });
 
   it("should land a found passage above a search bar that takes most of a short window", () => {

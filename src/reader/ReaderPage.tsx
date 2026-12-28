@@ -42,7 +42,7 @@ import { useCompactReader } from "./readerViewport.ts";
 import { SelectionBar } from "./SelectionBar.tsx";
 import { SpeedBars, SpeedStage } from "./speed/SpeedReading.tsx";
 import { useSpeedReading } from "./speed/useSpeedReading.ts";
-import { coverOf, openedOriginal, openOriginal, uncover } from "./tongue/covered.ts";
+import { openedOriginal, openOriginal, uncover } from "./tongue/covered.ts";
 import { TongueSwitch } from "./tongue/TongueSwitch.tsx";
 import { usePageTongue } from "./tongue/usePageTongue.ts";
 import { blockOf, rangeInBlock, setHighlight } from "./textRanges.ts";
@@ -257,23 +257,6 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   });
   const finding = find.open;
 
-  // Painted again as chunks of text come and go on the page (the chunk window), straight from the signal: no render.
-  useEffect(() => {
-    if (!sourceTarget || !visiting) return;
-    // Among the found words, the one the reader is at has to stand out more than a passage visited by itself.
-    const name = finding ? "dr-found-now" : "dr-search";
-    // In a page in the reader's language alone the passage lies under its translation: that one is opened.
-    const block = blockElement(sourceTarget.blockId);
-    if (block && coverOf(block)) openOriginal(sourceTarget.blockId);
-    const paint = () => setHighlight(name, rangeInBlock(sourceTarget.blockId, { start: sourceTarget.offset, end: sourceTarget.offset + sourceTarget.matchLength }));
-    paint();
-    const unsubscribe = subscribeMounts(paint);
-    return () => {
-      unsubscribe();
-      setHighlight(name, null);
-    };
-  }, [sourceTarget, flow.chapters, visiting, finding]);
-
   // A browser that cannot mark words in the text (Safari before 17.2) shows the paragraph for a moment instead.
   useEffect(() => {
     if (!sourceTarget || !visiting || "highlights" in CSS) return;
@@ -310,6 +293,23 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   });
   const speed = useSpeedReading({ prefs, bookId, chapters: flow.chapters, blocks, nextChapter, listen, busy: cardOpen || tocOpen || notebookOpen || connections.busy, finding });
   const tongue = usePageTongue({ prefs, allowed: readersTranslate !== false, following: listen.active || Boolean(speed.bar), onTurn: dismiss, onTell: setNotice });
+
+  // Painted again as chunks of text come and go on the page (the chunk window), straight from the signal: no render.
+  useEffect(() => {
+    if (!sourceTarget || !visiting) return;
+    // Among the found words, the one the reader is at has to stand out more than a passage visited by itself.
+    const name = finding ? "dr-found-now" : "dr-search";
+    // In a page in the reader's language alone the passage lies under its translation: that one is opened, also when the
+    // translation of a chapter just gone to has not come yet and will cover it.
+    if (tongue.view === "only") openOriginal(sourceTarget.blockId);
+    const paint = () => setHighlight(name, rangeInBlock(sourceTarget.blockId, { start: sourceTarget.offset, end: sourceTarget.offset + sourceTarget.matchLength }));
+    paint();
+    const unsubscribe = subscribeMounts(paint);
+    return () => {
+      unsubscribe();
+      setHighlight(name, null);
+    };
+  }, [sourceTarget, flow.chapters, visiting, finding, tongue.view]);
   // A run of speed reading keeps its bar: Pause and Leave are on it.
   const barsAway = (turning ? pages.barAway : quiet.away) && !tocOpen && !speed.running;
   const aa = <ReadingSettings label={compact ? "Display" : undefined} bookId={bookId} prefs={prefs} readersTranslate={readersTranslate} readIn={tongue.readIn} readersHandoff={readersHandoff} speed={speed.panel} />;

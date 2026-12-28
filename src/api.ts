@@ -760,6 +760,29 @@ export async function streamText(
 /** What has come of an answer about the book: its text, with "[[1]]" where source 1 stands, and its sources in that order. */
 export type AskAnswered = Pick<AskTurn, "answer" | "sources">;
 
+/** Reads one line of the book that an answer draws on. A source that would leave a gap before it has no place, and no mark will show. */
+function addSource(sources: AskSource[], data: string): void {
+  const { n, chapterId, blockId, offset, quote, before, after, part } = JSON.parse(data) as AskSource & { n: number };
+  if (Number.isInteger(n) && n >= 1 && n <= sources.length + 1) sources[n - 1] = { chapterId, blockId, offset, quote, before, after, part };
+}
+
+/** A summary so far: its text, with "[[1]]" where line 1 of `sources` stands. */
+export type RecapText = { text: string; sources: AskSource[] };
+
+/** Asks for the summary of a chapter, and gives it as it grows. */
+export async function streamRecap(body: ChapterAidRequest, onText: (soFar: RecapText) => void, signal?: AbortSignal): Promise<RecapText> {
+  let text = "";
+  const sources: AskSource[] = [];
+  await streamEvents("/api/ai/chapter", body, (event, data) => {
+    if (event === "source") addSource(sources, data);
+    else if (event === "delta") {
+      text += (JSON.parse(data) as { text: string }).text;
+      onText({ text, sources: [...sources] });
+    }
+  }, signal);
+  return { text, sources };
+}
+
 /**
  * Asks the book a question and reports the answer as it grows. A source always comes before the mark that names it.
  * Resolves with the whole answer, the questions it leads on to (`next`, none when the server sends none) and the model
@@ -772,9 +795,7 @@ export async function streamAsk(body: AskRequest, onAnswer: (soFar: AskAnswered)
   let by: AskAnswerer | undefined;
   await streamEvents("/api/ai/ask", body, (event, data) => {
     if (event === "source") {
-      const { n, chapterId, blockId, offset, quote, before, after, part } = JSON.parse(data) as AskSource & { n: number };
-      // Source 1 is the first of the list: one that would leave a gap before it has no place, and no mark will show.
-      if (Number.isInteger(n) && n >= 1 && n <= sources.length + 1) sources[n - 1] = { chapterId, blockId, offset, quote, before, after, part };
+      addSource(sources, data);
     } else if (event === "delta") {
       answer += (JSON.parse(data) as { text: string }).text;
       onAnswer({ answer, sources: [...sources] });

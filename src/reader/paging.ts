@@ -109,6 +109,20 @@ export function pageRoom(): number {
 }
 
 /**
+ * One point of a chapter's summary (recap/Recap.tsx) as a piece no page cuts, or null when it is taller than `room` and
+ * runs on like the text. The first point of a part takes the part's name with it, and the first of all the top of the
+ * box, so neither is left alone at the foot of a page. `line`: only so much of it is kept with that name, for a
+ * paragraph, which runs on over the pages.
+ */
+export function pointPiece(point: Element, room: number, line = Infinity): Box | null {
+  const { top, bottom: end } = point.getBoundingClientRect();
+  const bottom = Math.min(end, top + line);
+  const leads = [point.closest(".aid"), point.closest(".recap-part")].filter((lead) => lead?.querySelector("[data-recap-line]") === point);
+  const from = [...leads.map((lead) => lead!.getBoundingClientRect().top), top].find((start) => bottom - start <= room);
+  return from === undefined ? null : { top: from, bottom };
+}
+
+/**
  * The lines of the book's column that reach into `from` to `to` (window coordinates): every line of text, in
  * paragraphs, headings and the boxes between them, but not the notes beside the column on a wide screen.
  */
@@ -142,6 +156,12 @@ export function linesIn(from: number, to: number): Box[] {
             const visible = box.bottom >= from && box.top <= to && box.right > column.left && box.left < column.right;
             if (visible) pieces.push({ top: box.top, bottom: box.bottom });
             return NodeFilter.FILTER_REJECT;
+          }
+          if (pagesMode && node.matches("[data-recap-line]")) {
+            const prose = node.matches(".recap-words");
+            const point = pointPiece(node, pageRoom(), prose ? parseFloat(getComputedStyle(node).lineHeight) : undefined);
+            if (point && point.bottom >= from && point.top <= to) pieces.push(point);
+            if (point && !prose) return NodeFilter.FILTER_REJECT;
           }
           const box = node.getBoundingClientRect();
           // The card after a run of speed reading and the pause after a chapter are whole too, if a page has room for it. A longer one runs on over the

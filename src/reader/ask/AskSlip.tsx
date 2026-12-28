@@ -14,7 +14,7 @@ export type AskSlipProps = {
 /** One line of the book on a slip of paper: the line, marked, with the words around it, and the way to where it stands. */
 export function AskSlip({ source, chapter, also, onOpen }: AskSlipProps) {
   return (
-    <div className="ask-slip">
+    <div className="ask-slip" dir="ltr">
       <button type="button" onClick={() => onOpen(source)}>
         <span className="ask-slip-line" dir="auto">
           <span className="ask-slip-before">{source.before}</span>
