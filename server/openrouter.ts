@@ -3,7 +3,7 @@
 // The admin may set up several services, each with its own address, key and models (api-services.ts): OpenRouter,
 // Anthropic, or any other OpenAI-compatible one, such as OpenAI, DeepSeek, Groq, or Ollama and LM Studio on the admin's
 // own computer. A service is the admin's alone until it is shared with a reader, so nothing here answers without being told
-// which services may be used: within() is the only way to a model. The usual model answers whoever has its service, and
+// which services, and which of their models, may be used: within() is the only way to a model. The usual model answers whoever has its service, and
 // the other models on offer are for Ask, where one question may be put to another model. All services share one queue and
 // one count of each reader's day.
 // The key comes from OPENROUTER_API_KEY in .env, or from the admin page, which wins; the model likewise from

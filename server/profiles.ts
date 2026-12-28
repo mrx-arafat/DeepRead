@@ -5,6 +5,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { sharedOf, withoutService } from "../shared/apiReach.ts";
 import { AI_PROVIDERS, AVATAR_PRESETS, isAiProviderId } from "../shared/types.ts";
 import type { AdminProfile, AiProviderId, AvatarPreset, NewProfile, ProfileUpdate, PublicProfile } from "../shared/types.ts";
 import { writeFileAtomic } from "./atomic-write.ts";
@@ -32,8 +33,10 @@ export type StoredProfile = {
   /** The AI helpers the admin gave this profile; absent for none. The admin's own profile uses every helper that works. */
   aiAccess?: AiProviderId[];
   /**
-   * The API services the admin shares with this profile, by id; absent for none. `aiAccess` holds "openrouter" exactly while
-   * there is one (withAi keeps it so), which is what an older DeepRead put back on this data goes by.
+   * What the admin shares with this profile of the API services (ServiceReach): a service by its id, or single models of it
+   * as "service:model", never both; absent for nothing. `aiAccess` holds "openrouter" exactly while there is something
+   * (withAi keeps it so), which is what an older DeepRead put back on this data goes by. One that does not know of single
+   * models gives nothing for them, rather than the whole service.
    */
   aiServices?: string[];
   /**
@@ -236,8 +239,16 @@ export type Profiles = {
    * Null when there is no such profile; throws ProfileError for the admin's, which can use everything that works.
    */
   grantAi(id: string, helper: Exclude<AiProviderId, "openrouter">): Promise<StoredProfile | null>;
-  /** Shares these API services too, and answers a request for the API Model, as one change. Null and throws as grantAi does. */
+  /**
+   * Shares these API services too, and answers a request for the API Model, as one change. A service they have only chosen
+   * models of stays at those: shareModels opens the rest. Null and throws as grantAi does.
+   */
   shareServices(id: string, services: readonly string[]): Promise<StoredProfile | null>;
+  /**
+   * Shares these models of one service and no other of it, or with "all" every one on offer, and answers a request for the
+   * API Model. The caller has checked that the models are there. Null and throws as grantAi does.
+   */
+  shareModels(id: string, service: string, models: readonly string[] | "all"): Promise<StoredProfile | null>;
   /** Stops sharing one API service; the API Model goes with the last. Null and throws as grantAi does. */
   stopSharing(id: string, service: string): Promise<StoredProfile | null>;
   /** Stops sharing an API service with everyone. Its id may be used again, and what was shared was this service, not the next. */
@@ -722,16 +733,23 @@ export function createProfiles(options: ProfilesOptions): Profiles {
 
     shareServices: (id, services) =>
       give(id, (profile) => {
-        const shared = [...(profile.aiServices ?? []), ...services];
+        const had = profile.aiServices ?? [];
+        const shared = [...had, ...services.filter((service) => sharedOf(had, service) === null)];
         return answered(withAi(profile, profile.aiAccess ?? [], shared), shared.length > 0 ? ["openrouter"] : []);
       }),
 
+    shareModels: (id, service, models) =>
+      give(id, (profile) => {
+        const chosen = models === "all" ? [service] : models.map((model) => `${service}:${model}`);
+        return answered(withAi(profile, profile.aiAccess ?? [], [...withoutService(profile.aiServices ?? [], service), ...chosen]), ["openrouter"]);
+      }),
+
     stopSharing: (id, service) =>
-      give(id, (profile) => withAi(profile, profile.aiAccess ?? [], (profile.aiServices ?? []).filter((one) => one !== service))),
+      give(id, (profile) => withAi(profile, profile.aiAccess ?? [], withoutService(profile.aiServices ?? [], service))),
 
     forgetService: (service) =>
       giveAll((profile) =>
-        profile.aiServices?.includes(service) ? withAi(profile, profile.aiAccess ?? [], profile.aiServices.filter((one) => one !== service)) : profile,
+        sharedOf(profile.aiServices ?? [], service) !== null ? withAi(profile, profile.aiAccess ?? [], withoutService(profile.aiServices ?? [], service)) : profile,
       ),
 
     settleServices: (service) =>

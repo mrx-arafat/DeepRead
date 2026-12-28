@@ -1,8 +1,11 @@
+import { ChevronDown } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
+import { sharedOf } from "../../shared/apiReach.ts";
 import { AI_PROVIDER_HELP, AI_PROVIDERS } from "../../shared/types.ts";
 import type { AdminProfile, AiProviderId, AiStatus, ApiServiceView, OpenRouterAdminView } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { reason } from "./profileText.ts";
+import { ServiceModels } from "./ServiceModels.tsx";
 import { getsText, listed, modelsFrom } from "./sharing.ts";
 import "./people-access.css";
 
@@ -28,9 +31,9 @@ function namedModels(names: readonly string[]): string {
 
 /**
  * What one reader can use, in one place: a line that says what they get now, then a switch for each thing, applied at once,
- * with what they have asked for marked. Each of the admin's API services is shared on its own; Claude Code and Codex live on
- * this server. A helper the server does not have, or a service with no model to give, cannot be switched on, and one
- * that was given can still be switched off.
+ * with what they have asked for marked. Each of the admin's API services is shared on its own, whole or only some of its
+ * models; Claude Code and Codex live on this server. A helper the server does not have, or a service with no model to
+ * give, cannot be switched on, and one that was given can still be switched off.
  */
 export function AiAccessDialog({ profile, helpers, view, viewProblem, onChange, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -42,6 +45,8 @@ export function AiAccessDialog({ profile, helpers, view, viewProblem, onChange, 
   // One change at a time across every switch: a switch sent from an out-of-date profile would undo the one before it.
   const [changing, setChanging] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The service whose models are being chosen. */
+  const [choosing, setChoosing] = useState<string | null>(null);
 
   useLayoutEffect(() => {
     const box = dialog.current;
@@ -69,7 +74,10 @@ export function AiAccessDialog({ profile, helpers, view, viewProblem, onChange, 
   const toggle = (id: AiProviderId) => update({ ai: profile.ai.includes(id) ? profile.ai.filter((one) => one !== id) : [...profile.ai, id] });
 
   const share = (service: ApiServiceView) =>
-    save(() => (profile.aiServices.includes(service.id) ? api.stopSharingService(profile.id, service.id) : api.shareService(profile.id, service.id)));
+    save(() => (sharedOf(profile.aiServices, service.id) ? api.stopSharingService(profile.id, service.id) : api.shareService(profile.id, service.id)));
+
+  const choose = (service: ApiServiceView, models: "all" | readonly string[]) =>
+    save(() => (models.length === 0 ? api.stopSharingService(profile.id, service.id) : api.shareService(profile.id, service.id, models)));
 
   const local = helpers.providers.filter((helper) => helper.id !== "openrouter");
   const installed = helpers.providers.filter((helper) => helper.installed).map((helper) => helper.id);
@@ -111,11 +119,16 @@ export function AiAccessDialog({ profile, helpers, view, viewProblem, onChange, 
       ) : (
         <ul className="share-people" aria-labelledby={servicesId}>
           {view.services.map((service) => {
-            const on = profile.aiServices.includes(service.id);
-            const { answers, others } = modelsFrom(view, [service.id]);
-            const usual = service.models.some((model) => `${service.id}:${model.id}` === view.usual);
+            const shared = sharedOf(profile.aiServices, service.id);
+            const on = shared !== null;
+            const some = on && shared !== "all";
+            const { answers, others } = modelsFrom(view, some ? shared.map((model) => `${service.id}:${model}`) : [service.id]);
+            const usual = service.models.some((model) => `${service.id}:${model.id}` === view.usual && (!some || shared.includes(model.id)));
             const unavailable = answers === null && !on;
             const note = `${whyId}-${service.id}`;
+            // With one model, on offer, there is nothing to choose between.
+            const choosable = service.canAnswer && service.models.length > 0 && (service.models.length > 1 || answers === null || some);
+            const open = choosable && choosing === service.id;
             return (
               <li key={service.id} className="share-person ai-person">
                 <span className="share-who">
@@ -125,11 +138,24 @@ export function AiAccessDialog({ profile, helpers, view, viewProblem, onChange, 
                   </span>
                   <span id={note} className="share-state">
                     {answers !== null
-                      ? namedModels([answers, ...others])
-                      : service.canAnswer
-                        ? "No model on offer yet."
-                        : "Needs its API key first."}
+                      ? `${some ? "Only " : ""}${namedModels([answers, ...others])}`
+                      : !service.canAnswer
+                        ? "Needs its API key first."
+                        : some
+                          ? "The model you chose was taken away."
+                          : "No model on offer yet."}
                   </span>
+                  {choosable && (
+                    <button
+                      type="button"
+                      className="link-button access-choose"
+                      aria-expanded={open}
+                      aria-label={`Choose models of ${service.name} for ${profile.name}`}
+                      onClick={() => setChoosing(open ? null : service.id)}
+                    >
+                      Choose models <ChevronDown size={16} aria-hidden />
+                    </button>
+                  )}
                 </span>
                 <button
                   type="button"
@@ -144,6 +170,7 @@ export function AiAccessDialog({ profile, helpers, view, viewProblem, onChange, 
                 >
                   <span className="switch-track" aria-hidden />
                 </button>
+                {open && <ServiceModels name={profile.name} service={service} usual={view.usual} shared={shared} busy={changing} onChoose={(models) => choose(service, models)} />}
               </li>
             );
           })}

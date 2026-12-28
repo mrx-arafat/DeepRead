@@ -1,6 +1,7 @@
 import { Eye, LogOut, Pencil, Sparkles, Trash2 } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
 import type { KeyboardEvent } from "react";
+import { sharedOf } from "../../shared/apiReach.ts";
 import { formatBytes } from "../../shared/bytes.ts";
 import { AI_PROVIDERS } from "../../shared/types.ts";
 import type { AdminProfile, ApiServiceView } from "../../shared/types.ts";
@@ -78,7 +79,13 @@ export function ProfileRow({
 
   const added = addedText(profile.createdAt);
   // The API Model is said by the names of the services shared with them; until those are known, by its own name.
-  const shared = services.filter((service) => profile.aiServices.includes(service.id)).map((service) => service.name);
+  const shared = services.flatMap((service) => {
+    const has = sharedOf(profile.aiServices, service.id);
+    if (has === null) return [];
+    if (has === "all") return [service.name];
+    const some = service.models.filter((model) => has.includes(model.id));
+    return [`${service.name} (${some.length === 1 ? `only ${some[0]!.name}` : `${some.length} models`})`];
+  });
   const helpers = [
     ...profile.ai.filter((id) => id !== "openrouter").map((id) => AI_PROVIDERS[id]),
     ...(shared.length > 0 || profile.aiServices.length === 0 ? shared : [AI_PROVIDERS.openrouter]),

@@ -53,6 +53,89 @@
   font-weight: 600;
 }
 
+/* Opens the models of a service, under its row. */
+.access-dialog .access-choose {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 0.25rem;
+  min-height: 2.75rem;
+  margin: 0 0 -0.375rem -0.375rem;
+  padding: 0 0.375rem;
+  font-size: 0.9375rem;
+}
+
+/* Drawn inside, or the ring would run through the line above. */
+.access-dialog .access-choose:focus-visible {
+  outline-offset: -5px;
+}
+
+.access-choose svg {
+  transition: transform 0.15s ease-out;
+}
+
+.access-choose[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.access-models {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin: 0;
+  padding: 0.375rem 0.875rem 0.75rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--wash);
+}
+
+.access-model {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.access-model[data-off] {
+  cursor: default;
+}
+
+.access-model input {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0;
+  accent-color: var(--pen);
+  cursor: inherit;
+}
+
+.access-model-note {
+  display: block;
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+}
+
+/* The models stand under "Only these", in line with its words. */
+.access-model-list {
+  margin: 0;
+  padding: 0 0 0 1.875rem;
+  list-style: none;
+}
+
+.access-model-hint {
+  margin-top: 0.375rem;
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .access-choose svg {
+    transition: none;
+  }
+}
+
 .access-asked {
   display: flex;
   flex-wrap: wrap;

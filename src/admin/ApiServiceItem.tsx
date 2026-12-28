@@ -1,10 +1,12 @@
 import { useId, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
+import { sharedOf } from "../../shared/apiReach.ts";
 import type { AdminProfile, ApiServicePatch, ApiServiceView, OpenRouterTest } from "../../shared/types.ts";
 import { makerOf } from "../../shared/modelMakers.ts";
 import { ApiModelPicker } from "./ApiModelPicker.tsx";
 import { ApiServiceShare } from "./ApiServiceShare.tsx";
 import { noKeyText, serviceAt } from "./apiServices.ts";
+import { listed } from "./sharing.ts";
 
 type Props = {
   service: ApiServiceView;
@@ -159,6 +161,8 @@ export function ApiServiceItem({ service, usual, open, onOpen, readers, onShare,
               const full = `${service.id}:${model.id}`;
               const isUsual = full === usual;
               const maker = makerOf(model.id);
+              // Off in Ask it is private: only the readers it was chosen for have it.
+              const given = isUsual || model.offered ? [] : readers.filter((reader) => sharedOf(reader.aiServices, service.id)?.includes(model.id));
               return (
                 <li key={model.id} className="api-model">
                   <div>
@@ -170,6 +174,7 @@ export function ApiServiceItem({ service, usual, open, onOpen, readers, onShare,
                       {maker ? `${maker}, ` : ""}
                       <span className="api-address">{model.id}</span>
                     </p>
+                    {given.length > 0 && <p className="admin-hint">Private, given to {listed(given.map((reader) => reader.name))}.</p>}
                     <p className="api-model-actions">
                       <button type="button" className="link-button" disabled={changing} aria-label={`Test ${model.name}`} onClick={() => onTest(full)}>
                         {busy === `test-${full}` ? "Testing..." : "Test"}

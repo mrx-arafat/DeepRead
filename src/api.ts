@@ -661,9 +661,12 @@ export const api = {
   choosePdfReviewModel: (source: ReviewSource) => request<ReviewChoice>("/api/admin/pdf-review/source", json("PUT", source)),
   /** Tries the model in use once more. */
   testPdfReview: () => request<ReviewTest>("/api/admin/pdf-review/test", { method: "POST" }),
-  /** Shares one API service with one reader, which also answers their request for the API Model. */
-  shareService: (profileId: string, service: string) =>
-    request<AdminProfile>(`/api/admin/profiles/${profileId}/services/${encodeURIComponent(service)}`, { method: "PUT" }),
+  /**
+   * Shares one API service with one reader, which also answers their request for the API Model. `models` gives them these
+   * models of it and no other, on offer or not, or with "all" every one on offer; without it, chosen models stay as they are.
+   */
+  shareService: (profileId: string, service: string, models?: readonly string[] | "all") =>
+    request<AdminProfile>(`/api/admin/profiles/${profileId}/services/${encodeURIComponent(service)}`, models === undefined ? { method: "PUT" } : json("PUT", { models })),
   stopSharingService: (profileId: string, service: string) =>
     request<AdminProfile>(`/api/admin/profiles/${profileId}/services/${encodeURIComponent(service)}`, { method: "DELETE" }),
   adminApiModel: () => request<OpenRouterAdminView>("/api/admin/openrouter"),

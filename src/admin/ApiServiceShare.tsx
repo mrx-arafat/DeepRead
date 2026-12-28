@@ -1,6 +1,7 @@
 import { useId, useRef } from "react";
 import type { KeyboardEvent } from "react";
 import { Lock } from "lucide-react";
+import { sharedOf } from "../../shared/apiReach.ts";
 import type { AdminProfile, ApiServiceView } from "../../shared/types.ts";
 import { Avatar } from "../profiles/Avatar.tsx";
 import { listed, modelsFrom } from "./sharing.ts";
@@ -29,7 +30,7 @@ type Props = {
 export function ApiServiceShare({ service, usual, readers, open, onToggle, busy, onShare, nameId, problem }: Props) {
   const hintId = useId();
   const button = useRef<HTMLButtonElement>(null);
-  const shared = readers.filter((reader) => reader.aiServices.includes(service.id));
+  const shared = readers.filter((reader) => sharedOf(reader.aiServices, service.id) !== null);
   const names = shared.map((reader) => reader.name);
   // A long list of names says two and counts the rest; the faces show up to four.
   const said = names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names;
@@ -37,9 +38,11 @@ export function ApiServiceShare({ service, usual, readers, open, onToggle, busy,
   const blocked =
     modelsFrom({ services: [service], usual }, [service.id]).answers !== null
       ? null
-      : service.canAnswer
-        ? "Add a model, or switch one on in Ask, before you share this."
-        : "Add its API key before you share this.";
+      : !service.canAnswer
+        ? "Add its API key before you share this."
+        : service.models.length > 0
+          ? "No model here is on offer. Switch one on in Ask, or give one person a private model with Change, under Who gets what."
+          : "Add a model before you share this.";
 
   function escape(event: KeyboardEvent) {
     if (event.key !== "Escape" || !open) return;
@@ -79,7 +82,10 @@ export function ApiServiceShare({ service, usual, readers, open, onToggle, busy,
             )}
             <ul className="api-share-people" aria-label={`Who can use ${service.name}`}>
               {readers.map((reader) => {
-                const on = reader.aiServices.includes(service.id);
+                const has = sharedOf(reader.aiServices, service.id);
+                const on = has !== null;
+                // Only some of its models, by name: none left when the ones chosen were taken away.
+                const some = on && has !== "all" ? service.models.filter((model) => has.includes(model.id)).map((model) => model.name) : null;
                 const asked = !on && reader.aiRequested.includes("openrouter");
                 const stuck = !on && blocked !== null;
                 return (
@@ -88,7 +94,7 @@ export function ApiServiceShare({ service, usual, readers, open, onToggle, busy,
                     <span className="share-who">
                       <span className="share-name">{reader.name}</span>
                       <span className="share-state" data-asked={asked || undefined}>
-                        {asked ? "Asked for an AI service" : on ? "Can use it" : "Cannot use it"}
+                        {asked ? "Asked for an AI service" : !on ? "Cannot use it" : !some ? "Can use it" : some.length > 0 ? `Only ${listed(some)}` : "The model you chose was taken away"}
                       </span>
                     </span>
                     {/* aria-disabled, not disabled: keyboard focus must not fall off the switch that was just pressed. */}

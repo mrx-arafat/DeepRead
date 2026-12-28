@@ -25,6 +25,7 @@ describe("getsText", () => {
     expect(gets(["main"])).toBe("Haiku answers.");
     expect(gets([])).toBe("No AI yet.");
     expect(gets([], { aiTranslation: true })).toBe("Chapter translation only.");
+    expect(gets(["work:gpt"])).toBe("GPT answers.");
   });
 
   it("should say that Claude Code answers first, unless the reader picked the API model or it does not work here", () => {
@@ -61,6 +62,14 @@ describe("reachedModels", () => {
 
   it("should answer with the first model on offer when the usual one is not shared", () => {
     expect(got("main:haiku", ["work"])).toEqual(["work:qwen", ["work:qwen", "work:llama"]]);
+  });
+
+  it("should give the models chosen for a reader alone, on offer or not, and the usual one only when it is among them", () => {
+    expect(got("work:qwen", ["work:gpt"])).toEqual(["work:gpt", ["work:gpt"]]);
+    expect(got("work:llama", ["work:gpt", "work:llama"])).toEqual(["work:llama", ["work:gpt", "work:llama"]]);
+    expect(got("main:haiku", ["main", "work:gpt"])).toEqual(["main:haiku", ["main:haiku", "work:gpt"]]);
+    // A chosen model that was taken away does not open the rest of its service.
+    expect(got("main:haiku", ["work:removed", "locked:secret"])).toEqual([null, []]);
   });
 
   it("should give nothing from a service that lacks its key or is gone", () => {

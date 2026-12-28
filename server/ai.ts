@@ -28,7 +28,7 @@ export const NO_AI_MESSAGE =
 /** What one reader may use. With profiles that is what the admin gave them; the admin's own profile and a library without profiles use anything that works. */
 export type AiAccess = {
   allowed: readonly AiProviderId[] | "all";
-  /** The API services the admin shares with the reader, by id. Left out, there are none: only `allowed: "all"` reaches every one. */
+  /** What the admin shares with the reader of the API services (ServiceReach). Left out, nothing: only `allowed: "all"` reaches every one. */
   services?: readonly string[];
   /** The reader's own pick among the helpers they may use. */
   choice?: AiProviderId | null;
@@ -43,7 +43,7 @@ export type AiAccess = {
 /** The admin, and the one reader of a library without profiles. */
 const ANYTHING: AiAccess = { allowed: "all" };
 
-/** The one place that says which API services an access reaches. */
+/** The one place that says what an access reaches of the API services. */
 function reachOf({ allowed, services }: AiAccess): ServiceReach {
   if (allowed === "all") return "all";
   return allowed.includes("openrouter") ? (services ?? []) : [];

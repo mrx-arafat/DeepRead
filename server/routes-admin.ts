@@ -5,7 +5,7 @@ import { bodyLimit } from "hono/body-limit";
 import { AI_PROVIDERS, AVATAR_PRESETS, isAiProviderId } from "../shared/types.ts";
 import type { AdminProfile, AiProviderId, AdminShare, AiRequest, BookSummary, NewProfile, ProfileUpdate, Session } from "../shared/types.ts";
 import type { Ai } from "./ai.ts";
-import { MAX_SERVICES } from "./api-services.ts";
+import { MAX_SERVICE_MODELS, MAX_SERVICES } from "./api-services.ts";
 import type { AppEnv } from "./app-env.ts";
 import { isPhotoFile, MAX_PHOTO_BYTES, squarePhoto } from "./avatar.ts";
 import type { Accounts } from "./deps.ts";
@@ -195,16 +195,35 @@ export function adminRoutes(accounts: Accounts, llm: Ai, openrouter: OpenRouter 
     return null;
   }
 
-  // Shares one API service with one reader. A service is the admin's alone until they do.
-  routes.put("/profiles/:id/services/:service", async (c) => {
+  /** The answer to send instead when a reader cannot be given these models of a service, on offer or not; else null. */
+  async function notGivable(c: Context, id: string, models: readonly string[]): Promise<Response | null> {
+    const service = (await openrouter?.describe())?.services.find((one) => one.id === id);
+    if (!service) return serviceNotFound(c);
+    if (!models.every((model) => service.models.some((one) => one.id === model))) {
+      return apiError(c, 400, "unknown_model", "That model is not on the list any more. Load the page again.");
+    }
+    return service.canAnswer ? null : apiError(c, 409, "service_not_ready", `${service.name} needs its API key before you share it.`);
+  }
+
+  /**
+   * Shares one API service with one reader. A service is the admin's alone until they do. `models` names the ones to give,
+   * on offer to others or not, and "all" is every one on offer. Without it the service is shared as it is with anyone, and
+   * a reader who has chosen models of it keeps just those: only the admin's word for "all" gives more.
+   */
+  routes.put("/profiles/:id/services/:service", jsonLimit, async (c) => {
     const { id, service } = c.req.param();
     const profile = isProfileId(id) ? await profiles.find(id) : null;
     if (!profile) return profileNotFound(c);
+    const models = (await c.req.text()) === "" ? undefined : ((await readJsonObject(c))?.models ?? null);
+    const named = Array.isArray(models) && models.length > 0 && models.length <= MAX_SERVICE_MODELS && models.every((one) => typeof one === "string");
+    if (models !== undefined && models !== "all" && !named) {
+      return invalidBody(c, `models is "all", or a list of 1 to ${MAX_SERVICE_MODELS} model ids of this service.`);
+    }
     return withinRules(c, async () => {
       // The admin's own profile is refused by the profiles, whatever the state of the service.
-      const refused = profile.admin ? null : await notShareable(c, [service]);
+      const refused = profile.admin ? null : named ? await notGivable(c, service, models) : await notShareable(c, [service]);
       if (refused) return refused;
-      const shared = await profiles.shareServices(id, [service]);
+      const shared = models === undefined ? await profiles.shareServices(id, [service]) : await profiles.shareModels(id, service, named ? models : "all");
       return shared ? c.json(await shown(shared)) : profileNotFound(c);
     });
   });

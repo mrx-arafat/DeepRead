@@ -143,7 +143,7 @@ DeepRead remembers your pick, and if you install one later it shows up the next 
 
 With profiles on, the helpers are the admin's to give.
 Claude Code and Codex run on the admin's computer under the admin's own sign-in, and the API Model runs on the admin's key, so a reader uses only what the admin has given them (see [Read together](#read-together-profiles-and-sharing)).
-The API Model is given one service at a time: a service is the admin's alone until the admin shares it with someone.
+The API Model is given one service at a time, whole or only some of its models: a service is the admin's alone until the admin shares it with someone.
 Everyone else sees the same list, with a helper they do not have yet greyed and an **Ask** button beside it.
 A reader who is using one is told whose it is: "You are using Arafat's Claude Code. Sharing is caring."
 
@@ -203,18 +203,23 @@ Every service is yours alone until you share it: a new one is shared with nobody
   A name the list does not have is asked for one word first, and is added only if it answers.
   Where a service gives no list at all, the name is kept as typed.
 - The **usual model** is the one the API Model answers with, for everything: words, passages, previews, translations and questions.
-  A reader who does not have its service is answered by the first model on offer in the services they do have, in the order of the page.
+  A reader who does not have it is answered by the first model they do have, in the order of the page.
   While there is none, the first model you add becomes the usual one by itself, and **Make usual** beside another model moves it there.
   To remove the usual model, make another one usual first.
 - **In Ask** is the switch beside each model.
   While it is on, a reader the service is shared with can put a question to that model as well as to the one that answers them ([Ask the book](#6-ask-the-book)).
   A new model starts with it on, and the usual model is always in Ask.
+  A model with it off is private: nobody gets it with the service, and you can still give it to one person.
 - **Share** on a service says who can use it: switch it on or off for each person, and it takes effect at once.
-  A service with no model on offer cannot be shared until it has one.
+  A service with no model on offer cannot be shared whole until it has one.
+- **Choose models** gives one person only some models of a service, private ones too: press **Change** beside their name under **Who gets what**, then **Choose models** under the service, then **Only these**, and tick them.
+  They are answered by those and no other, also when your usual model is in the same service, and a model you add later is not given to them until you tick it.
+  **All models on offer** goes back to the whole service, and unticking the last one takes the service away from them.
+  Chapter translation has its own choice of model, the same for everyone who reads the book (**Translation** in [Make it yours](#12-make-it-yours)).
 - **Change** on a service renames it or replaces its key, and **Take this service away** removes it with its key and models, and everyone's use of it; the answers readers saved stay.
 - The daily limit is shared: it is one count for each reader over all services, so an answer from a second model uses it like any other request.
 
-A reader is told only about the models of the services shared with them, never the names of your other services or models, or any key.
+A reader is told only about the models they have, never the names of your other services or models, or any key.
 **Who gets what**, at the foot of the card, says for each person which model answers them and which others they may pick.
 
 ## How to use DeepRead
@@ -465,7 +470,7 @@ What a word means or a fact about the time may still come from general knowledge
 **Another model can answer the same question.**
 One model may lean one way on a subject, so one answer is not always enough.
 Where you have more than one model to choose between, each answer has the name of its model under the question, with **Ask another model** beside it.
-That is when the services shared with you have more than one model on offer in Ask (see [More services and models](#more-services-and-models)), or when your helper is Claude Code or Codex and you have the API Model too.
+That is when the admin gives you more than one model (see [More services and models](#more-services-and-models)), or when your helper is Claude Code or Codex and you have the API Model too.
 Pick a model from the list, where each has its maker and country if DeepRead knows them, and it answers the same question without being told what the first one said.
 A question takes up to three answers, and pressing a name turns to that answer.
 The tabs over the closed book are the lines of the answer you are reading, and the tabs under it, each with a letter for its model, are the lines the other answers stand on: press one to turn to that answer at that line.
@@ -1086,7 +1091,7 @@ These are the rules behind it:
 
 A new profile has no AI helper.
 Claude Code and Codex run under the admin's own sign-in and the API Model runs on the admin's key, so the admin decides who may use which.
-The API Model is shared one service at a time (see [More services and models](#more-services-and-models)), so two readers can have different models.
+The API Model is shared one service at a time, whole or only the models you tick (see [More services and models](#more-services-and-models)), so two readers can have different models of one service.
 A reader sees all three in **Aa → Reader preferences**, under **AI helper**, each in the state it is in for them:
 
 - **Given to them.** It can be picked, and says who shared it: "Shared with you by Arafat."

@@ -244,8 +244,9 @@ export type AskModels = { usual: string; models: AskModel[] };
 export type ApiServiceModel = { id: string; name: string; offered: boolean };
 
 /**
- * The API services someone may use, by id: every one for the admin and for a library without profiles, and for a reader
- * the ones the admin shared with them. A service is the admin's alone until it is shared.
+ * What someone may use of the API services: everything for the admin and for a library without profiles, and for a reader
+ * what the admin shared with them. "work" is every model on offer in that service, also one added later; "work:gpt" is that
+ * one model alone, on offer to others or not (sharedOf in apiReach.ts reads them). A service is the admin's alone until it is shared.
  */
 export type ServiceReach = "all" | readonly string[];
 
@@ -638,7 +639,7 @@ export type AdminShare = { owner: PublicProfile; recipient: PublicProfile; bookI
 export type AdminProfile = PublicProfile & {
   /** The AI helpers the admin gave this profile. The admin's own can use every one that works. */
   ai: AiProviderId[];
-  /** The API services the admin shares with this profile, by id. `ai` has the API Model exactly while there is one. */
+  /** What the admin shares with this profile of the API services, as ServiceReach lists it. `ai` has the API Model exactly while there is something. */
   aiServices: string[];
   /** Whether AI translates chapters for this profile. The admin decides, person by person; the admin's own always may. */
   aiTranslation: boolean;

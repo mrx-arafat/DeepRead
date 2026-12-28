@@ -1133,7 +1133,11 @@ describe("DeepRead with profiles", () => {
     /** A second service, with a key and a model of its own. */
     const LAB = { name: "Second Lab", baseUrl: "https://api.second.example/v1", apiKey: "second-0123456789" };
     const LAB_MODEL = "second-brain-9b";
+    const LAB_BIG = "second-big-70b";
+    const LAB_PRIVATE = "second-private-1b";
     let requests: Array<{ url: string; authorization: string | undefined }>;
+    /** The model of each question, in order. */
+    let asked: unknown[] = [];
 
     /** Claude Code on this server answers "answer from claude"; the API model answers "A helpful answer.", over a faked network. */
     async function startServer({ claude = true, env = {} }: { claude?: boolean; env?: Record<string, string> } = {}): Promise<void> {
@@ -1141,9 +1145,10 @@ describe("DeepRead with profiles", () => {
       const fetcher = (async (url: string | URL | Request, init?: RequestInit) => {
         const headers = (init?.headers ?? {}) as Record<string, string>;
         requests.push({ url: String(url), authorization: headers.Authorization });
-        if (String(url) === `${LAB.baseUrl}/models`) return Response.json({ data: [{ id: LAB_MODEL }] });
+        if (String(url) === `${LAB.baseUrl}/models`) return Response.json({ data: [{ id: LAB_MODEL }, { id: LAB_BIG }, { id: LAB_PRIVATE }] });
         if (String(url).endsWith("/models")) return new Response(JSON.stringify(MODELS));
         if (String(url).endsWith("/key")) return new Response(JSON.stringify({ data: { usage: 0.1, limit: 2 } }));
+        asked.push((JSON.parse(String(init?.body)) as { model: unknown }).model);
         // Ask wants its answer between marks, and says so in its rules.
         const content = String(init?.body).includes("<answer>") ? "<answer>A helpful answer.</answer>" : "A helpful answer.";
         const stream = new ReadableStream<Uint8Array>({
@@ -1457,6 +1462,60 @@ describe("DeepRead with profiles", () => {
       // With both, the usual one answers and she may choose between the two.
       await share(adminCookie, mina.id, lab);
       expect((await providers(minaCookie)).ask).toMatchObject({ usual: `${lab}:${LAB_MODEL}`, models: [{ id: `main:${MODEL}` }, { id: `${lab}:${LAB_MODEL}` }] });
+    });
+
+    it("should give one reader the models chosen for them, on offer or not, and nobody else", async () => {
+      await startServer({ claude: false, env: { OPENROUTER_API_KEY: KEY, OPENROUTER_MODEL: MODEL } });
+      const adminCookie = await signIn(admin, PASSKEY);
+      const mina = await addProfile(adminCookie, "Mina", "246810");
+      const sam = await addProfile(adminCookie, "Sam", "135790");
+      const [minaCookie, samCookie] = [await signIn(mina.id, "246810"), await signIn(sam.id, "135790")];
+      const bookId = await upload(minaCookie, "Mina's Book");
+      const samsBook = await upload(samCookie, "Sam's Book");
+      const lab = await addLab(adminCookie);
+      const models = [LAB_MODEL, LAB_BIG, LAB_PRIVATE].map((id) => ({ id, offered: id !== LAB_PRIVATE }));
+      expect((await call("PUT", `/api/admin/openrouter/services/${lab}`, adminCookie, { models })).status).toBe(200);
+      await call("PUT", "/api/admin/openrouter/usual", adminCookie, { id: `${lab}:${LAB_MODEL}` });
+      const choose = (chosen: unknown) => call("PUT", `/api/admin/profiles/${mina.id}/services/${lab}`, adminCookie, { models: chosen });
+      const question = async (cookie: string, book: string, model: string) =>
+        (
+          await call("POST", "/api/ai/ask", cookie, { bookId: book, chapterId: "c1", blockId: "c1-b0", quote: "", question: "Who is this?", scope: "read", history: [], lang: "bn", model })
+        ).text();
+
+      await share(adminCookie, sam.id, lab);
+      expect(await json<AdminProfile>(choose([LAB_PRIVATE]))).toMatchObject({ ai: ["openrouter"], aiServices: [`${lab}:${LAB_PRIVATE}`] });
+
+      // Mina is answered by it alone, though the usual model is of the same service, and told of no other.
+      asked = [];
+      expect(await explain(minaCookie, bookId)).toContain("A helpful answer.");
+      expect(asked).toEqual([LAB_PRIVATE]);
+      const seen = await (await call("GET", "/api/ai/providers", minaCookie)).text();
+      expect(seen).toContain(LAB_PRIVATE);
+      expect(seen).not.toMatch(new RegExp(`${LAB_MODEL}|${LAB_BIG}`));
+      const refused = await question(minaCookie, bookId, `${lab}:${LAB_MODEL}`);
+      expect(refused).toContain("event: error");
+      expect(refused).toBe(await question(minaCookie, bookId, `${lab}:nothing`));
+
+      // Sam has every model on offer, and that one is not.
+      expect((await providers(samCookie)).ask?.models.map((one) => one.id)).toEqual([`${lab}:${LAB_MODEL}`, `${lab}:${LAB_BIG}`]);
+      expect(await question(samCookie, samsBook, `${lab}:${LAB_PRIVATE}`)).toBe(refused);
+      expect(asked).toEqual([LAB_PRIVATE]);
+
+      // Sharing the service, or approving a request for it, opens nothing more: only the admin's word for all of it does.
+      for (const wrong of [[], ["nothing"], [LAB_BIG, 7], LAB_BIG, null]) expect((await choose(wrong)).status).toBe(400);
+      expect((await call("POST", `/api/admin/ai-requests/${mina.id}/openrouter/approve`, adminCookie, { services: [lab] })).status).toBe(200);
+      expect(await json<AdminProfile>(share(adminCookie, mina.id, lab))).toMatchObject({ aiServices: [`${lab}:${LAB_PRIVATE}`] });
+      expect(await json<AdminProfile>(choose([LAB_BIG, LAB_PRIVATE]))).toMatchObject({ aiServices: [`${lab}:${LAB_BIG}`, `${lab}:${LAB_PRIVATE}`] });
+      expect((await providers(minaCookie)).ask?.models.map((one) => one.id)).toEqual([`${lab}:${LAB_BIG}`, `${lab}:${LAB_PRIVATE}`]);
+      expect(await json<AdminProfile>(choose("all"))).toMatchObject({ aiServices: [lab] });
+
+      // What was chosen goes with the switch, and with the service.
+      await choose([LAB_BIG]);
+      expect(await json<AdminProfile>(call("DELETE", `/api/admin/profiles/${mina.id}/services/${lab}`, adminCookie))).toMatchObject({ ai: [], aiServices: [] });
+      await choose([LAB_BIG]);
+      await call("PUT", "/api/admin/openrouter/usual", adminCookie, { id: `main:${MODEL}` });
+      expect((await call("DELETE", `/api/admin/openrouter/services/${lab}`, adminCookie)).status).toBe(200);
+      expect(await profileOf(adminCookie, mina.id)).toMatchObject({ ai: [], aiServices: [] });
     });
 
     it("should share nothing of a service that takes the place of one that was shared", async () => {
