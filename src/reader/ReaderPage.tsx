@@ -24,6 +24,7 @@ import { quoteStart } from "./highlights.ts";
 import { ChapterList } from "./ChapterList.tsx";
 import { ChapterSection } from "./ChapterSection.tsx";
 import type { TextActions } from "./ChapterText.tsx";
+import { ChapterJump } from "./jump/ChapterJump.tsx";
 import { ListenBar } from "./ListenBar.tsx";
 import { ReaderDock } from "./ReaderDock.tsx";
 import { NoteSyncStatus } from "./NoteSyncStatus.tsx";
@@ -960,6 +961,9 @@ export function ReaderPage({ bookId, chapterId }: Props) {
           </p>
         </footer>
       )}
+
+      {/* Pages turns a page at a time: nothing scrolls fast there. */}
+      {book && !turning && <ChapterJump on={!word && !selection && !finding && !speed.running && !tocOpen && !notebookOpen} />}
 
       {/* Paper over the top margin and over the bottom of the page from the first line that does not fit whole,
           so a page never shows a line cut in half. */}

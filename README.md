@@ -600,6 +600,8 @@ It stays off on a computer.
 **On** and **Off** set it either way.
 When it is on, DeepRead keeps only the text near the reader on the page, sends one translation request at a time, and drops the animations.
 The footer under the text tells you how many minutes of the chapter are left, then marks the end of the book when you reach its closing panel.
+Scroll fast and a button offers the rest of the way: **End of chapter** when you scroll down, **Start of chapter** when you scroll up.
+After the jump it becomes **Back to where you were** for a few seconds.
 
 **Layout** chooses how you move through the book: **Scroll** (the default) reads it as one long page, and **Pages** turns it a page at a time like an e-reader.
 In Pages, turn with the on-screen Previous page and Next page buttons, the arrow keys, Page Up and Page Down, Space, a flick of the mouse wheel or trackpad, a swipe, or a click in the margin beside the text.

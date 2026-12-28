@@ -1,0 +1,108 @@
+/* The way to the end or the start of the chapter, over the foot of the page while the reader scrolls fast. */
+.chapter-jump {
+  position: fixed;
+  bottom: calc(2.75rem + var(--foot));
+  left: 50%;
+  z-index: 17;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0 1.125rem 0 0.875rem;
+  border: 1px solid var(--rule);
+  border-radius: 1.375rem;
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.08),
+    0 8px 24px rgb(0 0 0 / 0.14);
+  font-family: var(--font-ui);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, 0.5rem);
+  /* Quick to come, slower to go. Hidden only once it has faded. */
+  transition:
+    opacity 220ms ease-out,
+    transform 220ms ease-out,
+    visibility 0s 220ms;
+}
+
+.chapter-jump[data-shown] {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+  transition-duration: 140ms, 140ms, 0s;
+  transition-delay: 0s;
+}
+
+.chapter-jump svg {
+  flex: none;
+  color: var(--pen);
+}
+
+@media (hover: hover) {
+  .chapter-jump:hover {
+    border-color: var(--ink-faint);
+  }
+}
+
+.chapter-jump:active {
+  background: var(--wash);
+}
+
+.chapter-jump:focus-visible {
+  outline: 2px solid var(--pen);
+  outline-offset: 3px;
+}
+
+/* Above the player, and above the line the player says something in. */
+.reader:has(.listen-bar) .chapter-jump {
+  bottom: calc(8.5rem + var(--foot));
+}
+
+/* On a phone it stands on the tools, and comes down with them as they slide away. */
+.reader[data-compact] .chapter-jump {
+  bottom: calc(0.875rem + var(--above-foot));
+  transition-property: opacity, transform, visibility, bottom;
+  transition-duration: 220ms;
+  transition-delay: 0s, 0s, 220ms, 0s;
+}
+
+.reader[data-compact] .chapter-jump[data-shown] {
+  transition-delay: 0s;
+}
+
+.reader[data-compact]:has(.listen-bar) .chapter-jump {
+  bottom: calc(3rem + var(--above-foot));
+}
+
+/* "Note removed" stands in the same place, for a moment. */
+.reader:has(.toast) .chapter-jump {
+  margin-bottom: 3.75rem;
+}
+
+.reader[data-compact]:has(.toast) .chapter-jump {
+  margin-bottom: 4.25rem;
+}
+
+/* Wide screens: notes, the player and the Undo bar stand in the margin, beside the text. The button has nothing to clear
+   there, and stays on the middle of the text as it moves over for them (--margin-start in styles.css). */
+@media (min-width: 72rem) {
+  .reader:has(.note:not(.chapter-ask .note), .tip, .listen-bar, .toast) .chapter-jump {
+    bottom: calc(2.75rem + var(--foot));
+    left: calc(var(--margin-start) - var(--gutter) - min(var(--column), 100% - 3rem - var(--gutter) - var(--margin-note)) / 2);
+    margin-bottom: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chapter-jump,
+  .chapter-jump[data-shown] {
+    transform: translate(-50%, 0);
+    transition: none;
+  }
+}
