@@ -5,8 +5,10 @@
 import type { LangCode } from "../../../shared/types.ts";
 import { deviceTier } from "../../deviceTier.ts";
 import { keepingPlace } from "../useChapterTranslation.ts";
-import { eyeLine } from "../useReadingPosition.ts";
-import { openOriginal } from "./covered.ts";
+import { blockElement } from "../mountRegistry.ts";
+import type { Box } from "../paging.ts";
+import { blockAtTop, eyeLine } from "../useReadingPosition.ts";
+import { coverOf, openOriginal } from "./covered.ts";
 
 export type PageView = "book" | "both" | "only";
 
@@ -35,6 +37,48 @@ export function pageView({ on, saved, asBook, glance, following }: { on: boolean
 /** No motion for a reader who asked for none, or on a phone that would stutter. */
 export const calm = (): boolean => deviceTier() === "low" || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+/**
+ * How much of a paragraph is above the line at `line`, 0 to 1. `parts` are its words as the page shows them, top to
+ * bottom: in one language, or in two, where it is the share of the one at the line. Null when all of it is below.
+ */
+export function shareAbove(parts: Box[], line: number): number | null {
+  if (!parts[0] || parts[0].top >= line) return null;
+  const at = parts.find((part) => part.bottom > line);
+  return at ? Math.max(0, line - at.top) / (at.bottom - at.top) : 1;
+}
+
+function partsOf(block: HTMLElement): Box[] {
+  const shown = coverOf(block) ? [coverOf(block)] : [block, block.closest(".row")?.querySelector(".translated")];
+  return shown.filter((part) => part != null).map((part) => part.getBoundingClientRect()).sort((a, b) => a.top - b.top);
+}
+
+// The line the last turn held. Until the reader goes on by more than a line, the next turn holds that same one: taking it
+// anew from where the lines fell each time would creep through the text as the page is turned to and fro.
+let held: { blockId: string; share: number } | null = null;
+const A_LINE = 40;
+
+/**
+ * Runs `change`, which puts other words in the paragraph being read, and keeps the reader as far into it as they were.
+ * Holding its top on the screen would not do: with one language in the place of two it may already have ended above.
+ */
+function keepingShare(change: () => void): void {
+  const line = eyeLine();
+  const block = blockAtTop();
+  const blockId = block?.dataset.block;
+  const parts = block ? partsOf(block) : [];
+  const last = held?.blockId === blockId ? held : null;
+  const again = last && parts.some(({ top, bottom }) => Math.abs(top + (bottom - top) * last.share - line) < A_LINE);
+  const share = again ? last.share : shareAbove(parts, line);
+  keepingPlace(change);
+  held = null;
+  // The paragraph is drawn anew in another language: found again by its name.
+  const now = blockId && share !== null ? blockElement(blockId) : null;
+  if (!blockId || share === null || !now) return;
+  const { top, bottom } = partsOf(now)[0]!;
+  window.scrollBy({ top: top + (bottom - top) * share - line, behavior: "instant" });
+  held = { blockId, share };
+}
+
 let running: ViewTransition | null = null;
 
 /**
@@ -43,7 +87,7 @@ let running: ViewTransition | null = null;
  */
 export function turnPage(change: () => void, quick = false): void {
   const swap = () =>
-    keepingPlace(() => {
+    keepingShare(() => {
       openOriginal(null);
       change();
     });
