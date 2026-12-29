@@ -2,6 +2,7 @@ import "@fontsource-variable/literata";
 import "@fontsource-variable/literata/wght-italic.css";
 import "@fontsource-variable/atkinson-hyperlegible-next";
 import "@fontsource-variable/noto-sans-bengali";
+import "./script-fonts.css";
 import "./styles.css";
 import "./library/display-font.css";
 import "./library/dashboard.css";

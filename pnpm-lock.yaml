@@ -23,9 +23,21 @@ importers:
       '@fontsource-variable/literata':
         specifier: ^5.3.0
         version: 5.3.0
+      '@fontsource-variable/noto-naskh-arabic':
+        specifier: 6.0.0
+        version: 6.0.0
+      '@fontsource-variable/noto-nastaliq-urdu':
+        specifier: 6.0.0
+        version: 6.0.0
       '@fontsource-variable/noto-sans-bengali':
         specifier: ^5.3.0
         version: 5.3.0
+      '@fontsource-variable/noto-serif-bengali':
+        specifier: 6.0.0
+        version: 6.0.0
+      '@fontsource-variable/noto-serif-devanagari':
+        specifier: 6.0.0
+        version: 6.0.0
       '@hono/node-server':
         specifier: ^2.1.3
         version: 2.1.3(hono@4.13.12)
@@ -264,8 +276,20 @@ packages:
   '@fontsource-variable/literata@5.3.0':
     resolution: {integrity: sha512-1Jw7xvOcoGyB83lxB2nG4bfNbqtX2/TTbdh9sHAOmU064SvmSdulDtA5RBu5JYWf64fdaKX7xU+z3GO1T2bCHA==}
 
+  '@fontsource-variable/noto-naskh-arabic@6.0.0':
+    resolution: {integrity: sha512-uhIctGWZ1pzNrdjHYRZvHsTAjIiAS8md75L9ymXE1q5n1dwyIG9PSCT+vqIDb1Tn2UJ6Pp9aFwF9hMs5REwkWg==}
+
+  '@fontsource-variable/noto-nastaliq-urdu@6.0.0':
+    resolution: {integrity: sha512-JCmdoSPz6xzF7kWC/wbQnact1H1CqTpXz758/leLHNs8815LVr+hOSsnIAx6qjpsPfeFO9jABj5ED5jMxL3iBA==}
+
   '@fontsource-variable/noto-sans-bengali@5.3.0':
     resolution: {integrity: sha512-035m0mzOcsVC1GHFH1ioeXjIFqVhuflGvnn8Xvr6esaZlGErNe1d+Jx2sEN/2WGPhjrT+5wwKPPSO8rbBeQo3w==}
+
+  '@fontsource-variable/noto-serif-bengali@6.0.0':
+    resolution: {integrity: sha512-KmI6uNNcnHjeyfEWyStk3l5eSJofftDLaHeeoH06wLzY4+sWTyDlYXan84CR6ALNyvbqqO2JdZoKOCLuhuurhQ==}
+
+  '@fontsource-variable/noto-serif-devanagari@6.0.0':
+    resolution: {integrity: sha512-HVFvbScUsSwpuYG05nkGUmcoJRV8UdOb878/OF6fq8LbU9K6NhFiFBakc8cUdt8zZoxeoPexMsFgIZXQVqyHtQ==}
 
   '@hapi/address@5.1.1':
     resolution: {integrity: sha512-A+po2d/dVoY7cYajycYI43ZbYMXukuopIsqCjh5QzsBCipDtdofHntljDlpccMjIfTy6UOkg+5KPriwYch2bXA==}
@@ -1189,6 +1213,9 @@ packages:
   '@smithy/core@3.35.1':
     resolution: {integrity: sha512-i4YPS4B6ts7bjn7UwLnGjiZdprOvHvgGobFZsYK3GIY3E5hIqtj0rReU69BcTpGp+fvtraSNXeG1l+jtJvF55w==}
     engines: {node: '>=18.0.0'}
+    deprecated: |-
+      Deprecated due to a bug in custom logger data redaction. Upgrade to the latest version. If you used a custom logger with this
+        version, review your logs and rotate any credentials or other secrets. See https://github.com/aws/aws-sdk-js-v3/issues/8393.
 
   '@smithy/credential-provider-imds@4.5.2':
     resolution: {integrity: sha512-A9uSdn72ozbRUSit0eib0TW7nXuNPlaeM0zcGkJ+nE6tFcSDbnmtwoxbTCFBukVQcszDAyvsd7+rTduPTXpygg==}
@@ -3718,7 +3745,15 @@ snapshots:
 
   '@fontsource-variable/literata@5.3.0': {}
 
+  '@fontsource-variable/noto-naskh-arabic@6.0.0': {}
+
+  '@fontsource-variable/noto-nastaliq-urdu@6.0.0': {}
+
   '@fontsource-variable/noto-sans-bengali@5.3.0': {}
+
+  '@fontsource-variable/noto-serif-bengali@6.0.0': {}
+
+  '@fontsource-variable/noto-serif-devanagari@6.0.0': {}
 
   '@hapi/address@5.1.1':
     dependencies:

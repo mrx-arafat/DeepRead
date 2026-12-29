@@ -45,8 +45,8 @@
   --cloth-10: #8a3f22;
   --cover-ink: #fbf5e6;
 
-  --font-book: "Literata Variable", "Noto Sans Bengali Variable", Georgia, serif;
-  --font-ui: "Atkinson Hyperlegible Next Variable", "Noto Sans Bengali Variable", system-ui, sans-serif;
+  --font-book: "Literata Variable", "Noto Sans Bengali Variable", "Noto Serif Devanagari Variable", "Noto Naskh Arabic Variable", Georgia, serif;
+  --font-ui: "Atkinson Hyperlegible Next Variable", "Noto Sans Bengali Variable", "Noto Serif Devanagari Variable", "Noto Naskh Arabic Variable", system-ui, sans-serif;
 
   --book-size: 19px;
   /* The reader's choices in the Aa menu (prefs.ts sets the data attributes these follow). */
@@ -6799,8 +6799,14 @@ p[data-block] + .block-translation:is(:lang(bn), :lang(hi)) {
   line-height: max(var(--leading), 1.8);
 }
 
-p[data-block] + .block-translation:is(:lang(ar), :lang(ur)) {
+p[data-block] + .block-translation:lang(ar) {
   line-height: max(var(--leading), 2);
+}
+
+/* Urdu in the sloping Nastaliq its readers know, which needs the tallest line. */
+:is(.block-translation, .chapter-title-translation):lang(ur) {
+  font-family: "Noto Nastaliq Urdu Variable", var(--book-face);
+  line-height: max(var(--leading), 2.4);
 }
 
 @media (max-width: 40rem) {

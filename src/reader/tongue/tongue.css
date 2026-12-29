@@ -1,11 +1,11 @@
 /* ===== Reader: a page in the reader's language alone, and the switch between the two languages ===== */
 
-/* Each script in a face made for books, with the room its letters need. A face that is not on the device falls to the
-   next one. Latin letters need nothing of their own: the book's face has them. */
-:is(.translated, .chapter-title-alone, .tongue b, .read-in-own):lang(bn) { --own: "Noto Serif Bengali", "Noto Sans Bengali Variable", serif; --own-line: 1.85; }
-:is(.translated, .chapter-title-alone, .tongue b, .read-in-own):lang(hi) { --own: "Noto Serif Devanagari", "Kohinoor Devanagari", "Noto Sans Devanagari", "Nirmala UI", serif; --own-line: 1.85; }
-:is(.translated, .chapter-title-alone, .tongue b, .read-in-own):lang(ar) { --own: "Noto Naskh Arabic", "Geeza Pro", "Traditional Arabic", serif; --own-size: 1.12; --own-line: 2; }
-:is(.translated, .chapter-title-alone, .tongue b, .read-in-own):lang(ur) { --own: "Noto Nastaliq Urdu", "Jameel Noori Nastaleeq", "Urdu Typesetting", "Noto Naskh Arabic", serif; --own-line: 2.5; }
+/* Each script in a face made for books (script-fonts.css), with the room its letters need. Latin letters, and the commas
+   and figures shared with them, need nothing of their own: the book's face has them. */
+:is(.translated, .chapter-title-alone, .tongue b, .read-in-own):lang(bn) { --own: "Noto Serif Bengali Variable", var(--book-face); --own-line: 1.85; }
+:is(.translated, .chapter-title-alone, .tongue b, .read-in-own):lang(hi) { --own: "Noto Serif Devanagari Variable", var(--book-face); --own-line: 1.85; }
+:is(.translated, .chapter-title-alone, .tongue b, .read-in-own):lang(ar) { --own: "Noto Naskh Arabic Variable", var(--book-face); --own-size: 1.12; --own-line: 2; }
+:is(.translated, .chapter-title-alone, .tongue b, .read-in-own):lang(ur) { --own: "Noto Nastaliq Urdu Variable", var(--book-face); --own-line: 2.5; }
 
 /* ----- The paragraph ----- */
 
@@ -273,7 +273,7 @@ h4.translated { font-size: 1.15em; }
 .tongue b:is(:lang(bn), :lang(hi), :lang(ar), :lang(ur)) { font-size: 0.875rem; }
 
 /* Nastaliq needs a tall line, so in a small place Urdu wears the level Naskh letters. */
-:is(.tongue b, .read-in-own):lang(ur) { --own: "Noto Naskh Arabic", "Geeza Pro", serif; }
+:is(.tongue b, .read-in-own):lang(ur) { --own: "Noto Naskh Arabic Variable", var(--book-face); }
 
 .tongue i {
   position: absolute;
