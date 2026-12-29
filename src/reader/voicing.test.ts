@@ -45,6 +45,22 @@ describe("pauseBetween", () => {
   });
 });
 
+describe("pauseBetween paragraphs that share a sentence", () => {
+  const pause = (ended: string, next: string) =>
+    pauseBetween({ blockId: "b1", kind: "text", length: ended.length, text: ended }, { blockId: "b2", kind: "text", length: next.length, text: next });
+
+  it("should read on when the paragraph carries on the sentence before it, and still rest at a real new paragraph", () => {
+    expect(pause("The river seemed to them as power", "ful, and as wide as the sea.")).toBe(120);
+    expect(pause("the bread,", "butter and honey.")).toBe(120);
+    expect(pause("The lesson was over.", "and then he left.")).toBe(1100);
+    expect(pause("What did you bring with you", "a. a coat")).toBe(1100);
+    expect(pause("rivers, names of, 12", "sources of, 14")).toBe(1100);
+    expect(pause("The lesson", "Then he left.")).toBe(1100);
+    // A footnote with its letter, printed between the two halves of a sentence.
+    expect(pause("The boat was not only", "f Boats, then, came early.")).toBe(1100);
+  });
+});
+
 describe("pickVoice", () => {
   const voice = (name: string, lang = "en-US", localService = true) => ({ name, lang, localService });
 

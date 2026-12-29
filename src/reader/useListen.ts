@@ -164,6 +164,7 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
       blockId: item.blockId,
       kind: isTitleId(item.blockId) ? "title" : headings.has(item.blockId) ? "heading" : "text",
       length: (item.end ?? item.start) - item.start,
+      text: item.text,
     }),
     [headings],
   );

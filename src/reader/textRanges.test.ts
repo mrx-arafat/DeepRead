@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { Block } from "../../shared/types.ts";
 import { parseGlossaryEntry, parseSections, RichText } from "./RichText.tsx";
-import { quoteSpans, sentenceSpans, setHighlight, stepWord, termSpan, wordAt } from "./textRanges.ts";
+import { quoteSpans, sentencesOf, sentenceSpans, setHighlight, stepWord, termSpan, wordAt } from "./textRanges.ts";
 
 const cut = (text: string, span: { start: number; end: number } | null) => span && text.slice(span.start, span.end);
 
@@ -47,6 +47,13 @@ describe("wordAt", () => {
     const dashes = "colour--oblong and sense-data\u2014brown";
     expect(cut(dashes, wordAt(dashes, 1))).toBe("colour");
     expect(cut(dashes, wordAt(dashes, dashes.indexOf("brown") + 1))).toBe("brown");
+  });
+});
+
+describe("sentencesOf", () => {
+  it("should have nothing to say for an ornament between two parts", () => {
+    const blocks = ["They slept.", "* * *", "//", "1914", "Morning came."].map((text, i): Block => ({ id: `b${i}`, type: "paragraph", text, page: 1 }));
+    expect(sentencesOf(blocks).map((sentence) => sentence.text)).toEqual(["They slept.", "1914", "Morning came."]);
   });
 });
 

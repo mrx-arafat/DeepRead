@@ -33,6 +33,8 @@ const PAUSES = {
   shortSentence: 450,
   longSentence: 600,
   paragraph: 1100,
+  // Between two words of one sentence, when a picture or a badly made file puts them in two paragraphs.
+  sameSentence: 120,
   // Audiobook standards leave about 2.5 s after a chapter title.
   heading: 1800,
   title: 2500,
@@ -41,13 +43,16 @@ const PAUSES = {
 /** A sentence this long (about ten syllables) or longer is taken a breath after. */
 const LONG_SENTENCE_CHARS = 45;
 
-export type Spoken = { blockId: string; kind: "text" | "heading" | "title"; length: number };
+export type Spoken = { blockId: string; kind: "text" | "heading" | "title"; length: number; text?: string };
+
+/** Whether `next` carries on the sentence `ended` stopped in: no end mark before it, and it starts with a small letter that is not a list's "a." or a footnote's "f". */
+const carriesOn = (ended = "", next = ""): boolean => /[\p{L},-]$/u.test(ended) && /^\p{Ll}(?![.)\s])/u.test(next);
 
 /** How long to stay silent after `ended` before `next` begins, as a reader would. The voice shortens it at a faster speed. */
 export function pauseBetween(ended: Spoken, next: Spoken): number {
   if (ended.kind === "title") return PAUSES.title;
   if (ended.kind === "heading" || next.kind !== "text") return PAUSES.heading;
-  if (ended.blockId !== next.blockId) return PAUSES.paragraph;
+  if (ended.blockId !== next.blockId) return carriesOn(ended.text, next.text) ? PAUSES.sameSentence : PAUSES.paragraph;
   return Math.max(ended.length, next.length) >= LONG_SENTENCE_CHARS ? PAUSES.longSentence : PAUSES.shortSentence;
 }
 

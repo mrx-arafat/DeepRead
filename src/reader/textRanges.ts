@@ -160,6 +160,8 @@ const splitBlocks = new WeakMap<Block, Sentence[]>();
 const MAX_HEADING = 160;
 
 function spansOf(block: Block, text: string): Span[] {
+  // An ornament between two parts ("* * *", "//") is nothing to say.
+  if (!/[\p{L}\p{N}]/u.test(text)) return [];
   if (block.type !== "heading" || text.length > MAX_HEADING) return sentenceSpans(text);
   const title = text.trim();
   return title ? [{ start: text.indexOf(title), end: text.indexOf(title) + title.length }] : [];
