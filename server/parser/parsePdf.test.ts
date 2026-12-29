@@ -22,10 +22,10 @@ describe("parsePdf on The Problems of Philosophy", () => {
   }, 60_000);
 
   it("preserves the exact chapter and block text from the born-digital fixture", () => {
-    // Captured from the parser before word repairs. JSON also records empty blocks and boundaries.
+    // Captured from the parser before word repairs. Since then "all-" + "embracing", cut at a line end, keeps its printed hyphen. JSON also records empty blocks and boundaries.
     const text = JSON.stringify(book.chapters.map((c) => c.blocks.map((b) => b.text)));
     expect(createHash("sha256").update(text).digest("hex"))
-      .toBe("6644ba3794092e0662e0e698e1b9fec983879e3e640dbb17f12ba16651a16665");
+      .toBe("25edcca17d69ffcaf056d71439ed54675507f1f19c5c9bc2a6a3009c7336c718");
   });
 
   it("preserves every Gutenberg block and its chapter placement", () => {
@@ -33,7 +33,7 @@ describe("parsePdf on The Problems of Philosophy", () => {
     const blocks = book.chapters.map((chapter) => chapter.blocks);
     expect(blocks.flat()).toHaveLength(376);
     expect(createHash("sha256").update(JSON.stringify(blocks)).digest("hex"))
-      .toBe("9a16d4ec18aab6f5a962aaf78c26cc75f7763a79c6665c77cf10affd39fba3c6");
+      .toBe("0567a9d7c6888b66af3d2acb7352cf31839b75930ccbb91fd0edf61daeaf0b0c");
   });
 
   it("should give every line of the contents page its own entry, without the stray dot of an empty number column", () => {
@@ -169,6 +169,14 @@ describe("printed page labels", () => {
   it("fills alternating missing folios beside a repeating chapter title", async () => {
     const book = await parseFolios(["41", "", "43", "", "45"], Array<string>(5).fill("Chapter 2"));
     expect(book.pageLabels).toEqual({ 1: "41", 2: "42", 3: "43", 4: "44", 5: "45" });
+  });
+
+  it("removes a running head that OCR spelled another way on some pages, and keeps a line that only shares its words", async () => {
+    const heads = ["14 THE QUIET RIVER", "15 THE QUIET RIVER", "16 THE QUIET RIVER", "l7THEQUIETRIVER", "I l 8 THE QUI ' ETRIVER", "l9 THE QUIET", "The quiet river and its old village"];
+    const text = (await parseFolios(heads.map(() => ""), heads)).chapters.flatMap((chapter) => chapter.blocks).map((block) => block.text).join(" ");
+    expect(text).not.toMatch(/QUIETRIVER|ETRIVER/);
+    expect(text).toContain("l9 THE QUIET");
+    expect(text).toContain("The quiet river and its old village");
   });
 
   it("reads folios framed by the footer's printed separators", async () => {
@@ -838,6 +846,21 @@ describe("parsePdf layout fidelity", () => {
     expect(without.blocks.every((b) => b.type !== "image")).toBe(true);
   });
 
+  it("reads a scan with its own text as prose: whole paragraphs over the page picture, and words cut by soft hyphens", async () => {
+    // The page picture lies under the text, as OCR programs save it, and a line-end hyphen is the soft hyphen U+00AD.
+    const over = (lines: string[]) => ["q 612 0 0 792 0 0 cm /Scan Do Q", ...lines.map((text, i) => draw(text, 60, 740 - i * 16, "F1", 13))].join("\n");
+    const line = "The river and the hills were quiet and the delight of the self was in the long walk home,";
+    const path = join(dir, "scan-with-text.pdf");
+    await writeFile(path, scanWithTextPdf([
+      over([...Array.from({ length: 38 }, () => line), "and nothing in the valley seemed as power\u00AD", "ful to the walkers as this self\u00AD", "delight in the evening, more-or\u00AD", "less as it had hap\u00AD", "pened before."]),
+      over(["A page with little on it keeps its picture, but its sen\u00AD", "tence is still one paragraph, and that is impor", "tant to the ear and to the voice which reads it."]),
+    ]));
+    const blocks = (await parsePdf(path, { ocr: false })).chapters.flatMap((chapter) => chapter.blocks);
+    expect(blocks.map((b) => b.type)).toEqual(["paragraph", "paragraph", "image"]);
+    expect(blocks[0]?.text).toMatch(/ and nothing in the valley seemed as powerful to the walkers as this self-delight in the evening, more-or-less as it had happened before\.$/);
+    expect(blocks[1]?.text).toBe("A page with little on it keeps its picture, but its sentence is still one paragraph, and that is important to the ear and to the voice which reads it.");
+  });
+
   it("retains accurate numeric native text without forcing OCR", async () => {
     const row = "1234567890 2345678901 3456789012 4567890123";
     const { book, blocks } = await parse("numeric-native", [draw(row, 60, 700), draw(row, 60, 684)].join("\n"));
@@ -856,6 +879,23 @@ describe("parsePdf layout fidelity", () => {
   });
 });
 
+
+/** Pages of text over a page-size picture, in a font whose byte AD is the soft hyphen, as in a scan saved with its text. */
+function scanWithTextPdf(contents: string[]): Buffer {
+  const cmap = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Text def /CMapType 2 def 1 begincodespacerange <00> <FF> endcodespacerange 2 beginbfrange <20> <7E> <0020> <AD> <AD> <00AD> endbfrange endcmap end end";
+  const pages = contents.map((_, i) => `${6 + i * 2} 0 R`).join(" ");
+  return pdfObjects([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Pages /Kids [${pages}] /Count ${contents.length} /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> /XObject << /Scan 5 0 R >> >> >>`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding /ToUnicode 4 0 R >>",
+    `<< /Length ${cmap.length} >>\nstream\n${cmap}\nendstream`,
+    "<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length 7 >>\nstream\nF4EFE0>\nendstream",
+    ...contents.flatMap((content, i) => [
+      `<< /Type /Page /Parent 2 0 R /Contents ${7 + i * 2} 0 R >>`,
+      `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    ]),
+  ]);
+}
 
 /** An actual raster-only PDF: OCR cannot accidentally pass by using a hidden text layer. */
 function scannedPdf(illustrated = false, mixedNativeLabel = false): Buffer {

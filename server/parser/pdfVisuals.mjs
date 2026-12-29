@@ -59,6 +59,20 @@ export function detectFigureRegions(
   let matrix = identity;
   const stack = [],
     regions = [];
+  const area = (b) => (b[2] - b[0]) * (b[3] - b[1]);
+  const pageSize = (b) => area(b) > 0.75 * area(view);
+  const textInside = (b) =>
+    textItems.filter((t) => t.x >= b[0] && t.x <= b[2] && t.y >= b[1] && t.y <= b[3]);
+  // Running prose fills its rows; the labels of a chart and the lines of a title page are short.
+  const underProse = (b) => {
+    const rows = new Map();
+    for (const t of textInside(b)) rows.set(Math.round(t.y), (rows.get(Math.round(t.y)) ?? 0) + t.s.length);
+    return rows.size > 1 && [...rows.values()].reduce((sum, n) => sum + n, 0) / rows.size >= 30;
+  };
+  // The paper of a scan saved with its own text, the tint of a page, the frame of a box: with prose over much of it, a
+  // region is what the text is printed on, not a figure. With prose on a small part, the rest may be a photograph: it stays.
+  const isPaper = (b) =>
+    underProse(b) && textInside(b).reduce((sum, t) => sum + t.w * t.size, 0) > 0.2 * area(b);
   let primitiveCount = 0;
   const paintOps = new Set([
     OPS.stroke,
@@ -81,12 +95,10 @@ export function detectFigureRegions(
     b[2] = Math.min(view[2], b[2]);
     b[3] = Math.min(view[3], b[3]);
     if (b[2] - b[0] < 2 || b[3] - b[1] < 2) return;
-    const area = (b[2] - b[0]) * (b[3] - b[1]);
     // Page backgrounds and thin rules are not figures. Raster scans remain eligible.
     if (
       kind === "vector" &&
-      (area > 0.75 * (view[2] - view[0]) * (view[3] - view[1]) ||
-        Math.min(b[2] - b[0], b[3] - b[1]) < 4)
+      (pageSize(b) || Math.min(b[2] - b[0], b[3] - b[1]) < 4)
     )
       return;
     regions.push({ bounds: b, kind, stroked });
@@ -182,12 +194,15 @@ export function detectFigureRegions(
       )
         return false;
       // Filled prose backgrounds would duplicate text. Stroked diagrams retain their native labels.
-      const chars = textItems
-        .filter((t) => t.x >= b[0] && t.x <= b[2] && t.y >= b[1] && t.y <= b[3])
-        .reduce((n, t) => n + t.s.length, 0);
+      const chars = textInside(b).reduce((n, t) => n + t.s.length, 0);
+      if (isPaper(b)) return false;
       return kind === "raster" || stroked || chars < 80;
     })
-    .map(({ bounds, kind }) => ({ bounds, kind }))
+    .map(({ bounds, kind }) => ({
+      bounds,
+      kind,
+      ...(underProse(bounds) && { behindText: true }),
+    }))
     .sort((a, b) => b.bounds[3] - a.bounds[3] || a.bounds[0] - b.bounds[0]);
 }
 
@@ -507,7 +522,7 @@ export async function drawPageVisuals(page, options = {}) {
   const labelOcr = !scanned && ocr && selected.length > 0 && !ocrRunner.unavailable;
   const pixels = selected.reduce((n, { bounds: b }) => n + (b[2] - b[0]) * (b[3] - b[1]), 0) * scale * scale;
   const done = (async () => {
-    for (const { bounds: b } of selected) {
+    for (const { bounds: b, behindText } of selected) {
       if (Date.now() >= deadline) {
         warnings.push("PDF visual extraction timed out.");
         break;
@@ -598,6 +613,7 @@ export async function drawPageVisuals(page, options = {}) {
         width: b[2] - b[0],
         height: b[3] - b[1],
         scanned,
+        behindText,
         labelEvidence,
         image: {
           src: `data:image/png;base64,${png.toString("base64")}`,

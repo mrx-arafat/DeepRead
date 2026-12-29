@@ -43,12 +43,23 @@ export function englishWordRepairsEnabled(ocrLanguage: string, pdfLanguage: stri
   return false;
 }
 
+/** Whether `word`, in lowercase, is in the bundled English word list. */
+export function isEnglishWord(word: string): boolean {
+  const { spellings, priors } = englishWords();
+  return spellings.has(word) || priors.has(word);
+}
+
+/** Whether `word`, in lowercase, is an English word or a regular form of one the list leaves out ("protesters", "headstands"). */
+export function isEnglishWordForm(word: string): boolean {
+  const stem = word.replace(/['\u2019]s?$/, "");
+  return isEnglishWord(stem) || ["s", "es", "ed", "er", "ers", "ing", "ly", "ness"].some((ending) => stem.length > ending.length + 3 && stem.endsWith(ending) && isEnglishWord(stem.slice(0, -ending.length)));
+}
+
 const otherScript = /(?!\p{Script=Latin})\p{L}/u;
 const wrappedWord = /^([("'“‘\[]*)([a-zA-Z0-9]{1,36})([.,!?:;)"'”’\]]*)$/;
 
 function known(word: string, counts: WordCounts): boolean {
-  const { spellings, priors } = englishWords();
-  return spellings.has(word) || priors.has(word) || (/^[a-z]+$/.test(word) && (counts.get(word) ?? 0) >= 2);
+  return isEnglishWord(word) || (/^[a-z]+$/.test(word) && (counts.get(word) ?? 0) >= 2);
 }
 
 function frequency(part: string, counts: WordCounts): number {
@@ -97,6 +108,58 @@ function splitWord(word: string, counts: WordCounts): string {
   // A two-word split needs eight observations of each part, a three-word split sixteen.
   // The winner must beat the next reading by a factor of two after the extra-space penalty.
   return best >= 2 && best - next >= 1 ? result : word;
+}
+
+/**
+ * Whether "first second" is one English word cut in two by a wrong letter gap or a line end without its hyphen
+ * ("exam ples", "m agnificent"). Two real words can also spell a third ("the rapist", "post mortem"), so unless neither
+ * half is a word, the whole word must be a common one or stand elsewhere in the book.
+ */
+export function isCutWord(first: string, second: string, counts: WordCounts): boolean {
+  if (!/^[A-Za-z][a-z]*$/.test(first) || !/^[a-z]+$/.test(second)) return false;
+  const left = first.toLowerCase();
+  const whole = left + second;
+  if (whole.length < 4 || /^[aio]$/.test(left) || !isEnglishWordForm(whole)) return false;
+  const seen = (word: string): number => counts.get(word) ?? 0;
+  const { priors } = englishWords();
+  const stands = (word: string): boolean => isEnglishWordForm(word) || seen(word) >= 3;
+  const expected = seen(whole) > 0 || priors.has(whole);
+  // A lone letter is no word, but it can be a name in "A and B and C": there "band" would have to be far more usual than "and".
+  if (left.length === 1) return stands(second) ? seen(whole) >= 10 * Math.max(1, seen(second)) : expected || whole.length >= 6;
+  if (!stands(second)) return expected || !stands(left);
+  if (!stands(left)) return expected && first === left; // "th ey", but not "Main St and"
+  return !priors.has(left) && seen(left) <= 2 && seen(whole) >= 10;
+}
+
+/** Close the false spaces inside the words of a line. */
+export function joinCutWords(text: string, counts: WordCounts): string {
+  if (otherScript.test(text)) return text;
+  return text.replace(/(?<![\p{L}\p{N}'\u2019.&-])([A-Za-z]+) (?=([a-z]+)(?![\p{L}\p{N}'\u2019-]))/gu, (pair, first: string, second: string) =>
+    isCutWord(first, second, counts) ? first : pair);
+}
+
+/** Read a letter-spaced heading as its words: "T h e L ong W a y H ome" is "The Long Way Home". A line it cannot solve whole stays as it is. */
+export function joinLetterSpaced(text: string): string {
+  const tokens = text.split(" ");
+  const letters = tokens.filter((token) => /^[a-z]$/i.test(token)).length;
+  if (text.length > 80 || letters < 2 || letters < tokens.length * 0.3 || letters === tokens.length) return text;
+  const isWord = (joined: string): boolean => joined.toLowerCase().split("-").every((part) => part.length > 2 && isEnglishWordForm(part));
+  const words: string[] = [];
+  for (let at = 0; at < tokens.length;) {
+    let end = at + 1;
+    let joined = "";
+    let fragment = false;
+    for (let i = at; i < tokens.length && /^[A-Za-z-]+$/.test(tokens[i]!); i++) {
+      const token = tokens[i]!;
+      if (i > at && /^[A-Z]/.test(token) && !joined.endsWith("-")) break; // a capital begins the next word
+      joined += token;
+      fragment ||= token.length === 1 ? !/^[aio]$/i.test(token) : !isWord(token) && !isEnglishWord(token.toLowerCase());
+      if (i > at && fragment && isWord(joined)) end = i + 1;
+    }
+    words.push(tokens.slice(at, end).join(""));
+    at = end;
+  }
+  return words.some((word) => /^[a-z]$/i.test(word) && !/^[aAIO]$/.test(word)) ? text : words.join(" ");
 }
 
 /** On otherwise legible native lines, require two different spacing errors before editing. */

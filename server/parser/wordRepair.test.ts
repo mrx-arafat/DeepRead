@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyHiddenWordHints, englishWordRepairsEnabled, splitGluedWords } from "./wordRepair.ts";
+import { applyHiddenWordHints, englishWordRepairsEnabled, joinCutWords, joinLetterSpaced, splitGluedWords } from "./wordRepair.ts";
 
 describe("English word spacing", () => {
   it("uses strong two and three word splits and preserves case and punctuation", () => {
@@ -15,6 +15,21 @@ describe("English word spacing", () => {
     // Both "paper backer" and "paperback er" would use equally frequent book words.
     const ambiguous = new Map(["paper", "backer", "paperback", "er"].map((w) => [w, 25]));
     expect(splitGluedWords("paperbacker", ambiguous)).toBe("paperbacker");
+  });
+
+  it("joins a word the PDF cut with a space, and leaves two real words apart", () => {
+    const seen = new Map(Object.entries({ examples: 2, with: 400, what: 400, hat: 2, death: 60, re: 18, responsible: 27, happens: 12, own: 90, all: 80, fall: 3, therapist: 9 }));
+    expect(joinCutWords("For exam ples, w ith a m agnificent idea of D eath, W hat hap pens is re sponsible.", seen))
+      .toBe("For examples, with a magnificent idea of Death, What happens is responsible.");
+    for (const line of ["A post mortem on Main St and B and C", "Anna\u2019 s first day of f all", "the rapist fled, not ice cold", "a way to be low in debt", "vitamin C and x ray", "de facto and per se"]) {
+      expect(joinCutWords(line, seen)).toBe(line);
+    }
+  });
+
+  it("reads a letter-spaced heading as its words, and leaves lines with real single letters alone", () => {
+    expect(joinLetterSpaced("T he \u201c D isc o v e r y \u201d of the W a t e r of Life")).toBe("The \u201c Discovery \u201d of the Water of Life");
+    expect(joinLetterSpaced("R iver-B o a t s")).toBe("River-Boats");
+    for (const line of ["A B C D E F", "Plan A or plan B or C", "Let x and y be real, so x + y = z", "that r a i n is a n answer o f k"]) expect(joinLetterSpaced(line)).toBe(line);
   });
 
   it("learns frequent parts from this book and declines a lone rare part", () => {

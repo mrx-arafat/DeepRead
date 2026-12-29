@@ -15,7 +15,7 @@ import { Worker, isMainThread, parentPort, workerData } from "node:worker_thread
 import { alnum, collectDiagnostics, includeWord, pageFragment } from "./diagnostics.ts";
 import { separateMatter } from "./matter.mjs";
 import { drawPageVisuals, ocrRunnerForOneParse } from "./pdfVisuals.mjs";
-import { applyHiddenWordHints, englishWordRepairsEnabled, splitGluedWords } from "./wordRepair.ts";
+import { applyHiddenWordHints, englishWordRepairsEnabled, isCutWord, isEnglishWord, isEnglishWordForm, joinCutWords, joinLetterSpaced, splitGluedWords } from "./wordRepair.ts";
 
 /**
  * @typedef {import("../../shared/types.ts").Block} Block
@@ -100,6 +100,7 @@ function cleanStr(s) {
   return s
     .replace(/[\uFB00-\uFB06]/g, (c) => LIGATURES[c])
     .replace(/[\u0000-\u0008\u000E-\u001F\u007F\u200B-\u200D\u2060\uFEFF\uFFFE\uFFFF]/g, "")
+    .replace(/[\u2010\u2011]/g, "-") // the hyphen and the non-breaking hyphen
     .replace(/[\t\n\v\f\r\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, " ");
 }
 
@@ -314,7 +315,8 @@ async function extract(filePath, o, warnings) {
           }
         }
         try {
-          await withTimeout(page.getOperatorList(), Math.max(1, Math.min(o.pageTimeoutMs, deadline - Date.now())), `Reading font styles on page ${p}`);
+          const operators = await withTimeout(page.getOperatorList(), Math.max(1, Math.min(o.pageTimeoutMs, deadline - Date.now())), `Reading font styles on page ${p}`);
+          if (items === nativeItems) restoreLineEndHyphens(items, operators);
           for (const item of items) {
             let font;
             try { if (item.fontName && page.commonObjs.has(item.fontName)) font = page.commonObjs.get(item.fontName); } catch { /* an unresolved font keeps its fallback */ }
@@ -460,6 +462,44 @@ function nativePageText(page, tc) {
     }
   }
   return { ...displayed, upright };
+}
+
+/**
+ * Put back the hyphens of words cut at a line end when the PDF writes them as soft hyphens (U+00AD), as scans saved with
+ * their text do. pdf.js leaves every invisible mark out of the text it reports, so "power-" / "ful" arrives as "power" and
+ * "ful"; the glyphs it draws still have the mark. Each one is found again by the letters around it.
+ */
+function restoreLineEndHyphens(items, operators) {
+  const letters = (s) => cleanStr(s).normalize("NFKC").replace(/\s/g, "");
+  let drawn = "";
+  const marks = [];
+  operators.fnArray.forEach((fn, i) => {
+    if (fn !== pdfjsModule.OPS.showText) return;
+    for (const glyph of operators.argsArray[i][0]) {
+      if (typeof glyph?.unicode !== "string") continue; // a number is a shift between two glyphs
+      if (glyph.unicode === "\u00AD") marks.push(drawn.length);
+      else drawn += letters(glyph.unicode);
+    }
+  });
+  if (!marks.length) return;
+  const ink = items.filter((it) => !it.ws);
+  let text = "";
+  const endingAt = new Map();
+  ink.forEach((it, i) => {
+    text += letters(it.s);
+    endingAt.set(text.length, i);
+  });
+  let from = 0;
+  for (const mark of marks) {
+    const before = drawn.slice(Math.max(0, mark - 8), mark);
+    const found = text.indexOf(before + drawn.slice(mark, mark + 4), from);
+    if (!before || found < 0) continue;
+    from = found + before.length;
+    const at = endingAt.get(from);
+    const item = ink[at];
+    const next = ink[at + 1];
+    if (item && !item.s.endsWith("-") && (!next || Math.abs(next.y - item.y) > 0.5 * item.size)) item.s = `${item.s.trimEnd()}-`;
+  }
 }
 
 /** Crops and OCR start in source coordinates. Turn their geometry together with the native baselines. */
@@ -802,11 +842,10 @@ function removeHeadersFooters(pages) {
   const sizeW = new Map();
   for (const pg of pages) for (const l of pg.lines) sizeW.set(Math.round(l.size * 2) / 2, (sizeW.get(Math.round(l.size * 2) / 2) ?? 0) + l.text.length);
   const body = [...sizeW].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 10;
+  const edgeLines = ({ lines }) => (lines.length <= 4 ? lines : [...lines.slice(0, 2), ...lines.slice(-2)]);
   const stats = new Map();
   for (const pg of pages) {
-    const n = pg.lines.length;
-    const cand = n <= 4 ? pg.lines : [...pg.lines.slice(0, 2), ...pg.lines.slice(-2)];
-    for (const ln of cand) {
+    for (const ln of edgeLines(pg)) {
       const zone = zoneOf(pg, ln);
       if (!zone || ln.size > 1.1 * body) continue;
       // Footnotes can count up with the pages too. A matching raised reference distinguishes them from folios.
@@ -822,6 +861,8 @@ function removeHeadersFooters(pages) {
   let removed = 0;
   const patterns = [];
   const fixedTitles = new Set();
+  const lettersOf = (text) => text.toLowerCase().replace(/[^\p{L}]/gu, "");
+  const heads = [];
   for (const [k, lns] of stats) {
     const pagesSeen = new Set(lns.map((l) => l.page));
     if (pagesSeen.size < 3) continue;
@@ -843,6 +884,19 @@ function removeHeadersFooters(pages) {
     }
     removed += consistent.length;
     patterns.push(k);
+    const letters = lettersOf(consistent[0].text);
+    if (letters.length >= 8) heads.push({ zone: k[0], y: ym, letters });
+  }
+  // OCR spells the same head another way on some pages ("l8THEQUIETRIVER"): at that height, with its letters and at
+  // most a misread folio beside them, a line is that head.
+  for (const pg of pages) for (const ln of edgeLines(pg)) {
+    if (ln._remove || ln.size > 1.5 * body) continue;
+    const zone = zoneOf(pg, ln);
+    const letters = lettersOf(ln.text);
+    if (!heads.some((head) => head.zone === zone && Math.abs(ln.y - head.y) <= 10 && letters.length <= head.letters.length + 4 &&
+      (letters.endsWith(head.letters) || letters.startsWith(head.letters)))) continue;
+    ln._remove = true;
+    removed++;
   }
 
   // Running heads of short chapters repeat too rarely for the rule above ("xxii Introduction").
@@ -1114,12 +1168,17 @@ function buildLexicon(pages) {
   const add = (w) => {
     if (w) counts.set(w, (counts.get(w) ?? 0) + 1);
   };
-  let prevHyph = false;
+  let prevHyph = "";
+  let cutWords = 0;
   for (const pg of pages)
     for (const line of pg.lines ?? pg.items) {
       // A pending OCR page still has word items while its hidden hints are being checked.
       const text = line.text ?? line.s;
       const toks = text.split(" ");
+      if (prevHyph) {
+        const rest = toks[0].match(/^\p{Ll}+/u)?.[0] ?? "";
+        if (rest && isEnglishWord(prevHyph + rest) && !(isEnglishWord(prevHyph) && isEnglishWord(rest))) cutWords++;
+      }
       toks.forEach((t, i) => {
         if (i === 0 && prevHyph) return;
         if (i === toks.length - 1 && /\p{L}-$/u.test(t)) return;
@@ -1127,8 +1186,12 @@ function buildLexicon(pages) {
         add(w);
         if (w.includes("-")) w.split("-").forEach(add);
       });
-      prevHyph = /\p{L}-$/u.test(text);
+      prevHyph = text.match(/(\p{L}+)-$/u)?.[1].toLowerCase() ?? "";
     }
+  // Whether the English word list may judge a line-end hyphen, and whether this book cuts words there at all: in one
+  // that never does (a PDF made from a web page) such a hyphen is always printed as part of the word ("man-made").
+  counts.english = pages.filter((pg) => pg.repairEnglish).length > pages.length / 2;
+  counts.cutsWords = cutWords >= 3;
   return counts;
 }
 
@@ -1155,7 +1218,8 @@ function repairWordSpacing(pages, counts) {
     for (const line of pg.lines) {
       if (line.mono || line.parts?.some((part) => part.style?.fontFamily === "monospace")) continue;
       const requireMultiple = !pg.fromOcr && !textQuality(line.text).garbled;
-      const text = splitGluedWords(line.text, counts, requireMultiple);
+      const whole = line.tableId ? line.text : joinCutWords(joinLetterSpaced(line.text), counts);
+      const text = splitGluedWords(whole, counts, requireMultiple);
       if (text === line.text) continue;
       line.text = text;
       if (line.tableId) for (const cell of line.cells) cell.text = splitGluedWords(cell.text, counts);
@@ -1204,10 +1268,16 @@ function joinLines(a, b, lex) {
     else {
       const lastL = L.split("-").pop();
       const firstR = R.split("-")[0];
-      keep = lastL.length > 1 && firstR.length > 1 && (lex.get(lastL) ?? 0) >= 2 && (lex.get(firstR) ?? 0) >= 2;
+      const word = (w) => (lex.get(w) ?? 0) >= 2 || (lex.english && isEnglishWord(w));
+      // "with-" + "held" is one word although both halves are words; "life-" + "altering" is two although neither is common
+      const inCompound = a.slice(0, -left.length - 1).endsWith("-"); // "more-or-" + "less"
+      const whole = !inCompound && lex.english && lex.cutsWords && isEnglishWordForm(lastL + firstR);
+      keep = !whole && lastL.length > 1 && firstR.length > 1 && word(lastL) && word(firstR);
     }
     return keep ? a + b : a.slice(0, -1) + b;
   }
+  const first = lex.english && a.match(/(?<![\p{L}\p{N}'\u2019.&-])[A-Za-z]+$/u)?.[0];
+  if (first && isCutWord(first, b.match(/^[a-z]+(?![\p{L}\p{N}'\u2019-])/u)?.[0] ?? "", lex)) return a + b;
   return `${a} ${b}`;
 }
 
@@ -1522,7 +1592,7 @@ const CAPTION_START = /^(?:fig(?:ure)?\.?|table|plate|illustration)\s*(?:\d+|[IV
 
 /** Return the first body line on the side where most adjacent lines occur. A tie keeps a full row. */
 function figureWrapStart(figure, pg, stats) {
-  if (figure.scanned || figure.width >= 0.6 * (pg.view[2] - pg.view[0])) return null;
+  if (figure.scanned || figure.behindText || figure.width >= 0.6 * (pg.view[2] - pg.view[0])) return null;
   const left = [], right = [];
   for (const line of pg.lines) {
     const middle = line.y + 0.4 * line.size;
@@ -1546,7 +1616,7 @@ function prepareFigureBreaks(pages, stats) {
         first.figureBreak = true;
       }
     }
-    const figures = (pg.figures ?? []).filter((f) => !f.scanned);
+    const figures = (pg.figures ?? []).filter((f) => !f.scanned && !f.behindText);
     for (let i = 0; i < pg.lines.length; i++) {
       const line = pg.lines[i];
       const prev = pg.lines[i - 1];
@@ -1585,7 +1655,7 @@ function insertFigures(blocks, pages) {
   const out = [...blocks];
   for (const pg of pages) {
     const gutter = pg.lines.find((l) => l.gutter != null)?.gutter;
-    // Left-column figures are inserted first; original scans follow their recovered text.
+    // Left-column figures are inserted first; a picture under the page's prose follows that page's text.
     const figures = [...(pg.figures ?? [])].sort((a, b) => {
       const column = (f) => gutter == null || f.x < gutter ? 0 : 1;
       return column(a) - column(b) || b.y - a.y;
@@ -1598,7 +1668,7 @@ function insertFigures(blocks, pages) {
         const block = out[i];
         const ownLines = (block.lines ?? []).filter((l) => l.page === pg.num);
         if (block.page === pg.num || ownLines.length) lastOnPage = i;
-        if (figure.scanned) continue;
+        if (figure.scanned || figure.behindText) continue;
         if (figure.wrapStart) {
           if (!ownLines.includes(figure.wrapStart)) continue;
           insertion = i;
@@ -1854,7 +1924,9 @@ function paragraphBreak(prev, l, pg, stats, cur = null) {
   // Each printed list marker begins a separate item, even without terminal punctuation.
   if (!l.mono && (BULLET_RE.test(l.text) || BARE_MARKER_RE.test(l.text))) return true;
   // a sentence that obviously runs on ("in the market" / "right now") is never split by spacing or indent
-  if (!TERMINAL_RE.test(prev.text) && /^\p{Ll}/u.test(l.text) && gap < 2.5 * lead) return false;
+  // nor, in text of one size, by the blank left where the pages of a converted book used to end
+  const reach = Math.abs(l.size - prev.size) < 0.05 * l.size ? 3.5 : 2.5;
+  if (!TERMINAL_RE.test(prev.text) && /^\p{Ll}/u.test(l.text) && gap < reach * lead) return false;
   if (gap - lead > 0.3 * l.size) return true;
   if (l.mono) return false; // code listings: only vertical gaps separate them
   const indentNow = l.x - prev.x;

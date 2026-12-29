@@ -1297,6 +1297,8 @@ Checked against the raw text layer of an 86 page novel, the parsed book kept 36,
 Every upload runs the same kind of check, and the book carries a warning naming the pages if text was lost.
 A 527 page book parses in about a second.
 
+- Words cut in two are made whole, so they read and sound right: soft hyphens that pdf.js leaves out are taken from the page's glyphs, and in English books false spaces inside a word ("exam ples") are closed when the word list and the book itself agree.
+- A picture or a box with running prose printed on it, such as the paper of a scan saved with its own text, is background: it neither cuts the text into lines nor shows up as a figure.
 ### The library
 
 The library keeps its files in an `ObjectStore` ([`server/storage.ts`](server/storage.ts)).
