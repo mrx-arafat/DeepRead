@@ -383,6 +383,20 @@ describe("translation arrival commits", () => {
     expect(dom.scopeQuery.mock.calls[0]).toEqual([":scope > :not(.chapter-text, .translation-status, .tip), :scope > .chapter-text .row"]);
   });
 
+  it("holds the next chapter when the reader's line is in the empty space after a chapter whose translation arrives", () => {
+    const dom = page();
+    // The page opened at a chapter: its title is under the line, and the chapter put above it ends in blank space there.
+    let top = 126;
+    const box = (from: () => number, tall: number) => ({ getBoundingClientRect: () => ({ top: from(), bottom: from() + tall }) });
+    const above = { ...box(() => -5000, 5000 + 126), dataset: { chapter: "above" }, querySelectorAll: () => [box(() => -5000, 5030)], isConnected: true, closest: () => above, matches: () => false };
+    const title = { ...box(() => top, 150), isConnected: true, closest: () => opened, matches: () => true };
+    const opened = { ...box(() => top, 6000), dataset: { chapter: "opened" }, querySelectorAll: () => [title] };
+    vi.stubGlobal("document", { ...document, querySelectorAll: () => [above, opened], querySelector: () => above });
+    queueTranslationCommit("above", () => { top = 4832; });
+    dom.frame();
+    expect(dom.scrollBy).toHaveBeenCalledWith({ top: 4706, behavior: "instant" });
+  });
+
   it.each([[true, false], [false, true]])("yields when the anchor is the chapter header=%s or the changed chapter is below it=%s", (header, below) => {
     const dom = page(header, below);
     const change = vi.fn();

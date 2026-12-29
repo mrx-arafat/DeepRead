@@ -31,6 +31,21 @@ vi.mock("react", () => ({
   useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
 }));
 
+// Runs a change at once unless a test holds it back, as the real queue does until the next frame.
+const queue = vi.hoisted(() => ({ held: null as null | Array<() => void>, chapters: [] as string[] }));
+vi.mock("./useChapterTranslation.ts", () => ({
+  queueTranslationCommit: (chapterId: string, change: () => void) => {
+    queue.chapters.push(chapterId);
+    if (!queue.held) {
+      change();
+      return () => {};
+    }
+    const waiting = queue.held;
+    waiting.push(change);
+    return () => { waiting.splice(waiting.indexOf(change), 1); };
+  },
+}));
+
 class Observer {
   static instances: Observer[] = [];
   observe = vi.fn();
@@ -56,6 +71,8 @@ describe("chapter translation eligibility", () => {
     react.state.slots = [];
     react.state.effects = [];
     Observer.instances = [];
+    queue.held = null;
+    queue.chapters = [];
     vi.stubGlobal("IntersectionObserver", Observer);
   });
   afterEach(() => {
@@ -75,6 +92,16 @@ describe("chapter translation eligibility", () => {
     observer.emit(false);
     expect(render().eligible).toBe(true);
     expect(observer.disconnect).toHaveBeenCalled();
+  });
+
+  it("starts a chapter that comes near through the queue that holds the page, as its loading line may be above the reader", () => {
+    queue.held = [];
+    render();
+    Observer.instances[0]!.emit(true);
+    expect(queue.chapters).toEqual(["c1"]);
+    expect(render().eligible).toBe(false);
+    queue.held[0]!();
+    expect(render().eligible).toBe(true);
   });
 
   it("starts the opening chapter immediately and keeps it active when another chapter becomes current", () => {

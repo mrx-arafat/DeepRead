@@ -36,11 +36,19 @@ function spotAtEyeLine(): HTMLElement | undefined {
   const line = eyeLine();
   // Start with the few top-level sections, then inspect rows only in the chapter at the reader's eye line.
   const sections = document.querySelectorAll<HTMLElement>("main.page > *");
-  const section = sections[indexAtLine(sections.length, (index) => sections[index]!.getBoundingClientRect().bottom, line)];
+  const at = indexAtLine(sections.length, (index) => sections[index]!.getBoundingClientRect().bottom, line);
+  const section = sections[at];
   if (!section?.dataset.chapter) return section;
-  const spots = section.querySelectorAll<HTMLElement>(CHAPTER_SPOTS);
-  return spots[indexAtLine(spots.length, (index) => spots[index]!.getBoundingClientRect().bottom, line)] ?? section;
+  const spots = spotsOf(section);
+  const spot = spots[indexAtLine(spots.length, (index) => spots[index]!.getBoundingClientRect().bottom, line)];
+  if (spot) return spot;
+  // The empty space after a chapter's last box leads into what follows, so that is what stays: a page opened at a chapter
+  // has its title just under the line, and holding the chapter above by its top would push the title away as that one grows.
+  const next = sections[at + 1];
+  return (next?.dataset.chapter ? spotsOf(next)[0] : undefined) ?? next ?? section;
 }
+
+const spotsOf = (chapter: HTMLElement): NodeListOf<HTMLElement> => chapter.querySelectorAll<HTMLElement>(CHAPTER_SPOTS);
 
 function keepingSpot(spot: HTMLElement | undefined, change: () => void): void {
   const before = spot?.getBoundingClientRect().top;
