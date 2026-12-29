@@ -529,18 +529,24 @@ export function useChunkWindow({ container, bookId, chapterId, chunks, noteChunk
     if (windowing) bumpMounts();
   }, [windowing, mounted]);
 
+  // A guess stands for as long as the layout it was made for. The chunks measured since would give a better one, but it
+  // would come with any later render, and resize a placeholder above the reader while nothing holds the page: a chapter
+  // opened from the contents slid up towards the top bar like that. A new layout is applied with the page held (`update`).
+  const guesses = useMemo(() => new Map<string, number>(), [heightKey, epoch, layout, tongue]);
   const heightFor = useCallback(
     (chunk: Chunk): number => {
-      const known = heights.get(heightKey(chunk.key), epoch);
+      const known = heights.get(heightKey(chunk.key), epoch) ?? guesses.get(chunk.key);
       if (known !== undefined) return known;
       const fallback = defaultCalibration(layout.fontSize, layout.lineHeight, layout.width);
       const calibration = calibrate([...samples.current.byKey.values()], fallback);
       // A translation under each paragraph roughly doubles a row, and one in its place is a little taller than the English;
       // estimated from the source alone until a translated chunk is measured.
       const estimated = estimateHeight(chunk.blocks, calibration, layout.width);
-      return tongue && samples.current.byKey.size === 0 ? estimated * (tongue.startsWith("both") ? 2 : 1.2) : estimated;
+      const guess = tongue && samples.current.byKey.size === 0 ? estimated * (tongue.startsWith("both") ? 2 : 1.2) : estimated;
+      guesses.set(chunk.key, guess);
+      return guess;
     },
-    [heightKey, epoch, layout, tongue],
+    [guesses, heightKey, epoch, layout, tongue],
   );
 
   return { mounted: windowing ? mounted : "all", heightFor, chunkRef };
