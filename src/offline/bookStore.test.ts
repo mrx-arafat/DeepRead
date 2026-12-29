@@ -30,6 +30,19 @@ describe("books kept for offline reading", () => {
     expect(await store.read("ben", CHAPTER)).toBeUndefined();
   });
 
+  it("should let go of the old chapters once the book's text has been read again", async () => {
+    const detail = (textVersion?: string) => new Response(JSON.stringify({ id: "b1", progress: null, textVersion }), { headers: { [READER_HEADER]: "ana" } });
+    await store.keep("/api/books/b1", detail(), true);
+    expect(await store.read("ana", CHAPTER)).toBeDefined();
+    await store.keep("/api/books/b1", detail("2"), true);
+    expect(await store.read("ana", CHAPTER)).toBeUndefined();
+    // The shelf can be the first to say so: the kept book goes whole, as its places are of the old text.
+    await store.keep(CHAPTER, answer("ana"), true);
+    await store.freshenPlaces("ana", [{ id: "b1", progress: null, textVersion: "3" }] as never);
+    expect(await store.read("ana", CHAPTER)).toBeUndefined();
+    expect(await store.read("ana", "/api/books/b1")).toBeUndefined();
+  });
+
   it("should delete every reader's books on sign-out, and keep the app itself", async () => {
     await store.wipe();
     expect(kept()).toEqual([]);

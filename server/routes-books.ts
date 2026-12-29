@@ -758,6 +758,39 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
     }
   }
 
+  // Reads the book's own PDF again, for a book added before the parser learned to read it better. It is as long a job as
+  // an upload, so it waits the same turn and is answered the same way.
+  routes.post("/:id/read-again", async (c) => {
+    const { library } = c.var;
+    const id = c.req.param("id");
+    if (!isReadableBookId(id)) return invalidId(c);
+    if (parseSharedBookId(id)) {
+      const shared = await library.detail(id);
+      return shared ? sharedReadOnly(c, shared.sharedBy?.name) : bookNotFound(c);
+    }
+    const release = await parseGate.enter();
+    if (!release) {
+      c.header("Retry-After", "60");
+      return apiError(c, 503, "busy", "DeepRead is busy reading other books just now. Try again in a minute.");
+    }
+    const work = (async () => {
+      try {
+        const done = await library.readAgain(id, parsePdf);
+        if (done === "missing") return bookNotFound(c);
+        if (done === "no_pdf") return apiError(c, 409, "no_pdf", "Only a book added as a PDF can be read again.");
+        if (done === "shared") return apiError(c, 409, "shared_place", "Someone you share this book with has a place or notes in it, so its text stays as it is.");
+        return c.json(await library.detail(id), 200);
+      } catch (error) {
+        if (error instanceof ParseError) return apiError(c, 422, error.kind, error.message);
+        if (error instanceof StorageFullError) return storageFull(c, error);
+        console.error(`Reading book ${id} again failed:`, error);
+        return apiError(c, 500, "parse_failed", "DeepRead could not read this book again. It is as it was. Try again later.");
+      }
+    })();
+    void work.then(release, release);
+    return answerUpload(c, work);
+  });
+
   routes.get("/uploads/:uploadId", (c) => {
     const uploadId = c.req.param("uploadId");
     const answer = uploads.answer(c.var.session?.profile.id ?? "", uploadId);
@@ -1150,15 +1183,23 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
         return invalidBody(c, "offset must be a whole number of characters into the paragraph.");
       }
 
-      const book = await library.book(id);
-      if (!book) return bookNotFound(c);
+      const textChanged = () => apiError(c, 409, "text_changed", "The text of this book was fixed after this page was opened. Open the book again.");
+      // An app from before texts had versions does not send it.
+      const { textVersion } = body;
+      if (textVersion !== undefined && textVersion !== null && typeof textVersion !== "string") return invalidBody(c, "textVersion must be the book's own, or null.");
+
+      const [book, detail] = [await library.book(id), await library.detail(id)];
+      if (!book || !detail) return bookNotFound(c);
+      // Before looking for the paragraph: the new text can have another one of the same name.
+      if (textVersion !== undefined && (detail.textVersion ?? null) !== textVersion) return textChanged();
       const chapter = book.chapters.find((candidate) => candidate.id === chapterId);
       if (!chapter) return chapterNotFound(c);
       const block = chapter.blocks.find((candidate) => candidate.id === blockId);
       if (!block) return blockNotFound(c);
       if (offset > block.text.length) return invalidBody(c, "offset is past the end of that paragraph.");
 
-      const progress: ReadingProgress | null = await library.setProgress(id, chapterId, blockId, offset);
+      const progress = await library.setProgress(id, chapterId, blockId, offset, textVersion);
+      if (progress === "text_changed") return textChanged();
       if (progress) return c.json(progress);
       // The book was there a moment ago: null means the block holds no reading position (a heading), unless it just went.
       return (await library.book(id)) ? blockNotFound(c) : bookNotFound(c);

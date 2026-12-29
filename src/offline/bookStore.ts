@@ -84,6 +84,14 @@ export function createBookStore(storage: () => CacheStorage | undefined = () => 
     for (const request of await cache.keys()) if (gone(new URL(request.url).pathname)) await cache.delete(request);
   }
 
+  /** The book's details name another text than the ones kept: the chapters kept beside those are of the old text. */
+  async function dropOldText(caches: CacheStorage, reader: string, path: string, details: Response): Promise<void> {
+    const kept = /^\/api\/books\/[^/]+$/.test(path) ? await (await cacheOf(caches, reader))?.match(path) : undefined;
+    if (!kept) return;
+    const [had, has] = (await Promise.all([kept.json(), details.json()])) as [BookDetail, BookDetail];
+    if (had.textVersion !== has.textVersion) await removeWhere(caches, reader, (other) => other.startsWith(`${path}/`));
+  }
+
   const bookOf = (path: string): string | undefined => /^\/api\/books\/([^/]+)/.exec(path)?.[1];
 
   return {
@@ -114,7 +122,10 @@ export function createBookStore(storage: () => CacheStorage | undefined = () => 
         const reader = response.headers.get(READER_HEADER);
         if (!reader || response.status !== 200) return false;
         const owner = await ownerOf(caches);
-        if (owner === reader) return write(caches, reader, path, response);
+        if (owner === reader) {
+          await dropOldText(caches, reader, path, response.clone());
+          return write(caches, reader, path, response);
+        }
         if (owner !== null && authoritative) await drop(caches);
         return false;
       }),
@@ -133,15 +144,23 @@ export function createBookStore(storage: () => CacheStorage | undefined = () => 
         return id !== undefined && !bookIds.includes(decodeURIComponent(id));
       })),
 
-    /** The shelf's places, copied into the books kept beside it where they are newer: the reader read on elsewhere. */
+    /**
+     * The shelf's places, copied into the books kept beside it where they are newer: the reader read on elsewhere. A book
+     * whose text was read again goes, as its places are not of the chapters kept here.
+     */
     freshenPlaces: (reader: string, books: BookSummary[]): Promise<void> =>
       attempt(undefined, async (caches) => {
         const cache = await cacheOf(caches, reader);
         if (!cache) return;
-        for (const { id, progress } of books) {
-          const kept = progress && (await cache.match(`/api/books/${id}`));
-          if (!progress || !kept) continue;
+        for (const { id, progress, textVersion } of books) {
+          const kept = await cache.match(`/api/books/${id}`);
+          if (!kept) continue;
           const book = (await kept.json()) as BookDetail;
+          if (book.textVersion !== textVersion) {
+            await removeWhere(caches, reader, (path) => bookOf(path) === id);
+            continue;
+          }
+          if (!progress) continue;
           if (book.progress && !(Date.parse(progress.updatedAt) > Date.parse(book.progress.updatedAt))) continue;
           await write(caches, reader, `/api/books/${id}`, json({ ...book, progress }));
         }

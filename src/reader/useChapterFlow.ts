@@ -186,7 +186,7 @@ export function useChapterFlow(bookId: string, chapterId: string | null, book: B
   useEffect(() => {
     if (chapterId || !book) return;
     // Where the reader stopped: the place kept on this device if the server never got it, else the server's.
-    const target = resumeAt(bookId, book.progress ?? null)?.place.chapterId ?? openingChapter(book.chapters)?.id;
+    const target = resumeAt(bookId, book.progress ?? null, book.textVersion)?.place.chapterId ?? openingChapter(book.chapters)?.id;
     if (target) navigate(`/book/${bookId}/${target}`, { replace: true });
     else setError("This book has no chapters to read.");
   }, [book, bookId, chapterId, navigate]);

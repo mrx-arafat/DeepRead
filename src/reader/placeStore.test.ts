@@ -32,6 +32,26 @@ describe("placeStore", () => {
     vi.unstubAllGlobals();
   });
 
+  it("does not open or send a place kept in an older text of the book", async () => {
+    save.mockRejectedValue(new Error("offline"));
+    savePlace("book", A);
+    const server = progress(B, "2026-11-01T00:00:00Z");
+    expect(resumeAt("book", server)?.place).toEqual(A);
+    expect(resumeAt("book", server, "2")).toEqual({ place: B, fromDevice: false, unsynced: false });
+    savePlace("book", B, false, "2");
+    await vi.runOnlyPendingTimersAsync();
+    expect(save).toHaveBeenLastCalledWith("book", "c2", "c2-b9", 0, "2");
+    expect(resumeAt("book", null, "2")?.place).toEqual(B);
+  });
+
+  it("lets go of a place the server refuses because the text has changed", async () => {
+    save.mockRejectedValue(Object.assign(new Error("changed"), { code: "text_changed" }));
+    savePlace("book", A);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(kept()).toBeNull();
+  });
+
   it("keeps the place on the device before the server has it, and says so until it does", async () => {
     let answer!: () => void;
     save.mockReturnValueOnce(new Promise((resolve) => { answer = () => resolve({} as never); }));

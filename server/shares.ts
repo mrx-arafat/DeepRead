@@ -359,14 +359,15 @@ export function readerShelf(own: Library, readerId: string, deps: ShelfDeps): Li
       return from ? from.library.cover(from.bookId) : null;
     },
 
-    async setProgress(id, chapterId, blockId, offset) {
-      if (isBookId(id)) return own.setProgress(id, chapterId, blockId, offset);
+    async setProgress(id, chapterId, blockId, offset, textVersion) {
+      if (isBookId(id)) return own.setProgress(id, chapterId, blockId, offset, textVersion);
       const from = await source(id);
       if (!from) return null;
       return from.library.withReaderChange(from.bookId, async () => {
         const book = await from.library.book(from.bookId);
         const detail = await from.library.detail(from.bookId);
         if (!book || !detail) return null;
+        if (textVersion !== undefined && (detail.textVersion ?? null) !== textVersion) return "text_changed";
         const wordCounts = Object.fromEntries(detail.chapters.map((chapter) => [chapter.id, chapter.wordCount]));
         const where = describePosition(book, wordCounts, chapterId, blockId, offset);
         if (!where) return null;

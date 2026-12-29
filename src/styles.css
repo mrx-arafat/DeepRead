@@ -1182,6 +1182,10 @@ select {
   overflow-wrap: anywhere;
 }
 
+.shelf-confirm-more {
+  margin-top: 0.5rem;
+}
+
 /* Pulled left by the buttons' own padding, so their words line up with the question above them. */
 .shelf-confirm-actions {
   display: flex;

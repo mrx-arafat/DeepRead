@@ -290,10 +290,17 @@ Contents, notes and index pages do not count.
 Jumping ahead from the chapter list moves your place, and the percentage with it: it says where you are in the book, not how much you have read.
 
 **More actions.**
-The **...** button on a cover lets you pin the book to the top, edit its title and author or choose a different cover picture, share it with other profiles (see [Share a book](#13-share-a-book)), or remove it.
+The **...** button on a cover lets you pin the book to the top, edit its title and author or choose a different cover picture, share it with other profiles (see [Share a book](#13-share-a-book)), fix its text, or remove it.
 **Pin to top** moves a book into a **Pinned** row above **Your books**, the one you pinned last first, and **Unpin** puts it back.
 Pins are yours alone, even on a book someone shared with you, and they follow you to any device that opens this DeepRead.
 A book someone shared with you shows their picture in a small circle at the top corner of its cover (point at it to see their name), and only lets you take it off your shelf.
+
+**Fix broken text** reads a PDF you added earlier again, with everything DeepRead has learned about PDFs since.
+Use it when words are cut in two, or when the voice stops in the middle of sentences.
+Your place, notes, kept words and connections move to the same words in the new text, and the book stays as it was if anything goes wrong.
+A page that still shows the old text, on this device or another, opens the book again by itself.
+Paragraphs that change are translated again when you open them, and the results of an earlier [PDF review](#pdf-review) go with the old text.
+A book is left alone while someone you share it with has a place or notes in it.
 
 <table><tr><td><img src="docs/images/library.webp" alt="The library: status filters and the Continue reading card with Where I left off and Up next in the side panel, and a grid of book covers with reading progress under All books, with search, sort and grid or list above it" width="900"></td></tr></table>
 
@@ -1290,6 +1297,8 @@ PDFs store positioned glyphs, not paragraphs, so the parser rebuilds the book:
 - Front matter (title page, copyright, contents) and back matter (notes, index, appendices, Project Gutenberg's header and licence) are marked as such, so the reader can skip them.
 - Running headers, footers and page numbers are removed.
 - Lines are joined into paragraphs, hyphenated line breaks are healed, and paragraphs that continue across a page break are stitched back together.
+- Words cut in two are made whole, so they read and sound right: soft hyphens that pdf.js leaves out are taken from the page's glyphs, and in English books false spaces inside a word ("exam ples") are closed when the word list and the book itself agree.
+- A picture or a box with running prose printed on it, such as the paper of a scan saved with its own text, is background: it neither cuts the text into lines nor shows up as a figure.
 - Scanned PDFs and unreadable text layers are recognized locally with Tesseract when installed. Failed recognition produces a clear message; recognition never sends a document anywhere. Only [PDF review](#pdf-review), once the admin turns it on, sends doubtful pages to an AI service.
 - Parsing runs in a worker thread with a hard timeout, so a malformed PDF cannot hang the server.
 
@@ -1297,8 +1306,6 @@ Checked against the raw text layer of an 86 page novel, the parsed book kept 36,
 Every upload runs the same kind of check, and the book carries a warning naming the pages if text was lost.
 A 527 page book parses in about a second.
 
-- Words cut in two are made whole, so they read and sound right: soft hyphens that pdf.js leaves out are taken from the page's glyphs, and in English books false spaces inside a word ("exam ples") are closed when the word list and the book itself agree.
-- A picture or a box with running prose printed on it, such as the paper of a scan saved with its own text, is background: it neither cuts the text into lines nor shows up as a figure.
 ### The library
 
 The library keeps its files in an `ObjectStore` ([`server/storage.ts`](server/storage.ts)).
@@ -1479,6 +1486,7 @@ Explanations sit in the margin beside their paragraph on wide screens and direct
 
 Where the reader is comes from the line at the top of the window.
 `PUT /api/books/:id/progress` takes its chapter, block and character offset, and the server turns that into a percentage with `textFraction` ([`src/reader/book.ts`](src/reader/book.ts)): the characters above the line over the characters of the chapter, then the words of the earlier chapters plus that share of this one, over the words of the book's own text.
+It also takes the `textVersion` of the book as the page shows it, and answers 409 `text_changed` when the book has been read again since, because the same paragraph id can name another paragraph in the new text.
 The top bar and the library use the same functions, so they agree.
 The place is saved a second after the reader stops scrolling, and again as they leave the book or hide the tab, and the library waits for a save on its way before it lists the books.
 It is kept on the device first ([`src/reader/placeStore.ts`](src/reader/placeStore.ts)), before any request, and marked as not on the server until the server answers; a save that fails (a phone losing its network as the reader leaves) is sent again when the page comes back, when the network does, on a timer that waits longer each time, and by the library whenever it lists the books (so the shelf is right even if that book is never opened again), one request per book at a time.
@@ -1595,7 +1603,7 @@ To work against the data folder instead, put `DEEPREAD_STORAGE=local` in front, 
 
 - Scanned PDFs need Tesseract and its language data installed on the server for local text recognition. Recognition can make mistakes, especially with handwriting, rotated text or poor scans; the original scanned page is retained alongside the recovered text.
 - Newly added PDFs preserve figures, many vector diagrams, lists, code spacing, two-column prose, inline bold/italic, font families, relative sizes, captions and clearly aligned tables. **Original pages** opens the actual printed layout with zoom, including exact embedded fonts, equations and complex tables. Reflow uses conservative layout detection and source font families; complex magazine layouts and merged table cells may need the original-page view. Markdown symbols printed in a PDF remain literal book text.
-- Existing books keep their parsed text and saved note offsets. These import improvements apply to newly added books; existing books are not automatically reparsed.
+- Import improvements apply to newly added books. A PDF already on the shelf keeps the text it was added with until you choose **Fix broken text** in its **More actions** menu.
 - Reading aloud uses the voices built into your browser and operating system, unless you choose the natural voice.
   The natural voice speaks English with one voice, needs WebGPU, and marks the spoken word by estimating where it falls in the sentence, so the green word can be a little early or late.
 - On phones, the browser's own find searches only the text near the reader.
@@ -1629,6 +1637,6 @@ To work against the data folder instead, put `DEEPREAD_STORAGE=local` in front, 
 - [pdf.js](https://github.com/mozilla/pdf.js) reads the PDF text layer.
 - [Read Frog](https://github.com/mengxi-ream/read-frog) inspired the tap-to-translate and select-to-explain interactions.
 - The fonts are [Literata](https://github.com/googlefonts/literata), drawn for long reading on screens, [Atkinson Hyperlegible Next](https://www.brailleinstitute.org/freefont/), drawn so similar letters are hard to confuse, and [Noto Sans Bengali](https://fonts.google.com/noto/specimen/Noto+Sans+Bengali).
+  Translations are set in [Noto Serif Bengali](https://fonts.google.com/noto/specimen/Noto+Serif+Bengali), [Noto Serif Devanagari](https://fonts.google.com/noto/specimen/Noto+Serif+Devanagari), [Noto Naskh Arabic](https://fonts.google.com/noto/specimen/Noto+Naskh+Arabic) and [Noto Nastaliq Urdu](https://fonts.google.com/noto/specimen/Noto+Nastaliq+Urdu), each downloaded only when its language is read.
 - The natural voice is [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) by hexgrad, run in the browser with [kokoro-js](https://github.com/hexgrad/kokoro).
 - The sample book in the screenshots is Bertrand Russell's *The Problems of Philosophy*, from Project Gutenberg.
-  Translations are set in [Noto Serif Bengali](https://fonts.google.com/noto/specimen/Noto+Serif+Bengali), [Noto Serif Devanagari](https://fonts.google.com/noto/specimen/Noto+Serif+Devanagari), [Noto Naskh Arabic](https://fonts.google.com/noto/specimen/Noto+Naskh+Arabic) and [Noto Nastaliq Urdu](https://fonts.google.com/noto/specimen/Noto+Nastaliq+Urdu), each downloaded only when its language is read.

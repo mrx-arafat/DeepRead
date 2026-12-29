@@ -122,6 +122,18 @@ describe("shares and the readers' shelves", () => {
     expect((await shelves.alice!.detail(bookId))?.sharedBy).toBeUndefined();
   });
 
+  it("should keep the recipient's place in the new text once the owner's book is read again", async () => {
+    const bookId = await addBook("alice", "Dune");
+    await shares.add("alice", bookId, "bob");
+    const id = sharedBookId("alice", bookId);
+    expect(await libraries.alice!.readAgain(bookId, async () => parsed("Dune"))).toBe("read");
+    const textVersion = (await shelves.bob!.detail(id))?.textVersion;
+    expect(textVersion).toBeDefined();
+    expect((await shelves.bob!.list())[0]?.textVersion).toBe(textVersion);
+    expect(await shelves.bob!.setProgress(id, "c1", "c1-b0", 3, null)).toBe("text_changed");
+    expect(await shelves.bob!.setProgress(id, "c1", "c1-b0", 3, textVersion)).toMatchObject({ blockId: "c1-b0", offset: 3 });
+  });
+
   it("should keep the recipient's place and notes to the recipient, and the owner's book untouched", async () => {
     const bookId = await addBook("alice", "Dune");
     await shares.add("alice", bookId, "bob");

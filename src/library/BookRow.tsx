@@ -14,7 +14,7 @@ import { reviewNote } from "./reviewNote.ts";
 import { ShareDialog } from "./ShareDialog.tsx";
 import "../reader/review.css";
 
-export type Mode = "view" | "edit" | "delete" | "share";
+export type Mode = "view" | "edit" | "delete" | "share" | "again";
 
 type Props = {
   book: BookSummary;
@@ -22,6 +22,8 @@ type Props = {
   /** The book whose save or removal is in flight. Every other row waits, so only one request runs at a time. */
   pending: string | null;
   deleteError: string | null;
+  /** The book's PDF is being read again. */
+  rereading: boolean;
   /** True once, right after the book next to this one was removed: focus lands on this book's title link. */
   focusLink: boolean;
   /** True once, right after this book moved between the Pinned and Your books lists: focus lands on its "More actions" button. */
@@ -38,12 +40,13 @@ type Props = {
   onCoverChange: (id: string, picture: Blob) => Promise<void>;
   onCoverReset: (id: string) => Promise<void>;
   onRemove: (id: string) => Promise<void>;
+  onReadAgain: (book: BookSummary) => Promise<void>;
   /** Has the text of a book checked again, after a check that did not finish. Rejects with the reason it was refused. */
   onRetry: (book: BookSummary) => Promise<void>;
 };
 
 /** One book on the shelf: its cover (a link to the book), how far the reader is, and what else can be done to it. */
-export const BookRow = memo(function BookRow({ book, mode, pending, deleteError, focusLink, focusMenu, readerId, current, onMode, onPin, onStatus, onSave, onCoverChange, onCoverReset, onRemove, onRetry }: Props) {
+export const BookRow = memo(function BookRow({ book, mode, pending, deleteError, rereading, focusLink, focusMenu, readerId, current, onMode, onPin, onStatus, onSave, onCoverChange, onCoverReset, onRemove, onReadAgain, onRetry }: Props) {
   const questionId = useId();
   const link = useRef<HTMLAnchorElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -57,7 +60,7 @@ export const BookRow = memo(function BookRow({ book, mode, pending, deleteError,
   const [retryError, setRetryError] = useState("");
 
   useEffect(() => {
-    if (mode === "delete") {
+    if (mode === "delete" || mode === "again") {
       // The safe choice gets focus; it is also where focus lands again if the removal fails.
       keepButton.current?.focus();
     } else if (mode === "view" && returnFocus.current) {
@@ -95,14 +98,21 @@ export const BookRow = memo(function BookRow({ book, mode, pending, deleteError,
     setRetrying(false);
   }
 
+  function startReadingAgain() {
+    // The "more" button waits while the text is read, so focus goes to the book instead.
+    onMode(book.id, "view");
+    link.current?.focus();
+    void onReadAgain(book);
+  }
+
   function handleKeyDown(event: KeyboardEvent<HTMLLIElement>) {
     // Like the edit form: Escape backs out of the question, and does nothing while the removal is in flight.
-    if (event.key === "Escape" && mode === "delete" && !busy) close();
+    if (event.key === "Escape" && (mode === "delete" || mode === "again") && !busy) close();
   }
 
   const open = () => startOpening(book.id, reviewPending(book.review) ? undefined : book.progress?.chapterId ?? book.openingChapterId);
   const note = readingNote(book);
-  const improving = book.review && reviewPending(book.review) ? reviewMessage(book.review) : null;
+  const improving = rereading ? "Fixing the text..." : book.review && reviewPending(book.review) ? reviewMessage(book.review) : null;
   const checked = reviewNote(book);
   const failed = checked?.kind === "failed";
   // The word about a finished check takes the place of the reading time, so the row grows by nothing.
@@ -148,6 +158,21 @@ export const BookRow = memo(function BookRow({ book, mode, pending, deleteError,
             </button>
           </div>
         </div>
+      ) : mode === "again" ? (
+        <div className="shelf-confirm" role="group" aria-labelledby={questionId}>
+          <p id={questionId}>Read the PDF again to mend cut words and lines? Your place and notes stay.</p>
+          <p className="shelf-confirm-more">
+            It takes a minute or two. Changed paragraphs are translated again{book.review && ", and what the PDF review corrected is lost"}.
+          </p>
+          <div className="shelf-confirm-actions">
+            <button type="button" className="link-button" onClick={startReadingAgain}>
+              Fix text
+            </button>
+            <button ref={keepButton} type="button" className="link-button" onClick={close}>
+              Not now
+            </button>
+          </div>
+        </div>
       ) : (
         <div className="shelf-info">
           <p className={failed ? "shelf-meta shelf-meta-retry" : "shelf-meta"}>
@@ -169,7 +194,7 @@ export const BookRow = memo(function BookRow({ book, mode, pending, deleteError,
           <BookMenu
             bookId={book.id}
             title={book.title}
-            disabled={pending !== null}
+            disabled={pending !== null || rereading}
             triggerRef={menuButton}
             pinned={book.pinnedAt !== undefined}
             onPin={() => onPin(book)}
@@ -177,6 +202,7 @@ export const BookRow = memo(function BookRow({ book, mode, pending, deleteError,
             edition={book.sourceFormat === "epub"}
             onEdit={sharedBy ? undefined : () => onMode(book.id, "edit")}
             onShare={sharedBy || readerId === null ? undefined : () => onMode(book.id, "share")}
+            onReadAgain={sharedBy || book.sourceFormat === "epub" ? undefined : () => onMode(book.id, "again")}
             onRemove={() => onMode(book.id, "delete")}
           />
         </div>
@@ -187,7 +213,7 @@ export const BookRow = memo(function BookRow({ book, mode, pending, deleteError,
           {retryError}
         </p>
       )}
-      {mode !== "delete" && (
+      {mode !== "delete" && mode !== "again" && (
         <div className="shelf-status">
           <label className="visually-hidden" htmlFor={`status-${book.id}`}>Reading status for {book.title}</label>
           <select id={`status-${book.id}`} value={book.readingStatus} disabled={pending !== null} onChange={(event) => onStatus(book, event.target.value as ReadingStatus)}>

@@ -8,6 +8,7 @@
 // memory, so listing again asks the store nothing. pins.json, at the root of the store, says when the reader pinned each
 // book to the top of the library, and is kept in memory the same way. words.json, beside it, holds the words the reader
 // kept: theirs, not a book's, so removing a book leaves them.
+// A PDF read again with a newer parser keeps its new text in text/<time>.json, which meta.json names in one step.
 // Uploads are parsed from <dataDir>/tmp on this computer whatever the store, because the parser reads a file.
 import { createHash, randomUUID } from "node:crypto";
 import { EventEmitter, once } from "node:events";
@@ -44,6 +45,7 @@ import type {
 import type { CoverImage } from "./cover.ts";
 import type { RenderCover } from "./deps.ts";
 import { isRecord } from "./http.ts";
+import { placeMover } from "./move-places.ts";
 import { describePosition } from "./progress.ts";
 import { countedStore, createLocalStore } from "./storage.ts";
 import type { ByteRange, ObjectStore, StoredObject } from "./storage.ts";
@@ -149,11 +151,31 @@ type BookMeta = Omit<BookSummary, "hasCover" | "readingStatus"> & {
   translationModel?: string;
   reviewPlan?: ReviewPlan;
   reviewedText?: boolean;
+  /** The file of the text when the PDF was read again after it was added: it takes the place of book.json. */
+  textFile?: string;
+  /** Set while the reader's places move to a new text: where they were is in moving.json, for a move that stops halfway. */
+  moving?: true;
   sha256: string;
   chapterWordCounts: Record<string, number>;
   /** Whether the book has its own cover. Absent in books stored before covers were kept: not looked at yet. */
   cover?: boolean;
 };
+
+/** The file that holds the book's text as it is read now. */
+/** What moves when a book is read again, as it was in the old text. */
+type Moving = { notes: Note[]; words: KeptWord[]; connections: Connection[] };
+
+/** Names the text a book has since its PDF was read again: places made in an older text do not fit it. */
+const textVersionOf = (meta: BookMeta): string | undefined => meta.textFile?.slice("text/".length, -".json".length);
+
+const textFileOf = (meta: BookMeta): string => meta.textFile ?? (meta.reviewedText ? "review/book.json" : "book.json");
+
+/** The words of each chapter, and of the book's own text: a title page, an index or a licence is not reading. */
+function wordsIn(chapters: Chapter[]): Pick<BookMeta, "chapterWordCounts" | "wordCount"> {
+  const chapterWordCounts = Object.fromEntries(chapters.map((chapter) => [chapter.id, chapterWords(chapter)]));
+  const body = chapters.filter((chapter) => (chapter.kind ?? "body") === "body");
+  return { chapterWordCounts, wordCount: body.reduce((sum, chapter) => sum + (chapterWordCounts[chapter.id] ?? 0), 0) };
+}
 
 const sourceFormatOf = (meta: BookMeta): SourceFormat => meta.sourceFormat ?? "pdf";
 
@@ -173,6 +195,21 @@ function withDetails(meta: BookMeta, book: ParsedBook): BookMeta {
   const where = describePosition(book, meta.chapterWordCounts, progress.chapterId, progress.blockId, progress.offset);
   // A spot that is no longer in the book cannot be named, so the library shows the book as unstarted.
   return { ...meta, progress: where && { ...progress, ...where } };
+}
+
+const pick = ({ chapterId, blockId, offset }: { chapterId: string; blockId: string; offset?: number }) => ({ chapterId, blockId, offset: offset ?? 0 });
+
+/** The reader's place in `book`, the same book read again. Its time stays: reading a book again is not reading in it. */
+function movedProgress(progress: ReadingProgress, mover: ReturnType<typeof placeMover>, book: ParsedBook, counts: Record<string, number>): ReadingProgress | null {
+  const place = pick(mover.place(progress));
+  const blocks = book.chapters.find((chapter) => chapter.id === place.chapterId)?.blocks ?? [];
+  const after = blocks.slice(blocks.findIndex((block) => block.id === place.blockId) + 1);
+  // A heading that only repeats the chapter's title is not shown: the place is then the paragraph under it.
+  for (const spot of [place, ...after.map((block) => ({ ...place, blockId: block.id, offset: 0 }))]) {
+    const where = describePosition(book, counts, spot.chapterId, spot.blockId, spot.offset);
+    if (where) return { ...progress, ...spot, ...where };
+  }
+  return null;
 }
 
 /** Adding a book would take the library past its storage limit. The message says how full it is. */
@@ -268,6 +305,12 @@ export type Library = {
   assertRoom(bytes: number): Promise<void>;
   /** Throws StorageFullError when there is no room for it. */
   add(book: NewBook): Promise<{ id: string; created: boolean }>;
+  /**
+   * Reads the book's own PDF again with `parse`, for a book added before the parser learned something, and moves what the
+   * reader kept in it to the same words of the new text. Nothing changes unless all of it can: when `parse` throws, when
+   * there is no PDF, or while someone the book is shared with has a place or notes in it, which are not the owner's to move.
+   */
+  readAgain(id: string, parse: (pdfPath: string) => Promise<ParsedBook & { diagnostics?: BookDiagnostics }>): Promise<"read" | "missing" | "no_pdf" | "shared">;
   /** The reader's own book that came from this free classic, if it is still on the shelf. */
   findByCatalogId(catalogId: string): Promise<string | null>;
   detail(id: string): Promise<BookDetail | null>;
@@ -298,7 +341,8 @@ export type Library = {
    * books without one so they are not looked at again. Never rejects.
    */
   addMissingCovers(renderCover: RenderCover): Promise<void>;
-  setProgress(id: string, chapterId: string, blockId: string, offset: number): Promise<ReadingProgress | null>;
+  /** `textVersion`: that of the text the place was read in, null for a book's first one, absent when the app did not say. */
+  setProgress(id: string, chapterId: string, blockId: string, offset: number, textVersion?: string | null): Promise<ReadingProgress | "text_changed" | null>;
   /** A manual correction; saving reading progress does not change this. */
   setReadingStatus(id: string, status: ReadingStatus): Promise<ReadingStatus | null>;
   /** What the admin chose to translate this book (the id of a TranslatorChoice), or null for the usual one. */
@@ -575,28 +619,82 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
       return stored;
     }
 
+    async function write(next: readonly T[]): Promise<void> {
+      try {
+        await store.write(file.key, JSON.stringify(next));
+        list = next;
+      } catch (error) {
+        // It may have reached the store all the same.
+        list = null;
+        throw error;
+      } finally {
+        writes += 1;
+      }
+    }
+
     // Queued under the file's name, which is not a book id either.
     const change = (asked: C): Promise<boolean> =>
       serialized(file.key, async () => {
         const next = apply(await read(), asked);
         if (asked.kind === "put" && next.length > max) return false;
-        try {
-          await store.write(file.key, JSON.stringify(next));
-          list = next;
-        } catch (error) {
-          // It may have reached the store all the same.
-          list = null;
-          throw error;
-        } finally {
-          writes += 1;
-        }
+        await write(next);
         return true;
       });
 
-    return { read, change };
+    /** Every entry as `edit` gives it back; one it does not touch comes back as itself. */
+    const rewrite = (edit: (entry: T) => T): Promise<void> =>
+      serialized(file.key, async () => {
+        const had = await read();
+        const next = had.map(edit);
+        if (next.some((entry, index) => entry !== had[index])) await write(next);
+      });
+
+    return { read, change, rewrite };
   }
   const words = keptList<KeptWord, WordChange>(WORDS, MAX_KEPT_WORDS, applyWordChange);
   const connections = keptList<Connection, ConnectionChange>(CONNECTIONS, MAX_CONNECTIONS, applyConnectionChange);
+
+  /**
+   * Puts the reader's places back where they were in the old text, when a new one never took over: the store failed, or
+   * DeepRead stopped halfway. Doing it twice changes nothing.
+   */
+  async function putPlacesBack(meta: BookMeta): Promise<void> {
+    const { id, moving: _moving, ...rest } = meta;
+    const had = (await readJson(keyOf(id, "moving.json"))) as Moving | null;
+    if (had) {
+      const back = <T extends { id: string }>(was: T[]) => {
+        const byId = new Map(was.map((entry) => [entry.id, entry]));
+        return (entry: T): T => byId.get(entry.id) ?? entry;
+      };
+      const notes = (await readJson(keyOf(id, "notes.json"))) as Note[] | null;
+      if (notes) await store.write(keyOf(id, "notes.json"), JSON.stringify(notes.map(back(had.notes))));
+      await words.rewrite(back(had.words));
+      await connections.rewrite(back(had.connections));
+    }
+    await writeMeta({ id, ...rest });
+    await clearOldTexts(meta).catch(() => {});
+  }
+
+  /** Removes what moving to the text `meta` has left behind. */
+  async function clearOldTexts(meta: BookMeta): Promise<void> {
+    const texts = (await store.list(keyOf(meta.id, "text/"), { sized: false })).map(({ key }) => key);
+    await store.remove([keyOf(meta.id, "moving.json"), ...texts.filter((key) => key !== keyOf(meta.id, textFileOf(meta)))]);
+  }
+
+  /** `readMeta` once no new text is taking over: waits for one that is, undoes one that stopped halfway. The book opens even if that fails. */
+  async function settledMeta(id: string): Promise<BookMeta | null> {
+    const found = await readMeta(id);
+    if (!found?.moving) return found;
+    try {
+      await serialized(id, async () => {
+        const meta = await readMeta(id);
+        if (meta?.moving) await putPlacesBack(meta);
+      });
+    } catch (error) {
+      console.warn(`could not put the places in book ${id} back yet:`, error);
+    }
+    return readMeta(id);
+  }
 
   function toSummary(meta: BookMeta, pinnedAt?: string): BookSummary {
     return {
@@ -614,6 +712,7 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
       hasCover: meta.cover === true,
       ...(meta.coverAt === undefined ? {} : { coverAt: meta.coverAt }),
       ...(meta.openingChapterId === undefined ? {} : { openingChapterId: meta.openingChapterId }),
+      ...(meta.textFile === undefined ? {} : { textVersion: textVersionOf(meta) }),
       ...(meta.catalogId === undefined ? {} : { catalogId: meta.catalogId }),
       ...(pinnedAt === undefined ? {} : { pinnedAt }),
     };
@@ -693,7 +792,7 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
     }
     const loading = loadingBooks.get(id);
     if (loading) return loading;
-    const filename = meta.reviewedText ? "review/book.json" : "book.json";
+    const filename = textFileOf(meta);
     if (passing) {
       const data = await store.read(keyOf(id, filename));
       return data && (JSON.parse(data.toString("utf8")) as ParsedBook);
@@ -832,9 +931,7 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
             const json = JSON.stringify(edited);
             bytes = Buffer.byteLength(json);
             await writeCounted(keyOf(id, "review/book.json"), json);
-            const counts = Object.fromEntries(edited.chapters.map(chapter => [chapter.id, chapterWords(chapter)]));
-            const words = edited.chapters.reduce((sum, chapter) => sum + ((chapter.kind ?? "body") === "body" ? counts[chapter.id]! : 0), 0);
-            next = { ...next, reviewedText: true, chapterWordCounts: counts, wordCount: words };
+            next = { ...next, reviewedText: true, ...wordsIn(edited.chapters) };
           }
         }
         // One atomic metadata write publishes both the new text and its counts.
@@ -868,7 +965,7 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
       const metas = await Promise.all(
         (await bookIds()).map(async (id) => {
           try {
-            const meta = await readMeta(id);
+            const meta = await settledMeta(id);
             return meta && (await completed(meta));
           } catch (error) {
             console.warn(`skipping unreadable book ${id}:`, error);
@@ -911,11 +1008,6 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
         const { book: storedBook, figures } = separateFigures(readerBook);
         const figureBytes = [...figures.values()].reduce((sum, data) => sum + data.byteLength, 0);
         const bookJson = JSON.stringify(storedBook);
-        const chapterWordCounts = Object.fromEntries(parsed.chapters.map((c) => [c.id, chapterWords(c)]));
-        // Reading time is the book's own text: a title page, an index or a licence is not reading.
-        const bodyWords = parsed.chapters
-          .filter((c) => (c.kind ?? "body") === "body")
-          .reduce((sum, c) => sum + (chapterWordCounts[c.id] ?? 0), 0);
         const slug = slugify(parsed.title);
         // 8 hash characters make a collision between two different files vanishingly rare, but never overwrite one.
         for (const chars of [HASH_CHARS, LONG_HASH_CHARS]) {
@@ -934,12 +1026,11 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
               author: parsed.author,
               pageCount: parsed.pageCount,
               chapterCount: parsed.chapters.length,
-              wordCount: bodyWords,
+              ...wordsIn(parsed.chapters),
               addedAt: new Date().toISOString(),
               progress: null,
               readingStatus: "reading",
               sha256,
-              chapterWordCounts,
               sourceFormat,
               cover: cover !== null,
             };
@@ -975,8 +1066,102 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
       });
     },
 
+    async readAgain(id, parse) {
+      const had = await settledMeta(id);
+      if (!had) return "missing";
+      if (sourceFormatOf(had) !== "pdf") return "no_pdf";
+      // Asked before the reading, which can take a minute, and again when it is time to write.
+      if (await options.sharedReaderData?.(id)) return "shared";
+      const parsed = await withLocalPdf(id, parse);
+      if (!parsed) return "no_pdf";
+      const { diagnostics, ...readerBook } = parsed;
+      const { book, figures } = separateFigures(readerBook);
+      const json = JSON.stringify(book);
+      return withRoom(() => serialized(id, async () => {
+        const meta = await readMeta(id);
+        const before = meta && (await loadBook(meta));
+        if (!meta || !before || meta.sha256 !== had.sha256) return "missing";
+        if (meta.moving) throw new Error(`the places in book ${id} are not back from the last reading yet`);
+        if (await options.sharedReaderData?.(id)) return "shared";
+
+        const textFile = `text/${Date.now()}.json`;
+        const figureKeys = new Set([...figures.keys()].map((name) => keyOf(id, `figures/${name}`)));
+        const oldFigures = (await store.list(keyOf(id, "figures/"), { sized: false })).map(({ key }) => key);
+        const newFigures = [...figures].filter(([name]) => !oldFigures.includes(keyOf(id, `figures/${name}`)));
+        await assertRoom(Buffer.byteLength(json) + newFigures.reduce((sum, [, data]) => sum + data.byteLength, 0));
+
+        const mover = placeMover(before, book);
+        const notes = (await readJson(keyOf(id, "notes.json"))) as Note[] | null;
+        const moving: Moving = {
+          notes: notes ?? [],
+          words: (await words.read()).filter((word) => word.bookId === id),
+          connections: (await connections.read()).filter((connection) => connection.ends.some((end) => end.bookId === id)),
+        };
+        const marked: BookMeta = { ...meta, moving: true };
+        let recorded = false;
+        const moveNote = (note: Note): Note => {
+          const moved = mover.passage(note);
+          return moved.mode === "ask" ? { ...moved, turns: moved.turns.map((turn) => ({ ...turn, sources: turn.sources.map((source) => mover.passage(source)) })) } : moved;
+        };
+        // The AI's check was of the old text, so what it found and changed goes with it.
+        const { review: _review, reviewPlan: _plan, reviewedText: _text, openingChapterId: _opening, ...rest } = meta;
+        const counts = wordsIn(book.chapters);
+        const opening = openingChapterOf(book);
+        const next: BookMeta = {
+          ...rest,
+          ...counts,
+          textFile,
+          pageCount: book.pageCount,
+          chapterCount: book.chapters.length,
+          ...(opening !== undefined && { openingChapterId: opening }),
+          progress: meta.progress && movedProgress(meta.progress, mover, book, counts.chapterWordCounts),
+        };
+        try {
+          for (const [name, data] of newFigures) await store.write(keyOf(id, `figures/${name}`), data);
+          await store.write(keyOf(id, textFile), json);
+          await store.write(keyOf(id, "moving.json"), JSON.stringify(moving));
+          recorded = true;
+          await writeMeta(marked);
+          if (notes) await store.write(keyOf(id, "notes.json"), JSON.stringify(notes.map(moveNote)));
+          await words.rewrite((word) => (word.bookId === id ? { ...word, ...pick(mover.passage({ ...pick(word), quote: word.word })) } : word));
+          await connections.rewrite((connection) => {
+            const [from, to] = connection.ends.map((end) => (end.bookId === id ? mover.passage(end) : end));
+            return from === connection.ends[0] && to === connection.ends[1] ? connection : { ...connection, ends: [from!, to!] };
+          });
+          // Last: from this moment the book has its new text.
+          await writeMeta(next);
+        } catch (error) {
+          try {
+            // The write of `next` can fail and still reach the store, so the old text is named again before anything goes back.
+            if (recorded) {
+              await writeMeta(marked);
+              await putPlacesBack(marked);
+            } else await clearOldTexts(meta);
+            await store.remove(newFigures.map(([name]) => keyOf(id, `figures/${name}`)));
+          } catch (stillDown) {
+            console.warn(`the places in book ${id} go back when it is next opened:`, stillDown);
+          }
+          throw error;
+        }
+        stopReview(id);
+        loadingBooks.delete(id);
+        remember(id, book, Buffer.byteLength(json));
+        // What only the old text needed. It takes room and nothing else, so a failure here is no failure of the reading.
+        try {
+          if (diagnostics) await store.write(keyOf(id, "diagnostics.json"), JSON.stringify(diagnostics));
+          else await store.remove([keyOf(id, "diagnostics.json")]);
+          await clearOldTexts(next);
+          await store.remove([keyOf(id, textFileOf(meta)), ...oldFigures.filter((key) => !figureKeys.has(key))]);
+          await store.removeAll(keyOf(id, "review/"));
+        } catch (error) {
+          console.warn(`could not clear away the old text of book ${id}:`, error);
+        }
+        return "read";
+      }));
+    },
+
     async detail(id) {
-      const meta = await readMeta(id);
+      const meta = await settledMeta(id);
       const book = meta && (await loadBook(meta));
       if (!meta || !book) return null;
       const chapters: ChapterSummary[] = book.chapters.map((chapter) => ({
@@ -1134,9 +1319,10 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
       }
     },
 
-    setProgress(id, chapterId, blockId, offset) {
+    setProgress(id, chapterId, blockId, offset, textVersion) {
       return serialized(id, async () => {
         const meta = await readMeta(id);
+        if (meta && textVersion !== undefined && (textVersionOf(meta) ?? null) !== textVersion) return "text_changed";
         const book = meta && (await loadBook(meta));
         const where = meta && book && describePosition(book, meta.chapterWordCounts, chapterId, blockId, offset);
         if (!meta || !where) return null;
@@ -1204,7 +1390,7 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
     },
 
     async notes(id) {
-      if (!(await exists(id))) return null;
+      if (!(await settledMeta(id))) return null;
       return ((await readJson(keyOf(id, "notes.json"))) as Note[] | null) ?? [];
     },
 

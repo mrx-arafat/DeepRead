@@ -1,4 +1,4 @@
-import { BookMinus, Download, Ellipsis, Info, Pencil, Pin, PinOff, Share2, Trash2 } from "lucide-react";
+import { BookMinus, Download, Ellipsis, Info, Pencil, Pin, PinOff, ScanText, Share2, Trash2 } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { FocusEvent, KeyboardEvent, RefObject } from "react";
 import { Link } from "wouter";
@@ -17,6 +17,8 @@ type Props = {
   onEdit?: () => void;
   /** Absent where the book cannot be shared: without profiles, or a book someone else shared. */
   onShare?: () => void;
+  /** Absent where there is no PDF of the reader's own to read again. */
+  onReadAgain?: () => void;
   onRemove: () => void;
   /** A book someone shared with the reader, which Remove only takes off their shelf. */
   shared?: boolean;
@@ -35,7 +37,7 @@ export function menuOpensAbove(triggerTop: number, triggerBottom: number, panelH
  * button in tab order, and Escape, a click elsewhere or tabbing away folds them back in. The panel is laid over the shelf by the
  * stylesheet, across the width of the book it belongs to.
  */
-export function BookMenu({ bookId, title, disabled, triggerRef, pinned, onPin, onEdit, onShare, onRemove, shared = false, edition = false }: Props) {
+export function BookMenu({ bookId, title, disabled, triggerRef, pinned, onPin, onEdit, onShare, onReadAgain, onRemove, shared = false, edition = false }: Props) {
   const panelId = useId();
   const root = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -118,6 +120,11 @@ export function BookMenu({ bookId, title, disabled, triggerRef, pinned, onPin, o
           {onShare && (
             <button type="button" aria-label={`Share ${title}`} onClick={() => choose(onShare)}>
               <Share2 size={18} aria-hidden /> Share
+            </button>
+          )}
+          {onReadAgain && (
+            <button type="button" aria-label={`Fix broken text in ${title}`} onClick={() => choose(onReadAgain)}>
+              <ScanText size={18} aria-hidden /> Fix broken text
             </button>
           )}
           {edition && (

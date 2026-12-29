@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { BookSummary } from "../../shared/types.ts";
-import { BookRow } from "./BookRow.tsx";
+import { BookRow, type Mode } from "./BookRow.tsx";
 
 vi.mock("wouter", async () => {
   const { createElement } = await import("react");
@@ -22,12 +22,13 @@ const book: BookSummary = {
   hasCover: false,
 };
 
-function render(pending: string | null, status: BookSummary["readingStatus"], review?: BookSummary["review"]): string {
+function render(pending: string | null, status: BookSummary["readingStatus"], review?: BookSummary["review"], mode: Mode = "view", rereading = false): string {
   return renderToStaticMarkup(createElement(BookRow, {
     book: { ...book, readingStatus: status, review },
-    mode: "view",
+    mode,
     pending,
     deleteError: null,
+    rereading,
     focusLink: false,
     focusMenu: false,
     readerId: null,
@@ -38,6 +39,7 @@ function render(pending: string | null, status: BookSummary["readingStatus"], re
     onStatus: () => {},
     onSave: async () => {},
     onRemove: async () => {},
+    onReadAgain: async () => {},
     onRetry: async () => {},
   }));
 }
@@ -48,6 +50,15 @@ describe("BookRow reading status", () => {
     expect(html).toContain("Reading status for Book One");
     expect(html).toContain('<option value="saved" selected="">Saved for later</option>');
     expect(html).toContain("More actions for Book One");
+  });
+
+  it("asks before the text is read again, says what stays, and shows that it is under way", () => {
+    const question = render(null, "reading", undefined, "again");
+    expect(question).toContain("Your place and notes stay.");
+    expect(question).toContain("Not now");
+    const under = render(null, "reading", undefined, "view", true);
+    expect(under).toContain("Fixing the text...");
+    expect(under).toMatch(/aria-label="More actions for Book One"[^>]*disabled/);
   });
 
   it("shows the progress of a review on the shelf", () => {

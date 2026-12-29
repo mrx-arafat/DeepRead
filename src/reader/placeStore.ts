@@ -14,6 +14,8 @@ type Record = KeptPlace & {
   at: number;
   /** The server has it. */
   synced: boolean;
+  /** The text of the book it was kept in (`BookDetail.textVersion`). */
+  textVersion?: string;
 };
 
 /**
@@ -37,10 +39,10 @@ function read(bookId: string): Record | null {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
     if (typeof value === "object" && value !== null) {
-      const { chapterId, blockId, offset, at, synced } = value as Partial<Record>;
+      const { chapterId, blockId, offset, at, synced, textVersion } = value as Partial<Record>;
       if (typeof chapterId === "string" && chapterId !== "" && typeof blockId === "string" && blockId !== "" &&
         typeof offset === "number" && Number.isInteger(offset) && offset >= 0 && typeof at === "number" && Number.isFinite(at) && typeof synced === "boolean") {
-        return { chapterId, blockId, offset, at, synced };
+        return { chapterId, blockId, offset, at, synced, ...(typeof textVersion === "string" && { textVersion }) };
       }
     }
     return null;
@@ -69,9 +71,13 @@ export function forgetPlace(bookId: string): void {
   }
 }
 
-/** Where a book opens: the place kept here when the server never got it and it is the newer, else the server's. */
-export function resumeAt(bookId: string, server: Pick<ReadingProgress, "chapterId" | "blockId" | "offset" | "updatedAt"> | null): { place: KeptPlace; fromDevice: boolean; unsynced: boolean } | null {
-  const kept = read(bookId);
+/**
+ * Where a book opens: the place kept here when the server never got it and it is the newer, else the server's. A place
+ * kept in another text of the book than `textVersion` is no place in this one.
+ */
+export function resumeAt(bookId: string, server: Pick<ReadingProgress, "chapterId" | "blockId" | "offset" | "updatedAt"> | null, textVersion?: string): { place: KeptPlace; fromDevice: boolean; unsynced: boolean } | null {
+  const held = read(bookId);
+  const kept = held?.textVersion === textVersion ? held : null;
   const theirs: KeptPlace | null = server ? { chapterId: server.chapterId, blockId: server.blockId, offset: server.offset ?? 0 } : null;
   if (kept && !kept.synced) {
     const serverAt = server ? Date.parse(server.updatedAt) : Number.NaN;
@@ -108,7 +114,22 @@ function later(bookId: string): void {
   }, Math.min(RETRY_LAST_MS, RETRY_FIRST_MS * 2 ** tries)));
 }
 
-function send(bookId: string, place: KeptPlace, urgent = false): void {
+/** The server has another text of the book by now, so the page shows one that is gone: the book opens again, in the new text. */
+function leaveOldText(bookId: string, textVersion = "first"): void {
+  forgetPlace(bookId);
+  if (!globalThis.location?.pathname.startsWith(`/book/${bookId}/`)) return;
+  try {
+    // Once for each text left: a page that comes back with the same one would open again and again.
+    const key = `deepread.leftText:${bookId}`;
+    if (sessionStorage.getItem(key) === textVersion) return;
+    sessionStorage.setItem(key, textVersion);
+  } catch {
+    return;
+  }
+  location.replace(`/book/${bookId}`);
+}
+
+function send(bookId: string, place: KeptPlace, urgent = false, textVersion?: string): void {
   const out = inFlight.get(bookId);
   // A request is out: the newest place kept goes when it answers. A reader who is leaving cannot wait for it.
   if (!urgent && out && Date.now() - out.at < STUCK_MS) return;
@@ -119,15 +140,18 @@ function send(bookId: string, place: KeptPlace, urgent = false): void {
     inFlight.delete(bookId);
     return true;
   };
-  api.saveProgress(bookId, place.chapterId, place.blockId, place.offset).then(
+  const text: [] | [string] = textVersion === undefined ? [] : [textVersion];
+  api.saveProgress(bookId, place.chapterId, place.blockId, place.offset, ...text).then(
     () => {
       markSynced(bookId, place);
       // Anything kept while this one was out goes now, in order.
       if (done()) retryPlace(bookId);
     },
     // Not lost: it stays kept as not on the server, and goes again (retryPlace) when the page or the network is back.
-    () => {
-      if (done()) later(bookId);
+    (error: { code?: string }) => {
+      if (!done()) return;
+      if (error.code === "text_changed") leaveOldText(bookId, textVersion);
+      else later(bookId);
     },
   );
 }
@@ -136,18 +160,19 @@ function send(bookId: string, place: KeptPlace, urgent = false): void {
  * Keeps the reader's place on this device, then sends it to the server (and again until the server has it). `urgent`:
  * the reader is leaving, so it goes at once, though another request is out (the page may not be there when it answers).
  */
-export function savePlace(bookId: string, place: KeptPlace, urgent = false): void {
-  const kept = read(bookId);
+export function savePlace(bookId: string, place: KeptPlace, urgent = false, textVersion?: string): void {
+  const held = read(bookId);
+  const kept = held?.textVersion === textVersion ? held : null;
   if (kept?.synced && same(kept, place)) return;
   // The same place still waiting keeps the time it was first kept.
-  if (!(kept && !kept.synced && same(kept, place))) write(bookId, { chapterId: place.chapterId, blockId: place.blockId, offset: place.offset, at: Date.now(), synced: false });
-  send(bookId, place, urgent);
+  if (!(kept && !kept.synced && same(kept, place))) write(bookId, { chapterId: place.chapterId, blockId: place.blockId, offset: place.offset, at: Date.now(), synced: false, ...(textVersion !== undefined && { textVersion }) });
+  send(bookId, place, urgent, textVersion);
 }
 
 /** Sends the place kept here if the server does not have it yet: for when the page returns, the network does, or a book opens. */
 export function retryPlace(bookId: string): void {
   const kept = read(bookId);
-  if (kept && !kept.synced) send(bookId, kept);
+  if (kept && !kept.synced) send(bookId, kept, false, kept.textVersion);
 }
 
 /**
@@ -155,10 +180,10 @@ export function retryPlace(bookId: string): void {
  * the server's is later, as opening the book would. The shelf says where the reader stopped, and it should be right even
  * if the reader never opens that book again (the page that kept the place may have been closed before the network came back).
  */
-export function flushPlaces(books: ReadonlyArray<{ id: string; progress: Pick<ReadingProgress, "chapterId" | "blockId" | "offset" | "updatedAt"> | null }>): void {
+export function flushPlaces(books: ReadonlyArray<{ id: string; progress: Pick<ReadingProgress, "chapterId" | "blockId" | "offset" | "updatedAt"> | null; textVersion?: string }>): void {
   for (const book of books) {
     if (!read(book.id)) continue;
-    const resume = resumeAt(book.id, book.progress);
+    const resume = resumeAt(book.id, book.progress, book.textVersion);
     if (resume?.fromDevice && resume.unsynced) retryPlace(book.id);
     else if (resume) forgetPlace(book.id);
   }

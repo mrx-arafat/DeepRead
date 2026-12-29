@@ -81,7 +81,7 @@ export async function openLinkedPassage(
   if (!passage) return "missing";
   const asked = markIn(history.state, chapter, blockId);
   const mark = asked ?? passage;
-  const saved = resumeAt(book.id, book.progress ?? null)?.place;
+  const saved = resumeAt(book.id, book.progress ?? null, book.textVersion)?.place;
   const returnTo = saved?.blockId
     ? { chapterId: saved.chapterId, blockId: saved.blockId, offset: saved.offset ?? 0 }
     : { chapterId: openingChapter(book.chapters)?.id ?? chapterId, blockId: BOOK_START, offset: 0 };

@@ -94,7 +94,7 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
   // The reader's saved place in this chapter, so its rows are on the page before the opening scroll looks for them.
   // Once, as the chapter opens: the place kept on this device when the server never got it, else the server's.
   const [openAt] = useState(() => {
-    const place = resumeAt(book.id, book.progress ?? null)?.place;
+    const place = resumeAt(book.id, book.progress ?? null, book.textVersion)?.place;
     return place?.chapterId === chapter.id ? place.blockId : undefined;
   });
 

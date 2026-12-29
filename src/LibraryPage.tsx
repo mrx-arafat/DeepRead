@@ -58,7 +58,7 @@ const STATUS_FILTERS: { value: ReadingStatus | "all"; label: string }[] = [
 const OPENED_HERE = { collections: "opened here" };
 
 /** The one row that is being edited or asked to confirm its removal. */
-type Active = { kind: "edit" | "share"; id: string } | { kind: "delete"; id: string; error: string | null };
+type Active = { kind: "edit" | "share" | "again"; id: string } | { kind: "delete"; id: string; error: string | null };
 
 export function LibraryPage() {
   const [path, navigate] = useLocation();
@@ -101,6 +101,9 @@ export function LibraryPage() {
   const [error, setError] = useState<string | null>(null);
   /** The book the reader tried to add again, which the library already holds. */
   const [already, setAlready] = useState<{ id: string; title: string } | null>(null);
+  /** The books whose PDF is being read again, and the one that was read last. */
+  const [rereading, setRereading] = useState<ReadonlySet<string>>(new Set());
+  const [mended, setMended] = useState<{ id: string; title: string } | null>(null);
   const [upload, setUpload] = useState<UploadState | null>(null);
   const stopUpload = useRef<AbortController | null>(null);
   // Several books at once (batchUpload.ts). Another reader's batch is not shown here.
@@ -125,9 +128,9 @@ export function LibraryPage() {
   }, [batchRunning]);
   // The rows' actions are the same functions on every render, each calling this render's handler, so a row whose own
   // props are unchanged is not drawn again when something else on the page changes (an upload's progress, the storage line).
-  const latest = useRef({ show, togglePin, setReadingStatus, save, changeCover, resetCover, remove, retryReview });
+  const latest = useRef({ show, togglePin, setReadingStatus, save, changeCover, resetCover, remove, readAgain, retryReview });
   useLayoutEffect(() => {
-    latest.current = { show, togglePin, setReadingStatus, save, changeCover, resetCover, remove, retryReview };
+    latest.current = { show, togglePin, setReadingStatus, save, changeCover, resetCover, remove, readAgain, retryReview };
   });
   const rowActions = useMemo(
     () => ({
@@ -138,6 +141,7 @@ export function LibraryPage() {
       onCoverChange: (id: string, picture: Blob) => latest.current.changeCover(id, picture),
       onCoverReset: (id: string) => latest.current.resetCover(id),
       onRemove: (id: string) => latest.current.remove(id),
+      onReadAgain: (book: BookSummary) => latest.current.readAgain(book),
       onRetry: (book: BookSummary) => latest.current.retryReview(book),
     }),
     [],
@@ -317,6 +321,7 @@ export function LibraryPage() {
 
   function show(id: string, mode: Mode) {
     setAlready(null);
+    setMended(null);
     setActive(mode === "view" ? null : mode === "delete" ? { kind: "delete", id, error: null } : { kind: mode, id });
   }
 
@@ -357,6 +362,23 @@ export function LibraryPage() {
   async function retryReview(book: BookSummary): Promise<void> {
     const { review } = await api.retryBookReview(book.id);
     patchBook(reader, book.id, { review });
+  }
+
+  /** The other books stay usable meanwhile: a long book takes minutes. */
+  async function readAgain(book: BookSummary): Promise<void> {
+    const { id } = book;
+    setError(null);
+    setMended(null);
+    setRereading((ids) => new Set(ids).add(id));
+    try {
+      const { progress, pageCount, chapterCount, wordCount, openingChapterId, textVersion } = await api.readBookAgain(id);
+      patchBook(reader, id, { progress, pageCount, chapterCount, wordCount, openingChapterId, textVersion, review: undefined });
+      setMended({ id, title: book.title });
+    } catch (err) {
+      setError(`“${shortTitle(book.title)}” is as it was. ${err instanceof Error ? err.message : "It could not be read again. Please try again."}`);
+    } finally {
+      setRereading((ids) => new Set([...ids].filter((other) => other !== id)));
+    }
   }
 
   async function remove(id: string): Promise<void> {
@@ -453,6 +475,7 @@ export function LibraryPage() {
         mode={mine?.kind ?? "view"}
         pending={pending}
         deleteError={mine?.kind === "delete" ? mine.error : null}
+        rereading={rereading.has(book.id)}
         focusLink={focusAfterRemoval === book.id}
         focusMenu={focusMenuOf === book.id}
         readerId={session?.profile.id ?? null}
@@ -642,6 +665,13 @@ export function LibraryPage() {
           <p className="inline-notice" role="status">
             “{shortTitle(already.title)}” is already in your library, so nothing was added.{" "}
             <Link href={`/book/${already.id}`}>Open it</Link>
+          </p>
+        )}
+
+        {mended && (
+          <p className="inline-notice" role="status">
+            The text of “{shortTitle(mended.title)}” is fixed. Your place and notes are where you left them.{" "}
+            <Link href={`/book/${mended.id}`}>Open it</Link>
           </p>
         )}
 

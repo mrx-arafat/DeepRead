@@ -390,6 +390,7 @@ export function useReadingPosition(
 ): ReadingPosition {
   const [, navigate] = useLocation();
   const historyState = useHistoryState();
+  const textVersion = book?.textVersion;
   const detour = detourIn(historyState, bookId);
   const detourKey = JSON.stringify(detour);
   const [detourError, setDetourError] = useState<string | null>(null);
@@ -432,11 +433,11 @@ export function useReadingPosition(
     saved.current = place;
     restored.current = { place, scrollY: window.scrollY };
     const { readingDetour: _detour, landed: _landed, ...state } = history.state ?? {};
-    changingHistory(() => history.replaceState({ ...state, place }, ""));
+    changingHistory(() => history.replaceState({ ...state, placeText: textVersion ?? "", place }, ""));
     element.focus({ preventScroll: true });
     setDetourError(null);
     return true;
-  }, []);
+  }, [textVersion]);
 
   const placeNow = useCallback((): Place | null => detourIn(history.state, bookId)?.returnTo ?? placeHere(), [bookId]);
 
@@ -529,12 +530,12 @@ export function useReadingPosition(
       return;
     }
     const { readingDetour: _detour, landed: _landed, ...state } = history.state ?? {};
-    changingHistory(() => history.replaceState({ ...state, place }, ""));
+    changingHistory(() => history.replaceState({ ...state, placeText: textVersion ?? "", place }, ""));
     restored.current = null;
     saved.current = place;
     setDetourError(null);
-    savePlace(bookId, place);
-  }, [bookId]);
+    savePlace(bookId, place, false, textVersion);
+  }, [bookId, textVersion]);
 
   // A layout effect: a measurement already waiting on a timer must see a chapter the reader just jumped to.
   useLayoutEffect(() => {
@@ -569,7 +570,8 @@ export function useReadingPosition(
     window.clearTimeout(retryWait.current);
     // Another chapter: the place put back in the last one no longer says where the reader is.
     if (restored.current && restored.current.place.chapterId !== start.id) restored.current = null;
-    const kept = placeIn(history.state);
+    // A page of history from before the book's text was read again: its place is in the old text.
+    const kept = [undefined, textVersion ?? ""].includes(history.state?.placeText) ? placeIn(history.state) : null;
     // A visit to another chapter that is on the page already: nothing opens, and `start` is still the chapter opened
     // before. Its own place would take the reader away from the passage again.
     if (reopening && kept && kept.chapterId !== start.id) {
@@ -578,7 +580,7 @@ export function useReadingPosition(
     }
     // The place kept on this device when the server never got it (the network failed as the reader left) is newer than
     // the server's: the book opens there, and the server is sent it again.
-    const resume = resumeAt(bookId, book.progress ?? null);
+    const resume = resumeAt(bookId, book.progress ?? null, book.textVersion);
     if (resume?.fromDevice && resume.unsynced) retryPlace(bookId);
     else if (resume) forgetPlace(bookId);
     const progress = (kept?.chapterId === start.id ? kept : null) ?? saved.current ?? resume?.place ?? null;
@@ -699,7 +701,7 @@ export function useReadingPosition(
       if (place && !detourIn(history.state, bookId)) stood.current = place;
       if (!place) return;
       const { landed, ...state } = history.state ?? {};
-      changingHistory(() => history.replaceState({ ...state, place, ...(landed && unmoved ? { landed } : {}) }, ""));
+      changingHistory(() => history.replaceState({ ...state, placeText: textVersion ?? "", place, ...(landed && unmoved ? { landed } : {}) }, ""));
     };
 
     const save = (leaving = false, urgent = leaving) => {
@@ -712,7 +714,7 @@ export function useReadingPosition(
       // Kept on this device first, then sent, and sent again until the server has it (placeStore.ts): a save that
       // fails is not dropped (it used to be, and the same place was then never sent again), or the book opens at an
       // older place. Reading is never interrupted by it.
-      savePlace(bookId, place, urgent);
+      savePlace(bookId, place, urgent, textVersion);
     };
 
     const keeping = whenStill(300, keep);

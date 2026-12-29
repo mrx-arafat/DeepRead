@@ -287,6 +287,100 @@ describe("DeepRead API", () => {
     });
   });
 
+  describe("reading a stored book again", () => {
+    const text = (...lines: string[]): ParsedBook => ({
+      title: "Walks", author: null, pageCount: 1, warnings: [],
+      chapters: [{ id: "c1", title: "One", startPage: 1, endPage: 1, blocks: lines.map((line, i) => ({ id: `c1-b${i}`, type: "paragraph", text: line, page: 1 })) }],
+    });
+    const cut = text("The river was quiet, and it seemed as power", "ful to the walkers as the hills.");
+    const whole = text("The river was quiet, and it seemed as powerful to the walkers as the hills.");
+    const at = { bookId: "", bookTitle: "Walks", chapterId: "c1", chapterTitle: "One", blockId: "c1-b1", offset: 7, quote: "the walkers" };
+    let mended: ParsePdf;
+    let id: string;
+    const again = () => app.request(`/api/books/${id}/read-again`, { method: "POST" });
+    const kept = async () => ({ detail: await library.detail(id), notes: await library.notes(id), words: await library.words(), connections: await library.connections() });
+
+    beforeEach(async () => {
+      mended = async () => whole;
+      app = createApp({ library, parsePdf: (path) => (id ? mended(path) : fakeParsePdf(path)), parseEpub: fakeParseEpub, renderCover: fakeRenderCover, llm: llm.llm, quickTranslate: async (said) => said });
+      id = "";
+      id = ((await (await upload(cut)).json()) as BookDetail).id;
+      await library.update(id, { title: "My walks" });
+      await library.setProgress(id, "c1", "c1-b1", 7);
+      const note = { id: "n1", chapterId: "c1", blockId: "c1-b0", quote: "as power\nful to", lang: "bn" as const, mode: "highlight" as const, color: "yellow" as const, offset: 35 };
+      await library.changeNotes(id, { kind: "put", note, before: null });
+      await library.changeWords({ kind: "put", word: { id: "w1", word: "hills", native: "x", lang: "bn", line: "the hills.", lineOffset: 4, bookId: id, bookTitle: "Walks", chapterId: "c1", chapterTitle: "One", blockId: "c1-b1", offset: 26, keptAt: "2026-01-01T00:00:00.000Z" } });
+      await library.changeConnections({ kind: "put", connection: { id: "k1", ends: [{ ...at, bookId: id }, { ...at, bookId: "another-book-12345678" }], madeAt: "2026-01-01T00:00:00.000Z" } });
+    });
+
+    it("should mend the text and keep the reader's place, notes, words, connections and title at the same words", async () => {
+      const was = await library.detail(id);
+      const answer = await again();
+      expect(answer.status).toBe(200);
+      expect(await answer.json()).toMatchObject({ id, title: "My walks", addedAt: was!.addedAt });
+      const { detail, notes, words, connections } = await kept();
+      const line = whole.chapters[0]!.blocks[0]!.text;
+      expect((await library.book(id))?.chapters[0]?.blocks.map((block) => block.text)).toEqual([line]);
+      expect(detail?.progress).toMatchObject({ chapterId: "c1", blockId: "c1-b0", offset: line.indexOf("the walkers"), updatedAt: was!.progress!.updatedAt });
+      expect(notes).toMatchObject([{ id: "n1", blockId: "c1-b0", offset: line.indexOf("as powerful"), quote: "as powerful to", color: "yellow" }]);
+      expect(words).toMatchObject([{ id: "w1", blockId: "c1-b0", offset: line.indexOf("hills") }]);
+      expect(connections[0]?.ends).toMatchObject([{ blockId: "c1-b0", offset: line.indexOf("the walkers") }, { bookId: "another-book-12345678", blockId: "c1-b1", offset: 7 }]);
+      // It is there after a restart, not only in memory.
+      restart();
+      expect((await library.book(id))?.chapters[0]?.blocks).toHaveLength(1);
+    });
+
+    it("should change nothing when the file cannot be read, the store fails, or someone it is shared with has a place in it", async () => {
+      const was = await kept();
+      mended = async () => { throw new ParseError("scanned", "This PDF looks like a scan."); };
+      expect((await again()).status).toBe(422);
+      expect(await kept()).toEqual(was);
+
+      mended = async () => whole;
+      const disk = createLocalStore(dataDir);
+      restartWith({ ...disk, write: async (key, data) => { if (key.endsWith("meta.json")) throw new Error("disk full"); await disk.write(key, data); } });
+      await expect(library.readAgain(id, async () => whole)).rejects.toThrow("disk full");
+      restart();
+      expect(await kept()).toEqual(was);
+      expect((await library.book(id))?.chapters[0]?.blocks).toHaveLength(2);
+
+      // The words are the last to move. The store fails there and stays down, so nothing can be put back until it returns.
+      let down = false;
+      restartWith({ ...disk, write: async (key, data) => { down ||= key.endsWith("words.json"); if (down) throw new Error("store down"); await disk.write(key, data); } });
+      await expect(library.readAgain(id, async () => whole)).rejects.toThrow("store down");
+      restart();
+      expect(await kept()).toEqual(was);
+      expect((await library.book(id))?.chapters[0]?.blocks).toHaveLength(2);
+      expect(await readdir(join(dataDir, "books", id))).not.toContain("moving.json");
+
+      library = createLibrary(dataDir, { sharedReaderData: async () => true });
+      app = appFor(library);
+      const refused = await again();
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toMatchObject({ error: "shared_place" });
+      expect(await kept()).toEqual(was);
+    });
+
+    it("should refuse a place saved by a page that still shows the old text", async () => {
+      const save = (textVersion?: string | null) => send("PUT", `/api/books/${id}/progress`, { chapterId: "c1", blockId: "c1-b0", offset: 4, ...(textVersion !== undefined && { textVersion }) });
+      expect((await save(null)).status).toBe(200);
+      const { textVersion, progress } = (await (await again()).json()) as BookDetail;
+      const refused = await save(null);
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toMatchObject({ error: "text_changed" });
+      expect((await library.detail(id))?.progress).toEqual(progress);
+      expect((await save(textVersion)).status).toBe(200);
+      // An app from before texts had versions cannot say which it shows: its places are taken as they always were.
+      expect((await save()).status).toBe(200);
+    });
+
+    it("should say so for an EPUB and for a book that is not there", async () => {
+      const epub = (await (await uploadEpub(sampleBook("Field Notes"))).json()) as BookDetail;
+      expect((await app.request(`/api/books/${epub.id}/read-again`, { method: "POST" })).status).toBe(409);
+      expect((await app.request("/api/books/no-such-book-12345678/read-again", { method: "POST" })).status).toBe(404);
+    });
+  });
+
   const uploadEpub = (content: ParsedBook | "DRM", name = "book.epub") => {
     const form = new FormData();
     form.set("file", new File([epubBytes(content)], name, { type: "application/epub+zip" }));

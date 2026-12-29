@@ -136,6 +136,8 @@ export type BookSummary = {
    * src/reader/book.ts), so the shelf can start loading it on the tap. Absent for books added before it was kept.
    */
   openingChapterId?: string;
+  /** Changes when the book's PDF is read again: a place kept in an older text does not fit this one. Absent before that. */
+  textVersion?: string;
   /**
    * The Project Gutenberg number of a book added from the free classics: its source may rebuild the file, so the hash
    * alone cannot tell that the book is already here. Absent for every other book.

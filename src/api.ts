@@ -445,6 +445,13 @@ export const api = {
     changing(id);
     return request<BookDetail>(`/api/books/${id}/cover`, { method: "DELETE" });
   },
+  /** Has the book's own PDF read again. What the reader kept in it moves with the words. It can take minutes. */
+  readBookAgain: async (id: string) => {
+    changing(id);
+    const answer = await uploadAnswer(await accept(`/api/books/${id}/read-again`, { method: "POST" }));
+    changing(id);
+    return readJson<BookDetail>(answer);
+  },
   /** Pins the book to the top of the reader's shelf. Resolves with the time the server pinned it. */
   pinBook: async (id: string) => {
     changing(id);
@@ -506,12 +513,13 @@ export const api = {
     const res = await uploadAnswer(await accept(`/api/books/from/${encodeURIComponent(source)}/${encodeURIComponent(sourceId)}`, { method: "POST" }));
     return { book: (await res.json()) as BookDetail, alreadyHad: res.status === 200 };
   },
-  saveProgress: (bookId: string, chapterId: string, blockId: string, offset: number) => {
+  /** `textVersion`: that of the book as this page shows it (`BookDetail.textVersion`); the server refuses a place in an older text. */
+  saveProgress: (bookId: string, chapterId: string, blockId: string, offset: number, textVersion?: string) => {
     changing(bookId);
     const file = progressFiler();
     const reader = currentReader();
     // `keepalive`: the save made as the page closes is still delivered.
-    const done = request<ReadingProgress>(`/api/books/${bookId}/progress`, { ...json("PUT", { chapterId, blockId, offset }), keepalive: true }).then(
+    const done = request<ReadingProgress>(`/api/books/${bookId}/progress`, { ...json("PUT", { chapterId, blockId, offset, textVersion: textVersion ?? null }), keepalive: true }).then(
       (progress) => {
         file(bookId, progress);
         if (reader) void bookStore.patchProgress(reader, bookId, progress);
