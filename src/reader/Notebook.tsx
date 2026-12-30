@@ -2,13 +2,16 @@ import { BookOpenText, Download, Search, Undo2, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import { MAX_REFLECTION_CHARS, type BookDetail, type Note, type ReflectionNote } from "../../shared/types.ts";
 import { chapterName } from "./book.ts";
-import { exportNotebookMarkdown } from "./notebookExport.ts";
+import { exportNotebookMarkdown, notebookFileName, saveNotebook } from "./notebookExport.ts";
 import { entryKind, entryLabel, entryNoun, entryPreview, entryText, groupByChapter, keptEntries, type EntryKind } from "./notebookEntries.ts";
 import { EntryTag, NotebookNote } from "./NotebookNote.tsx";
 import { PASSAGE_GONE, type Passage } from "./notebookSource.ts";
 import { NoteSyncStatus } from "./NoteSyncStatus.tsx";
 import type { NoteSyncState } from "./noteSync.ts";
+import { readConnections } from "../connections/connectionsStore.ts";
 import type { NotebookConnections } from "../connections/useReaderConnections.tsx";
+import { currentReader } from "../library/shelfCache.ts";
+import { readWords } from "../words/wordsStore.ts";
 
 export type NotebookDraft = { chapterId: string; blockId: string; quote: string; offset: number };
 
@@ -182,15 +185,13 @@ export function Notebook({ book, entries, initialDraft, removed, syncState, conn
   }
 
   function exportSelected() {
-    const markdown = exportNotebookMarkdown({ book: { ...book, chapters: named }, entries: kept, selectedIds });
-    const url = URL.createObjectURL(new Blob([markdown], { type: "text/markdown;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${book.title.replace(/[^a-z0-9 -]/gi, "").trim() || "book"}-notebook.md`;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 0);
+    const reader = currentReader() ?? "single";
+    const markdown = exportNotebookMarkdown({
+      book: { ...book, chapters: named }, entries: kept, selectedIds,
+      connections: readConnections(reader).list, words: readWords(reader).list,
+      origin: location.origin, me: reader === "single" ? null : reader,
+    });
+    void saveNotebook(notebookFileName(book, selectedIds.size === kept.length), markdown);
   }
 
   const rowOf = (id: string, part: string) => listPane.current?.querySelector<HTMLElement>(`[data-entry="${CSS.escape(id)}"] ${part}`);

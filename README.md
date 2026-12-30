@@ -448,7 +448,13 @@ Show only **Highlights**, **Answers** or **Reflections**, search, or pick a chap
 Choose a row to read that entry in full: a saved answer is laid out as it was in the margin, beside the list on a wide screen and in its place on a phone.
 From there, **Open passage** returns to the exact passage without changing your saved reading place, and you can edit or remove a reflection and undo a removal.
 What you remove stays in its row, crossed out, with **Undo**, so the list never moves under your pointer.
-**Export all** downloads the notebook as Markdown, with the book, chapter, quotation, and source identified; choose **Select** first to export only some entries.
+**Export all** saves the notebook as one Markdown file named after the book, which Obsidian opens as it is and Notion can import on a computer.
+It has your highlights with their colours, bookmarks, reflections, saved questions and AI answers by chapter, then the book's connections and the words you kept from it.
+Each one links back to its passage; the links open only for somebody who can open your DeepRead.
+On a phone the file goes to the share sheet where the phone can share it, and is downloaded otherwise.
+To bring it up to date in Obsidian, export again and replace the old file, and keep notes of your own in another one.
+In Notion, delete the old page before you import again, or you may have two.
+Choose **Select** first to export only some entries; that file has a name of its own, and no connections or words.
 A source that has changed or disappeared is shown as unavailable rather than taking you to a different passage.
 Older question notes remain readable; opening one does not silently regenerate or save an answer.
 
