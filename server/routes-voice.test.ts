@@ -14,8 +14,13 @@ import { createApp } from "./app.ts";
 import type { ParsePdf } from "./deps.ts";
 import { createLibrary } from "./library.ts";
 import type { Library } from "./library.ts";
+import { createProfiles } from "./profiles.ts";
+import { VOICE_MEMORY_BYTES } from "./routes-voice.ts";
+import { sessionKey } from "./session-token.ts";
+import { loadSessionSecret } from "./sessions.ts";
+import { createLocalStore } from "./storage.ts";
 import { VoiceUnavailable } from "./voice.ts";
-import type { Voice } from "./voice.ts";
+import type { Voice, VoiceClip } from "./voice.ts";
 
 const book: ParsedBook = {
   title: "Heart of Darkness",
@@ -45,6 +50,24 @@ const book: ParsedBook = {
 const fakeParsePdf: ParsePdf = async (path) => JSON.parse((await readFile(path, "utf8")).split("\n")[1] ?? "") as ParsedBook;
 const noLlm = {} as Ai;
 const mp3Of = (text: string, speed: number) => Buffer.from(`ID3 ${speed} ${text}`);
+/** The name this DeepRead keeps a clip under (routes-voice.ts). */
+const keyOf = (text: string, speed: number) => createHash("sha256").update(`kokoro-82m/af_heart/${VOICE_MAKE}\n${speed}\n${text}`).digest("hex");
+/** Long enough for the server to do everything it can without the voice box answering. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 30));
+
+/** A voice box that holds each sentence until the test lets it go, as a slow one does. */
+function slowBox() {
+  const texts: string[] = [];
+  const held: Array<() => void> = [];
+  const box: Voice = {
+    clip: (text, speed) =>
+      new Promise<VoiceClip>((resolve) => {
+        texts.push(text);
+        held.push(() => resolve({ mp3: mp3Of(text, speed), make: VOICE_MAKE, places: 1 }));
+      }),
+  };
+  return { box, texts, letGo: () => held.shift()?.() };
+}
 
 describe("the natural voice from the server", () => {
   let dataDir: string;
@@ -57,7 +80,7 @@ describe("the natural voice from the server", () => {
     async clip(text, speed) {
       asked.push({ text, speed });
       if (down) throw new VoiceUnavailable("the voice box did not answer");
-      return { mp3: mp3Of(text, speed), make };
+      return { mp3: mp3Of(text, speed), make, places: 1 };
     },
   };
   let app: Hono<AppEnv>;
@@ -68,8 +91,12 @@ describe("the natural voice from the server", () => {
     form.set("file", new File([`%PDF-1.4\n${JSON.stringify(book)}`], "book.pdf", { type: "application/pdf" }));
     return ((await (await app.request("/api/books", { method: "POST", body: form })).json()) as { id: string }).id;
   };
-  const speak = (id: string, body: unknown, on: Hono<AppEnv> = app) =>
-    on.request(`/api/books/${id}/voice`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const post = (path: string, body: unknown, on: Hono<AppEnv>, cookie = "") =>
+    on.request(path, { method: "POST", headers: { "content-type": "application/json", ...(cookie && { cookie }) }, body: JSON.stringify(body) });
+  const speak = (id: string, body: unknown, on: Hono<AppEnv> = app, cookie = "") => post(`/api/books/${id}/voice`, body, on, cookie);
+  /** The reader's page sends the sentences it will come to. */
+  const ahead = (id: string, body: unknown, on: Hono<AppEnv> = app, cookie = "") => post(`/api/books/${id}/voice/ahead`, body, on, cookie);
+  const heard = async (answer: Response | Promise<Response>) => Buffer.from(await (await answer).arrayBuffer()).toString();
 
   beforeEach(async () => {
     dataDir = await mkdtemp(join(tmpdir(), "deepread-voice-test-"));
@@ -81,6 +108,7 @@ describe("the natural voice from the server", () => {
   });
 
   afterEach(async () => {
+    vi.useRealTimers();
     // A clip is kept just after the reader has it, so a save may still be under way: retry until the folder is empty.
     await rm(dataDir, { recursive: true, force: true, maxRetries: 5 });
   });
@@ -133,13 +161,24 @@ describe("the natural voice from the server", () => {
     library = { ...library, writeVoice: kept };
     app = appWith(voice);
     const sentence = { text: "The sea-reach of the Thames.", speed: 1 };
+    const coming = ["Sentence 0 of the river.", "Sentence 1 of the river."];
+
+    // Of a reader's list only the first is made: it is not kept, so the rest would be made twice.
+    expect(await (await ahead(id, { texts: coming, speed: 1 })).json()).toEqual({ queued: 2 });
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    await settled();
+    expect(asked).toEqual([{ text: coming[0], speed: 1 }]);
 
     expect(Buffer.from(await (await speak(id, sentence)).arrayBuffer())).toEqual(mp3Of(sentence.text, 1));
     expect(Buffer.from(await (await speak(id, sentence)).arrayBuffer())).toEqual(mp3Of(sentence.text, 1));
-    // Asked of the box both times: nothing of its make is kept under this DeepRead's name.
-    expect(asked).toEqual([sentence, sentence]);
+    // Asked of the box both times: nothing of its make is kept under this DeepRead's name, in memory either.
+    expect(asked.slice(1)).toEqual([sentence, sentence]);
     expect(kept).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledTimes(1);
+    // And a list sent now is not begun.
+    expect(await (await ahead(id, { texts: coming, speed: 1 })).json()).toEqual({ queued: 0 });
+    await settled();
+    expect(asked).toHaveLength(3);
     warn.mockRestore();
   });
 
@@ -172,6 +211,30 @@ describe("the natural voice from the server", () => {
     down = false;
     expect((await speak(id, { text: "The sea-reach of the Thames.", speed: 1 })).status).toBe(200);
     expect(asked).toHaveLength(2);
+  });
+
+  it("should answer a sentence wanted now within 50 seconds, and keep the clip the voice box makes after that", async () => {
+    const { box, texts, letGo } = slowBox();
+    const slow = appWith(box);
+    const id = await addBook();
+    const sentence = { text: "The Nellie, a cruising yawl, swung to her anchor.", speed: 1 };
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let answered = false;
+    const waiting = Promise.resolve(speak(id, sentence, slow)).finally(() => (answered = true));
+    await vi.waitFor(() => expect(texts).toEqual([sentence.text]));
+    await vi.advanceTimersByTimeAsync(49_000);
+    expect(answered).toBe(false);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const late = await waiting;
+    expect(late.status).toBe(503);
+    expect(((await late.json()) as ApiError).error).toBe("voice_unavailable");
+    vi.useRealTimers();
+
+    // The box had the sentence and finishes it: asked again, it is there, and the box is not asked a second time.
+    letGo();
+    expect(await heard(speak(id, sentence, slow))).toBe(mp3Of(sentence.text, 1).toString());
+    expect(texts).toEqual([sentence.text]);
   });
 
   it("should refuse what is not a sentence of a book the reader has", async () => {
@@ -226,8 +289,172 @@ describe("the natural voice from the server", () => {
     expect(asked).toHaveLength(60);
   });
 
-  it("should not know the address on a server without a voice box", async () => {
+  it("should make the coming sentences one after another, keep them, and send each from memory when its turn comes", async () => {
+    const id = await addBook();
+    const bookBytes = (await library.usage()).used;
+    const reads = vi.fn(library.readVoice);
+    library = { ...library, readVoice: reads };
+    app = appWith(voice);
+    const first = "The Nellie swung to her anchor.";
+    const second = "The sea-reach of the Thames.";
+
+    // What is not in the book, or is there twice, is left out and not refused.
+    const answer = await ahead(id, { texts: [first, "Buy cheap watches now.", second, first, "  "], speed: 1 });
+    expect(answer.status).toBe(202);
+    expect(await answer.json()).toEqual({ queued: 2 });
+    await vi.waitFor(() => expect(asked).toEqual([{ text: first, speed: 1 }, { text: second, speed: 1 }]));
+    await vi.waitFor(async () => expect((await library.usage()).used).toBeGreaterThan(bookBytes));
+
+    // The reader comes to the sentence: it is sent without the voice box and without the place the books are kept.
+    const looked = reads.mock.calls.length;
+    expect(await heard(speak(id, { text: second, speed: 1 }))).toBe(mp3Of(second, 1).toString());
+    expect(reads).toHaveBeenCalledTimes(looked);
+    expect(asked).toHaveLength(2);
+  });
+
+  it("should send a kept sentence from memory, not from where the books are kept, once it was read or is in the reader's list", async () => {
+    const id = await addBook();
+    const read = "The Nellie swung to her anchor.";
+    const coming = "The sea-reach of the Thames.";
+    await library.writeVoice(id, keyOf(read, 1), Buffer.from("the kept clip"));
+    await library.writeVoice(id, keyOf(coming, 1), Buffer.from("the coming clip"));
+    // The place the books are kept may be far away (R2): every read of it is a wait for the listener.
+    const reads = vi.fn(library.readVoice);
+    library = { ...library, readVoice: reads };
+    app = appWith(voice);
+
+    expect(await heard(speak(id, { text: read, speed: 1 }))).toBe("the kept clip");
+    expect(await heard(speak(id, { text: read, speed: 1 }))).toBe("the kept clip");
+    expect(reads).toHaveBeenCalledTimes(1);
+
+    // A sentence of the reader's list is brought into memory before its turn.
+    await ahead(id, { texts: [read, coming], speed: 1 });
+    await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(2));
+    await settled();
+    expect(await heard(speak(id, { text: coming, speed: 1 }))).toBe("the coming clip");
+    expect(reads).toHaveBeenCalledTimes(2);
+    expect(asked).toEqual([]);
+  });
+
+  it("should keep only so many bytes of clips in memory, letting the oldest go", async () => {
+    const id = await addBook();
+    // Clips of 1 MB that are kept nowhere else, so one that has left memory is asked of the voice box again.
+    const large: Voice = {
+      async clip(text, speed) {
+        asked.push({ text, speed });
+        return { mp3: Buffer.alloc(1024 * 1024, text), make: VOICE_MAKE, places: 1 };
+      },
+    };
+    library = { ...library, writeVoice: async () => {} };
+    app = appWith(large);
+    const fits = VOICE_MEMORY_BYTES / (1024 * 1024);
+
+    for (let at = 0; at <= fits; at++) expect((await speak(id, { text: `Sentence ${at} of the river.`, speed: 1 })).status).toBe(200);
+    expect(asked).toHaveLength(fits + 1);
+    // The newest is in memory, and the oldest has made room for it.
+    await speak(id, { text: `Sentence ${fits} of the river.`, speed: 1 });
+    expect(asked).toHaveLength(fits + 1);
+    await speak(id, { text: "Sentence 0 of the river.", speed: 1 });
+    expect(asked).toHaveLength(fits + 2);
+  });
+
+  it("should make only so many sentences ahead for one reader, and still the one they want now", async () => {
+    const id = await addBook();
+    const texts = Array.from({ length: 61 }, (_, at) => `Sentence ${at} of the river.`);
+
+    await ahead(id, { texts: texts.slice(0, 40), speed: 1 });
+    await vi.waitFor(() => expect(asked).toHaveLength(40));
+    // The list has its own bound, as many as a reader may have made by asking: the 61st is not made ahead.
+    await ahead(id, { texts: texts.slice(40), speed: 1 });
+    await vi.waitFor(() => expect(asked).toHaveLength(60));
+    await settled();
+    expect(asked).toHaveLength(60);
+
+    // The list did not use up what the reader may ask for now.
+    expect((await speak(id, { text: texts[60], speed: 1 })).status).toBe(200);
+    expect(asked).toHaveLength(61);
+  });
+
+  it("should stop a reader's list when their page sends an empty one, and refuse a list that is not one", async () => {
+    const id = await addBook();
+    const { box, texts, letGo } = slowBox();
+    app = appWith(box);
+    await ahead(id, { texts: ["Sentence 0 of the river.", "Sentence 1 of the river.", "Sentence 2 of the river."], speed: 1 });
+    await vi.waitFor(() => expect(texts).toHaveLength(1));
+
+    // The reader pressed Stop. The page need not say at what speed nothing is read.
+    const stopped = await ahead(id, { texts: [] });
+    expect(stopped.status).toBe(202);
+    expect(await stopped.json()).toEqual({ queued: 0 });
+    letGo();
+    await settled();
+    expect(texts).toEqual(["Sentence 0 of the river."]);
+
+    const refused = [
+      { texts: Array.from({ length: 41 }, (_, at) => `Sentence ${at} of the river.`), speed: 1 },
+      { texts: ["x".repeat(1201)], speed: 1 },
+      { texts: "Sentence 1 of the river.", speed: 1 },
+      { texts: ["Sentence 1 of the river.", 2], speed: 1 },
+      { texts: ["Sentence 1 of the river."], speed: 3 },
+      { speed: 1 },
+    ];
+    for (const body of refused) expect((await ahead(id, body)).status).toBe(400);
+    expect((await ahead("no-such-book-00000000", { texts: ["Sentence 1 of the river."], speed: 1 })).status).toBe(404);
+    await settled();
+    expect(texts).toHaveLength(1);
+  });
+
+  it("should read a shared book to the reader it is shared with, in its owner's space, and stop when the share ends", async () => {
+    const passkey = "a long admin passkey for tests, ".repeat(3);
+    const profiles = createProfiles({ store: createLocalStore(dataDir), dataDir, limit: null, adminPasskey: passkey, adminName: "Arafat" });
+    const { box, texts, letGo } = slowBox();
+    const shared = createApp({
+      accounts: { profiles, sessionKey: sessionKey(await loadSessionSecret(dataDir), passkey) },
+      parsePdf: fakeParsePdf,
+      renderCover: async () => null,
+      llm: noLlm,
+      quickTranslate: async (text) => text,
+      voice: box,
+    });
+    const send = (method: string, path: string, cookie: string, body?: BodyInit, headers: Record<string, string> = {}) =>
+      shared.request(path, { method, headers: { ...(cookie && { cookie }), ...headers }, body });
+    const signIn = async (profileId: string, code: string) =>
+      ((await post("/api/session", { profileId, code }, shared)).headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+    const owner = ((await (await send("GET", "/api/profiles", "")).json()) as Array<{ id: string }>)[0]!.id;
+    const ownerCookie = await signIn(owner, passkey);
+    const mina = ((await (await post("/api/admin/profiles", { name: "Mina", code: "246810", preset: "cat-rose" }, shared, ownerCookie)).json()) as { id: string }).id;
+    const minaCookie = await signIn(mina, "246810");
+    const form = new FormData();
+    form.set("file", new File([`%PDF-1.4\n${JSON.stringify(book)}`], "book.pdf", { type: "application/pdf" }));
+    const id = ((await (await send("POST", "/api/books", ownerCookie, form)).json()) as { id: string }).id;
+    const hers = `${owner}--${id}`;
+    const sentence = { text: "The Nellie swung to her anchor.", speed: 1 };
+
+    // Not hers to hear until it is shared with her.
+    expect((await speak(hers, sentence, shared, minaCookie)).status).toBe(404);
+    expect((await ahead(hers, { texts: [sentence.text], speed: 1 }, shared, minaCookie)).status).toBe(404);
+    expect((await send("PUT", `/api/books/${id}/shares/${mina}`, ownerCookie)).status).toBe(204);
+
+    // Her list is made for her, and what is made is the owner's too: asked once for both.
+    const coming = ["Sentence 0 of the river.", "Sentence 1 of the river.", "Sentence 2 of the river."];
+    expect(await (await ahead(hers, { texts: [sentence.text, ...coming], speed: 1 }, shared, minaCookie)).json()).toEqual({ queued: 4 });
+    await vi.waitFor(() => expect(texts).toHaveLength(1));
+    letGo();
+    expect(await heard(speak(id, sentence, shared, ownerCookie))).toBe(mp3Of(sentence.text, 1).toString());
+    await vi.waitFor(() => expect(texts).toEqual([sentence.text, coming[0]]));
+
+    // The share ends while the voice box has her next sentence: nothing more of the book is made for her, or sent to her.
+    expect((await send("DELETE", `/api/books/${id}/shares/${mina}`, ownerCookie)).status).toBe(204);
+    letGo();
+    await settled();
+    expect(texts).toEqual([sentence.text, coming[0]]);
+    expect((await speak(hers, sentence, shared, minaCookie)).status).toBe(404);
+    await profiles.flush();
+  });
+
+  it("should not know the addresses on a server without a voice box", async () => {
     const id = await addBook();
     expect((await speak(id, { text: "Hello.", speed: 1 }, appWith(undefined))).status).toBe(404);
+    expect((await ahead(id, { texts: ["The Thames"], speed: 1 }, appWith(undefined))).status).toBe(404);
   });
 });

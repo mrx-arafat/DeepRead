@@ -567,6 +567,14 @@ export const api = {
   /** A sentence of the book read aloud by the server's natural voice: the MP3's bytes. */
   voiceClip: async (bookId: string, text: string, speed: number, signal?: AbortSignal): Promise<ArrayBuffer> =>
     (await accept(`/api/books/${bookId}/voice`, { ...json("POST", { text, speed }), signal })).arrayBuffer(),
+  /**
+   * The coming sentences of the book, in reading order (at most 40, each at most 1200 letters): the server makes them
+   * one after another and has them ready, so `voiceClip` gets each without waiting. A new list replaces the reader's
+   * earlier one, and `[]` stops it. Sentences that are not in the book are left out of `queued`. A server from before
+   * this address answers 404.
+   */
+  voiceAhead: (bookId: string, texts: string[], speed: number, signal?: AbortSignal) =>
+    request<{ queued: number }>(`/api/books/${bookId}/voice/ahead`, { ...json("POST", { texts, speed }), signal }),
 
   /** Who one of the reader's own books is shared with. */
   bookShares: (bookId: string) => request<BookShare[]>(`/api/books/${bookId}/shares`),
