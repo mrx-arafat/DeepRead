@@ -33,6 +33,7 @@ import { ReadingAs } from "./profiles/ReadingAs.tsx";
 import { useSession } from "./profiles/session.tsx";
 import { forgetHeldNotes, noteOwner } from "./reader/noteSync.ts";
 import { flushPlaces } from "./reader/placeStore.ts";
+import { ReadingTally } from "./reader/stats/ReadingTally.tsx";
 import { useConnections } from "./connections/connectionsStore.ts";
 import { KeptHead } from "./library/KeptHead.tsx";
 import { entriesOf } from "./words/entries.ts";
@@ -40,6 +41,7 @@ import { useWords } from "./words/wordsStore.ts";
 
 // Fetched the first time it is opened, so the shelf does not wait for it.
 const ConnectionsView = lazy(() => import("./connections/ConnectionsView.tsx").then((module) => ({ default: module.ConnectionsView })));
+const ReadingView = lazy(() => import("./reader/stats/ReadingView.tsx").then((module) => ({ default: module.ReadingView })));
 const WordsView = lazy(() => import("./words/WordsView.tsx").then((module) => ({ default: module.WordsView })));
 // Only the admin opens it, so readers never download it.
 const AdminDashboard = lazy(() => import("./admin/AdminDashboard.tsx").then((module) => ({ default: module.AdminDashboard })));
@@ -62,6 +64,7 @@ const TITLES: Record<FramePage["page"], string> = {
   shelf: "Your books",
   words: "My words",
   connections: "My connections",
+  reading: "Your reading",
   sharing: "Sharing",
   edition: "Edition and sources",
   admin: "Admin",
@@ -71,8 +74,8 @@ const TITLES: Record<FramePage["page"], string> = {
 type Active = { kind: "edit" | "share" | "again"; id: string } | { kind: "delete"; id: string; error: string | null };
 
 /**
- * The library: the shelf, and the pages beside it (My words, My connections, Sharing, a book's edition, the admin's page)
- * in one frame. It stays as the page in it changes, so the books are asked for once, and the search, the filter and a
+ * The library: the shelf, and the pages beside it (My words, My connections, Your reading, Sharing, a book's edition, the
+ * admin's page) in one frame. It stays as the page in it changes, so the books are asked for once, and the search, the filter and a
  * book on its way are still there on the way back.
  */
 export function LibraryPage() {
@@ -638,6 +641,7 @@ export function LibraryPage() {
             {(page === "words" || page === "connections") && <KeptHead page={page} alone={!shelf} />}
             {page === "words" && <WordsView reader={reader} books={books} />}
             {page === "connections" && <ConnectionsView reader={reader} books={books} reading={resume ?? null} />}
+            {page === "reading" && <ReadingView reader={reader} watched={Boolean(session?.impersonatedBy)} />}
             {page === "sharing" && <SharingPage onShelfChanged={askAgain} />}
             {place.page === "edition" && <EditionPage key={place.bookId} bookId={place.bookId} />}
             {/* App sends nobody else here: without the admin signed in, /admin asks for the passkey. */}
@@ -700,7 +704,7 @@ export function LibraryPage() {
             <div className="library-heading-title">
               <h2>{query.trim() ? "Results" : STATUS_FILTERS.find((item) => item.value === statusFilter)?.label}</h2>
               {books && !query.trim() && statusFilter === "all" && (
-                <p className="library-tally">{books.length} {books.length === 1 ? "book" : "books"}, {finishedCount} finished</p>
+                <p className="library-tally">{books.length} {books.length === 1 ? "book" : "books"}, {finishedCount} finished{!session?.impersonatedBy && <ReadingTally reader={reader} />}</p>
               )}
             </div>
             <div className="library-sort">

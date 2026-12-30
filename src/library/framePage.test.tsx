@@ -7,10 +7,10 @@ import { LibrarySidebar } from "./LibrarySidebar.tsx";
 
 describe("the library's frame", () => {
   it("should hold every page beside the shelf, and the shelf at any other address", () => {
-    const pages = ["/", "/collections", "/words", "/connections", "/sharing", "/Sharing/", "/admin", "/edition/walden-1", "/edition/"].map(
+    const pages = ["/", "/collections", "/words", "/connections", "/reading", "/sharing", "/Sharing/", "/admin", "/edition/walden-1", "/edition/"].map(
       (path) => framePage(path).page,
     );
-    expect(pages).toEqual(["shelf", "shelf", "words", "connections", "sharing", "sharing", "admin", "edition", "shelf"]);
+    expect(pages).toEqual(["shelf", "shelf", "words", "connections", "reading", "sharing", "sharing", "admin", "edition", "shelf"]);
     expect(framePage("/edition/walden-1")).toEqual({ page: "edition", bookId: "walden-1" });
   });
 

@@ -1,0 +1,51 @@
+/* Your reading (ReadingView.tsx), laid out as Sharing is, and its line on the shelf (ReadingTally.tsx). */
+.reading-page {
+  --reading: #8c5b08;
+  --listening: #4a6fb5;
+}
+:root[data-theme="dark"] .reading-page { --reading: #b8863f; --listening: #5f8fd0; }
+
+/* A line of text to look at, and 44px to touch: upwards, where the heading is, as the sorting is right under it. */
+.reading-tally { display: inline-block; position: relative; color: var(--pen); text-underline-offset: 0.2em; }
+.reading-tally::after { position: absolute; inset: auto -0.25rem -0.25rem; height: 2.75rem; content: ""; }
+
+/* On a phone the line stands beside "All books" while there is room for it, and under it when there is not. */
+.library-heading-title:has(.reading-tally) { flex-wrap: wrap; }
+
+.library .reading-page { max-width: 40rem; }
+.reading-page section { margin-top: 2.5rem; }
+.reading-page h2 { padding-bottom: 0.5rem; border-bottom: 1px solid var(--rule); font-size: 1rem; font-weight: 600; }
+.reading-figure { margin-top: 1rem; font-size: clamp(1.625rem, 1.2rem + 2vw, 2.25rem); font-weight: 600; letter-spacing: -0.015em; line-height: 1.2; text-wrap: balance; }
+.reading-facts { display: grid; gap: 0.125rem; margin-top: 0.5rem; color: var(--ink-soft); }
+.reading-facts:empty { display: none; }
+
+.reading-rows { display: grid; gap: 0.875rem; margin: 1.25rem 0 0; padding: 0; list-style: none; }
+.reading-rows li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 0.25rem 1rem; font-size: 0.9375rem; }
+.reading-when { color: var(--ink-soft); }
+.reading-amount { text-align: right; }
+/* The parts stand apart by the page showing through; the end that says how long is rounded. */
+.reading-bar { display: flex; grid-column: 1 / -1; gap: 2px; height: 0.5rem; border-bottom: 1px solid var(--rule); }
+.reading-bar > span { flex: 0 1 calc(var(--share) * 100%); min-width: 2px; background: var(--reading); }
+.reading-bar > [data-listened] { background: var(--listening); }
+.reading-bar > :last-child { border-radius: 0 4px 4px 0; }
+.reading-key { display: flex; gap: 1.25rem; margin-top: 1rem; color: var(--ink-soft); font-size: 0.875rem; }
+.reading-key span::before { display: inline-block; width: 0.75rem; height: 0.5rem; margin-right: 0.4375rem; border-radius: 2px; background: var(--reading); content: ""; }
+.reading-key [data-listened]::before { background: var(--listening); }
+
+.reading-how { display: grid; gap: 0.625rem; margin: 1rem 0 0; padding: 0; list-style: none; color: var(--ink-soft); text-wrap: pretty; }
+.reading-note { margin-top: 1rem; color: var(--ink-soft); text-wrap: pretty; }
+.reading-switch { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; margin: 1rem 0; }
+.reading-switch label { display: flex; align-items: center; min-height: 2.75rem; font-weight: 600; cursor: pointer; }
+.reading-switch p { grid-column: 1 / -1; color: var(--ink-soft); font-size: 0.9375rem; }
+.reading-page .quiet-button { min-height: 2.75rem; }
+.reading-page .reading-danger { border-color: var(--danger); color: var(--danger); }
+.reading-clear { display: flex; flex-wrap: wrap; gap: 0.625rem; }
+.reading-clear p { flex: 1 0 100%; }
+.reading-page .inline-error { margin-top: 0.75rem; }
+
+@media (min-width: 40rem) {
+  .reading-rows { gap: 0.5rem; }
+  .reading-rows li { grid-template-columns: 8.5rem minmax(0, 1fr) 15rem; align-items: center; }
+  .reading-bar { grid-row: 1; grid-column: 2; }
+  .reading-amount { grid-column: 3; text-align: left; }
+}

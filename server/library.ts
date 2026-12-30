@@ -7,7 +7,7 @@
 // needs, so listing never opens book.json. Once read, the list of books and each meta.json are kept in
 // memory, so listing again asks the store nothing. pins.json, at the root of the store, says when the reader pinned each
 // book to the top of the library, and is kept in memory the same way. words.json, beside it, holds the words the reader
-// kept: theirs, not a book's, so removing a book leaves them.
+// kept: theirs, not a book's, so removing a book leaves them. reading.json says how long they read on each day (reading-record.ts).
 // A PDF read again with a newer parser keeps its new text in text/<time>.json, which meta.json names in one step.
 // Uploads are parsed from <dataDir>/tmp on this computer whatever the store, because the parser reads a file.
 import { createHash, randomUUID } from "node:crypto";
@@ -27,6 +27,8 @@ import { applyConnectionChange, MAX_CONNECTIONS } from "../shared/connections.ts
 import type { ConnectionChange } from "../shared/connections.ts";
 import { applyWordChange, MAX_KEPT_WORDS } from "../shared/words.ts";
 import type { WordChange } from "../shared/words.ts";
+import type { ReadingChange, ReadingRecord } from "../shared/readingDays.ts";
+import { createReadingRecord } from "./reading-record.ts";
 import { lostPages, unreadPagesOf } from "../shared/unread-pages.ts";
 import type {
   BookDetail,
@@ -380,6 +382,10 @@ export type Library = {
   connections(): Promise<readonly Connection[]>;
   /** One connection made, changed or removed (shared/connections.ts), never the whole list. False when the list is full. */
   changeConnections(change: ConnectionChange): Promise<boolean>;
+  /** How long the reader read on each day, and whether that is counted. For that reader alone: see routes-reading.ts. */
+  reading(): Promise<ReadingRecord>;
+  /** A device's totals put in, the counting turned on or off, or all of it cleared. Resolves to the record as it is then. */
+  changeReading(change: ReadingChange): Promise<ReadingRecord>;
   usage(): Promise<StorageUsage>;
   readCache(id: string, key: string): Promise<unknown>;
   writeCache(id: string, key: string, value: unknown): Promise<void>;
@@ -656,6 +662,7 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
   }
   const words = keptList<KeptWord, WordChange>(WORDS, MAX_KEPT_WORDS, applyWordChange);
   const connections = keptList<Connection, ConnectionChange>(CONNECTIONS, MAX_CONNECTIONS, applyConnectionChange);
+  const reading = createReadingRecord(store, serialized);
 
   /**
    * Puts the reader's places back where they were in the old text, when a new one never took over: the store failed, or
@@ -1430,6 +1437,8 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
     changeWords: words.change,
     connections: connections.read,
     changeConnections: connections.change,
+    reading: reading.read,
+    changeReading: reading.change,
 
     usage,
 

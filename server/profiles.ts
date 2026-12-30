@@ -92,7 +92,7 @@ const PROFILES_KEY = "profiles.json";
 /** Where a library keeps when each of its books was pinned (library.ts). */
 const PINS_KEY = "pins.json";
 /** Where it keeps what its reader keeps beside the books, and what to call it. */
-const KEPT_LISTS = [{ key: "words.json", what: "words" }, { key: "connections.json", what: "connections" }];
+const KEPT_LISTS = [{ key: "words.json", what: "words" }, { key: "connections.json", what: "connections" }, { key: "reading.json", what: "reading days" }];
 // In the data folder on this computer, never in the store: the locks belong to this server, which counts the tries it saw.
 const LOCKS_FILE = "locks.json";
 const ADMIN_PRESET: AvatarPreset = "smile-blue";

@@ -2,6 +2,7 @@ import type { BookPlaces, ShelfPlaces } from "../shared/search.ts";
 import type { BookReview, ReviewChoice, ReviewSettingsPatch, ReviewSettingsView, ReviewSource, ReviewTest } from "../shared/pdf-review.ts";
 import type { ConnectionChange, SavedPassages } from "../shared/connections.ts";
 import type { WordChange } from "../shared/words.ts";
+import type { ReadingDay, ReadingRecord, ReadingState } from "../shared/readingDays.ts";
 import type { NoteChange } from "../shared/notes.ts";
 import type { CollectionsSource, SourceEntry, SourcePage, SourceShelf } from "../shared/collections.ts";
 import { MAX_ASK_NEXT } from "../shared/types.ts";
@@ -623,6 +624,13 @@ export const api = {
     change.kind === "put"
       ? request<void>(`/api/connections/${encodeURIComponent(change.connection.id)}`, json("PUT", change.connection, meantFor(reader)))
       : request<void>(`/api/connections/${encodeURIComponent(change.id)}`, { method: "DELETE", headers: meantFor(reader) }),
+  /** How long the reader read on each day; as with the words, a copy is kept on this device. */
+  getReading: (reader: string) => keptBook<ReadingRecord>("/api/reading", { headers: meantFor(reader) }),
+  /** This device's totals. `keepalive`: they are sent as the reader leaves the page. */
+  sendReadingDays: (clears: number, days: readonly ReadingDay[], reader: string) =>
+    request<ReadingState>("/api/reading/days", { ...json("PUT", { clears, days }, meantFor(reader)), keepalive: true }),
+  countReading: (on: boolean, reader: string) => request<ReadingRecord>("/api/reading/on", json("PUT", { on }, meantFor(reader))),
+  clearReading: (reader: string) => request<ReadingRecord>("/api/reading", { method: "DELETE", headers: meantFor(reader) }),
   /** What the reader saved in their books: one part of the shelf, the one after the book `after`. */
   savedPassages: (after: string | null, signal?: AbortSignal) =>
     request<SavedPassages>(`/api/connections/passages${after === null ? "" : `?${new URLSearchParams({ after })}`}`, { signal }),

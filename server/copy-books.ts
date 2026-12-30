@@ -84,8 +84,8 @@ const PROFILES_KEY = "profiles.json";
 const SHARES_KEY = "shares.json";
 /** Where a library keeps when each of its books was pinned (library.ts). */
 const PINS_KEY = "pins.json";
-/** Where it keeps what its reader keeps beside the books: the words, and the passages they connected. */
-const KEPT_KEYS = ["words.json", "connections.json"];
+/** Where it keeps what its reader keeps beside the books: the words, the passages they connected, and the days they read on. */
+const KEPT_KEYS = ["words.json", "connections.json", "reading.json"];
 const PHOTO_FILES = ["avatar.webp", "avatar.jpg"];
 
 export type ProfileRef = { id: string; name: string };
@@ -194,7 +194,7 @@ export async function copyLibrary(from: ObjectStore, to: ObjectStore, options: L
     }
   }
 
-  /** A reader's pins, kept words and connections, each unless the other store has its own: like its books, what is there is left as it is. */
+  /** A reader's pins, kept words, connections and reading days, each unless the other store has its own: like its books, what is there is left as it is. */
   async function copyOwn(source: ObjectStore, target: ObjectStore): Promise<void> {
     for (const key of [PINS_KEY, ...KEPT_KEYS]) {
       const own = await source.read(key);

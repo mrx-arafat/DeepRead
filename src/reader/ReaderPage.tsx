@@ -62,6 +62,7 @@ import { useReaderConnections } from "../connections/useReaderConnections.tsx";
 import { readerKey } from "../library/shelfCache.ts";
 import { useNotes } from "./useNotes.ts";
 import { usePages } from "./usePages.ts";
+import { useReadingCount } from "./stats/useReadingCount.ts";
 import { useBackCloses } from "./useBackCloses.ts";
 import { onBarePaper, useQuietBars } from "./useQuietBars.ts";
 import { blockAtLine, eyeLine, useReadingPosition } from "./useReadingPosition.ts";
@@ -364,6 +365,7 @@ function OpenBook({ bookId, chapterId, onRetry }: Props & { onRetry: () => void 
     onHighlight: ({ chapterId, blockId, quote, offset = 0 }) => addHighlight({ chapterId, blockId, quote, offset, color: prefs.highlight }),
   });
   const speed = useSpeedReading({ prefs, bookId, chapters: flow.chapters, blocks, nextChapter, listen, busy: cardOpen || tocOpen || notebookOpen || connections.busy, finding });
+  useReadingCount({ bookId, book, chapters: shown, listening: listen.playing, pacer: speed.pacer });
   const tongue = usePageTongue({ bookId, reader, chapterId: position.chapterId ?? flow.start?.id, prefs, allowed: readersTranslate !== false, following: listen.active || Boolean(speed.bar), onTurn: dismiss, onTell: setNotice });
 
   // Painted again as chunks of text come and go on the page (the chunk window), straight from the signal: no render.

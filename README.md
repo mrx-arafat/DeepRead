@@ -287,7 +287,7 @@ Open a book after two days or more away and one line at its foot says how long i
 When it shows a highlight, **View highlight in book** opens that exact passage. **Back to my page** brings back your saved line, even after changing screen size or reading layout. DeepRead holds your saved progress during the visit; **Read from here** deliberately adopts the new location instead.
 At the beginning of a chapter there may be no preceding passage yet; if the saved passage is missing, DeepRead says so.
 Under each cover and in the list, a thin line and label show how far you are, with the time left, or **New** and the time it takes to read for a book you have not opened.
-Under **All books**, a short line shows how many books are on your shelf and how many you have finished.
+Under **All books**, a short line shows how many books are on your shelf, how many you have finished and how long you read this week.
 
 Each book also has a **Reading status** menu (under its cover, and in its row in the list): **Reading**, **Saved for later**, or **Finished**. New books start in Reading; you can change the status at any time, including for a book shared with you. It belongs to your profile and survives reloads. The progress line remains your last place, not a judgement that you finished; even reaching the end never changes the status for you. Choose a status at the side to see only those books. Moving a book out of Reading removes it from **Continue reading** until you put it back.
 
@@ -300,6 +300,17 @@ DeepRead keeps that place for every book, as you read and again the moment you l
 The percentage counts the text above that line over the whole book, by length, so a long paragraph counts for more than a short one.
 Contents, notes and index pages do not count.
 Jumping ahead from the chapter list moves your place, and the percentage with it: it says where you are in the book, not how much you have read.
+
+**Your reading.**
+Press the end of the line under **All books** to open **Your reading**: how long you read and listened this week and in each of the last 12 weeks, on how many days you read this week, and about how many words that was.
+It starts from nothing and says since when it counts, so what you read before that is not guessed at.
+Time counts while a book is open in front of you, and goes on after your last scroll, page turn or tap for as long as the text on the screen takes a slow reader, 5 minutes at most.
+Listening is a figure of its own, and no minute counts as both.
+Words are the ones you read on past.
+Jumps, and pages you have been through already in one sitting, are left out, so the number can come out low.
+A day of a minute or more makes a week, and a week without reading is not remarked on.
+**Count my reading** turns it off and **Clear my reading** forgets all of it, on each of your devices as soon as it has a connection.
+With profiles, nobody else sees it in DeepRead, not even an admin who reads as you (see [Privacy](#privacy)).
 
 **More actions.**
 The **...** button under a cover lets you pin the book to the top, edit its title and author or choose a different cover picture, share it with other profiles (see [Share a book](#13-share-a-book)), fix its text, or remove it.
@@ -766,6 +777,7 @@ DeepRead can be installed as an app: **Install** in the address bar or menu of C
 - The shelf keeps up to 200 covers for reading offline.
 - The offline copies belong to whoever is reading. Signing out or switching profile deletes them from that device.
   Notes, places, words and connections that DeepRead has not saved yet stay in the browser for their own reader, and are saved when that reader is back.
+  How long they read in the last few days stays there too, and nobody else is shown it.
 - A chapter you have not opened before cannot be read offline: the page says so, and lists the chapters that can.
 - After an update, DeepRead shows **Reload** and changes nothing until you tap it.
 
@@ -1033,7 +1045,7 @@ If you already have books on your computer, copy them into the bucket once:
    If Terminal does not know `pnpm`, `npm run storage:migrate` does the same.
 4. Start DeepRead again.
 
-It copies every book the bucket does not have yet, with its notes and saved AI answers, and the lists of pinned books, kept words and connections.
+It copies every book the bucket does not have yet, with its notes and saved AI answers, and the lists of pinned books, kept words, connections and reading days.
 With profiles on, it also copies the profiles, each with its books and photo, the books shared between them with what readers kept of them, and the list of profiles last.
 If the bucket already has profiles of its own, it copies none from your computer: the two lists are not merged.
 It skips books that are already in the bucket, and books that would not fit under your limit.
@@ -1057,7 +1069,7 @@ New books are encrypted as they are added.
 Books you already have stay readable until you run the command, so turning the key on never breaks a library.
 If you use R2 and have books on your computer too, run `pnpm storage:migrate` first and `pnpm storage:encrypt` after it.
 
-What is encrypted: the books, their notes, covers and saved AI answers, the pinned books, the kept words and connections, and the list of profiles, whether they are in the `data` folder or the bucket.
+What is encrypted: the books, their notes, covers and saved AI answers, the pinned books, the kept words and connections, how long each reader read, and the list of profiles, whether they are in the `data` folder or the bucket.
 What an encrypted copy gives away: the names of the files, which include a short form of each book's title and the profile's id, and how big each file is.
 What is not covered: anyone who can run DeepRead on this computer, or who can read `.env.local`, can read everything.
 Encryption keeps your books private; it does not stop someone who can write to your bucket from putting in a plain file of their own, or an older copy of a file, which DeepRead would read as it finds it.
@@ -1130,6 +1142,7 @@ A profile can carry a small badge beside its name, such as **Editor** or **Kid**
 
 - Its own library: its own books, reading progress, notes, saved answers, kept words and connections.
   Other profiles cannot see them.
+- Its own **Your reading**, which even an admin reading as that profile cannot see.
 - Its own picture: one of the built-in ones, or a photo the admin uploads.
 - Its own code, which it types to sign in.
 - The books other profiles share with it, to read (see [Sharing a book](#sharing-a-book)).
@@ -1237,6 +1250,7 @@ From there you can:
   Under the profiles, **Shared books** lists every book one profile shares with another, with a **Stop sharing** button on each.
 - **Read as a profile.**
   You see DeepRead the way that person does, with a banner at the top that says who you are reading as.
+  Their **Your reading** stays closed to you, and nothing you read as them is counted.
   Press **Back to** and your own name in the banner (for example **Back to Admin**) to return to your own library.
 
 <table><tr><td><img src="docs/images/admin.webp" alt="The admin page: a Waiting for you box with two requests for AI helpers and an Approve button on each, then each profile with how many books it has, the AI services it uses and its buttons, and the list of shared books below" width="900"></td></tr></table>
@@ -1296,6 +1310,7 @@ If you set PDF review up before it used your AI services, its address and key ke
 - The books a profile pinned are in `profiles/<id>/pins.json`, or `pins.json` next to `books/` without profiles.
   The book itself stays in its owner's folder.
 - The words a profile kept are in `profiles/<id>/words.json`, and its connections in `profiles/<id>/connections.json`; without profiles, both files are next to `books/`.
+- How long a profile read on each day is in `profiles/<id>/reading.json`, or `reading.json` next to `books/` without profiles.
 - The sign-in secret is a file named `session-secret` in the `data` folder, on this computer even when your books are in R2.
   Deleting it signs everyone out.
 
@@ -1363,6 +1378,7 @@ books/<id>/cover.webp            (cover.jpg where WebP cannot be written)
 books/<id>/cache/<sha256>.json   (one saved AI answer)
 words.json                       (the words kept in My words)
 connections.json                 (the lines connected in My connections)
+reading.json                     (how long the reader read on each day, for Your reading)
 ```
 
 `words.json` sits beside the books, not inside one, so a word outlives its book; each word carries its own line, meaning, and book and chapter titles ([`server/routes-words.ts`](server/routes-words.ts)).
@@ -1373,6 +1389,12 @@ A `words.json` that cannot be read refuses changes rather than being overwritten
 Each connection carries both lines with their book and chapter titles, the reader's own words for why, and when it was made.
 `GET /api/connections` lists them, and `PUT` and `DELETE /api/connections/:id` change one at a time.
 `GET /api/connections/passages` answers with what the reader saved in each book on their shelf, a part at a time, for choosing the other line.
+
+`reading.json` holds a row for each day and device: the date where the reader was, the seconds read, the seconds listened and the words passed, and never which book ([`server/routes-reading.ts`](server/routes-reading.ts)).
+A device sends its own totals for a day, and the larger of two is kept, so sending again never counts twice; days are dropped after 400.
+`GET /api/reading` answers with the record, `PUT /api/reading/days` takes a device's totals, `PUT /api/reading/on` turns the counting on or off, and `DELETE /api/reading` clears it.
+Each clear raises a number in the record, and totals sent with an older number are ignored, so a device that was offline cannot bring cleared days back.
+All four answer the admin's **Read as** session with 403 and the code `reading_private`.
 
 `meta.json` is written last and removed first, so a book exists exactly while its `meta.json` does.
 It holds everything the shelf shows, so listing the library never opens `book.json`.
@@ -1403,6 +1425,7 @@ profiles/<id>/shared/<owner id>--<book id>/{progress.json, notes.json, cache/<sh
 profiles/<id>/pins.json
 profiles/<id>/words.json
 profiles/<id>/connections.json
+profiles/<id>/reading.json
 ```
 
 `pins.json` maps each pinned book's id to when it was pinned, a shared book under its `<owner id>--<book id>` id; without profiles it sits at the root of the store.
@@ -1537,7 +1560,7 @@ Each sentence is made while the one before it is read, the silence the voice lea
 
 ## Privacy
 
-- By default, your PDFs, locally rendered covers, the parsed books, your notes, the words you keep, the connections you make and the answer cache stay in `data/` on your computer.
+- By default, your PDFs, locally rendered covers, the parsed books, your notes, the words you keep, the connections you make, how long you read and the answer cache stay in `data/` on your computer.
   Cover rendering sends nothing to another service.
   If you choose Cloudflare R2, those go to your own bucket instead (see [Keep your books in Cloudflare R2](#keep-your-books-in-cloudflare-r2)).
 - The server listens on `127.0.0.1` only and rejects requests from other websites.
@@ -1545,8 +1568,9 @@ Each sentence is made while the one before it is read, the silence the voice lea
   With `DEEPREAD_PUBLIC_URL` (see [Host it on a server](#host-it-on-a-server)), anyone can open the profile picker at that address, and each profile's code guards its books.
 - With profiles on, each profile's code is stored in a scrambled (hashed) form, never as it was typed.
   The admin passkey lives only in `.env` or `.env.local` on this computer, which Git ignores, and is never committed.
-- With profiles on, other profiles cannot see your books, notes, saved answers, kept words or connections, except a book you choose to share, which they read from your copy for as long as you share it.
-  The admin can see everything, by choosing **Read as** your profile.
+- With profiles on, other profiles cannot see your books, notes, saved answers, kept words, connections or how long you read, except a book you choose to share, which they read from your copy for as long as you share it.
+  The admin can see everything but how long you read, by choosing **Read as** your profile.
+  Whoever runs DeepRead could still open the file that is kept in, or reset your code and sign in as you.
 - The natural voice, if you choose it, downloads its code from jsDelivr and its model from Hugging Face once.
   The book text is never sent to either.
 - A chapter's summary sends the helper that chapter (a very long one as its first and last 200,000 characters) and up to about 40,000 characters of the chapters before it, once for each language it is asked in.
