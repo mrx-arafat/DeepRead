@@ -3,7 +3,7 @@
 import { AIR } from "./bringIn.ts";
 import { blockText, rangeWithin } from "./domText.ts";
 import { blockElement } from "./mountRegistry.ts";
-import { type Box, clearBottom, footTop, inPages, mergeLines, pageFrame, showOnPage } from "./paging.ts";
+import { type Box, clearBottom, footTop, inPages, mergeLines, pageRoom, showOnPage } from "./paging.ts";
 import { updatePanels } from "./panelMax.ts";
 import { topbarBottom } from "./readerViewport.ts";
 import { coverOf } from "./tongue/covered.ts";
@@ -52,7 +52,8 @@ export function underPassage({ top, bottom, line, own, show }: { top: number; bo
 
 /**
  * How far the page moves (up the book: below zero) to show `lines`, the first ones of a text that was opened or gone to:
- * by the least that shows them all, or as many as leave the line at `stay` on the screen, or not at all.
+ * by the least that shows them all, or as many as leave the line at `stay` on the screen. Where not one of them would be
+ * seen that way, the reader gets what they asked for, and that line goes.
  */
 export function startShift(lines: Box[], stay: number, view: Box): number {
   if (lines[0]!.top < view.top) return lines[0]!.top - view.top;
@@ -60,7 +61,7 @@ export function startShift(lines: Box[], stay: number, view: Box): number {
     const by = Math.max(0, bottom - view.bottom);
     if (stay - by >= view.top) return by;
   }
-  return 0;
+  return Math.max(0, lines.at(-1)!.bottom - view.bottom);
 }
 
 /** The one card that stands away from its own place. The next card asked for sends it back, so shifts never add up. */
@@ -145,20 +146,24 @@ export function passageLines({ blockId, quote, offset }: Passage): Box[] {
 
 /**
  * Shows the first `count` lines of a paragraph that was opened or gone to, and no more of it, so the page moves as little
- * as it can. `stay`: what the reader is looking at above it, the line that must not leave the screen, and the top of its
- * paragraph, where a page of a book in pages starts if it holds both.
+ * as it can. `stay`: what the reader is looking at above it, the line that should not leave the screen, and the top of its
+ * paragraph. A book in pages turns to one that starts with that paragraph, or that line, or else with the text itself.
  */
 export function showStart(text: Element, count: number, behavior: ScrollBehavior, stay?: { line: number; top: number }): void {
   const { top, bottom } = text.getBoundingClientRect();
   const step = parseFloat(getComputedStyle(text).lineHeight) || bottom - top;
-  const lines = Array.from({ length: count }, (_, at) => ({ top: top + at * step, bottom: Math.min(top + (at + 1) * step, bottom) }));
   const view = { top: topbarBottom() + AIR, bottom: Math.min(clearBottom(), footTop(true)) - AIR };
-  const by = startShift(lines, stay?.line ?? top, view);
+  const missing = () => {
+    const box = text.getBoundingClientRect();
+    const lines = Array.from({ length: count }, (_, at) => ({ top: box.top + at * step, bottom: Math.min(box.top + (at + 1) * step, box.bottom) }));
+    return startShift(lines, box.top - (stay ? top - stay.line : 0), view);
+  };
+  if (!inPages()) return glide(missing, behavior);
+  const by = missing();
   if (Math.abs(by) < 1) return;
-  if (!inPages()) return window.scrollBy({ top: by, behavior });
-  const end = by > 0 ? view.bottom + by : lines[0]!.bottom;
-  const { top: start, bottom: foot } = pageFrame();
-  showOnPage({ top: stay && end - stay.top > foot - start ? stay.line : (stay?.top ?? top), bottom: end });
+  const end = by > 0 ? view.bottom + by : top + step;
+  const start = [stay?.top, stay?.line].find((from) => from !== undefined && end - from <= pageRoom()) ?? top;
+  showOnPage({ top: start, bottom: end });
 }
 
 const READER_INPUT = ["wheel", "touchmove", "pointerdown", "keydown"] as const;

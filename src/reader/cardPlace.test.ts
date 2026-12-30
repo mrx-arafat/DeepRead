@@ -30,10 +30,14 @@ describe("startShift", () => {
     expect(startShift(under(600), 300, view)).toBe(30);
   });
 
-  it("should never take the pressed line off the screen: one line of the text then, or none", () => {
+  it("should show one line rather than take the pressed line off the screen", () => {
     expect(startShift(under(600), 80, view)).toBe(0);
     expect(startShift(under(615), 80, view)).toBe(15);
-    expect(startShift(under(1300), 300, view)).toBe(0);
+  });
+
+  it("should let the pressed line go where the text would not be seen at all otherwise, and move no more once it is", () => {
+    expect(startShift(under(1300), 300, view)).toBe(730);
+    expect(startShift(under(570), -430, view)).toBe(0);
   });
 
   it("should go back up to a text that ends above the window", () => {

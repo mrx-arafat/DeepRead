@@ -19,20 +19,38 @@ export function onFirstAlone(tell: () => void): () => void {
   };
 }
 
-/** Opens a paragraph's own words, or closes them. What was open above closes with it, and the paragraph pressed stays where it is. */
+/** How far down its paragraph the reader has just pressed, in px. Without a pointer it is the paragraph's start. */
+let pressed = 0;
+
+/**
+ * Opens a paragraph's own words, or closes them. What was open above closes with it, and the paragraph pressed stays where
+ * it is. Then, and only then, the page moves if the words opened out of sight: with motion off all of it is over at once.
+ */
 export function toggleOriginal(blockId: string): void {
   const pair = document.getElementById(`original-${blockId}`)?.parentElement;
   const before = pair?.getBoundingClientRect().top;
   const opening = openedOriginal() !== blockId;
+  const down = pressed;
+  pressed = 0;
   flushSync(() => openOriginal(opening ? blockId : null));
-  if (pair && before !== undefined && opening) window.scrollBy({ top: pair.getBoundingClientRect().top - before, behavior: "instant" });
+  if (!pair || before === undefined || !opening) return;
+  window.scrollBy({ top: pair.getBoundingClientRect().top - before, behavior: "instant" });
+  const sheet = pair.querySelector<HTMLElement>(".original")!;
+  if (inMargin(sheet)) return;
+  Promise.all(sheet.getAnimations().map((motion) => motion.finished)).then(() => showOpened(pair, sheet, down), () => {});
 }
 
-/**
- * The paper parts over the paragraph's own words, or closes over them. Returns how tall they stand, for the closing.
- * `pressed`: how far down the paragraph the reader pressed, in px.
- */
-function part(pair: HTMLElement, opened: boolean, tall: number, pressed: number): number {
+/** Moves the page until the opened words are seen to start, with the pressed line if it can stay. */
+function showOpened(pair: HTMLElement, sheet: HTMLElement, down: number): void {
+  if (!pair.isConnected || !pair.hasAttribute("data-open")) return;
+  const above = pair.querySelector(".translated")!;
+  const { top } = above.getBoundingClientRect();
+  const step = parseFloat(getComputedStyle(above).lineHeight) || 1;
+  showStart(sheet.querySelector("[data-block]")!, 2, calm() ? "auto" : "smooth", { top, line: top + Math.floor(down / step) * step });
+}
+
+/** The paper parts over the paragraph's own words, or closes over them. Returns how tall they stand, for the closing. */
+function part(pair: HTMLElement, opened: boolean, tall: number): number {
   const sheet = pair.querySelector<HTMLElement>(".original")!;
   const quiet = calm() || drawnStill();
   if (!opened) {
@@ -48,18 +66,7 @@ function part(pair: HTMLElement, opened: boolean, tall: number, pressed: number)
     return 0;
   }
   const height = sheet.offsetHeight;
-  // Something is about to scroll to these words itself.
-  if (drawnStill()) return height;
-  // Where they open below the window, the page moves until they are seen to start, and never takes the pressed line away.
-  const show = () => {
-    if (!pair.isConnected || !pair.hasAttribute("data-open")) return;
-    const above = pair.querySelector(".translated")!;
-    const { top } = above.getBoundingClientRect();
-    const step = parseFloat(getComputedStyle(above).lineHeight) || 1;
-    showStart(sheet.querySelector("[data-block]")!, 2, quiet ? "auto" : "smooth", { top, line: top + Math.floor(pressed / step) * step });
-  };
-  if (quiet) show();
-  else sheet.animate([{ height: "0px", overflow: "hidden" }, { height: `${height}px`, overflow: "hidden" }], { duration: PART_MS, easing: EASE }).finished.then(show, () => {});
+  if (!quiet) sheet.animate([{ height: "0px", overflow: "hidden" }, { height: `${height}px`, overflow: "hidden" }], { duration: PART_MS, easing: EASE });
   return height;
 }
 
@@ -90,7 +97,6 @@ export function Alone({ blockId, text, lang, tag, listItem, dab, arrived, tabbab
   const pair = useRef<HTMLDivElement>(null);
   const was = useRef(opened);
   const tall = useRef(0);
-  const pressed = useRef(0);
   // Written in only once: a row that comes back as the reader scrolls is there already.
   const [written] = useState(arrived);
   useLayoutEffect(() => {
@@ -99,13 +105,13 @@ export function Alone({ blockId, text, lang, tag, listItem, dab, arrived, tabbab
     // Closed around the keyboard's place: it goes on from this paragraph's button.
     const own = pair.current!.querySelector(".original")!;
     if (!opened && own.contains(document.activeElement)) pair.current!.querySelector<HTMLElement>(".see-original")!.focus({ preventScroll: true });
-    tall.current = part(pair.current!, opened, tall.current, pressed.current);
+    tall.current = part(pair.current!, opened, tall.current);
   }, [opened]);
   useEffect(() => {
     teach?.();
   }, []);
   return (
-    <div ref={pair} className="alone" data-open={opened || undefined} onPointerDown={(event) => (pressed.current = event.clientY - event.currentTarget.getBoundingClientRect().top)} onKeyDown={() => (pressed.current = 0)}>
+    <div ref={pair} className="alone" data-open={opened || undefined} onPointerDown={(event) => (pressed = event.clientY - event.currentTarget.getBoundingClientRect().top)} onKeyDown={() => (pressed = 0)}>
       <Tag className="translated" data-written={written || undefined} data-kind={listItem ? "list-item" : undefined} lang={lang} dir={TONGUES[lang].dir} data-translation-of={blockId}>
         {dab ? text.slice(0, end) : text}
         {dab && <span className="dab-end">{text.slice(end)}<span className={`dab dab-${dab}`} role="img" aria-label="You highlighted a line here" /></span>}
