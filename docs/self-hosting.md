@@ -391,9 +391,21 @@ With a voice box, the voice runs on a machine you choose, every reader gets it a
 DeepRead keeps each sentence it gets with the book, so a sentence is made once and every reader after that is sent the kept one.
 
 The voice box is [`server/voice-box.ts`](../server/voice-box.ts), run from [`voice-box/Dockerfile`](../voice-box/Dockerfile).
-Give it a machine of its own with several free cores: it uses about 0.8 GB of memory.
-On 24 cores shared with other work it took 1.1 s for a two-word sentence, 3.5 s for a four-second one and 5 s for an eight-second one, plus about 0.2 s to make the MP3; on 2 cores it is too slow for more than one listener.
-Since it is only a little faster than speech, the reader asks for the next three sentences while one is read, one at a time, so a long sentence after a short one is ready when its turn comes.
+Give it a machine of its own with several free cores: it uses about 1.5 GB of memory.
+It works with 8 threads, or with as many as the machine has cores when that is fewer, and makes one sentence at a time.
+How fast it is depends on how many cores are free when it reads.
+On 24 cores shared with other work (30 Dec 2026), a sentence of 100 letters (5.6 s of speech) took 2.5 to 3.4 s and one of 300 letters (17.8 s) took 6 to 10 s at a load average of 22 to 42, and 4 to 5 s and 8 to 12 s at a load average of 45 to 75, when no core was free.
+The MP3 is about 0.1 s of that.
+On 2 cores it is too slow for more than one listener.
+More threads than free cores make it slower, not faster, which is why it does not take a thread for every core, as the model's runtime does when left to itself.
+`VOICE_THREADS` in the `env` file below changes the number of threads.
+While it makes a sentence the box does nothing else: a second sentence, and even `/health`, wait until that one is done.
+It tells DeepRead in every answer how many sentences it makes at once (`x-voice-places: 1`), so that DeepRead sends it no more than that and keeps the others in a line of its own.
+In that line a sentence a reader is waiting for goes first, and the sentences made ahead for several readers take turns.
+Sentences made ahead take all but one of the box's places, or the only one when it has one, as it has now; a sentence a reader is waiting for is then behind the one being made, but ahead of every sentence made ahead that has not begun.
+A sentence DeepRead stops waiting for before the box has begun it is not made; one the box has begun is finished.
+Since the box is two to three times as fast as speech at best, and hardly faster when no core is free, the reader's page sends DeepRead a list of up to 40 sentences that are coming, and DeepRead has them made ahead, so a long sentence after a short one is ready when its turn comes.
+DeepRead keeps them with the book and holds up to 16 MB of them in memory.
 
 1. On the voice box, copy the three files it needs and build the image:
 
@@ -416,11 +428,13 @@ Since it is only a little faster than speech, the reader asks for the next three
 
    ```bash
    docker run -d --name deepread-voice --restart unless-stopped --network host --user "$(id -u):$(id -g)" \
-     --cpu-shares 256 --memory 4g --env-file env -v "$PWD/tls:/tls:ro" deepread-voice
-   docker logs deepread-voice   # The voice box reads on port 8443.
+     --cpu-shares 256 --memory 4g --memory-swap 4g --env-file env -v "$PWD/tls:/tls:ro" deepread-voice
+   docker logs deepread-voice   # The voice box reads on port 8443, one sentence at a time on 8 threads.
    ```
 
-   `--cpu-shares 256` gives the machine's other work the cores first when both want them.
+   `--cpu-shares 256` gives the machine's other containers the cores first when both want them.
+   It does nothing about work that runs outside Docker: against that, the box gets what the machine's own settings give Docker.
+   `--memory-swap 4g`, the same as `--memory`, keeps the voice out of swap: on a machine short of memory an idle box is otherwise written to disk, and the next sentence waits until it is read back.
 
 4. Let only your DeepRead server reach it. With `ufw`, replace `198.51.100.4` with the DeepRead server's address:
 
@@ -439,11 +453,15 @@ Since it is only a little faster than speech, the reader asks for the next three
    The log says `The natural voice is read by the voice box at https://203.0.113.7:8443.`
    DeepRead refuses to start when the address is not `https://`, the token is shorter than 32 characters, or the certificate file cannot be read.
 
-When the voice box is busy or cannot be reached, readers hear their device's built-in voice for that sentence and DeepRead tries the voice box again a minute later.
-After updating DeepRead, copy `server/voice-box.ts` and `shared/speech-audio.ts` to the voice box again, rebuild the image and start a new container the same way.
+When the voice box is busy or cannot be reached, readers hear their device's built-in voice for that sentence, and the page asks for the natural voice again every 4 s.
+DeepRead notices within 3 s that the box takes no connection, and gives up a sentence the box has not answered after 15 s plus 0.1 s for each of its letters.
+A sentence a reader is waiting for is answered after 50 s at the latest, with the voice or without it, so a reverse proxy that waits 60 s for an answer, which is nginx's default, is enough for the voice.
+To update, do the voice box first and DeepRead right after: copy `server/voice-box.ts` and `shared/speech-audio.ts` to the voice box again, rebuild the image and start a new container the same way, then update DeepRead.
+While the two differ in how they make a clip sound, sentences are still read but not kept, and none are made ahead.
 The kept sentences count towards the books' storage limit and go when the book does.
 The voice box reads only the book's own text: a sentence that is not in the book is refused, so a reader cannot use it for anything else.
-Each reader can have at most 60 new sentences made a minute and 1,200 an hour (sentences already kept do not count); past that, their device's voice reads for a minute.
+Each reader can ask for at most 60 new sentences a minute and 1,200 an hour to be read now (sentences already kept do not count); past that, their device's voice reads for a minute.
+The sentences made ahead from a reader's list are counted apart from those, against the same two numbers again.
 A shared book's sentences are kept in its owner's space, so these limits also bound how fast a reader it is shared with can fill it.
 
 ## 9. Backups

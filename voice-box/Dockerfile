@@ -8,8 +8,10 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
+# The voice, and the library it runs the model with: the box loads the model with that one itself, to say how many
+# threads it gets. These are the versions its speed and its sound were measured with.
 RUN echo '{"private": true, "type": "module"}' > package.json \
-  && npm install --no-audit --no-fund kokoro-js@1.2.1
+  && npm install --no-audit --no-fund kokoro-js@1.2.1 @huggingface/transformers@3.8.1
 
 # The model, fetched once into the image, so the box starts without downloading it.
 RUN node --input-type=module -e "import { KokoroTTS } from 'kokoro-js'; await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', { dtype: 'fp32', device: 'cpu' });"
