@@ -3,8 +3,23 @@
 
 // A dash joining words ("philosophy\u2014for", "real--or", "matter \u2013 something", "matter - something") is a pause a
 // reader makes, but voices often run straight over it. A dash inside a number range ("1685\u20131753"), a hyphen inside
-// a word ("sea-reach") and a minus ("5 - 3") are left alone.
-const JOINING_DASH = /\s*(?:\u2014|--)\s*|\s+\u2013\s+|\s+-\s+(?!\d)/g;
+// a word ("sea-reach") and a minus ("5 - 3") are left alone. Several dashes together are one pause. So are stars that
+// stand by themselves for lines left out ("rays * * * * Man was born"), which a voice would read out as "asterisk".
+const BREAK = /(?:\s*(?:\u2014|--))+\s*|\s+\u2013\s+|\s+-\s+(?!\d)|(?:^|\s+)\*(?:\s*\*)*(?=\s|$)\s*/g;
+/** The text before a break already ends in a mark the voice pauses at, with or without a closing quote after it. */
+const MARKED = /[,;:.!?\u2026]["'\u201d\u2019)\]]*$/;
+/** What follows a break closes a quote or a bracket: a straight quote does when no word follows it. */
+const CLOSES = /^(?:[\u201d\u2019)\]]|["'](?![\p{L}\p{N}]))/u;
+
+/** What the voice is given for a break between `before` and `after`: one pause, and never a second mark beside the book's own. */
+function pauseFor(before: string, after: string): string {
+  if (before === "" || /^[,;:.!?\u2026]/.test(after)) return "";
+  const last = after === "" || CLOSES.test(after);
+  // A full stop before a small letter ended no sentence ("etc.\u2014which"), so the pause is still to be made.
+  if (MARKED.test(before)) return last ? "" : /\.["'\u201d\u2019)\]]*$/.test(before) && /^\p{Ll}/u.test(after) ? ", " : " ";
+  // A sentence broken off ("And that is\u2014") keeps its comma with the word, inside the quote.
+  return last ? "," : ", ";
+}
 
 /** `text` as the voice should read it, and a way back from an offset in it to the same place in `text`. */
 export function forSpeech(text: string): { text: string; original: (offset: number) => number } {
@@ -12,9 +27,11 @@ export function forSpeech(text: string): { text: string; original: (offset: numb
   const stretches: Array<{ spoken: number; book: number }> = [{ spoken: 0, book: 0 }];
   let spoken = "";
   let from = 0;
-  for (const match of text.matchAll(JOINING_DASH)) {
-    spoken += `${text.slice(from, match.index)}, `;
-    from = match.index + match[0].length;
+  // Marks alone ("\u2014\u2014\u2014", "* * *") are nothing to say, and are left as they are.
+  for (const match of /[\p{L}\p{N}]/u.test(text) ? text.matchAll(BREAK) : []) {
+    const end = match.index + match[0].length;
+    spoken += text.slice(from, match.index) + pauseFor(text.slice(0, match.index), text.slice(end));
+    from = end;
     stretches.push({ spoken: spoken.length, book: from });
   }
   spoken += text.slice(from);
@@ -33,6 +50,9 @@ const PAUSES = {
   shortSentence: 450,
   longSentence: 600,
   paragraph: 1100,
+  // Two short lines, each its own paragraph ("Frequently." / "How often?"): the full silence would be longer than the
+  // lines. As much longer than a short sentence's breath as a paragraph's is than a long one's.
+  shortParagraph: 800,
   // Between two words of one sentence, when a picture or a badly made file puts them in two paragraphs.
   sameSentence: 120,
   // Audiobook standards leave about 2.5 s after a chapter title.
@@ -45,6 +65,8 @@ const LONG_SENTENCE_CHARS = 45;
 
 export type Spoken = { blockId: string; kind: "text" | "heading" | "title"; length: number; text?: string };
 
+/** A line all in capitals ("THE END", a heading the book's file did not mark) is a title of some kind, not a line of a conversation. */
+const inCapitals = (text = ""): boolean => /\p{Lu}[^\p{Ll}]*\p{Lu}/u.test(text) && !/\p{Ll}/u.test(text);
 /** Whether `next` carries on the sentence `ended` stopped in: no end mark before it, and it starts with a small letter that is not a list's "a." or a footnote's "f". */
 const carriesOn = (ended = "", next = ""): boolean => /[\p{L},-]$/u.test(ended) && /^\p{Ll}(?![.)\s])/u.test(next);
 
@@ -52,8 +74,10 @@ const carriesOn = (ended = "", next = ""): boolean => /[\p{L},-]$/u.test(ended) 
 export function pauseBetween(ended: Spoken, next: Spoken): number {
   if (ended.kind === "title") return PAUSES.title;
   if (ended.kind === "heading" || next.kind !== "text") return PAUSES.heading;
-  if (ended.blockId !== next.blockId) return carriesOn(ended.text, next.text) ? PAUSES.sameSentence : PAUSES.paragraph;
-  return Math.max(ended.length, next.length) >= LONG_SENTENCE_CHARS ? PAUSES.longSentence : PAUSES.shortSentence;
+  const long = Math.max(ended.length, next.length) >= LONG_SENTENCE_CHARS;
+  if (ended.blockId === next.blockId) return long ? PAUSES.longSentence : PAUSES.shortSentence;
+  if (carriesOn(ended.text, next.text)) return PAUSES.sameSentence;
+  return long || inCapitals(ended.text) || inCapitals(next.text) ? PAUSES.paragraph : PAUSES.shortParagraph;
 }
 
 export type VoiceInfo = { name: string; lang: string; localService: boolean };

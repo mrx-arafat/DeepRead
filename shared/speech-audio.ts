@@ -12,7 +12,7 @@ export type Speak = (text: string, speed: number) => Promise<{ audio: Float32Arr
  * breaths and how the voice box packs it. Clips are kept under it (server/routes-voice.ts), and the voice box says
  * which one it made, so a change here never serves or files an older clip as a new one. Raise it with every such change.
  */
-export const VOICE_MAKE = "2";
+export const VOICE_MAKE = "3";
 
 /**
  * The speed the voice is asked for when the reader listens at `rate`; whoever plays the clip makes up the rest
@@ -94,6 +94,33 @@ const LOUDNESS = 0.14;
 const PEAK = 0.89;
 /** A clip is made at most this much louder or quieter: one that needs more is not a spoken sentence. */
 const MOST_GAIN = 4;
+/** How far to each side of a sample past PEAK the sound is turned down for it, in ms: too short to hear as a change. */
+const BURST_MS = 2;
+
+/**
+ * Turns `audio` down round each sample past PEAK, just as far as that sample needs, in place. The burst of a "p" or a
+ * "t" stands many times above the voice (up to 14 times its loudness, measured on the natural voice): keeping it under
+ * PEAK by making the whole clip quieter left one sentence in five more than 2 dB quieter than the next.
+ */
+function holdBursts(audio: Float32Array, sampleRate: number): void {
+  const reach = Math.max(1, Math.round((sampleRate * BURST_MS) / 1000));
+  // What each sample may be multiplied by: the least any sample within reach needs.
+  const least = new Float32Array(audio.length).fill(1);
+  for (let i = 0; i < audio.length; i++) {
+    const level = Math.abs(audio[i] ?? 0);
+    if (level <= PEAK) continue;
+    const to = Math.min(audio.length - 1, i + reach);
+    for (let at = Math.max(0, i - reach); at <= to; at++) least[at] = Math.min(least[at] ?? 1, PEAK / level);
+  }
+  // Its average over the same reach changes smoothly, and is still no more than any sample's own.
+  const sums = new Float64Array(audio.length + 1);
+  for (let i = 0; i < audio.length; i++) sums[i + 1] = (sums[i] ?? 0) + (least[i] ?? 1);
+  for (let i = 0; i < audio.length; i++) {
+    const from = Math.max(0, i - reach);
+    const to = Math.min(audio.length, i + reach + 1);
+    audio[i]! *= ((sums[to] ?? 0) - (sums[from] ?? 0)) / (to - from);
+  }
+}
 
 /**
  * `audio` at the loudness of every other clip, changed in place: the voice reads a short sentence louder or quieter
@@ -119,11 +146,14 @@ export function evenLoudness(audio: Float32Array<ArrayBuffer>, sampleRate: numbe
     }
   }
   if (samples === 0) return audio;
-  const wanted = LOUDNESS / Math.sqrt(voiced / samples);
-  const gain = Math.min(PEAK / peak, Math.min(MOST_GAIN, Math.max(1 / MOST_GAIN, wanted)));
+  const gain = Math.min(MOST_GAIN, Math.max(1 / MOST_GAIN, LOUDNESS / Math.sqrt(voiced / samples)));
   for (let i = 0; i < audio.length; i++) audio[i]! *= gain;
+  if (peak * gain > PEAK) holdBursts(audio, sampleRate);
   return audio;
 }
+
+/** A full stop after a title or one capital letter ("Mr. Holmes", "Dr. B. might") ends no sentence: no breath is taken there. */
+const NO_BREATH = /(?:\b(?:Mr|Mrs|Ms|Dr|St)|(?:^|[^\p{L}\p{N}])\p{Lu})$/u;
 
 /** Pieces of `text` of at most `max` characters, cut at the last pause or space before the limit. */
 export function chunksOf(text: string, max: number): string[] {
@@ -131,7 +161,9 @@ export function chunksOf(text: string, max: number): string[] {
   let rest = text.trim();
   while (rest.length > max) {
     const head = rest.slice(0, max + 1);
-    let cut = Math.max(head.lastIndexOf(". "), head.lastIndexOf("? "), head.lastIndexOf("! "), head.lastIndexOf("; "), head.lastIndexOf(": "));
+    let stop = head.lastIndexOf(". ");
+    while (stop > 0 && NO_BREATH.test(head.slice(0, stop))) stop = head.lastIndexOf(". ", stop - 1);
+    let cut = Math.max(stop, head.lastIndexOf("? "), head.lastIndexOf("! "), head.lastIndexOf("; "), head.lastIndexOf(": "));
     if (cut < max * 0.4) cut = Math.max(cut, head.lastIndexOf(", "));
     if (cut < max * 0.4) cut = Math.max(cut, head.lastIndexOf(" ") - 1);
     // A pause cut keeps its mark; the space after it goes.
@@ -171,7 +203,7 @@ function joinPieces(pieces: readonly Float32Array[], sampleRate: number, breaths
 // them for the end of a sentence: its melody falls and it stops, in the middle of "Prof. Smith said". Said in full
 // there is no full stop to fall at. "Mr.", "Mrs.", "Ms.", "Dr." and "etc." it knows.
 const BEFORE_A_NAME: Record<string, string> = {
-  Prof: "Professor", St: "Saint", Mt: "Mount", Messrs: "Messers", Rev: "Reverend", Capt: "Captain",
+  Prof: "Professor", St: "Saint", ST: "SAINT", Mt: "Mount", Messrs: "Messers", Rev: "Reverend", Capt: "Captain",
   Col: "Colonel", Gen: "General", Lt: "Lieutenant", Sgt: "Sergeant",
 };
 const BEFORE_A_NUMBER: Record<string, string> = { No: "Number", p: "page", pp: "pages", vol: "volume", Vol: "Volume", ch: "chapter", Ch: "Chapter", fig: "figure", Fig: "Figure" };
@@ -180,12 +212,77 @@ const NAMED = new RegExp(`\\b(${Object.keys(BEFORE_A_NAME).join("|")})\\.(?=\\s+
 const NUMBERED = new RegExp(`\\b(${Object.keys(BEFORE_A_NUMBER).join("|")})\\.(?=\\s*\\d)`, "g");
 /** A word that names the number after it ("p." in "p. 12", "Fig." in "Fig. 3"): no sentence ends between the two. */
 export const NUMBER_WORD = new RegExp(`^(?:${Object.keys(BEFORE_A_NUMBER).join("|")})\\.$`);
-/** Whether `before` ends in a name or a number that is not the text's first word: "St." after it is a street ("Baker St."), not a saint. */
-const namesAStreet = (before: string): boolean => /\S\s+["'(\[\u2018\u201c]*[\p{Lu}\p{N}]\S*\s+$/u.test(before);
+/**
+ * Whether `before` ends in a house number and the one or two words of a street's name: "St." after them is a street
+ * ("221B Baker St."). Before a name it is a saint everywhere else, also after another name ("Neville St. Clair",
+ * "Lord St. Simon"), where the voice mumbled it and stopped.
+ */
+const namesAStreet = (before: string): boolean => /\d\S*\s+(?:(?!(?:Lord|Lady|Sir|Mrs?|Miss|Dr)\b)\p{Lu}\S*\s+){1,2}$/u.test(before);
+/** Text that ends here: nothing but closing quotes and brackets follows. An abbreviation said in full keeps the sentence's full stop. */
+const ENDS = /^["'\u201d\u2019)\]]*\s*$/;
 const ABBREVIATED = new RegExp(`\\b(${Object.keys(ANYWHERE).join("|").replace(/\./g, "\\.")})\\.`, "g");
 // The initials before a name ("J. R. R." in "J. R. R. Tolkien", "E. A." in "E. A. Poe"), with what stands before them.
 // "I." or "A." by itself before a word is more often the end of a sentence ("So did I. Mary laughed.", "Plan A.").
 const INITIALS = /(^|[^\p{L}\p{N}])(\p{Lu}\.(?:\s+\p{Lu}\.)*)(?=\s+\p{Lu})/gu;
+
+// Roman numerals. The voice says "roman four" for "IV", spells "XLII" out and reads "I" as the word, so they are
+// handed to it as the numbers they are.
+const ROMAN = /^M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})$/;
+const ROMAN_DIGIT: Record<string, number> = { I: 1, V: 5, X: 10, L: 50, C: 100, D: 500, M: 1000 };
+/** The number `letters` stand for as a Roman numeral, or 0 when they are not one ("IIX", "CIVIC"). */
+function roman(letters: string): number {
+  if (!ROMAN.test(letters)) return 0;
+  let value = 0;
+  for (let at = 0; at < letters.length; at++) {
+    const digit = ROMAN_DIGIT[letters[at] ?? ""] ?? 0;
+    value += digit < (ROMAN_DIGIT[letters[at + 1] ?? ""] ?? 0) ? -digit : digit;
+  }
+  return value;
+}
+/** A heading that is a numeral, alone or before a title in capitals ("VI.", "V. THE FIVE ORANGE PIPS"): not an initial ("V. S. Naipaul"). */
+const NUMBERED_HEADING = /^([IVX])\.(?!\s+\p{Lu}\.)(?=\s|$)/u;
+/** The number of a part of a book ("CHAPTER IV", "Part XLII", "Act V"). */
+const PART = /\b(Chapter|CHAPTER|Book|BOOK|Part|PART|Volume|VOLUME|Act|ACT|Scene|SCENE|Section|SECTION|Canto|CANTO|Appendix|APPENDIX)(\s+)([IVXLCDM]+)\b(?!['\u2019]\p{L})/gu;
+// Kings, queens and popes, whose numeral is said "the Eighth". With the full stop old books print after it ("Henry VIII., or").
+const REIGNED =
+  "Henry|Charles|Louis|George|Edward|William|Richard|James|John|Elizabeth|Mary|Philip|Frederick|Francis|Ferdinand|Alexander|Nicholas|Peter|Catherine|Paul|Pius|Leo|Benedict|Gregory|Innocent|Clement|Urban|Napoleon|Wilhelm|Constantine|Ptolemy|Otto|Leopold|Gustav|Ivan|Alfonso";
+const REIGN = new RegExp(`\\b(${REIGNED})(\\s+)([IVX]+)\\b(?:\\.(?=[,;:]|\\s+\\p{Ll}))?`, "gu");
+const ORDINALS = "First Second Third Fourth Fifth Sixth Seventh Eighth Ninth Tenth Eleventh Twelfth Thirteenth Fourteenth Fifteenth Sixteenth Seventeenth Eighteenth Nineteenth Twentieth".split(" ");
+/** "Eighth" for 8, up to "Twenty-ninth"; nothing past that. */
+const ordinal = (value: number): string => (value > 20 && value < 30 ? `Twenty-${(ORDINALS[value - 21] ?? "").toLowerCase()}` : (ORDINALS[value - 1] ?? ""));
+
+// A footnote's number stuck to the text ("...along the quay.1 Later", "the war,4 which"): a book's file that does not
+// mark it as a note (a PDF) hands it over as a plain digit. The voice read it out, "quay point one later", and no
+// sentence ended there. Only what cannot be a real number is taken for one: one left in is better than one swallowed.
+/** A word a number belongs to, however it is written ("No.1", "fig.2", "Sept.3"): the digits after its full stop are not a note. */
+const TAKES_A_NUMBER = new Set([...Object.keys(BEFORE_A_NUMBER).map((word) => word.toLowerCase()), ..."nos figs vols chap ca approx sept".split(" ")]);
+/** One a number belongs to only with its capital ("Art.5", "Sec.4", "Jan.3"): in small letters a sentence ends in it ("a work of art.5 The"). */
+const TAKES_A_NUMBER_AS_A_TITLE = new Set("Sec Sect Par Para Col Tab Ver Rev Ed Pt Bk App Art Eq Ex Op Jan Feb Mar Apr Jun Jul Aug Sep Oct Nov Dec".split(" "));
+/** A word or a closing quote or bracket, then a sentence's end mark or a comma, then up to three digits (plain or raised) before the next word or the end. */
+const NOTE =
+  /([\p{L}\p{M}]+|["'\u201d\u2019)\]])(?:([.!?]["'\u201d\u2019)\]]*)([\d\u00b9\u00b2\u00b3\u2070\u2074-\u2079]{1,3})(?=\s+["'\u201c\u2018(\[]*\p{Lu}|\s*$)|([,;])([\d\u00b9\u00b2\u00b3\u2070\u2074-\u2079]{1,3})(?=\s+["'\u201c\u2018(\[]*\p{L}))/gu;
+
+/**
+ * Where the footnote numbers stuck to `text` are, and whether a sentence ends after each ("quay.1 Later") or goes on
+ * ("the war,4 which"). The voice is not given them, and the page ends a sentence after one.
+ */
+export function noteNumbers(text: string): Array<{ start: number; end: number; ends: boolean }> {
+  const found: Array<{ start: number; end: number; ends: boolean }> = [];
+  for (const match of text.matchAll(NOTE)) {
+    const [, before = "", stop, afterStop, comma = "", afterComma = ""] = match;
+    // Capitals with stops ("the U.S.2 Her", "the A.R.P.2 The") are a name, and a sentence ends in it like in any other.
+    const capitals = /^\p{Lu}$/u.test(before) && /\p{Lu}\.$/u.test(text.slice(0, match.index));
+    if (/^\p{L}/u.test(before) && !capitals) {
+      // One letter names a part or a page ("Appendix A.1", "p.4", "x,2"), and a word after a digit or a full stop is
+      // part of something longer ("v1b.2", "p.m.3", "example.com.2").
+      if (before.length < 2 || /[\p{N}.@/_]/u.test(text[match.index - 1] ?? "")) continue;
+      if (stop !== undefined && (TAKES_A_NUMBER.has(before.toLowerCase()) || TAKES_A_NUMBER_AS_A_TITLE.has(before))) continue;
+    }
+    const start = match.index + before.length + (stop ?? comma).length;
+    found.push({ start, end: start + (afterStop ?? afterComma).length, ends: stop !== undefined });
+  }
+  return found;
+}
 
 /**
  * `text` as the natural voice should be given it. The voice reads every full stop as the end of a sentence and knows
@@ -193,18 +290,56 @@ const INITIALS = /(^|[^\p{L}\p{N}])(\p{Lu}\.(?:\s+\p{Lu}\.)*)(?=\s+\p{Lu})/gu;
  * The words the reader sees marked are still the book's: this is only what the voice is handed.
  */
 export function forVoice(text: string): string {
+  // Without the footnote numbers stuck to it. A sentence one of them ends is said as a sentence of its own, also where
+  // the page did not cut it there: "the U.S.2 Her brother" keeps the full stop "the U.S. Army" loses.
+  const sentences = [""];
+  let from = 0;
+  for (const note of noteNumbers(text)) {
+    sentences[sentences.length - 1] += text.slice(from, note.start);
+    from = note.end;
+    if (note.ends) sentences.push("");
+  }
+  sentences[sentences.length - 1] += text.slice(from);
+  return sentences.map((sentence) => sentence.replace(/\S[\s\S]*$/, said)).join("");
+}
+
+/** One sentence as the voice is to say it. */
+function said(text: string): string {
   return (
     text
       // "..." and ". . ." are one trailing off, not three sentences ending.
       .replace(/\.(?:\s?\.){2,}/g, "\u2026")
       // "1685\u20131753" is read "to" by the voice when the dash is a hyphen.
       .replace(/(\d)\u2013(?=\d)/g, "$1-")
+      // A pound or dollar sign, a space, then the digits ("$ 8.03") are an amount to the voice only without the space: "four pounds", not "pound four".
+      .replace(/([$\u00a3])\s+(?=\d)/g, "$1")
+      .replace(NUMBERED_HEADING, (whole: string, letter: string, _at: number, all: string) => (/\p{Ll}/u.test(all) ? whole : `${roman(letter)}.`))
+      // "I" by itself is the word far more often ("the Book I read"): a number at the head of the text or before a mark.
+      .replace(PART, (whole: string, word: string, space: string, letters: string, at: number, all: string) => {
+        const sure = letters !== "I" || at === 0 || /^(?:[.,;:)\]]|\s*$)/.test(all.slice(at + whole.length));
+        // One letter past "X" is a letter ("Section C", "Appendix D").
+        return sure && /^(?:[IVX]|.{2,})$/.test(letters) && roman(letters) ? `${word}${space}${roman(letters)}` : whole;
+      })
+      // "I", "V" and "X" after a name are more often the word or an initial ("I told Mary I was late", "John X. Smith").
+      .replace(REIGN, (whole: string, name: string, space: string, letters: string, at: number, all: string) => {
+        const sure = letters.length > 1 || /^(?:['\u2019]s|[,;:)]|\s+of\b)/.test(all.slice(at + name.length + space.length + letters.length));
+        return sure && ordinal(roman(letters)) ? `${name}${space}the ${ordinal(roman(letters))}` : whole;
+      })
+      // Any other numeral the voice would call "roman two" ("World War II"). "XXX" is left: it is seldom thirty.
+      .replace(/\b(?!XXX\b)[IVX]{2,}\b/g, (letters: string) => (roman(letters) ? String(roman(letters)) : letters))
       .replace(INITIALS, (all, before: string, initials: string) => (/^[AI]\.$/.test(initials) ? all : before + initials.replace(/\./g, "")))
-      // "Baker St." is left to the voice, as it always was: said as "Saint" it would be a wrong word.
-      .replace(NAMED, (whole: string, word: string, at: number, all: string) => (word === "St" && namesAStreet(all.slice(0, at)) ? whole : (BEFORE_A_NAME[word] ?? word)))
+      // "221B Baker St. London": a street, where "Saint" would be a wrong word.
+      .replace(NAMED, (_, word: string, at: number, all: string) => (word === "St" && namesAStreet(all.slice(0, at)) ? "Street." : (BEFORE_A_NAME[word] ?? word)))
+      // No name after it, "St." is a street too ("down Baker St. and turned").
+      .replace(/\bSt\.(?!\s+\p{Lu})/gu, (whole: string, at: number, all: string) => `Street${ENDS.test(all.slice(at + whole.length)) ? "." : ""}`)
       .replace(NUMBERED, (_, word: string) => BEFORE_A_NUMBER[word] ?? word)
       // One that ends the text keeps the full stop the sentence ends with.
-      .replace(ABBREVIATED, (whole: string, word: string, at: number, all: string) => (ANYWHERE[word] ?? word) + (/^["'\u201d\u2019)\]]*\s*$/.test(all.slice(at + whole.length)) ? "." : ""))
+      .replace(ABBREVIATED, (whole: string, word: string, at: number, all: string) => (ANYWHERE[word] ?? word) + (ENDS.test(all.slice(at + whole.length)) ? "." : ""))
+      // "&c." is read "and see", and the voice takes the full stop of "etc." away, also where a sentence ends with it.
+      .replace(/(?:&c\b\.?|\betc\.)/g, (whole: string, at: number, all: string) => {
+        const after = all.slice(at + whole.length);
+        return `et cetera${ENDS.test(after) || /^\s+\p{Lu}/u.test(after) ? "." : ""}`;
+      })
   );
 }
 

@@ -4,7 +4,7 @@
 import { HIGHLIGHT_COLORS } from "../../shared/types.ts";
 import type { Block, HighlightColor } from "../../shared/types.ts";
 import { textForListening } from "../../shared/footnotes.ts";
-import { NUMBER_WORD } from "../../shared/speech-audio.ts";
+import { NUMBER_WORD, noteNumbers } from "../../shared/speech-audio.ts";
 import { matchQuoteAt } from "./quoteSource.ts";
 import { blockText, offsetInBlock, rangeWithin } from "./domText.ts";
 import { blockElement } from "./mountRegistry.ts";
@@ -149,7 +149,31 @@ export function sentenceSpans(text: string): Span[] {
     if (before && continues(text, before, span)) before.end = span.end;
     else spans.push(span);
   }
-  return spans;
+  return endedAtNotes(text, spans);
+}
+
+/**
+ * `spans` with a sentence ended after each footnote number stuck to its last word ("...along the quay.1 Later, most"):
+ * the segmenter sees no end there, or cuts before the number ("Was it true?" / "6 Nobody asked."), and the number is
+ * not said (forVoice), so it belongs to the sentence it is stuck to.
+ */
+function endedAtNotes(text: string, spans: Span[]): Span[] {
+  const notes = noteNumbers(text).filter((note) => note.ends);
+  if (!notes.length) return spans;
+  const cut: Span[] = [];
+  for (const span of spans) {
+    let from = span.start;
+    for (const note of notes) {
+      if (note.start < from || note.end > span.end) continue;
+      const before = cut.at(-1);
+      if (note.start > from) cut.push({ start: from, end: note.end });
+      else if (before?.end === note.start) before.end = note.end;
+      else continue;
+      from = note.end + (/^\s*/.exec(text.slice(note.end))?.[0].length ?? 0);
+    }
+    if (from < span.end) cut.push({ start: from, end: span.end });
+  }
+  return cut;
 }
 
 // Blocks never change once loaded, so each is split once, not again every time a chapter is appended.

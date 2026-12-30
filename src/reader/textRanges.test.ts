@@ -110,6 +110,24 @@ describe("sentenceSpans", () => {
   // The cases below are real sentences from the test book (The Problems of Philosophy).
   const sentencesIn = (text: string) => sentenceSpans(text).map((span) => cut(text, span));
 
+  it("should end a sentence after a footnote number stuck to its last word, and nowhere else", () => {
+    expect(sentencesIn("The boats were tied up along the quay.1 Later, most of them were sold.")).toEqual([
+      "The boats were tied up along the quay.1",
+      "Later, most of them were sold.",
+    ]);
+    // The segmenter cuts before the number here: it belongs to the sentence it is stuck to.
+    expect(sentencesIn("Was it true?6 Nobody asked.")).toEqual(["Was it true?6", "Nobody asked."]);
+    expect(sentencesIn("He called the plan \u201cclear.\u201d3 He was wrong.")).toEqual(["He called the plan \u201cclear.\u201d3", "He was wrong."]);
+    expect(sentencesIn("The rule was old (see p. 4).5 Then it changed.")).toEqual(["The rule was old (see p. 4).5", "Then it changed."]);
+    // A number after a comma ends nothing, and a real number is left where it is.
+    expect(sentencesIn("After the war,4 which lasted six years, prices fell.")).toEqual(["After the war,4 which lasted six years, prices fell."]);
+    expect(sentencesIn("Section 2.1 The method is old. Fig.2 shows it. It is on p.4 The rest is lost.")).toEqual([
+      "Section 2.1 The method is old.",
+      "Fig.2 shows it.",
+      "It is on p.4 The rest is lost.",
+    ]);
+  });
+
   it("should keep a name written with initials in one sentence", () => {
     const text =
       "I have derived valuable assistance from unpublished writings of G. E. Moore and J. M. Keynes: from the former, as regards the relations of sense-data to physical objects, and from the latter as regards probability and induction. I have also profited greatly by the criticisms and suggestions of Professor Gilbert Murray.";
