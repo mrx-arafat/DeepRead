@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import type { KeptWord } from "../../../shared/types.ts";
 import { MarkedLine } from "../../words/MarkedLine.tsx";
+import { TranslationLater } from "../../words/TranslationLater.tsx";
 import { showPart } from "./showPart.ts";
 
 /** The words the reader kept in this chapter. A tap shows what one meant there, and hides it again: first the word, then the check. */
@@ -31,9 +32,13 @@ export function PauseWords({ words }: { words: KeptWord[] }): ReactElement {
       <div id={answer} className="pause-meaning" aria-live="polite">
         {open && (
           <>
-            <p className="pause-native" lang={open.lang} dir="auto">
-              {open.native}
-            </p>
+            {open.native ? (
+              <p className="pause-native" lang={open.lang} dir="auto">
+                {open.native}
+              </p>
+            ) : (
+              <TranslationLater />
+            )}
             {open.meaning && <p>{open.meaning}</p>}
             <q>
               <MarkedLine record={open} />

@@ -7,6 +7,7 @@ import { passageHref } from "../reader/passageLink.ts";
 import { canSpeak, speak } from "../reader/speech.ts";
 import type { Entry } from "./entries.ts";
 import { MarkedLine } from "./MarkedLine.tsx";
+import { TranslationLater } from "./TranslationLater.tsx";
 
 type Props = {
   entry: Entry;
@@ -38,11 +39,14 @@ export function WordEntry({ entry, books, open, onToggle, onRemove }: Props): Re
       <h3>
         <button type="button" className="word-entry-head" aria-expanded={open} onClick={onToggle}>
           <span className="word-entry-word">{entry.word}</span>{" "}
-          <span className="word-entry-native" lang={head.lang}>
-            {head.native}
-          </span>
+          {head.native && (
+            <span className="word-entry-native" lang={head.lang}>
+              {head.native}
+            </span>
+          )}
         </button>
       </h3>
+      {!head.native && <TranslationLater />}
       {head.meaning && <p className="word-entry-meaning">{head.meaning}</p>}
       {entry.records.map((record, at) => {
         const gone = books !== null && !books.some((book) => book.id === record.bookId);
@@ -52,7 +56,8 @@ export function WordEntry({ entry, books, open, onToggle, onRemove }: Props): Re
               <MarkedLine record={record} />
             </q>
             {/* The same word can mean something else in another line. */}
-            {record.native !== head.native && (
+            {record.native !== head.native && !record.native && <TranslationLater />}
+            {record.native !== head.native && record.native && (
               <p className="word-entry-other">
                 <span lang={record.lang}>{record.native}</span>
                 {record.meaning && ` · ${record.meaning}`}

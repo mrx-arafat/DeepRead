@@ -1,0 +1,11 @@
+/* What waits for DeepRead, and what could not be saved, over the list it belongs to. */
+.kept-status { display: grid; gap: 0.75rem; max-width: 34rem; margin-top: 1rem; }
+/* In the reader this stands at the foot of the window (styles.css); here it is part of the page. */
+.kept-status .note-sync.note-sync--offline { position: static; width: auto; box-shadow: none; }
+.kept-status > p { margin: 0; color: var(--ink-soft); font-size: 0.9375rem; line-height: 1.45; }
+.kept-status ul { display: grid; gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
+.kept-status li { display: grid; justify-items: start; gap: 0.5rem; min-width: 0; padding: 1rem; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--raised); color: var(--ink); font-size: 0.9375rem; line-height: 1.45; }
+.kept-status h2 { max-width: 100%; overflow-wrap: anywhere; font-size: 1rem; font-weight: 600; line-height: 1.4; }
+/* One press takes all of it, to copy. */
+.kept-status blockquote { max-width: 100%; margin: 0; overflow-wrap: anywhere; font-family: var(--font-book); font-size: 1.125rem; line-height: 1.5; white-space: pre-line; -webkit-user-select: all; user-select: all; }
+.kept-status .quiet-button { min-height: 2.75rem; }

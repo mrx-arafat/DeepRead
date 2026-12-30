@@ -104,7 +104,7 @@ export function NotebookNote({ note, chapterTitle, onBack, onOpenSource, onOpenL
       {connections && links.length > 0 && (
         <section className="notebook-note__connected">
           <h4><Blend size={18} aria-hidden /> {connectedWith(links.length)}</h4>
-          <LinkedPassages links={links} {...connections.parts} />
+          <LinkedPassages links={links} {...connections.parts} held={connections.held} />
         </section>
       )}
       {error}

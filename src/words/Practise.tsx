@@ -3,11 +3,11 @@ import { X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import type { KeptWord } from "../../shared/types.ts";
-import type { Entry } from "./entries.ts";
+import { askable, type Entry } from "./entries.ts";
 import { MarkedLine } from "./MarkedLine.tsx";
 
 function shuffled(entries: readonly Entry[]): KeptWord[] {
-  const words = entries.map((entry) => entry.records[0]!);
+  const words = askable(entries);
   for (let at = words.length - 1; at > 0; at -= 1) {
     const other = Math.floor(Math.random() * (at + 1));
     [words[at], words[other]] = [words[other]!, words[at]!];

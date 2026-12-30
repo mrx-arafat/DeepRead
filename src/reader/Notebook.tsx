@@ -229,9 +229,9 @@ export function Notebook({ book, entries, initialDraft, removed, syncState, conn
       </div>}
       {(kept.length > 0 || syncState.phase !== "saved") && <div className="notebook__sync"><NoteSyncStatus state={syncState} onRetry={actions.retry} onDiscard={actions.discard} /></div>}
       {removed && <div className="notebook__undo" role="status">Entry removed. <button type="button" className="link-button" onClick={actions.restore}><Undo2 size={16} aria-hidden /> Undo</button></div>}
-      {connections.removed && <div className="notebook__undo" role="status">Connection removed. <button type="button" className="link-button" onClick={connections.undo}><Undo2 size={16} aria-hidden /> Undo</button></div>}
+      {connections.removed && <div className="notebook__undo" role="status">{connections.removed} <button type="button" className="link-button" onClick={connections.undo}><Undo2 size={16} aria-hidden /> Undo</button></div>}
       {connections.failed && <p className="inline-error notebook__error" role="alert">{connections.failed}</p>}
-      <p className="visually-hidden" role="status">{connections.made && "Connected."}</p>
+      <p className="visually-hidden" role="status">{connections.said}</p>
       {draft && <form className="notebook__editor" onSubmit={save}>
         <div className="notebook__editor-head"><h3>{editId ? "Edit reflection" : "New reflection"}</h3><button type="button" className="icon-button" aria-label="Cancel reflection" onClick={cancelDraft}><X size={18} aria-hidden /></button></div>
         {/* A thought about a chapter as a whole has no passage. */}

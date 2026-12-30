@@ -4,18 +4,17 @@ import { useState } from "react";
 import type { ReactElement } from "react";
 import { Link } from "wouter";
 import type { KeptWord, LangCode } from "../../shared/types.ts";
-import { lineAround, MAX_WORD_CHARS, MAX_WORD_MEANING_CHARS, MAX_WORD_TITLE_CHARS, sameWordPlace, wordKey } from "../../shared/words.ts";
-import { newId } from "../keptList.ts";
+import { lineAround, MAX_WORD_CHARS, MAX_WORD_TITLE_CHARS, sameWordPlace, wordKey } from "../../shared/words.ts";
+import { KEEP_OPEN, newId } from "../keptList.ts";
 import { readerKey } from "../library/shelfCache.ts";
 import { useSession } from "../profiles/session.tsx";
 import { blockText, offsetInBlock } from "../reader/domText.ts";
 import { blockOf, sentenceSpans } from "../reader/textRanges.ts";
 import type { Lookup } from "../reader/WordPopover.tsx";
 import { MarkedLine } from "./MarkedLine.tsx";
+import { TRANSLATION_LATER } from "./TranslationLater.tsx";
+import { plainText } from "./wordAnswer.ts";
 import { changeWords, useKeptWords } from "./wordsStore.ts";
-
-/** The tutor marks emphasis the markdown way; what is kept is the words alone. */
-export const plainText = (text: string): string => text.replace(/\*+/g, "").replace(/(^|\s)_([^_]+)_(?!\w)/g, "$1$2").trim().slice(0, MAX_WORD_MEANING_CHARS);
 
 /** Where the looked-up word stands: its paragraph, the place in it, and the sentence around it. */
 function placeOf(lookup: Lookup): Pick<KeptWord, "word" | "line" | "lineOffset" | "offset" | "blockId"> {
@@ -40,7 +39,7 @@ type Options = {
   bookTitle: string;
   chapterTitle: string;
   lang: LangCode;
-  /** What the word means here, once the answer is in; null while it is coming, or when there is none. */
+  /** The word in the reader's language, once the answer is in; null while it is coming, "" when nobody could say. */
   native: string | null;
   meaning: string | null;
 };
@@ -49,6 +48,8 @@ export type Keeping = {
   here: KeptWord | undefined;
   elsewhere: KeptWord | undefined;
   disabled: boolean;
+  /** Said of a word kept or let go here while DeepRead could not take it. */
+  waits: string;
   failed: string | null;
   toggle: () => void;
 };
@@ -56,9 +57,11 @@ export type Keeping = {
 export function useKeepWord({ lookup, bookId, bookTitle, chapterTitle, lang, native, meaning }: Options): Keeping {
   const { info } = useSession();
   const reader = readerKey(info);
-  const { list } = useKeptWords(reader);
+  const { list, waiting, durable } = useKeptWords(reader);
   const [place] = useState(() => placeOf(lookup));
   const [failed, setFailed] = useState<string | null>(null);
+  // The word last kept or let go from this card.
+  const [changed, setChanged] = useState<string | null>(null);
   const here = list?.find((word) => sameWordPlace(word, { ...place, bookId, lang }));
   const elsewhere = here ? undefined : list?.findLast((word) => wordKey(word.word) === wordKey(place.word));
   const kept = native ? plainText(native) : "";
@@ -84,10 +87,14 @@ export function useKeepWord({ lookup, bookId, bookTitle, chapterTitle, lang, nat
             keptAt: new Date().toISOString(),
           },
         } as const);
+    setChanged(change.kind === "put" ? change.word.id : change.id);
     void changeWords(reader, change).catch((error: unknown) => setFailed(error instanceof Error ? error.message : "That word could not be saved. Please try again."));
   }
 
-  return { here, elsewhere, disabled: !here && (!kept || place.word.length > MAX_WORD_CHARS), failed, toggle };
+  const id = here?.id ?? changed;
+  const why = here?.native === "" ? `${TRANSLATION_LATER}.` : "Waiting for connection.";
+  const waits = id === null || !waiting.has(id) ? "" : durable ? why : `${why} ${KEEP_OPEN}`;
+  return { here, elsewhere, disabled: !here && (native === null || place.word.length > MAX_WORD_CHARS), waits, failed, toggle };
 }
 
 export function KeepButton({ keeping }: { keeping: Keeping }): ReactElement {
@@ -99,16 +106,19 @@ export function KeepButton({ keeping }: { keeping: Keeping }): ReactElement {
   );
 }
 
-/** Under the meaning: that it is kept, where it was kept before, or why it could not be. */
+/** Under the meaning: that it is kept, whether that still waits for DeepRead, where it was kept before, or why it could not be. */
 export function KeepNote({ keeping }: { keeping: Keeping }): ReactElement {
-  const { here, elsewhere, failed } = keeping;
+  const { here, elsewhere, waits, failed } = keeping;
   return (
     <>
       <p className="word-said" role="status">
-        {here && (
+        {here ? (
           <>
-            Kept with this line. <Link href="/words">See My words</Link>
+            Kept with this line. {waits && `${waits} `}
+            <Link href="/words">See My words</Link>
           </>
+        ) : (
+          waits && `Removed from My words. ${waits}`
         )}
       </p>
       {elsewhere && (

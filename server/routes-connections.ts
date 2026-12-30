@@ -8,7 +8,9 @@ import type { AppEnv } from "./app-env.ts";
 import { apiError, invalidBody, invalidId, isRecord, readJsonObject, readString } from "./http.ts";
 import { LibraryClosedError } from "./library.ts";
 import type { Library } from "./library.ts";
+import { movedPassage } from "./move-places.ts";
 import { revalidatedJson } from "./routes-books.ts";
+import { bookOf } from "./routes-words.ts";
 import { isReadableBookId } from "./shares.ts";
 
 const MAX_ID_CHARS = 200;
@@ -44,6 +46,12 @@ function readConnection(body: Record<string, unknown>): Connection | null {
   // A passage says nothing about itself.
   if (samePassage(first, second)) return null;
   return { id, ends: [first, second], ...(why !== undefined && { why }), madeAt };
+}
+
+/** A passage where its words are by now: it can have waited in a browser while its book was read again. */
+async function placed(library: Library, passage: ConnectedPassage): Promise<ConnectedPassage> {
+  const book = await bookOf(library, passage.bookId);
+  return { ...passage, ...(book && movedPassage(book, passage, passage.quote)) };
 }
 
 /** How long one part of the shelf's answer may take. The reader chooses among these books while the next part is read. */
@@ -104,7 +112,9 @@ export function connectionsRoutes(): Hono<AppEnv> {
     const body = await readJsonObject(c);
     const connection = body && readConnection(body);
     if (!connection || connection.id !== c.req.param("connectionId")) return invalidBody(c, "send one connection as JSON, with its id in the address.");
-    if (await c.var.library.changeConnections({ kind: "put", connection })) return c.body(null, 204);
+    const [first, second] = connection.ends;
+    const ends: Connection["ends"] = [await placed(c.var.library, first), await placed(c.var.library, second)];
+    if (await c.var.library.changeConnections({ kind: "put", connection: { ...connection, ends } })) return c.body(null, 204);
     return apiError(c, 409, "connections_full", `My connections is full at ${MAX_CONNECTIONS.toLocaleString("en-US")}. Remove some to make more.`);
   });
 

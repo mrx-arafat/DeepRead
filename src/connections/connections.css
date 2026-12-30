@@ -52,6 +52,7 @@
 .thought-say[aria-expanded="true"] strong { color: var(--pen); }
 @media (hover: hover) { .thought-say:hover :is(strong, svg) { color: var(--pen); } }
 .thought-from { display: flex; flex-wrap: wrap; gap: 0.25rem 1.125rem; }
+.thought-held { margin-top: -0.75rem; padding-bottom: 1.375rem; color: var(--ink-soft); font-size: 0.875rem; }
 .thought-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 2.5rem; padding-bottom: 1.125rem; }
 .thought-two figure { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; margin: 0; }
 .thought-two blockquote { margin: 0.5rem 0; overflow-wrap: anywhere; font-family: var(--font-book); font-size: 1.125rem; line-height: 1.6; text-wrap: pretty; white-space: pre-line; }

@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { BookDetail, Note } from "../../shared/types.ts";
+import type { BookDetail, ConnectedPassage, Connection, Note } from "../../shared/types.ts";
 import { Notebook } from "./Notebook.tsx";
 import { NotebookNote } from "./NotebookNote.tsx";
 
@@ -19,7 +19,7 @@ const entries: Note[] = [
   { id: "q2", chapterId: "c1", blockId: "b4", quote: "Unsaved answer", lang: "bn", mode: "word" },
 ];
 
-const connections = { linksOf: () => [], connect: () => {}, parts: { bookId: "book", books: null, onOpen: () => {}, onRewrite: async () => true, onRemove: () => {} }, removed: false, undo: () => {}, made: false, failed: null };
+const connections = { linksOf: () => [], connect: () => {}, parts: { bookId: "book", books: null, onOpen: () => {}, onRewrite: async () => true, onRemove: () => {} }, held: () => "", removed: null, undo: () => {}, said: "", failed: null };
 const actions = { saveReflection: () => {}, remove: () => {}, restore: () => {}, openSource: async () => true, retry: () => {}, discard: () => {} };
 
 describe("Notebook", () => {
@@ -58,6 +58,22 @@ describe("Notebook", () => {
     expect(html).toContain("Selected line");
     expect(html).toContain("Your reflection");
     expect(html).toContain("Save reflection");
+  });
+
+  it("says under a connection, and to a screen reader, that it waits for DeepRead, and not under one that does not", () => {
+    const end = (quote: string): ConnectedPassage => ({ bookId: "book", bookTitle: "B", chapterId: "c1", chapterTitle: "One", blockId: "b1", quote });
+    const link = (id: string) => ({ connection: { id, ends: [end("Marked text"), end(id)], why: `why ${id}`, madeAt: "2026-12-31T00:00:00.000Z" } satisfies Connection, other: end(id) });
+    const waits = "Kept in this browser until DeepRead can save.";
+    const held = { ...connections, linksOf: () => [link("sent"), link("held")], held: (id: string) => (id === "held" ? waits : ""), said: `Connected. ${waits}`, removed: `Connection removed. ${waits}` };
+    const note = renderToStaticMarkup(createElement(NotebookNote, { note: entries[0]!, chapterTitle: "First chapter", connections: held,
+      onBack: () => {}, onOpenSource: () => {}, onEdit: () => {}, onRemove: () => {} }));
+    const [sent, waiting] = note.split("why held");
+    expect([sent!.includes(waits), waiting!.includes(waits)]).toEqual([false, true]);
+
+    const html = renderToStaticMarkup(createElement(Notebook, { book, entries, initialDraft: null, removed: null,
+      syncState: { phase: "saved", pending: 0, durable: true }, connections: held, actions, onClose: () => {} }));
+    expect(html).toContain(`role="status">Connected. ${waits}</p>`);
+    expect(html).toContain(`Connection removed. ${waits}`);
   });
 
   it("lists a saved ask by its first question, and shows every question with its answer and the marked lines of the book on slips under it", () => {

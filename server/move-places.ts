@@ -56,6 +56,65 @@ function nearest(text: string, words: string, near: number, within: number): num
   return best !== -1 && Math.abs(best - near) <= within ? best : -1;
 }
 
+function placeOf(now: Letters, letter: number): { chapterId: string; blockId: string; offset: number } {
+  const { chapterId, blockId } = now.blocks[now.block[letter]!]!;
+  return { chapterId, blockId, offset: now.offset[letter]! };
+}
+
+/** The passage of `count` letters from `from` on, with its words as they stand there. `quote`: how it was kept, for the marks at its ends. */
+function passageAt(now: Letters, from: number, count: number, quote: string): { chapterId: string; blockId: string; offset: number; quote: string } {
+  const last = from + count - 1;
+  const start = placeOf(now, from);
+  const lead = /^[^\p{L}\p{N}]*/u.exec(quote)![0].trimStart();
+  const tail = /[^\p{L}\p{N}]*$/u.exec(quote)![0].trimEnd();
+  const lines: string[] = [];
+  for (let index = now.block[from]!; index <= now.block[last]!; index++) {
+    const line = now.blocks[index]!.text;
+    let begin = index === now.block[from] ? start.offset : 0;
+    let end = index === now.block[last] ? now.offset[last]! + 1 : line.length;
+    if (lines.length === 0 && lead && line.slice(0, begin).endsWith(lead)) begin -= lead.length;
+    if (index === now.block[last] && tail && line.startsWith(tail, end)) end += tail.length;
+    if (lines.length === 0) start.offset = begin;
+    if (LETTER.test(line)) lines.push(line.slice(begin, end));
+  }
+  return { ...start, quote: lines.join("\n") };
+}
+
+/** Whether the letters `said` stand at `place`, with those of `lead` right before them. They can run on into the paragraphs after it. */
+function standsAt(book: ParsedBook, { chapterId, blockId, offset }: Place, lead: string, said: string): boolean {
+  const blocks = book.chapters.find(({ id }) => id === chapterId)?.blocks ?? [];
+  const at = blocks.findIndex(({ id }) => id === blockId);
+  if (at === -1) return false;
+  const { text } = blocks[at]!;
+  const own = bare(text).length;
+  let letters = "";
+  for (let next = at; next < blocks.length && letters.length < own + said.length; next++) letters += bare(blocks[next]!.text);
+  if (offset === undefined) {
+    const found = letters.indexOf(said);
+    return found !== -1 && found < own;
+  }
+  const from = bare(text.slice(0, offset)).length;
+  return letters.startsWith(said, from) && letters.slice(0, from).endsWith(lead);
+}
+
+/**
+ * Where `quote` is by now, when it is not at `place`: that was kept in a browser, or on a page still open, while the book
+ * was read again. `before` is the text right in front of it, to know the spot by. Null when it has not moved, and when
+ * there is no telling where it went: too short to know, not in the book, or in it more than once.
+ */
+export function movedPassage(book: ParsedBook, place: Place, quote: string, before = ""): { chapterId: string; blockId: string; offset: number; quote: string } | null {
+  const [lead, said] = [bare(before), bare(quote)];
+  const words = lead + said;
+  if (!said || words.length < RUNS.at(-1)! || standsAt(book, place, lead, said)) return null;
+  const now = lettersOf(book);
+  const found: number[] = [];
+  for (let at = now.text.indexOf(words); at !== -1; at = now.text.indexOf(words, at + 1)) found.push(at);
+  // Words are read again into the chapter they were in, nearly always.
+  const near = found.filter((at) => now.blocks[now.block[at]!]!.chapterId === place.chapterId);
+  const [from, ...others] = near.length > 0 ? near : found;
+  return from === undefined || others.length > 0 ? null : passageAt(now, from + lead.length, said.length, quote);
+}
+
 /** Finds what pointed into `before` again in `after`, the same book read anew. */
 export function placeMover(before: ParsedBook, after: ParsedBook): {
   place<T extends Place>(place: T): T & { offset: number };
@@ -84,17 +143,12 @@ export function placeMover(before: ParsedBook, after: ParsedBook): {
     return Math.min(guess, now.text.length - 1);
   }
 
-  function placeOf(letter: number): { chapterId: string; blockId: string; offset: number } {
-    const { chapterId, blockId } = now.blocks[now.block[letter]!]!;
-    return { chapterId, blockId, offset: now.offset[letter]! };
-  }
-
   return {
     place(place) {
       const at = old.byId.get(place.blockId);
       // A chapter's title is no paragraph and keeps its id.
       if (at === undefined || now.text === "") return { ...place, offset: place.offset ?? 0 };
-      return { ...place, ...placeOf(follow(letterAt(at, place.offset ?? 0))) };
+      return { ...place, ...placeOf(now, follow(letterAt(at, place.offset ?? 0))) };
     },
 
     passage(passage) {
@@ -109,25 +163,10 @@ export function placeMover(before: ParsedBook, after: ParsedBook): {
       const from = now.text.startsWith(words, letter) ? letter : nearest(now.text, words, letter, NEAR);
       // Words the new text does not have: the quote is the reader's, so it stays as they kept it, near where it was.
       if (!words || from === -1) {
-        const { chapterId, blockId, offset } = placeOf(letter);
+        const { chapterId, blockId, offset } = placeOf(now, letter);
         return { ...passage, chapterId, blockId, ...(passage.offset !== undefined && { offset }) };
       }
-
-      const last = from + words.length - 1;
-      const start = placeOf(from);
-      const lead = /^[^\p{L}\p{N}]*/u.exec(quote)![0].trimStart();
-      const tail = /[^\p{L}\p{N}]*$/u.exec(quote)![0].trimEnd();
-      const lines: string[] = [];
-      for (let index = now.block[from]!; index <= now.block[last]!; index++) {
-        const line = now.blocks[index]!.text;
-        let begin = index === now.block[from] ? start.offset : 0;
-        let end = index === now.block[last] ? now.offset[last]! + 1 : line.length;
-        if (lines.length === 0 && lead && line.slice(0, begin).endsWith(lead)) begin -= lead.length;
-        if (index === now.block[last] && tail && line.startsWith(tail, end)) end += tail.length;
-        if (lines.length === 0) start.offset = begin;
-        if (LETTER.test(line)) lines.push(line.slice(begin, end));
-      }
-      return { ...passage, ...start, quote: lines.join("\n") };
+      return { ...passage, ...passageAt(now, from, words.length, quote) };
     },
   };
 }

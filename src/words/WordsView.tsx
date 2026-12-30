@@ -4,10 +4,11 @@ import { useMemo, useState } from "react";
 import type { ReactElement } from "react";
 import type { BookSummary, KeptWord } from "../../shared/types.ts";
 import { UndoToast } from "../reader/UndoToast.tsx";
-import { entriesOf, lettersOf, matchesEntry } from "./entries.ts";
+import { askable, entriesOf, lettersOf, matchesEntry } from "./entries.ts";
+import { KeptStatus } from "./KeptStatus.tsx";
 import { Practise } from "./Practise.tsx";
 import { WordEntry } from "./WordEntry.tsx";
-import { changeWords, loadWords, useKeptWords } from "./wordsStore.ts";
+import { changeWords, dismissWords, loadWords, useKeptWords } from "./wordsStore.ts";
 import "./words.css";
 
 type Props = {
@@ -19,7 +20,8 @@ type Props = {
 const headingId = (letter: string): string => `words-letter-${letter}`;
 
 export function WordsView({ reader, books }: Props): ReactElement {
-  const { list, error } = useKeptWords(reader);
+  const kept = useKeptWords(reader);
+  const { list, error } = kept;
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const [practising, setPractising] = useState(false);
@@ -57,7 +59,7 @@ export function WordsView({ reader, books }: Props): ReactElement {
         <div>
           <h1>My words</h1>
           <p className="words-tally">
-            {list === null ? "\u00a0" : entries.length === 0 ? "No words yet" : `${entries.length} ${entries.length === 1 ? "word" : "words"}`}
+            {list === null || error !== null ? "\u00a0" : entries.length === 0 ? "No words yet" : `${entries.length} ${entries.length === 1 ? "word" : "words"}`}
           </p>
         </div>
         {entries.length > 0 && (
@@ -66,9 +68,11 @@ export function WordsView({ reader, books }: Props): ReactElement {
               <Search size={18} aria-hidden />
               <input type="search" aria-label="Search your words" placeholder="Search words" autoComplete="off" value={query} onChange={(event) => setQuery(event.target.value)} />
             </label>
-            <button type="button" className="words-practise" onClick={() => setPractising(true)}>
-              Practise
-            </button>
+            {askable(entries).length > 0 && (
+              <button type="button" className="words-practise" onClick={() => setPractising(true)}>
+                Practise
+              </button>
+            )}
           </div>
         )}
       </header>
@@ -78,6 +82,13 @@ export function WordsView({ reader, books }: Props): ReactElement {
           {failed}
         </p>
       )}
+
+      <KeptStatus
+        kept={kept}
+        onRetry={() => void loadWords(reader)}
+        onDismiss={(id) => dismissWords(reader, id)}
+        about={(change) => ({ title: change.kind === "put" ? `"${change.word.word}" from ${change.word.bookTitle}` : "A word you removed" })}
+      />
 
       {list === null ? (
         error ? (
@@ -147,7 +158,7 @@ export function WordsView({ reader, books }: Props): ReactElement {
       )}
 
       <div role="status">
-        {removed && <UndoToast key={removed.word.id} message={`Removed "${removed.word.word}"`} autoFocus={removed.byKeyboard} onUndo={undo} onTimeout={() => setRemoved(null)} />}
+        {removed && <UndoToast key={removed.word.id} message={`Removed "${removed.word.word}"${kept.waiting.has(removed.word.id) ? ". Waiting for connection." : ""}`} autoFocus={removed.byKeyboard} onUndo={undo} onTimeout={() => setRemoved(null)} />}
       </div>
       {practising && <Practise entries={entries} onClose={() => setPractising(false)} />}
     </div>

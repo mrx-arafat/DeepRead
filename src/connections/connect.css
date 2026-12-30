@@ -18,6 +18,7 @@
 .linked + .linked { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--part-rule, var(--rule)); }
 .linked blockquote { margin: 0; overflow-wrap: anywhere; font-family: var(--font-book); font-size: 1.0625rem; line-height: 1.55; text-wrap: pretty; white-space: pre-line; }
 .linked-why { margin: 0; padding-top: 0.75rem; border-top: 1px solid var(--part-rule, var(--rule)); overflow-wrap: anywhere; color: var(--pen); font-size: 1rem; line-height: 1.55; text-wrap: pretty; white-space: pre-line; }
+.linked-held { color: var(--ink-soft); font-size: 0.875rem; line-height: 1.45; }
 .linked-write { justify-self: start; min-height: 2.75rem; text-align: left; }
 .linked-write svg { flex: none; }
 .linked-acts { display: flex; align-items: center; gap: 0.25rem; }

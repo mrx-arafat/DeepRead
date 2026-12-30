@@ -16,7 +16,7 @@ import type { ConnectDraft } from "./ConnectDialog.tsx";
 import { ConnectionCard, ConnectionSheet } from "./ConnectionCard.tsx";
 import { openConnected } from "./ConnectionParts.tsx";
 import type { LinksProps } from "./ConnectionParts.tsx";
-import { useConnections } from "./connectionsStore.ts";
+import { heldSaid, readConnections, useConnections } from "./connectionsStore.ts";
 import { linksOf, spotsIn } from "./spots.ts";
 import type { Link } from "./spots.ts";
 import { useConnectionChanges } from "./useConnectionChanges.ts";
@@ -42,11 +42,13 @@ export type NotebookConnections = {
   connect: (line: Line) => void;
   /** What the "Connected with" part of a note is given. */
   parts: Omit<LinksProps, "links">;
-  /** Taken off a moment ago, while it can be put back. */
-  removed: boolean;
+  /** Said under one DeepRead does not have yet. */
+  held: (id: string) => string;
+  /** Said of one taken off a moment ago, while it can be put back. */
+  removed: string | null;
   undo: () => void;
-  /** One was just made from here: seen in the note itself, and told to a screen reader. */
-  made: boolean;
+  /** Said of one just made or rewritten from here: seen in the note itself, and told to a screen reader. */
+  said: string;
   /** Why the last change was not saved. The page's own message is behind the Notebook. */
   failed: string | null;
 };
@@ -70,7 +72,8 @@ const NOTHING_CHOSEN: ConnectDraft = { other: null, why: "" };
 const named = (title: string): string => title.trim().slice(0, MAX_CONNECTED_TITLE_CHARS) || "Untitled";
 
 export function useReaderConnections({ reader, book, chapters, notes, compact, onVisit, onHighlight, onNotice }: Options): ReaderConnections {
-  const list = useConnections(reader).list ?? NONE;
+  const mine = useConnections(reader);
+  const list = mine.list ?? NONE;
   const changes = useConnectionChanges(reader);
   const books = useSyncExternalStore(watchShelves, () => readShelf(reader).books);
   const [, navigate] = useLocation();
@@ -79,7 +82,7 @@ export function useReaderConnections({ reader, book, chapters, notes, compact, o
   const [line, setLine] = useState<ConnectedPassage | null>(null);
   // Opened from the Notebook, which stays open over the page and shows what was made itself.
   const inNotebook = useRef(false);
-  const [made, setMade] = useState(false);
+  const [changed, setChanged] = useState<{ id: string; made: boolean } | null>(null);
   const [draft, setDraft] = useState<ConnectDraft & { for: ConnectedPassage | null }>({ ...NOTHING_CHOSEN, for: null });
 
   const bookId = book?.id ?? null;
@@ -111,7 +114,18 @@ export function useReaderConnections({ reader, book, chapters, notes, compact, o
     else openConnected(passage, `Back to ${book.title}`, navigate);
   };
   const onOpen = useCallback((passage: ConnectedPassage) => go.current(passage), []);
-  const { rewrite: onRewrite, remove: onRemove } = changes;
+  const notice = useRef(onNotice);
+  notice.current = onNotice;
+  const { rewrite, remove: onRemove } = changes;
+  const onRewrite = useCallback(
+    async (connection: Connection, why: string) => {
+      const saved = await rewrite(connection, why);
+      const held = heldSaid(readConnections(reader), connection.id);
+      if (saved && held) notice.current(held);
+      return saved;
+    },
+    [rewrite, reader],
+  );
   const parts = useMemo(() => ({ bookId: bookId ?? "", books, onOpen, onRewrite, onRemove }), [bookId, books, onOpen, onRewrite, onRemove]);
 
   const down = open?.down ?? 0;
@@ -134,13 +148,20 @@ export function useReaderConnections({ reader, book, chapters, notes, compact, o
     // What was chosen and written for this line before the window was closed is still there.
     if (!draft.for || !samePassage(draft.for, next)) setDraft({ ...NOTHING_CHOSEN, for: next });
     inNotebook.current = false;
-    setMade(false);
+    setChanged(null);
     setLine(next);
   };
   const connectNote = (from: Line): void => {
     connect(from);
     inNotebook.current = true;
   };
+
+  // The page's own notice would be behind the Notebook.
+  async function rewriteNote(connection: Connection, why: string): Promise<boolean> {
+    const saved = await rewrite(connection, why);
+    if (saved) setChanged({ id: connection.id, made: false });
+    return saved;
+  }
 
   async function save(from: ConnectedPassage, other: ConnectedPassage, why: string): Promise<string | null> {
     const to = { ...other, bookTitle: named(other.bookTitle), chapterTitle: named(other.chapterTitle) };
@@ -150,10 +171,10 @@ export function useReaderConnections({ reader, book, chapters, notes, compact, o
     setLine(null);
     setDraft({ ...NOTHING_CHOSEN, for: null });
     if (inNotebook.current) {
-      setMade(true);
+      setChanged({ id: connection.id, made: true });
       return null;
     }
-    onNotice("Connected.");
+    onNotice(heldSaid(readConnections(reader), connection.id, "Connected."));
     const place = spotsIn([connection], from.bookId).find(({ passage }) => samePassage(passage, from))?.key ?? null;
     // Once its rings are on the page. A phone shows the page again, with the line and its rings: the sheet would cover them.
     requestAnimationFrame(() => {
@@ -212,8 +233,9 @@ export function useReaderConnections({ reader, book, chapters, notes, compact, o
     changes.undo();
     if (keyboard) focusRings(key);
   };
-  const toast = removed ? (
-    <UndoToast key={removed.connection.id} message="Connection removed." autoFocus={removed.byKeyboard} onUndo={undo} onTimeout={changes.forgetRemoved} />
+  const removedSaid = removed && heldSaid(mine, removed.connection.id, "Connection removed.");
+  const toast = removed && removedSaid ? (
+    <UndoToast key={removed.connection.id} message={removedSaid} autoFocus={removed.byKeyboard} onUndo={undo} onTimeout={changes.forgetRemoved} />
   ) : changes.failed ? (
     <NoticeToast message={changes.failed} onTimeout={changes.clearFailed} />
   ) : null;
@@ -227,10 +249,11 @@ export function useReaderConnections({ reader, book, chapters, notes, compact, o
     notebook: {
       linksOf: (note) => (bookId === null || !note.quote ? [] : linksOf(list, { ...note, bookId })),
       connect: connectNote,
-      parts,
-      removed: removed !== null,
+      parts: { ...parts, onRewrite: rewriteNote },
+      held: (id) => heldSaid(mine, id),
+      removed: removedSaid,
       undo: changes.undo,
-      made,
+      said: changed ? heldSaid(mine, changed.id, changed.made ? "Connected." : "") : "",
       failed: changes.failed,
     },
   };

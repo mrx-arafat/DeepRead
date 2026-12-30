@@ -6,6 +6,7 @@ import { MAX_WHY_CHARS } from "../../shared/connections.ts";
 import type { BookSummary, ConnectedPassage, Connection } from "../../shared/types.ts";
 import { clothFor } from "../library/bookText.ts";
 import { startOpening } from "../library/openBook.ts";
+import { useHoldReader } from "../profiles/session.tsx";
 import { passageHref } from "../reader/passageLink.ts";
 import type { PassageVisit } from "../reader/passageLink.ts";
 import type { Link } from "./spots.ts";
@@ -77,6 +78,7 @@ export function WhyEditor({ why, onSave, onCancel }: WhyEditorProps): ReactEleme
   const [state, setState] = useState<"writing" | "saving" | "failed">("writing");
   const field = useRef<HTMLTextAreaElement>(null);
   const label = useId();
+  useHoldReader();
   useEffect(() => {
     field.current?.focus();
     field.current?.setSelectionRange(field.current.value.length, field.current.value.length);
@@ -125,11 +127,14 @@ export type LinksProps = {
   onOpen: (passage: ConnectedPassage) => void;
   onRewrite: (connection: Connection, why: string) => Promise<boolean>;
   onRemove: (connection: Connection, byKeyboard: boolean) => void;
+  /** What to say under one that waits for DeepRead, where the page's own message about it is not seen. */
+  held?: (id: string) => string;
 };
 
-function LinkedPassage({ link: { connection, other }, bookId, books, onOpen, onRewrite, onRemove }: Omit<LinksProps, "links"> & { link: Link }): ReactElement {
+function LinkedPassage({ link: { connection, other }, bookId, books, onOpen, onRewrite, onRemove, held }: Omit<LinksProps, "links"> & { link: Link }): ReactElement {
   const { writing, start, stop, opener } = useWriting();
   const { why } = connection;
+  const waits = held?.(connection.id);
   return (
     <li className="linked">
       <PassageSource passage={other} />
@@ -151,6 +156,7 @@ function LinkedPassage({ link: { connection, other }, bookId, books, onOpen, onR
       ) : (
         <p className="linked-why">{why}</p>
       )}
+      {waits && !writing && <p className="linked-held">{waits}</p>}
       {!writing && (
         <div className="linked-acts">
           <OpenPassage passage={other} here={other.bookId === bookId} gone={bookGone(books, other.bookId)} onOpen={onOpen} />

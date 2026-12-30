@@ -39,6 +39,9 @@ export function lettersOf(entries: readonly Entry[]): LetterGroup[] {
   return groups;
 }
 
+/** The words to ask in practice, one an entry: the newest of those whose translation is known. */
+export const askable = (entries: readonly Entry[]): KeptWord[] => entries.flatMap(({ records }) => records.find(({ native }) => native) ?? []);
+
 /** Whether what was typed is in the word, in what it means, or in a line or book it was kept from. */
 export function matchesEntry(entry: Entry, query: string): boolean {
   const sought = wordKey(query);

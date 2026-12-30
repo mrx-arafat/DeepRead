@@ -6,7 +6,7 @@ import type { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_CONNECTIONS } from "../shared/connections.ts";
 import type { SavedPassages } from "../shared/connections.ts";
-import type { ConnectedPassage, Connection, Note, ParsedBook } from "../shared/types.ts";
+import type { Block, ConnectedPassage, Connection, Note, ParsedBook } from "../shared/types.ts";
 import type { AppEnv } from "./app-env.ts";
 import { createApp } from "./app.ts";
 import { createLibrary } from "./library.ts";
@@ -122,6 +122,35 @@ describe("the passages a reader connects", () => {
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ error: "connections_full" });
     expect(await connections()).toHaveLength(MAX_CONNECTIONS);
+  });
+
+  it("should give, take and remove connections only for the reader the request names", async () => {
+    await put(connection("k1"));
+    const asked = (reader: string, path: string, method: string) => app.request(`/api/connections${path}`, { method, headers: { "x-deepread-reader": reader } });
+    for (const [path, method] of [["", "GET"], ["/k1", "DELETE"]] as const) {
+      const refused = await asked("someone-else", path, method);
+      expect([refused.status, await refused.json()]).toMatchObject([409, { error: "reader_changed" }]);
+    }
+    expect(await connections()).toEqual([connection("k1")]);
+    expect((await asked("single", "/k1", "DELETE")).status).toBe(204);
+  });
+
+  it("should find a passage again when its book was read again while the connection waited", async () => {
+    const uploadPath = join(dataDir, "walks.pdf");
+    await writeFile(uploadPath, "%PDF-1.4 walks");
+    const blocks: Block[] = [
+      { id: "c1-b1", type: "paragraph", page: 1, text: "It seemed as powerful to the walkers as the hills." },
+      { id: "c1-b2", type: "paragraph", page: 1, text: "They went home by the long road." },
+      { id: "c1-b3", type: "paragraph", page: 1, text: "And there they slept." },
+    ];
+    const { id: bookId } = await createLibrary(dataDir).add({ uploadPath, sha256: "ab".repeat(32), cover: null, parsed: { title: "Walks", author: null, pageCount: 1, warnings: [], chapters: [{ id: "c1", title: "One", startPage: 1, endPage: 1, blocks }] } });
+    const end = (blockId: string, offset: number, quote: string): ConnectedPassage => ({ bookId, bookTitle: "Walks", chapterId: "c1", chapterTitle: "One", blockId, offset, quote });
+    // It runs on into the next paragraph, and is where it was.
+    const right = end("c1-b2", 10, "home by the long road.\nAnd there");
+    await put(connection("k1", { ends: [end("c1-b3", 0, "power\nful to the walkers"), right] }));
+    // The other book is not on the shelf.
+    await put(connection("k2", { ends: [right, WALDEN] }));
+    expect((await connections()).map(({ ends }) => ends)).toEqual([[end("c1-b1", 13, "powerful to the walkers"), right], [right, WALDEN]]);
   });
 
   it("should never write over a list it could not read", async () => {

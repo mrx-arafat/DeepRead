@@ -1,9 +1,12 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { MAX_KEPT_WORDS, MAX_WORD_CHARS, MAX_WORD_LINE_CHARS, MAX_WORD_MEANING_CHARS, MAX_WORD_TITLE_CHARS } from "../shared/words.ts";
-import type { KeptWord } from "../shared/types.ts";
+import type { KeptWord, ParsedBook } from "../shared/types.ts";
 import type { AppEnv } from "./app-env.ts";
 import { apiError, invalidBody, isLangCode, readJsonObject, readString } from "./http.ts";
+import { LibraryClosedError } from "./library.ts";
+import type { Library } from "./library.ts";
+import { movedPassage } from "./move-places.ts";
 import { revalidatedJson } from "./routes-books.ts";
 import { isReadableBookId } from "./shares.ts";
 
@@ -37,6 +40,24 @@ function readWord(body: Record<string, unknown>): KeptWord | null {
   return { id, word, native, ...(meaning !== undefined && { meaning }), lang, line, lineOffset, bookId, bookTitle, chapterId, chapterTitle, blockId, offset, keptAt };
 }
 
+/** The book something was kept from, to see that its place is still right; null when it is gone, or cannot be read just now: that keeps nothing from being kept. */
+export async function bookOf(library: Library, id: string): Promise<ParsedBook | null> {
+  try {
+    return await library.book(id);
+  } catch (error) {
+    if (error instanceof LibraryClosedError) throw error;
+    console.warn(`could not check a place in ${id}:`, error);
+    return null;
+  }
+}
+
+/** The word where its line is by now: it can have waited in a browser while its book was read again. */
+async function placed(library: Library, word: KeptWord): Promise<KeptWord> {
+  const book = await bookOf(library, word.bookId);
+  const moved = book && movedPassage(book, word, word.line.slice(word.lineOffset), word.line.slice(0, word.lineOffset));
+  return moved ? { ...word, chapterId: moved.chapterId, blockId: moved.blockId, offset: moved.offset } : word;
+}
+
 /** My words: the reader's own, whichever book each came from. */
 export function wordsRoutes(): Hono<AppEnv> {
   const routes = new Hono<AppEnv>();
@@ -49,7 +70,7 @@ export function wordsRoutes(): Hono<AppEnv> {
     const body = await readJsonObject(c);
     const word = body && readWord(body);
     if (!word || word.id !== c.req.param("wordId")) return invalidBody(c, "send one kept word as JSON, with its id in the address.");
-    if (await c.var.library.changeWords({ kind: "put", word })) return c.body(null, 204);
+    if (await c.var.library.changeWords({ kind: "put", word: await placed(c.var.library, word) })) return c.body(null, 204);
     return apiError(c, 409, "words_full", `My words is full at ${MAX_KEPT_WORDS.toLocaleString("en-US")}. Remove some to keep more.`);
   });
 
