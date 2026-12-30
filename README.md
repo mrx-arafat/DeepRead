@@ -562,7 +562,9 @@ On a computer the natural voice gets ready as a book opens.
 On a phone it starts only when you press **Listen** or choose **Natural**, so opening a book and scrolling stay smooth.
 While it downloads or gets ready, reading aloud carries on with the built-in voice, and a single word said from its card always uses it.
 The built-in voice also takes over if the natural one cannot be loaded or reached, and the player tells you when it does.
-If a sentence of the natural voice is more than 3 seconds late, the player says it is waiting; after 10 seconds without an answer from the server the built-in voice reads on, and the natural one takes over again once it answers.
+When the server reads the voice, it makes the coming sentences before you get to them, and once you have listened on a device the first ones are made ready while you read, so **Listen** starts at once.
+In a part nobody has listened to yet the first sentence can take a few seconds; the player then says "Getting the voice ready" and waits for it instead of changing to the built-in voice.
+The built-in voice reads on only when the server says that the natural one cannot be reached or stops answering, and the natural one takes over again at the start of a sentence as soon as it is back.
 If the browser stops the natural voice's sound partway, as it may for a call, the player says so, and **Play** goes on from the same word.
 The player also says so when the built-in voice stops in the middle of a sentence: a few seconds after its last word, or later when that voice does not report its words.
 Choosing **This device** again lets go of the natural voice and its memory.

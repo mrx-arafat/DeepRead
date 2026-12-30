@@ -51,7 +51,21 @@ vi.mock("./textRanges.ts", async (original) => ({
 }));
 
 /** What was read aloud, in order, the silence before the last of it, and how to say that the voice has finished it. */
-const voice = vi.hoisted(() => ({ said: [] as string[], silence: 0, end: () => {}, options: {} as SpeakOptions, woken: 0 }));
+const voice = vi.hoisted(() => ({
+  said: [] as string[],
+  silence: 0,
+  end: () => {},
+  options: {} as SpeakOptions,
+  woken: 0,
+  /** The coming sentences the voice was last told of, how many of them to fetch, and how often reading was ended. */
+  named: null as { texts: string[]; fetch: number | undefined } | null,
+  ended: 0,
+  /** What the voice was asked to have ready before Listen is pressed, each time. */
+  warmed: [] as Array<{ texts: string[]; rate: number }>,
+}));
+/** The block at the reader's eye line, and what waits for the place to rest. */
+const view = vi.hoisted(() => ({ block: undefined as { id: string } | undefined, resting: [] as Array<() => void> }));
+vi.mock("./useReadingPosition.ts", () => ({ blockAtLine: () => view.block, eyeLine: () => 96 }));
 vi.mock("./speech.ts", () => ({
   speak: (text: string, options: SpeakOptions) => {
     voice.said.push(text);
@@ -60,7 +74,11 @@ vi.mock("./speech.ts", () => ({
     voice.options = options;
     return () => {};
   },
-  prepareSpeech: () => {},
+  prepareSpeech: (coming: Array<{ text: string }>, fetch?: number) => void (voice.named = { texts: coming.map((one) => one.text), fetch }),
+  endSpeech: () => void voice.ended++,
+  canWarm: () => true,
+  warmSpeech: (texts: string[], rate: number) => (voice.warmed.push({ texts, rate }), true),
+  restSound: () => {},
   changeRate: () => true,
   whenVoiceFree: () => () => {},
   wakeSound: () => void voice.woken++,
@@ -96,10 +114,22 @@ beforeEach(() => {
   react.cells = [];
   voice.said = [];
   voice.woken = 0;
+  voice.named = null;
+  voice.ended = 0;
+  voice.warmed = [];
+  view.block = undefined;
+  view.resting = [];
+  vi.stubGlobal("document", { visibilityState: "visible", addEventListener: () => {}, removeEventListener: () => {} });
   drawn.tops = {};
   page = { blocks: both, next: { coming: false, error: null, open: vi.fn() } };
   vi.spyOn(performance, "now").mockImplementation(() => now);
-  vi.stubGlobal("window", { innerHeight: 720, setTimeout: () => 0, clearTimeout: () => {}, addEventListener: () => {}, removeEventListener: () => {} });
+  vi.stubGlobal("window", {
+    innerHeight: 720,
+    setTimeout: (run: () => void, ms: number) => (ms === 2000 ? view.resting.push(run) : 0),
+    clearTimeout: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  });
   draw();
 });
 afterEach(() => {
@@ -118,6 +148,7 @@ it("should stop at the end of the chapter, and go on with the next one at Play, 
   expect(listen).toMatchObject({ active: true, playing: false, waiting: null, stopAt: null, stopped: "chapter" });
 
   // The sentence it stopped after is not read a second time.
+  vi.mocked(page.next.open).mockClear();
   press(() => listen.toggle());
   expect(page.next.open).toHaveBeenCalledOnce();
   expect(listen).toMatchObject({ playing: true, waiting: "opening", stopped: null });
@@ -172,8 +203,9 @@ it("should say that the sound was cut off, and go on with the same sentence at P
 
   // A long call is not listening: it takes nothing off the timer.
   now += 60 * 60_000;
+  const woken = voice.woken;
   press(() => listen.toggle());
-  expect(voice.woken).toBe(1);
+  expect(voice.woken).toBe(woken + 1);
   press(() => voice.options.onCut?.(false));
   expect(listen).toMatchObject({ playing: true, cut: false });
   // The sentence was waiting in the speakers: it is not said again.
@@ -194,4 +226,52 @@ it("should tell once that another voice has taken over, not at every sentence it
   read();
   press(() => voice.options.onInstead?.("The natural voice cannot be reached."));
   expect(listen.instead).toBeNull();
+});
+
+it("should wake the speakers in the reader's tap, name the coming sentences, ask for the next chapter before the voice reaches it, and take the sentences back at Stop", () => {
+  page = { blocks: one, next: { coming: true, error: null, open: vi.fn() } };
+  draw();
+  press(() => listen.startAt("1-b1"));
+  // A phone allows sound only from a tap, and the first sentence may be seconds away.
+  expect(voice.woken).toBe(1);
+  expect(voice.named).toEqual({ texts: ["Last line."], fetch: 1 });
+  // One sentence from the chapter's end: the next is asked for now, so its first sentences are made in time.
+  expect(page.next.open).toHaveBeenCalledOnce();
+  read();
+  expect(page.next.open).toHaveBeenCalledOnce();
+
+  press(() => listen.stop());
+  expect(voice.ended).toBe(1);
+});
+
+it("should have the voice ready from where Listen would start once the place has rested, and not again until it has moved", () => {
+  page = { blocks: both, next: { coming: false, error: null, open: vi.fn() } };
+  view.block = both.find((block) => block.id === "1-b1");
+  drawn.tops = { "1-b1:0": 40, "1-b1:12": 100 };
+  draw();
+  const rested = () => view.resting.at(-1)?.();
+  // The first sentence ends above the reader's eye line: Listen would start at the second.
+  rested();
+  expect(voice.warmed).toEqual([{ texts: ["Last line.", "Chapter 2", "Next one."], rate: 1 }]);
+  rested();
+  expect(voice.warmed).toHaveLength(1);
+
+  drawn.tops = { "1-b1:0": 100, "1-b1:12": 400 };
+  now += 10_000;
+  rested();
+  expect(voice.warmed.at(-1)?.texts).toEqual(["First line.", "Last line.", "Chapter 2"]);
+
+  // Nothing while the voice reads, and nothing in a tab nobody sees.
+  const before = view.resting.length;
+  press(() => listen.startAt("1-b1"));
+  expect(view.resting).toHaveLength(before);
+  // Paused is still being read: what was made ready for Play is not given up for another place.
+  press(() => listen.toggle());
+  expect(view.resting).toHaveLength(before);
+  press(() => listen.stop());
+  now += 10_000;
+  vi.stubGlobal("document", { visibilityState: "hidden", addEventListener: () => {}, removeEventListener: () => {} });
+  drawn.tops = { "1-b1:0": 40, "1-b1:12": 100 };
+  rested();
+  expect(voice.warmed).toHaveLength(2);
 });

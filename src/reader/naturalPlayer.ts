@@ -19,8 +19,13 @@ export type Handlers = {
   onFail: (silence: number) => void;
   /** The browser took the sound away in the middle (a call, another app), or gave it back: the sentence waits where it is. */
   onCut?: (cut: boolean) => void;
-  /** The sentence is not made yet and the silence before it is long over, or it has come after all. */
+  /** The sentence's time has come and its sound has not begun: it is not made yet, or held back. Or it has begun after all. */
   onLate?: (late: boolean) => void;
+  /**
+   * Asked when the sentence came after its time: how long to hold it back, in seconds, so that reading does not stop
+   * again after it (natural.ts steadyIn).
+   */
+  hold?: () => number;
 };
 
 /** How far ahead of the clock a sound is placed: it cannot start in the past. */
@@ -31,8 +36,11 @@ const LEAD = 0.2;
 const FADE = 0.012;
 /** How long the speakers may take to start before a sentence counts as cut off. */
 const START_MS = 1000;
-/** How long after its time a sentence may come before the reader is told it is awaited, in seconds. */
-const LATE = 3;
+/**
+ * How long after its time a sentence may come before the reader is told it is awaited, in seconds: at once, as far as
+ * the eye goes, but not for one that is in hand and placed in the same moment.
+ */
+const NOTED = 0.05;
 
 /** A clip played `ratio` times as fast as it was made, ready for the speakers, and where in it the voice is heard. */
 type Sound = { ratio: number; buffer: AudioBuffer; voiced: Voiced };
@@ -61,6 +69,8 @@ type Line = {
   ran: boolean;
   cut: boolean;
   late: boolean;
+  /** It came late and was held back (Handlers.hold): the reader is told that it is awaited until its sound begins. */
+  held: boolean;
 };
 
 let context: AudioContext | null = null;
@@ -86,10 +96,31 @@ export function audio(): AudioContext {
   return context;
 }
 
-/** Starts the speakers if they are not running. Called as the reader presses Play: a phone allows sound only then. */
+/**
+ * A sound of nothing, on from the reader's tap until reading stops. A phone allows sound only from a tap, and the first
+ * sentence may be seconds away by then: with this the speakers are in use from the tap on, so they are not put to sleep
+ * during that wait or a late sentence, and their first sound after a silence is not cut short as they wake.
+ */
+let awake: ConstantSourceNode | null = null;
+
+/** Starts the speakers if they are not running, and keeps them so. Called as the reader presses Play: a phone allows sound only then. */
 export function wakeSound(): void {
+  const speakers = audio();
   // Refused while a call has the sound: `watch` sees that they do not run, and the reader is told.
-  if (audio().state !== "running") audio().resume().catch(() => {});
+  if (speakers.state !== "running") speakers.resume().catch(() => {});
+  // Safari before 14.1 has no such sound: there the speakers are started, as before, and that is all.
+  if (awake || typeof speakers.createConstantSource !== "function") return;
+  awake = speakers.createConstantSource();
+  awake.offset.value = 0;
+  awake.connect(speakers.destination);
+  awake.start();
+}
+
+/** Lets the speakers rest: nothing is read or awaited any more. */
+export function restSound(): void {
+  awake?.stop();
+  awake?.disconnect();
+  awake = null;
 }
 
 /** The speed the reader hears now, which is the one to make the coming sentences at. */
@@ -111,6 +142,9 @@ function soundOf(clip: Clip): Sound {
 const positionAt = ({ at, begin, sound }: Placed, when: number): number => (begin + when - at) * sound.ratio;
 /** When the voice's last sound in this sentence ends. */
 const endOf = ({ at, begin, sound }: Placed): number => at + sound.voiced.to - begin;
+
+/** A held sentence is moved to an earlier start only for a gain that can be heard. */
+const SOONER = 0.25;
 
 /** Puts a sentence whose clip is made on the clock: at the time it is due, or as soon as can be when that has passed. */
 function place(line: Line): void {
@@ -202,7 +236,22 @@ function watch(line: Line): void {
     line.cut = cut;
     line.handlers?.onCut?.(cut);
   }
-  const late = !line.placed && audio().currentTime - line.due > LATE;
+  const now = audio().currentTime;
+  // A sentence held back starts sooner once what it waited for has come: the wait is asked again, and only ever shortened.
+  if (line.held && line.placed && now < line.placed.at - SOON) {
+    const sooner = now + (line.handlers?.hold?.() ?? 0);
+    if (sooner < line.due - SOONER) {
+      lift(line, now);
+      line.due = sooner;
+      place(line);
+      // The sentence after it was put behind the later start.
+      if (next?.placed) {
+        lift(next, now);
+        placeNext();
+      }
+    }
+  }
+  const late = line.placed ? line.held && now < line.placed.at : now - line.due > NOTED;
   if (late !== line.late) {
     line.late = late;
     line.handlers?.onLate?.(late);
@@ -238,6 +287,7 @@ const newLine = (text: string, silence: number): Line => ({
   ran: false,
   cut: false,
   late: false,
+  held: false,
 });
 
 /**
@@ -277,6 +327,14 @@ export function read(
       (made) => {
         if (current !== reading || reading.placed) return;
         take(reading, made, from);
+        // It kept the reader waiting. A little longer may keep reading from stopping again after it: that wait is put
+        // on the speakers' clock with the sound, so it ends on time in a tab in the background too.
+        const clock = audio().currentTime;
+        const hold = clock - reading.due > NOTED ? (handlers.hold?.() ?? 0) : 0;
+        if (hold > 0) {
+          reading.due = clock + hold;
+          reading.held = true;
+        }
         place(reading);
         placeNext();
       },

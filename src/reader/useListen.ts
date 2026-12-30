@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Block } from "../../shared/types.ts";
 import { scrollBehavior } from "../motion.ts";
 import { inPages, showOnPage } from "./paging.ts";
-import { changeRate, prepareSpeech, speak, wakeSound, whenVoiceFree, type Coming } from "./speech.ts";
+import { canWarm, changeRate, endSpeech, prepareSpeech, restSound, speak, wakeSound, warmSpeech, whenVoiceFree, type Coming } from "./speech.ts";
+import { blockAtLine, eyeLine } from "./useReadingPosition.ts";
 import { placeInView, scrollTopFor, type Place } from "./sentenceView.ts";
 import { rangeInBlock, sentenceIndex, sentencesOf, setHighlight, wordAt, type Sentence, type SentenceAt } from "./textRanges.ts";
 import { isTitleId, titleId } from "./listenBlocks.ts";
@@ -66,6 +67,29 @@ export type Listen = {
  * ones was not ready. Counted in seconds as the reader hears them, so a faster speed has more sentences ready.
  */
 const AHEAD = { seconds: 20, atLeast: 3, atMost: 8 };
+/**
+ * How many of the coming sentences the voice is told of. A server that reads the voice makes them before they are asked
+ * for, so only the first few (AHEAD) are fetched here, and a sentence is in hand long before its turn.
+ */
+const TOLD = 40;
+/**
+ * How many sentences before the end of what is on the page the next chapter is asked for: then its first sentences are
+ * on the page, and made, before the voice reaches them, and it goes into the chapter without a stop.
+ */
+const NEAR_END = 8;
+/**
+ * A reader who listens has the voice made ready where Listen would start, before pressing it: once their place has
+ * rested this long, the first sentences from there are made, so most taps on Listen start at once.
+ */
+const REST_MS = 2_000;
+const WARMED = 3;
+/** What can move the reader's place: scrolling, and in pages a key, a tap, the wheel or a swipe. */
+const MOVES = ["scroll", "wheel", "touchmove", "pointerdown", "keydown"] as const;
+/**
+ * At least this long between two such preparations: a reader who scrolls a little at a time is not one to each line, and
+ * three sentences each time stay under what the server makes ahead for one reader in an hour (VOICE_LIMITS, 1200).
+ */
+const WARM_APART_MS = 10_000;
 /** About how many letters the voice reads in a second at the normal speed. */
 const LETTERS_PER_SECOND = 15;
 
@@ -138,6 +162,8 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
   // The place of a sentence that has been read to its end though the player is still on it: the voice stopped there, or
   // waits there for the next chapter. Play goes on after it.
   const finished = useRef<string | null>(null);
+  /** How many sentences were on the page when the next chapter was last asked for ahead of the voice: once for each. */
+  const opened = useRef<number | null>(null);
   // Whether reading goes on by itself into the next chapter, after a silence. Asked for with Play, it comes at once.
   const byItself = useRef(true);
   const [cut, setCut] = useState(false);
@@ -399,11 +425,16 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
     const next = sentenceIndex(sentences, sentence) + 1;
     const coming: Coming[] = [];
     let before = sentence;
-    for (const item of next === 0 ? [] : sentences.slice(next, next + madeAhead(sentences, next, speed.current))) {
+    for (const item of next === 0 ? [] : sentences.slice(next, next + TOLD)) {
       coming.push({ text: forSpeech(item.text).text, silence: pauseBetween(spoken(before), spoken(item)) });
       before = item;
     }
-    prepareSpeech(coming);
+    prepareSpeech(coming, next === 0 ? 0 : madeAhead(sentences, next, speed.current));
+    const stopsHere = until.current.choice === "chapter";
+    if (next > 0 && sentences.length - next <= NEAR_END && !stopsHere && following.current.coming && !following.current.error && opened.current !== sentences.length) {
+      opened.current = sentences.length;
+      following.current.open();
+    }
     return () => {
       if (!silent) countTime();
       unwait();
@@ -411,6 +442,12 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
       setHighlight("dr-spoken", null);
     };
   }, [playing, place, again]);
+
+  // Nothing is read or awaited: the speakers may rest. Leaving the book takes back the sentences named to the voice.
+  useEffect(() => {
+    if (!playing) restSound();
+  }, [playing]);
+  useEffect(() => endSpeech, []);
 
   // A new speed is heard in the middle of the word. Only a device voice has to say its sentence again from that word.
   useEffect(() => {
@@ -443,6 +480,8 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
     finished.current = null;
     setError(null);
     setStopped(null);
+    // In the reader's tap: a phone allows sound only then, and the first sentence may be seconds away.
+    wakeSound();
     setAt({ blockId: target.blockId, start: target.start });
     // Asked for by the reader, who may have the player open and be far from the sentence it was on.
     setReveal((count) => count + 1);
@@ -457,22 +496,65 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
     [allSentences, begin],
   );
 
-  const startAtLine = useCallback(
-    (blockId: string, line: number) => {
+  /** The sentence the voice starts at when asked to read from `line` in a block: startAtLine, and what is made ready for it. */
+  const sentenceAtLine = useCallback(
+    (blockId: string, line: number): Sentence | undefined => {
       const stoppedOn = left.current && allSentences()[sentenceIndex(allSentences(), left.current)];
       const box = stoppedOn && rangeInBlock(stoppedOn.blockId, stoppedOn)?.getBoundingClientRect();
-      if (box && box.bottom > line && placeInView(box, window.innerHeight) === "in") {
-        begin(stoppedOn);
-        return;
-      }
+      if (stoppedOn && box && box.bottom > line && placeInView(box, window.innerHeight) === "in") return stoppedOn;
       mountBlock(blockId);
       const inBlock = allSentences().filter((s) => s.blockId === blockId);
       // The first sentence that still reaches below the line: the one being read there, not the paragraph's first.
       const reaching = inBlock.find((s) => (rangeInBlock(blockId, s)?.getBoundingClientRect().bottom ?? 0) > line);
-      begin(reaching ?? inBlock[0]);
+      return reaching ?? inBlock[0];
     },
-    [allSentences, begin, mountBlock],
+    [allSentences, mountBlock],
   );
+
+  const startAtLine = useCallback((blockId: string, line: number) => begin(sentenceAtLine(blockId, line)), [begin, sentenceAtLine]);
+
+  // The voice is made ready where the Listen button would start, each time the reader's place has moved and rested.
+  // Never while the player is open (reading or paused), in a tab nobody sees, without a connection, or for a reader
+  // who does not listen (canWarm).
+  const warmedAt = useRef<{ place: string | null; when: number }>({ place: null, when: -Infinity });
+  const open = sentence !== null;
+  useEffect(() => {
+    if (playing || open) return;
+    let timer: number | undefined;
+    const rested = (): void => {
+      timer = undefined;
+      if (document.visibilityState === "hidden" || navigator.onLine === false || !canWarm()) return;
+      const wait = warmedAt.current.when + WARM_APART_MS - performance.now();
+      if (wait > 0) {
+        timer = window.setTimeout(rested, wait);
+        return;
+      }
+      // As the Listen button does (ReaderPage.tsx listenFromView): the block at the reader's eye line, or the last text.
+      const block = blockAtLine(blocks) ?? blocks.at(-1);
+      const first = block && sentenceAtLine(block.id, eyeLine());
+      if (!first) return;
+      const place = `${first.blockId}:${first.start}`;
+      if (place === warmedAt.current.place) return;
+      const sentences = allSentences();
+      const from = sentenceIndex(sentences, first);
+      const texts = sentences.slice(from, from + WARMED).map((item) => forSpeech(item.text).text);
+      if (warmSpeech(texts, speed.current)) warmedAt.current = { place, when: performance.now() };
+    };
+    const moved = (): void => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(rested, REST_MS);
+    };
+    moved();
+    for (const move of MOVES) window.addEventListener(move, moved, { passive: true, capture: true });
+    window.addEventListener("online", moved);
+    document.addEventListener("visibilitychange", moved);
+    return () => {
+      window.clearTimeout(timer);
+      for (const move of MOVES) window.removeEventListener(move, moved, { capture: true });
+      window.removeEventListener("online", moved);
+      document.removeEventListener("visibilitychange", moved);
+    };
+  }, [playing, open, blocks, allSentences, sentenceAtLine]);
 
   const toggle = useCallback(() => {
     if (playing && cut) {
@@ -487,6 +569,7 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
     if (!playing) {
       // Pressing Play brings the sentence about to be read into view, so the page and the voice agree.
       setReveal((count) => count + 1);
+      wakeSound();
       if (sentence && finished.current === place && !goOn(sentence, false)) finished.current = null;
     }
     setPlaying(!playing);
@@ -498,6 +581,7 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
     left.current = sentence && ((finished.current === place && sentenceAfter(sentence)) || sentence);
     resume.current = null;
     byDevice.current = false;
+    endSpeech();
     setPlaying(false);
     setWaiting(false);
     setAt(null);

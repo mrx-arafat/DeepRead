@@ -169,17 +169,56 @@ describe("the natural voice's player", () => {
     expect(sources[0]!.stopped).toBeNull();
   });
 
-  it("should say when a sentence is three seconds late, and when it comes", async () => {
+  it("should say at once that a sentence is awaited, and hold one that came late on the speakers' clock until reading will not stop again", async () => {
     const late: boolean[] = [];
     let made = (_clip: Clip) => {};
-    player.read({ text: "One.", silence: 0, from: 0 }, () => new Promise((resolve) => void (made = resolve)), { ...none, onLate: (is) => late.push(is) });
-    clock.currentTime += 2.9;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(late).toEqual([]);
+    const handlers = { ...none, onLate: (is: boolean) => late.push(is), hold: () => 4 };
+    player.read({ text: "One.", silence: 0, from: 0 }, () => new Promise((resolve) => void (made = resolve)), handlers);
     clock.currentTime += 0.2;
     await vi.waitFor(() => expect(late).toEqual([true]));
+
+    clock.currentTime += 5;
     made(clipOf(1));
+    await settle();
+    // Placed on the speakers' clock, not started by a timer: a page in the background has its timers slowed.
+    expect(heard(sources[0]!).from).toBeCloseTo(clock.currentTime + 4, 1);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(late).toEqual([true]);
+    clock.currentTime += 4.1;
     await vi.waitFor(() => expect(late).toEqual([true, false]));
+
+    // One that is in hand when it is asked for has kept nobody waiting: it is read at once.
+    player.read({ text: "Two.", silence: 0, from: 0 }, async () => clipOf(1), handlers);
+    await settle();
+    expect(sources[1]!.at).toBeCloseTo(clock.currentTime, 1);
+  });
+
+  it("should start a held sentence sooner once what it waited for has come", async () => {
+    let wait = 4;
+    let made = (_clip: Clip) => {};
+    player.read({ text: "One.", silence: 0, from: 0 }, () => new Promise((resolve) => void (made = resolve)), { ...none, hold: () => wait });
+    clock.currentTime += 5;
+    made(clipOf(1));
+    await settle();
+    expect(heard(sources[0]!).from).toBeCloseTo(clock.currentTime + 4, 1);
+
+    // The next sentences came while it was held: the rest of the wait would help nothing.
+    clock.currentTime += 0.5;
+    wait = 0;
+    await vi.waitFor(() => expect(sources).toHaveLength(2));
+    expect(sources[1]!.at).toBeCloseTo(clock.currentTime, 1);
+  });
+
+  it("should keep the speakers awake with a silent sound from the reader's tap until reading stops", async () => {
+    const silent = { started: 0, stopped: 0 };
+    const source = { offset: { value: 1 }, connect() {}, disconnect() {}, start: () => void silent.started++, stop: () => void silent.stopped++ };
+    Object.assign(player.audio(), { createConstantSource: () => source });
+    player.wakeSound();
+    player.wakeSound();
+    expect(silent).toEqual({ started: 1, stopped: 0 });
+    expect(source.offset.value).toBe(0);
+    player.restSound();
+    expect(silent).toEqual({ started: 1, stopped: 1 });
   });
 
   it("should not read the next sentence when the reader stops as one ends", async () => {

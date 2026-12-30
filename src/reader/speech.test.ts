@@ -95,13 +95,102 @@ describe("speak", () => {
     expect(events).toEqual([]);
   });
 
-  it("should report an engine failure when nobody interrupted it", async () => {
+  it("should say a sentence again when it was taken away, try another voice of the device when one fails, and stop only when none can read", async () => {
+    engine.getVoices = () =>
+      [
+        { name: "Samantha", lang: "en-US", localService: true },
+        { name: "Google US English", lang: "en-US", localService: false },
+        { name: "Daniel", lang: "en-GB", localService: true },
+        { name: "Amelie", lang: "fr-FR", localService: true },
+      ] as never[];
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { speak } = await import("./speech.ts");
     const events: string[] = [];
+    const voices = () => engine.queue.map((utterance) => (utterance.voice as { name: string }).name);
     speak("A whole sentence.", { onError: (message) => events.push(message) });
 
-    engine.queue[0]?.onerror?.({ error: "synthesis-failed" });
-    expect(events).toEqual(["Reading aloud stopped unexpectedly. Press Play to try again."]);
+    // Taken away by the browser, or by a page in another tab: that is not the voice failing, as often as it happens
+    // while the voice gets further.
+    engine.queue.at(-1)?.onerror?.({ error: "interrupted" });
+    expect(voices()).toEqual(["Samantha", "Samantha"]);
+    engine.queue.at(-1)?.onboundary?.({ name: "word", charIndex: 2, charLength: 5 });
+    engine.queue.at(-1)?.onerror?.({ error: "interrupted" });
+    engine.queue.at(-1)?.onerror?.({ error: "canceled" });
+    expect(voices()).toEqual(["Samantha", "Samantha", "Samantha", "Samantha"]);
+    // A real failure: once more from the word it reached, with another English voice that is on the device.
+    engine.queue.at(-1)?.onerror?.({ error: "synthesis-failed" });
+    expect(voices().at(-1)).toBe("Daniel");
+    expect(engine.queue.at(-1)?.text).toBe("whole sentence.");
+    expect(events).toEqual([]);
+    // The browser's own word for it is kept for whoever looks at the console.
+    expect(warned.mock.calls.map((call) => String(call[0])).join("\n")).toContain("synthesis-failed");
+
+    engine.queue.at(-1)?.onerror?.({ error: "synthesis-failed" });
+    expect(voices()).toHaveLength(5);
+    expect(events).toEqual(["This device's voice could not read this. Press Play to try again."]);
+    warned.mockRestore();
+  });
+
+  it("should leave the browser's speech alone for a sentence in the natural voice, unless its own device voice is speaking", async () => {
+    vi.doMock("./natural.ts", () => ({ naturalReady: () => true, naturalAnswers: () => true, naturalAway: () => null, synthesize: () => new Promise(() => {}), steadyIn: () => 0 }));
+    vi.doMock("./naturalPlayer.ts", () => ({ quiet: () => {}, setSpeed: () => {}, read: () => () => {} }));
+    // A cancel stops what any other tab is saying, of this site or another, so there is none without need.
+    const cancelled = vi.spyOn(engine, "cancel");
+    const { speak, setNaturalVoiceWanted } = await import("./speech.ts");
+    setNaturalVoiceWanted(true);
+    speak("In the natural voice.");
+    speak("And the next one.");
+    expect(cancelled).not.toHaveBeenCalled();
+
+    speak("A word in the device's voice.", { engine: "device" });
+    cancelled.mockClear();
+    speak("The natural voice again.");
+    expect(cancelled).toHaveBeenCalledTimes(1);
+  });
+
+  it("should wait for the natural voice when the device's voice fails, and stop only when that cannot read either", async () => {
+    const natural = { ready: false, fail: (() => {}) as (silence: number) => void };
+    const played: string[] = [];
+    vi.doMock("./natural.ts", () => ({
+      naturalReady: () => natural.ready,
+      naturalAnswers: () => false,
+      naturalComes: () => true,
+      naturalAway: () => "The natural voice cannot be reached.",
+      enableNatural: () => Promise.resolve(),
+      synthesize: () => new Promise(() => {}),
+      steadyIn: () => 0,
+    }));
+    vi.doMock("./naturalPlayer.ts", () => ({
+      quiet: () => {},
+      setSpeed: () => {},
+      read: (line: { text: string }, _clip: unknown, handlers: { onFail: (silence: number) => void }) => {
+        played.push(line.text);
+        natural.fail = handlers.onFail;
+        return () => {};
+      },
+    }));
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.useFakeTimers();
+    try {
+      const { speak, setNaturalVoiceWanted } = await import("./speech.ts");
+      setNaturalVoiceWanted(true);
+      const events: string[] = [];
+      // The natural voice is away for a moment, so the device's voice reads on, and fails.
+      speak("Goes on by itself.", { onLate: (late) => events.push(late ? "getting the voice ready" : "ready"), onError: (message) => events.push(message) });
+      engine.queue.at(-1)?.onerror?.({ error: "audio-busy" });
+      expect(events).toEqual(["getting the voice ready"]);
+      expect(played).toEqual([]);
+
+      natural.ready = true;
+      await vi.advanceTimersByTimeAsync(600);
+      expect(played).toEqual(["Goes on by itself."]);
+
+      natural.fail(0);
+      expect(events.at(-1)).toBe("The natural voice cannot be reached, and this device's voice could not read. Press Play to try again.");
+    } finally {
+      vi.useRealTimers();
+      warned.mockRestore();
+    }
   });
 
   it("should say so when the device's voice never starts, and free the voice", async () => {
@@ -254,6 +343,51 @@ describe("speak", () => {
     expect(enableNatural).toHaveBeenCalledOnce();
     // The device voice reads until the natural one is ready.
     expect(engine.queue.map((utterance) => utterance.text)).toEqual(["A whole sentence."]);
+  });
+
+  it("should let the natural voice hold a late sentence, tell it how many of the coming sentences to fetch, and let it rest when reading stops", async () => {
+    const named: Array<{ texts: string[]; fetch: number | undefined }> = [];
+    let hold: number | undefined;
+    const speakers = { woken: 0, rested: 0 };
+    vi.doMock("./natural.ts", () => ({
+      naturalReady: () => true,
+      naturalAnswers: () => true,
+      naturalAway: () => null,
+      enableNatural: async () => {},
+      synthesize: () => new Promise(() => {}),
+      steadyIn: (text: string) => (text === "The first sentence." ? 2.5 : 0),
+      prepare: (texts: string[], fetch?: number) => {
+        named.push({ texts, fetch });
+        return new Promise(() => {});
+      },
+    }));
+    vi.doMock("./naturalPlayer.ts", () => ({
+      read: (_sentence: unknown, _clip: unknown, handlers: { hold?: () => number }) => {
+        hold = handlers.hold?.();
+        return () => {};
+      },
+      readNext: () => {},
+      quiet: () => {},
+      setSpeed: () => {},
+      wakeSound: () => void speakers.woken++,
+      restSound: () => void speakers.rested++,
+    }));
+    const { endSpeech, prepareSpeech, setNaturalVoiceWanted, speak, wakeSound } = await import("./speech.ts");
+    // A reader with the device's voice has no speakers of the natural one to wake.
+    wakeSound();
+    expect(speakers.woken).toBe(0);
+    setNaturalVoiceWanted(true);
+    wakeSound();
+
+    speak("The first sentence.");
+    expect(hold).toBe(2.5);
+    prepareSpeech([{ text: "The second sentence.", silence: 450 }, { text: "The third sentence.", silence: 450 }], 1);
+    endSpeech();
+    expect(named).toEqual([
+      { texts: ["The second sentence.", "The third sentence."], fetch: 1 },
+      { texts: [], fetch: undefined },
+    ]);
+    expect(speakers).toEqual({ woken: 1, rested: 1 });
   });
 
   it("should make the coming sentences the moment the natural voice is ready, so it takes over without a silence", async () => {

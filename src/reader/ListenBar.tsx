@@ -38,7 +38,7 @@ export function ListenBar({
           )}
           {listen.late && (
             <p className="listen-note" role="status">
-              Waiting for the natural voice...
+              Getting the voice ready...
             </p>
           )}
           {listen.instead && (

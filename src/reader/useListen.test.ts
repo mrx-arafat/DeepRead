@@ -87,10 +87,18 @@ describe("useListen", () => {
     hook.refs = [];
     hook.states = 1; // the player is closed: no sentence is being read
     vi.mocked(sentencesOf).mockClear();
-    const listen = useListen([{ id: "b1", type: "paragraph", text: "First line.", page: 1 }], 1, { coming: false, error: null, open: vi.fn() });
-    for (const effect of hook.effects) effect();
-    expect(sentencesOf).not.toHaveBeenCalled();
-    listen.startAt("b1");
-    expect(sentencesOf).toHaveBeenCalledTimes(1);
+    // The page waits for the reader's place to rest (to have the voice ready there): that alone splits nothing.
+    const page = { setTimeout: () => 0, clearTimeout: () => {}, addEventListener: () => {}, removeEventListener: () => {} };
+    vi.stubGlobal("window", page);
+    vi.stubGlobal("document", { visibilityState: "visible", addEventListener: () => {}, removeEventListener: () => {} });
+    try {
+      const listen = useListen([{ id: "b1", type: "paragraph", text: "First line.", page: 1 }], 1, { coming: false, error: null, open: vi.fn() });
+      for (const effect of hook.effects) effect();
+      expect(sentencesOf).not.toHaveBeenCalled();
+      listen.startAt("b1");
+      expect(sentencesOf).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
