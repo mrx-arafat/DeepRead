@@ -214,6 +214,9 @@ const json = (method: string, body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
+/** A book from Collections for `reader`: the server refuses it, as it does an upload, when someone else is signed in by now. */
+const addFor = (reader: string): RequestInit => ({ method: "POST", headers: { "x-deepread-reader": reader } });
+
 // Only wait for saves that can affect this read: all books for the shelf, this book for its detail. Keep every pending
 // save, since requests can finish out of order. An unrelated book should open without waiting for the one just left.
 const saving = new Map<string, Set<Promise<void>>>();
@@ -487,9 +490,12 @@ export const api = {
     // 201 is a new book; 200 means this exact file is already in the library and nothing was added.
     return { book: (await res.json()) as BookDetail, alreadyHad: res.status === 200 };
   },
-  /** The server fetches the book from its source and adds it as an upload: same answers, the 202 included. */
-  addClassic: async (classicId: string): Promise<{ book: BookDetail; alreadyHad: boolean }> => {
-    const res = await uploadAnswer(await accept(`/api/books/catalog/${classicId}`, { method: "POST" }));
+  /**
+   * The server fetches the book from its source and adds it as an upload: same answers, the 202 included. `reader`: who
+   * it is meant for, as in UploadWatch.
+   */
+  addClassic: async (classicId: string, reader: string): Promise<{ book: BookDetail; alreadyHad: boolean }> => {
+    const res = await uploadAnswer(await accept(`/api/books/catalog/${classicId}`, addFor(reader)));
     return { book: (await res.json()) as BookDetail, alreadyHad: res.status === 200 };
   },
   /** The Collections sources the server offers, with how big each is and whether adding works. */
@@ -508,9 +514,9 @@ export const api = {
   collectionsBook: (source: string, id: string) => request<SourceEntry>(`/api/collections/${encodeURIComponent(source)}/book/${encodeURIComponent(id)}`),
   /** The categories a source browses by, in the order to offer them. */
   collectionsShelves: (source: string, signal?: AbortSignal) => request<SourceShelf[]>(`/api/collections/${encodeURIComponent(source)}/shelves`, { signal }),
-  /** A book from any Collections source added as an upload is: the same answers, the 202 included. */
-  addFromSource: async (source: string, sourceId: string): Promise<{ book: BookDetail; alreadyHad: boolean }> => {
-    const res = await uploadAnswer(await accept(`/api/books/from/${encodeURIComponent(source)}/${encodeURIComponent(sourceId)}`, { method: "POST" }));
+  /** A book from any Collections source, added for `reader` as an upload is: the same answers, the 202 included. */
+  addFromSource: async (source: string, sourceId: string, reader: string): Promise<{ book: BookDetail; alreadyHad: boolean }> => {
+    const res = await uploadAnswer(await accept(`/api/books/from/${encodeURIComponent(source)}/${encodeURIComponent(sourceId)}`, addFor(reader)));
     return { book: (await res.json()) as BookDetail, alreadyHad: res.status === 200 };
   },
   /** `textVersion`: that of the book as this page shows it (`BookDetail.textVersion`); the server refuses a place in an older text. */

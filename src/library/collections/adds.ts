@@ -38,12 +38,13 @@ function file(key: string, add: Add | null): void {
   for (const watcher of watchers) watcher();
 }
 
-const get = (book: ShelfBook): Promise<{ book: BookDetail }> => (book.source === GUTENBERG ? api.addClassic(book.id) : api.addFromSource(book.source, book.id));
+const get = ({ book, reader }: Add): Promise<{ book: BookDetail }> =>
+  book.source === GUTENBERG ? api.addClassic(book.id, reader) : api.addFromSource(book.source, book.id, reader);
 
-async function getWhenFree(book: ShelfBook): Promise<{ book: BookDetail }> {
+async function getWhenFree(add: Add): Promise<{ book: BookDetail }> {
   for (let tries = 1; ; tries++) {
     try {
-      return await get(book);
+      return await get(add);
     } catch (error) {
       if (!(error instanceof ApiFailure && error.code === "busy") || tries === BUSY_TRIES) throw error;
       await new Promise((resolve) => setTimeout(resolve, BUSY_WAIT_MS));
@@ -65,12 +66,18 @@ async function work(): Promise<void> {
     }
     file(key, { ...add, state: "adding" });
     try {
-      const { book } = await getWhenFree(add.book);
+      const { book } = await getWhenFree(add);
       // Said on both: the window finds it by its catalogue number, which only the answer of a newer server carries.
       addBook(add.reader, { ...book, catalogId: book.catalogId ?? catalogIdOf(add.book) });
       file(key, { ...add, state: "added", bookId: book.id });
     } catch (error) {
-      file(key, { ...add, state: "failed", message: error instanceof Error ? error.message : "It could not be added. Try again." });
+      const message = error instanceof Error ? error.message : "It could not be added. Try again.";
+      file(key, { ...add, state: "failed", message });
+      // Another tab signed someone else in, which this one may not have heard of: the rest of this reader's books would be
+      // refused the same way, so they are not sent, and each says why.
+      if (error instanceof ApiFailure && error.code === "reader_changed") {
+        for (const [later, one] of adds) if (one.state === "waiting" && one.reader === add.reader) file(later, { ...one, state: "failed", message });
+      }
     }
   }
   working = false;

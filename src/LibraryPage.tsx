@@ -266,6 +266,8 @@ export function LibraryPage() {
     if (!file) return;
     void arrive({ fileName: file.name, size: file.size, sent: 0, phase: "sending" }, (signal) =>
       api.uploadBook(file, {
+        // Another tab may have signed someone else in: the server then refuses the book rather than give it to them.
+        reader,
         signal,
         // Once the last byte has gone, the wait is DeepRead reading the book.
         onSent: (sent, total) =>

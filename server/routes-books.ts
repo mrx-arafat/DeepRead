@@ -511,6 +511,16 @@ export function collectionsRoutes(): Hono<AppEnv> {
   return routes;
 }
 
+/**
+ * The refusal when a book was meant for someone other than who is signed in, or null. The page names its reader as it adds
+ * a book, since another tab may have signed someone else in meanwhile. A request that names nobody is not checked.
+ */
+function readerChanged(c: Context<AppEnv>): Response | null {
+  const meant = c.req.header("x-deepread-reader");
+  if (!meant || meant === (c.var.session?.profile.id ?? "single")) return null;
+  return apiError(c, 409, "reader_changed", "Someone else is signed in now. Switch back to your profile to add it.");
+}
+
 /** The books of whoever is reading: every route works on c.var.library. */
 export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; renderCover: RenderCover; variant?: FigureVariants; reviewJobs?: ReviewJobs; uploadAnswerMs?: number; fetchBook?: FetchBook }): Hono<AppEnv> {
   const variant = deps.variant ?? createFigureVariants();
@@ -532,11 +542,8 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
       onError: (c) => apiError(c, 413, "too_large", "This book is larger than 300 MB. Try a smaller PDF or EPUB file."),
     }),
     async (c) => {
-      // A batch names its reader: another tab may have signed someone else in while it was running.
-      const meant = c.req.header("x-deepread-reader");
-      if (meant && meant !== (c.var.session?.profile.id ?? "single")) {
-        return apiError(c, 409, "reader_changed", "Someone else is signed in now, so this book was not added.");
-      }
+      const changed = readerChanged(c);
+      if (changed) return changed;
       // Before the body is read: an upload waiting its turn is not held in memory, and one turned away never is.
       const release = await parseGate.enter();
       if (!release) {
@@ -564,6 +571,8 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
   // A book from a Collections source: the featured list or any Project Gutenberg number, since the browser sends
   // only an id. Both roads end in the same dedupe (the catalog id) and the same keepBook an upload goes through.
   routes.post("/catalog/:classicId", async (c) => {
+    const changed = readerChanged(c);
+    if (changed) return changed;
     const requested = c.req.param("classicId");
     const classic = findClassic(requested);
     const gutenberg = sources.get("gutenberg")!;
@@ -608,6 +617,8 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
   // Sources other than Gutenberg namespace their ids into the catalog id, so a name clash across sources cannot
   // make one book stand in for another.
   routes.post("/from/:name/:sourceId", async (c) => {
+    const changed = readerChanged(c);
+    if (changed) return changed;
     const name = c.req.param("name");
     const sourceId = c.req.param("sourceId");
     const source = sources.get(name);
