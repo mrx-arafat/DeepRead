@@ -15,6 +15,8 @@ export type ParseOptions = {
   openTimeoutMs?: number;
   stepTimeoutMs?: number;
   pageTimeoutMs?: number;
+  /** How long a page that did not come out is given when it is read again by itself. */
+  retryTimeoutMs?: number;
   totalTimeoutMs?: number;
   hardTimeoutMs?: number;
   /** parsePdfIsolated only: the worker's JavaScript heap limit in MB (1024 unless said). */

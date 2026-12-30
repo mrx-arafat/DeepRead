@@ -45,6 +45,8 @@ const DEFAULTS = {
   openTimeoutMs: 30_000,
   stepTimeoutMs: 10_000,
   pageTimeoutMs: 10_000,
+  // A page that did not come out is read once more, alone, and is given this long.
+  retryTimeoutMs: 30_000,
   totalTimeoutMs: 240_000,
   hardTimeoutMs: 300_000,
   // The worker's heap: a few uploads parsing at once must not take the server's memory with them. A 1,400-page book
@@ -166,7 +168,8 @@ async function loadPdfjs() {
   return pdfjsModule;
 }
 
-async function extract(filePath, o, warnings) {
+/** Opens the PDF. The caller destroys the task it gets back. */
+async function openPdf(filePath, o) {
   const { getDocument } = await loadPdfjs();
   let data;
   try {
@@ -174,7 +177,6 @@ async function extract(filePath, o, warnings) {
   } catch (e) {
     throw new PdfParseError("not_found", `Cannot read file: ${e.message}`);
   }
-  const deadline = Date.now() + o.totalTimeoutMs;
   const assets = `${dirname(createRequire(import.meta.url).resolve("pdfjs-dist/package.json"))}/`;
   const task = getDocument({
     data,
@@ -188,15 +190,23 @@ async function extract(filePath, o, warnings) {
     stopAtErrors: false,
   });
   try {
-    let doc;
-    try {
-      doc = await withTimeout(task.promise, o.openTimeoutMs, "Opening the PDF");
-    } catch (e) {
-      if (e?.name === "PasswordException") throw new PdfParseError("encrypted", "This PDF is password-protected.");
-      if (e instanceof StepTimeout) throw new PdfParseError("timeout", e.message);
-      throw new PdfParseError("invalid_pdf", `Not a readable PDF: ${e?.message ?? e}`);
-    }
+    return { task, doc: await withTimeout(task.promise, o.openTimeoutMs, "Opening the PDF") };
+  } catch (e) {
+    await closePdf(task);
+    if (e?.name === "PasswordException") throw new PdfParseError("encrypted", "This PDF is password-protected.");
+    if (e instanceof StepTimeout) throw new PdfParseError("timeout", e.message);
+    throw new PdfParseError("invalid_pdf", `Not a readable PDF: ${e?.message ?? e}`);
+  }
+}
 
+/** destroy() terminates the (fake) worker; it is guarded too, so cleanup can never hang the caller. */
+const closePdf = (task) => withTimeout(task.destroy(), 5_000, "Closing the PDF").catch(() => {});
+
+async function extract(filePath, o, warnings) {
+  const deadline = Date.now() + o.totalTimeoutMs;
+  let { task, doc } = await openPdf(filePath, o);
+  try {
+    const { numPages } = doc;
     let info = null;
     try {
       info = (await withTimeout(doc.getMetadata(), o.stepTimeoutMs, "Reading metadata"))?.info ?? null;
@@ -243,23 +253,102 @@ async function extract(filePath, o, warnings) {
     const settleAll = async () => {
       while (unsettled.length) await unsettled.shift().settle();
     };
-    for (let p = 1; p <= doc.numPages; p++) {
+    /** A page's own text, and whether it is one to look at as a picture. `early`: what readTextAhead already has of it. */
+    const readText = async (p, limit, early) => {
+      const page = early?.page ?? await withTimeout(doc.getPage(p), limit, `Loading page ${p}`);
+      const tc = early?.tc ?? await withTimeout(page.getTextContent(), limit, `Reading text of page ${p}`);
+      const { upright, items, rawAlnum } = nativePageText(page, tc);
+      const originalText = items.map((it) => it.s).join("");
+      const garbled = textQuality(originalText).garbled;
+      const sparse = originalText.replace(/\s/g, "").length < 40;
+      const scanned = sparse || garbled;
+      const quality = { sparse, garbled, recovered: false, ocrFailed: false };
+      return { page, upright, items, rawAlnum, scanned, quality };
+    };
+    /** The page with its pictures, OCR and type styles, from what readText gave. */
+    const finishPage = async ({ page, upright, items: nativeItems, rawAlnum: nativeAlnum, scanned, quality }, limit, ocrLimit) => {
+      const p = page.pageNumber;
+      let items = nativeItems, rawAlnum = nativeAlnum;
+      const figures = [];
+      if (o.images || (o.ocr && scanned)) {
+        const budget = Math.max(1, Math.min(limit, deadline - Date.now()));
+        const label = `Reading figures and OCR on page ${p}`, end = Date.now() + budget + 100;
+        // maxFigures counts the figures kept so far: settle pages still encoding first when their figures could change it.
+        if (figureCount + unsettled.reduce((n, u) => n + u.candidates, 0) > 244) await settleAll();
+        const drawn = await beforeTime(drawPageVisuals(page, {
+          pageNumber: p, textItems: items, scanned, forceOcr: quality.garbled,
+          images: o.images, ocr: o.ocr,
+          ocrLanguage: o.ocrLanguage,
+          timeoutMs: budget, totalBudgetMs: budget,
+          ocrTimeoutMs: Math.min(ocrLimit, budget),
+          maxFigures: Math.max(0, Math.min(12, 256 - figureCount)),
+          ocrRunner,
+        }), end, budget + 100, label).catch((error) => ({ error, candidates: 0 }));
+        const settle = async () => {
+          try {
+            if (drawn.error) throw drawn.error;
+            const visuals = await beforeTime(drawn.done, end, budget + 100, label);
+            quality.ocrStats = visuals.ocrStats;
+            keepVisuals(visuals, figures);
+            return visuals;
+          } catch (e) {
+            if (o.ocr && (scanned || drawn.labelOcr)) quality.ocrFailed = true;
+            // Hardly any text of its own and no picture of it: that is the whole page lost, not a figure.
+            if (scanned) quality.undrawn = true;
+            else warnVisual(`Some page figures or OCR could not be read (${e.message}).`);
+          }
+        };
+        // Without OCR this page's text is final, so a page-sized PNG (about 150 ms to encode at four million pixels)
+        // may finish encoding while the next pages load. Small figure crops encode in about 10 ms and are kept at
+        // once: overlapping those saved little and raised peak memory. One page with figures encodes at a time.
+        const withoutOcr = !!drawn.error || (!drawn.ocrUsed && !drawn.labelOcr);
+        if (!withoutOcr || drawn.candidates > 0) await settleAll();
+        if (withoutOcr && (drawn.candidates === 0 || drawn.pixels >= 1_000_000)) unsettled.push({ candidates: drawn.candidates, settle });
+        else {
+          const visuals = await settle();
+          if (visuals?.ocrUsed && visuals.ocrItems.length) {
+            const recovered = visuals.ocrItems.map((it) => it.s).join(" ");
+            if (!textQuality(recovered).garbled && alnum(recovered) >= 40) {
+              items = visuals.ocrItems;
+              rawAlnum = alnum(recovered);
+              quality.recovered = true;
+              ocrPages++;
+            }
+          }
+        }
+      }
+      try {
+        const operators = await withTimeout(page.getOperatorList(), Math.max(1, Math.min(limit, deadline - Date.now())), `Reading font styles on page ${p}`);
+        if (items === nativeItems) restoreLineEndHyphens(items, operators);
+        for (const item of items) {
+          let font;
+          try { if (item.fontName && page.commonObjs.has(item.fontName)) font = page.commonObjs.get(item.fontName); } catch { /* an unresolved font keeps its fallback */ }
+          const name = font?.name ?? "";
+          const family = font?.fallbackName ?? item.fontFamily ?? (item.mono ? "monospace" : "sans-serif");
+          item.style = {
+            fontFamily: /mono/i.test(family) ? "monospace" : /sans/i.test(family) ? "sans-serif" : "serif",
+            bold: !!font?.bold || /bold|black|heavy|demi|semibold/i.test(name),
+            italic: !!font?.italic || /italic|oblique/i.test(name),
+          };
+        }
+      } catch { /* typography is optional; preserve readable text on a font-resolution failure */ }
+      const fromOcr = items !== nativeItems;
+      const repairEnglish = englishWordRepairsEnabled(o.ocrLanguage, info?.Language, items);
+      const nativeBeforeOcr = fromOcr && repairEnglish && nativeItems.length ? nativeItems : undefined;
+      const viewport = page.getViewport({ scale: 1 });
+      page.cleanup();
+      return { num: p, view: page.view, upright, viewport, quality, items, figures, fromOcr, nativeBeforeOcr, repairEnglish, rawAlnum, droppedAlnum: 0, removed: [] };
+    };
+    for (let p = 1; p <= numPages; p++) {
       if (Date.now() > deadline) {
-        throw new PdfParseError("timeout", `Parsing exceeded ${o.totalTimeoutMs} ms at page ${p} of ${doc.numPages}.`);
+        throw new PdfParseError("timeout", `Parsing exceeded ${o.totalTimeoutMs} ms at page ${p} of ${numPages}.`);
       }
       try {
         const early = readEarly.get(p);
         readEarly.delete(p);
         if (early?.error) throw early.error;
-        const page = early?.page ?? await withTimeout(doc.getPage(p), o.pageTimeoutMs, `Loading page ${p}`);
-        const tc = early?.tc ?? await withTimeout(page.getTextContent(), o.pageTimeoutMs, `Reading text of page ${p}`);
-        const { upright, items: nativeItems, rawAlnum: nativeAlnum } = nativePageText(page, tc);
-        let items = nativeItems, rawAlnum = nativeAlnum;
-        const originalText = items.map((it) => it.s).join("");
-        const garbled = textQuality(originalText).garbled;
-        const sparse = originalText.replace(/\s/g, "").length < 40;
-        const scanned = sparse || garbled;
-        const quality = { sparse, garbled, recovered: false, ocrFailed: false };
+        const text = await readText(p, o.pageTimeoutMs, early);
+        const { page, items, rawAlnum, scanned } = text;
         // Once OCR cannot change any page's text, the remaining pages' text alone decides parsePdf's scanned check.
         // Read it before drawing this page, so a book that check rejects is not rendered and encoded page by page first.
         if (scanned && !lookedAhead && (o.images || o.ocr) && (!o.ocr || ocrRunner.unavailable)) {
@@ -267,83 +356,35 @@ async function extract(filePath, o, warnings) {
           const current = { num: p, view: page.view, items, figures: [], rawAlnum, droppedAlnum: 0, removed: [] };
           const textPages = [...pages, current].filter((pg) => visibleChars(pg.items) >= 40).length;
           const rest = await readTextAhead(doc, p + 1, textPages, o, deadline, readEarly);
-          if (rest) return { numPages: doc.numPages, info, outline, pages: [...pages, current, ...rest] };
+          if (rest) return { numPages, info, outline, pages: [...pages, current, ...rest] };
         }
-        const figures = [];
-        if (o.images || (o.ocr && scanned)) {
-          const budget = Math.max(1, Math.min(o.pageTimeoutMs, deadline - Date.now()));
-          const label = `Reading figures and OCR on page ${p}`, end = Date.now() + budget + 100;
-          // maxFigures counts the figures kept so far: settle pages still encoding first when their figures could change it.
-          if (figureCount + unsettled.reduce((n, u) => n + u.candidates, 0) > 244) await settleAll();
-          const drawn = await beforeTime(drawPageVisuals(page, {
-            pageNumber: p, textItems: items, scanned, forceOcr: garbled,
-            images: o.images, ocr: o.ocr,
-            ocrLanguage: o.ocrLanguage,
-            timeoutMs: budget, totalBudgetMs: budget,
-            ocrTimeoutMs: Math.min(o.ocrTimeoutMs, budget),
-            maxFigures: Math.max(0, Math.min(12, 256 - figureCount)),
-            ocrRunner,
-          }), end, budget + 100, label).catch((error) => ({ error, candidates: 0 }));
-          const settle = async () => {
-            try {
-              if (drawn.error) throw drawn.error;
-              const visuals = await beforeTime(drawn.done, end, budget + 100, label);
-              quality.ocrStats = visuals.ocrStats;
-              keepVisuals(visuals, figures);
-              return visuals;
-            } catch (e) {
-              if (o.ocr && (scanned || drawn.labelOcr)) quality.ocrFailed = true;
-              warnVisual(`Some page figures or OCR could not be read (${e.message}).`);
-            }
-          };
-          // Without OCR this page's text is final, so a page-sized PNG (about 150 ms to encode at four million pixels)
-          // may finish encoding while the next pages load. Small figure crops encode in about 10 ms and are kept at
-          // once: overlapping those saved little and raised peak memory. One page with figures encodes at a time.
-          const withoutOcr = !!drawn.error || (!drawn.ocrUsed && !drawn.labelOcr);
-          if (!withoutOcr || drawn.candidates > 0) await settleAll();
-          if (withoutOcr && (drawn.candidates === 0 || drawn.pixels >= 1_000_000)) unsettled.push({ candidates: drawn.candidates, settle });
-          else {
-            const visuals = await settle();
-            if (visuals?.ocrUsed && visuals.ocrItems.length) {
-              const recovered = visuals.ocrItems.map((it) => it.s).join(" ");
-              if (!textQuality(recovered).garbled && alnum(recovered) >= 40) {
-                items = visuals.ocrItems;
-                rawAlnum = alnum(recovered);
-                quality.recovered = true;
-                ocrPages++;
-              }
-            }
-          }
-        }
-        try {
-          const operators = await withTimeout(page.getOperatorList(), Math.max(1, Math.min(o.pageTimeoutMs, deadline - Date.now())), `Reading font styles on page ${p}`);
-          if (items === nativeItems) restoreLineEndHyphens(items, operators);
-          for (const item of items) {
-            let font;
-            try { if (item.fontName && page.commonObjs.has(item.fontName)) font = page.commonObjs.get(item.fontName); } catch { /* an unresolved font keeps its fallback */ }
-            const name = font?.name ?? "";
-            const family = font?.fallbackName ?? item.fontFamily ?? (item.mono ? "monospace" : "sans-serif");
-            item.style = {
-              fontFamily: /mono/i.test(family) ? "monospace" : /sans/i.test(family) ? "sans-serif" : "serif",
-              bold: !!font?.bold || /bold|black|heavy|demi|semibold/i.test(name),
-              italic: !!font?.italic || /italic|oblique/i.test(name),
-            };
-          }
-        } catch { /* typography is optional; preserve readable text on a font-resolution failure */ }
-        const fromOcr = items !== nativeItems;
-        const repairEnglish = englishWordRepairsEnabled(o.ocrLanguage, info?.Language, items);
-        const nativeBeforeOcr = fromOcr && repairEnglish && nativeItems.length ? nativeItems : undefined;
-        pages.push({ num: p, view: page.view, upright, viewport: page.getViewport({ scale: 1 }), quality, items, figures, fromOcr, nativeBeforeOcr, repairEnglish, rawAlnum, droppedAlnum: 0, removed: [] });
-        page.cleanup();
+        pages.push(await finishPage(text, o.pageTimeoutMs, o.ocrTimeoutMs));
       } catch (e) {
         failures++;
         pages.push({ num: p, view: [0, 0, 612, 792], items: [], failed: true, rawAlnum: 0, droppedAlnum: 0, removed: [] });
-        if (failures > Math.max(10, doc.numPages * 0.2)) {
+        if (failures > Math.max(10, numPages * 0.2)) {
           throw new PdfParseError("timeout", `Too many pages failed to load (last: ${e.message}).`);
         }
       }
     }
     await settleAll();
+    // A slow moment, or one stuck picture, must not cost the reader a page: whatever did not come out is read again when
+    // the rest is done, in a fresh copy of the file, one page at a time and with more time.
+    const missed = pages.filter((pg) => pg.failed || pg.quality.undrawn);
+    if (missed.length && Date.now() < deadline) {
+      await closePdf(task);
+      const again = await openPdf(filePath, o).catch(() => null);
+      if (again) ({ task, doc } = again);
+      for (const { num } of again ? missed : []) {
+        const limit = Math.min(o.retryTimeoutMs, deadline - Date.now());
+        if (limit <= 0) break;
+        try {
+          pages[num - 1] = await finishPage(await readText(num, limit), limit, limit);
+          await settleAll();
+        } catch { /* it stays as it was, and is reported as a page that could not be read */ }
+      }
+    }
+    for (const pg of pages) if (pg.quality?.undrawn) pg.failed = true;
     for (const pg of pages) if (pg.upright) orientForReflow(pg);
     for (const entry of outline) {
       const viewport = pages[entry.page - 1]?.upright;
@@ -353,17 +394,15 @@ async function extract(filePath, o, warnings) {
       const source = b ? entry.left : entry.top;
       entry.top = source == null ? null : (b || d) * source + f;
     }
-    if (failures) warnings.push(`${failures} page(s) could not be read and were skipped.`);
     if (ocrPages) warnings.push(`Recovered text with local OCR on ${ocrPages} page(s); recognition may contain mistakes. The original page is retained when figures are enabled.`);
     let warningCount = 0;
     for (const [message, count] of visualWarnings) {
       if (warningCount++ < 20) warnings.push(count > 1 ? `${message} (${count} pages or figures)` : message);
     }
     if (visualWarnings.size > 20) warnings.push(`${visualWarnings.size - 20} additional figure/OCR warnings were omitted.`);
-    return { numPages: doc.numPages, info, outline, pages };
+    return { numPages, info, outline, pages };
   } finally {
-    // destroy() terminates the (fake) worker; guard it too so cleanup can never hang the caller.
-    await withTimeout(task.destroy(), 5_000, "Closing the PDF").catch(() => {});
+    await closePdf(task);
   }
 }
 
@@ -903,6 +942,18 @@ function removeHeadersFooters(pages) {
   // the other numbers that lead or trail a line in the margin.
   const candidatesByPage = [];
   const pagesWithOffset = new Map();
+  // Where the foot margin is deep, the number beside a page's last line stands above the strip searched here. Set apart
+  // from the words and counting on with the pages, it is the page's number at any height.
+  const lastLines = new Map();
+  for (const pg of pages) {
+    const ln = pg.lines.at(-1);
+    if (!ln || ln.tableId || ln.size > 1.1 * body || zoneOf(pg, ln)) continue;
+    const label = numberApart(ln, columnOf(pg, ln))?.label;
+    if (!label || !/^\d+$/.test(label)) continue;
+    const offset = Number(label) - pg.num;
+    lastLines.set(offset, [...(lastLines.get(offset) ?? []), { ln, pg, zone: "B" }]);
+  }
+  for (const level of lastLines.values()) if (level.length >= 3) for (const edge of level) edgesOf.get(edge.pg).push(edge);
   for (const pg of pages) {
     const candidates = [];
     for (const edge of edgesOf.get(pg)) {

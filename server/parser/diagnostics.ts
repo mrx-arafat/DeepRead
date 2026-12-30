@@ -201,7 +201,9 @@ export function collectDiagnostics(pages: Page[], emitted: Map<string, SourceBlo
   const flagged = (flag: string) => diagnostics.filter((p) => p.flags.includes(flag)).map((p) => p.page);
   const low = flagged("low-confidence");
   if (low.length) warnings.push(`Text on ${pageList(low)} was recognized from images with low confidence. Check the wording in Original pages.`);
-  const failed = flagged("ocr-failed");
+  const unread = flagged("page-failed");
+  if (unread.length) warnings.push(`Text on ${pageList(unread)} could not be read. Check Original pages.`);
+  const failed = flagged("ocr-failed").filter((page) => !unread.includes(page));
   if (failed.length) warnings.push(`Some image text on ${pageList(failed)} could not be recognized. Check Original pages.`);
   const lossy = flagged("low-coverage");
   if (lossy.length) {

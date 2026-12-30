@@ -2,11 +2,12 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { deflateSync } from "node:zlib";
 import { createCanvas } from "@napi-rs/canvas";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { PDFPageProxy } from "pdfjs-dist";
 import type { ParsedBook } from "../../shared/types.ts";
 import { collectDiagnostics, pageFragment } from "./diagnostics.ts";
 import { parsePdf } from "./parsePdf.mjs";
@@ -214,6 +215,7 @@ describe("lines at the edges of a page", () => {
   it.each<[string, (p: number) => Sheet]>([
     ["the first line, in the outer margin", (p) => ({ text: proseOf(p), also: [draw(String(p + 31), 540, yOf(0))] })],
     ["a low last line, in the left margin", (p) => ({ text: proseOf(p), also: [draw(String(p + 31), 48, yOf(LINES - 1))] })],
+    ["a last line that stands high on the page", (p) => ({ text: proseOf(p).slice(0, -6), also: [draw(String(p + 31), 540, yOf(LINES - 7))] })],
     ["a short last line, across a wide gap", (p) => ({ text: [...proseOf(p).slice(0, -1), `and ${"abcdefgh"[p]}o went home`], also: [draw(String(p + 31), 300, yOf(LINES - 1))] })],
   ])("takes away only a page number that stands level with %s", async (_, sheetOf) => {
     const { text, lost, diagnostics, pageLabels } = await read(sheetOf);
@@ -430,6 +432,68 @@ describe("parsePdf layout fidelity", () => {
   const marked = (prefix: string, marker: string, suffix: string, y: number, rise: number) =>
     `BT /F1 12 Tf 60 ${y} Td (${prefix}) Tj /F1 7 Tf ${rise} Ts (${marker}) Tj /F1 12 Tf 0 Ts (${suffix}) Tj ET`;
   const native = { images: false, ocr: false };
+
+  describe("a page that is not read the first time", () => {
+    const pages = ["The first page ends here, before the page that is slow to read.", "The second page is slow, and its words belong between the others.", "The third page follows it, and it is read as quickly as the first."];
+    const slowBook = async (name: string, second = draw(pages[1]!, 60, 700)) => {
+      const path = join(dir, name);
+      await writeFile(path, layoutPdf(draw(pages[0]!, 60, 700), false, [second, draw(pages[2]!, 60, 700)]));
+      return path;
+    };
+    /** Page 2 does not give its text for the first `times` times it is asked. */
+    const stall = async (path: string, times: number) => {
+      const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+      const task = getDocument({ data: new Uint8Array(await readFile(path)), verbosity: 0 });
+      const proto = Object.getPrototypeOf(await (await task.promise).getPage(1)) as PDFPageProxy;
+      await task.destroy();
+      const read = proto.getTextContent;
+      let asked = 0;
+      return vi.spyOn(proto, "getTextContent").mockImplementation(function (this: PDFPageProxy, ...args) {
+        return this.pageNumber === 2 && ++asked <= times ? new Promise(() => {}) : read.apply(this, args);
+      });
+    };
+    const said = (book: ParsedBook) => book.chapters.flatMap((chapter) => chapter.blocks).map((block) => block.text).join(" ");
+
+    it("should read it again after the others and put its words in their place", async () => {
+      const path = await slowBook("slow-once.pdf");
+      const slow = await stall(path, 1);
+      try {
+        const book = await parsePdf(path, { ...native, pageTimeoutMs: 100 });
+        expect(said(book)).toBe(pages.join(" "));
+        expect(book.diagnostics?.pages.map((page) => page.flags.includes("page-failed"))).toEqual([false, false, false]);
+        expect(book.warnings.join(" ")).not.toMatch(/could not be read/i);
+      } finally {
+        slow.mockRestore();
+      }
+    });
+
+    it("should name the page when it cannot be read the second time either", async () => {
+      const path = await slowBook("slow-twice.pdf");
+      const slow = await stall(path, 2);
+      try {
+        const book = await parsePdf(path, { ...native, pageTimeoutMs: 100, retryTimeoutMs: 200 });
+        expect(said(book)).toBe(`${pages[0]} ${pages[2]}`);
+        expect(book.diagnostics?.pages[1]?.flags).toContain("page-failed");
+        expect(book.warnings).toContain("Text on page 2 could not be read. Check Original pages.");
+      } finally {
+        slow.mockRestore();
+      }
+    });
+
+    it("should draw a scanned page again when its picture was not ready in time", async () => {
+      const path = await slowBook("slow-scan.pdf", "0 0 0 rg 100 400 200 100 re f");
+      const drawPage = visuals.drawPageVisuals;
+      let asked = 0;
+      const drawing = vi.spyOn(visuals, "drawPageVisuals").mockImplementation((page, options) => (options?.pageNumber === 2 && ++asked === 1 ? new Promise(() => {}) : drawPage(page, options)));
+      try {
+        const book = await parsePdf(path, { ocr: false, pageTimeoutMs: 2_000 });
+        expect(book.chapters.flatMap((chapter) => chapter.blocks).filter((block) => block.type === "image").map((block) => block.page)).toEqual([2]);
+        expect(book.warnings.join(" ")).not.toMatch(/could not be read/i);
+      } finally {
+        drawing.mockRestore();
+      }
+    });
+  });
   it("links two raised footnote markers after dehyphenation and keeps close notes separate", async () => {
     const { blocks } = await parse("raised-notes", [
       draw("Readers of chapter 12 noticed an extraor-", 60, 716),
