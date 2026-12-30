@@ -71,6 +71,14 @@ export function hasNextPage(bookBottom: number, end: number, scroll: number, max
   return bookBottom > end + 0.5 && scroll < max - 1;
 }
 
+/**
+ * Whether the top bar is away after a press in the top margin. A finger brings it and sends it away again. A mouse has
+ * brought it just by coming there, so its press, which was meant for the bar, always leaves it shown.
+ */
+export function barAwayAfterPress(away: boolean, mouse: boolean): boolean {
+  return !mouse && !away;
+}
+
 // What follows reads the page as it is laid out.
 
 /** The reader is in a book, turning pages. */

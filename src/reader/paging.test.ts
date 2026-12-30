@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { chaptersIn, hasNextPage, linesIn, mergeLines, pageEnd, pagesLeft, pointPiece, previousPageTop, showOnPage, snapShift } from "./paging.ts";
+import { barAwayAfterPress, chaptersIn, hasNextPage, linesIn, mergeLines, pageEnd, pagesLeft, pointPiece, previousPageTop, showOnPage, snapShift } from "./paging.ts";
 
 /** Lines 20px tall every 30px from `first`, as text set with some leading would give. */
 const linesFrom = (first: number, count: number) =>
@@ -199,6 +199,19 @@ describe("hasNextPage", () => {
     // The same place with everything in view and only blank paper left.
     expect(hasNextPage(640, 662, 1736, 1777)).toBe(false);
     expect(hasNextPage(678, 662, 1777, 1777)).toBe(false);
+  });
+});
+
+describe("barAwayAfterPress", () => {
+  it("should leave the bar shown after a mouse press in the top margin, and let a finger show it and send it away", () => {
+    const mouse = true;
+    const finger = false;
+    // The pointer brought the bar just by coming there: the press was meant for the bar.
+    expect(barAwayAfterPress(false, mouse)).toBe(false);
+    // A page turned by key, with the pointer resting in the margin, had sent it away.
+    expect(barAwayAfterPress(true, mouse)).toBe(false);
+    expect(barAwayAfterPress(true, finger)).toBe(false);
+    expect(barAwayAfterPress(false, finger)).toBe(true);
   });
 });
 

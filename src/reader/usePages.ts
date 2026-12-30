@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
+  barAwayAfterPress,
   chapterStarts,
   hasNextPage,
   linesIn,
@@ -266,8 +267,11 @@ export function usePages(on: boolean, ready: boolean, paused: boolean): Pages {
     // Kept from the press: a press that closes a word card only closes it, by swipe or by click.
     let press: { x: number; y: number; id: number; touch: boolean; quiet: boolean } | null = null;
     let clickQuiet = false;
+    // Whether a mouse made that press: it is over by the time the click comes.
+    let clickMouse = false;
     const onPointerDown = (event: PointerEvent) => {
       clickQuiet = pausedNow.current;
+      clickMouse = event.pointerType === "mouse";
       press = {
         x: event.clientX,
         y: event.clientY,
@@ -291,9 +295,10 @@ export function usePages(on: boolean, ready: boolean, paused: boolean): Pages {
       if (clickQuiet || event.button !== 0 || !(event.target instanceof Element) || event.target.closest(CONTROLS)) return;
       if (window.getSelection()?.isCollapsed === false) return;
       const frameNow = pageFrame();
-      // The top margin is where the bar hides: a press there brings it back, or sends it away again.
+      // The top margin is where the bar hides: a press there brings it back, and a finger's sends it away again.
       if (event.clientY < frameNow.top) {
-        setBarAway((away) => !away);
+        const mouse = clickMouse;
+        setBarAway((away) => barAwayAfterPress(away, mouse));
         return;
       }
       const column = document.querySelector("main.page .chapter")?.getBoundingClientRect();

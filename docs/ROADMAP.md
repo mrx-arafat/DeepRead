@@ -294,7 +294,8 @@ An additional headless regression preserved the existing More actions/Edit/Cance
 
 Next developer: finish UX-01 on a physical phone, including keyboard and selection handles, before closing its box. UX-02 and UX-05 are implemented and headless-browser verified for their acceptance scope. UX-06 is implemented (see its row above); keep UX-07 through UX-09 separate. Do not treat this local checkpoint as a production deployment.
 
-Independent browser review also reproduced an existing Pages-mode mouse edge case in `usePages.ts`: entering the top margin reveals the toolbar on pointer move, then clicking that same margin can immediately toggle it away. Moving the pointer to the top again recovers it. Investigate with a reproducing pointer sequence before changing the shared page-turn handlers; this pass does not alter them.
+Fixed on 2026-12-30: in Pages mode, coming to the top margin with a mouse shows the toolbar, and a click in that margin no longer sends it away again (`barAwayAfterPress` in `src/reader/paging.ts`).
+A finger still shows and hides it by a tap there.
 
 ### Developer handoff: implementation sequence
 
