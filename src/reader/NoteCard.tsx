@@ -123,7 +123,8 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
     // Every open card shares one scroll listener and one pass per frame (panelMax.ts). The light tier follows the window size alone.
     const stop = inline || docked || !open ? undefined : trackPanel(panel, tier !== "low");
     // A card the reader just asked for comes to the line they selected, which stays where it is (cardPlace.ts).
-    if (!docked && (inline || open) && takeFreshNote(note.id)) placeCard(panel, note, { need: 20, least: 16, behavior: tier === "low" ? "auto" : scrollBehavior() });
+    // Beside the text it then goes up as its answer grows, so the answer is not left to scroll in a small box.
+    if (!docked && (inline || open) && takeFreshNote(note.id)) placeCard(panel, note, { need: 20, least: 16, answer: panel.querySelector<HTMLElement>(".note-body"), behavior: tier === "low" ? "auto" : scrollBehavior() });
     return stop;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- placed once, as it is asked for; the room is measured again as the layout changes
   }, [inline, docked, layout, open, tier, note.id]);

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { besideLine, passageLines, startShift, underPassage } from "./cardPlace.ts";
+import { besideLine, passageLines, riseBy, startShift, underPassage } from "./cardPlace.ts";
 import * as dom from "./domText.ts";
 import * as mounted from "./mountRegistry.ts";
 
@@ -19,6 +19,18 @@ describe("besideLine", () => {
     expect(besideLine({ ...view, line: 560, own: 540, above: 400 })).toEqual({ shift: -140, scroll: 0 });
     expect(besideLine({ ...view, line: 560, own: 600, above: 600 })).toEqual({ shift: 0, scroll: 160 });
     expect(besideLine({ ...view, line: 100, own: 600, above: 600 })).toEqual({ shift: 0, scroll: 40 });
+  });
+});
+
+describe("riseBy", () => {
+  it("should take the card up by what of its answer does not fit, as far as the top of the page or the card above, and never down", () => {
+    // 120 px of the answer are out of sight under a card that starts at 400: it goes up by those.
+    expect(riseBy({ lack: 120, top: 400, floor: 60 })).toBe(120);
+    // A longer answer takes it to the top of the page, 340 px up, and scrolls in the card from there.
+    expect(riseBy({ lack: 500, top: 400, floor: 60 })).toBe(340);
+    // All of it shows, or the reader has scrolled the card past the top: it stays.
+    expect(riseBy({ lack: 0, top: 400, floor: 60 })).toBe(0);
+    expect(riseBy({ lack: 200, top: 20, floor: 60 })).toBe(0);
   });
 });
 

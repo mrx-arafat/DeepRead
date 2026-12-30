@@ -40,6 +40,14 @@ export function besideLine({ top, bottom, line, own, above, need, least }: Besid
 }
 
 /**
+ * How far a card in the margin goes up for an answer that has outgrown the room under it: by the `lack`, what of the
+ * answer is out of sight, as far as the `floor`, the top of the page or the foot of the card above, and never down.
+ */
+export function riseBy({ lack, top, floor }: { lack: number; top: number; floor: number }): number {
+  return Math.max(0, Math.min(lack, top - floor));
+}
+
+/**
  * How far the page moves for a card in the text that starts at `own`: by the least that puts `show` px of it in the
  * window, or fewer where the selected line would leave it.
  */
@@ -79,7 +87,11 @@ function roomAfter(card: HTMLElement): number {
   return above;
 }
 
+/** Ends the watch on the card whose answer is still coming in. */
+let settle: (() => void) | null = null;
+
 function sendBack(): void {
+  settle?.();
   if (!shifted) return;
   shifted.watch.disconnect();
   window.removeEventListener("resize", recheck);
@@ -185,8 +197,44 @@ function glide(left: () => number, behavior: ScrollBehavior): void {
   }, { signal: listening.signal });
 }
 
-/** Opens a card the reader has just asked for. `need` and `least`: the room it takes beside the text, in rem. */
-export function placeCard(card: HTMLElement, passage: Passage, { need, least, whole = false, behavior }: { need: number; least: number; whole?: boolean; behavior: ScrollBehavior }): void {
+/**
+ * A card stands by its line while its answer is short. As the answer outgrows the room under the card, the card goes up
+ * by what does not fit, so the answer is not left to scroll in a small box under an empty margin. The text beside it
+ * does not move. It ends when the reader moves the page themselves, or asks for another card.
+ */
+function followAnswer(card: HTMLElement, answer: HTMLElement, view: () => Box): void {
+  let frame: number | undefined;
+  const listening = new AbortController();
+  const rise = (): void => {
+    frame = undefined;
+    if (!card.isConnected || !inMargin(card)) return stop();
+    const by = riseBy({ lack: answer.scrollHeight - answer.clientHeight, top: card.getBoundingClientRect().top, floor: Math.max(view().top, roomAfter(card)) });
+    if (by < 1) return;
+    const at = (parseFloat(card.style.marginTop) || 0) - by;
+    if (shifted?.card === card) card.style.marginTop = `${at}px`;
+    else shiftBy(card, at);
+    updatePanels();
+  };
+  // One look per frame, however many words came in.
+  const watch = new MutationObserver(() => {
+    frame ??= requestAnimationFrame(rise);
+  });
+  const stop = (): void => {
+    watch.disconnect();
+    listening.abort();
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    if (settle === stop) settle = null;
+  };
+  watch.observe(answer, { childList: true, subtree: true, characterData: true });
+  for (const input of READER_INPUT) window.addEventListener(input, stop, { signal: listening.signal, passive: true, capture: true });
+  settle = stop;
+}
+
+/**
+ * Opens a card the reader has just asked for. `need` and `least`: the room it takes beside the text, in rem. `answer`:
+ * the part of the card its answer comes into, for a card that goes up as the answer grows.
+ */
+export function placeCard(card: HTMLElement, passage: Passage, { need, least, whole = false, answer, behavior }: { need: number; least: number; whole?: boolean; answer?: HTMLElement | null; behavior: ScrollBehavior }): void {
   sendBack();
   const view = () => ({ top: topbarBottom() + AIR, bottom: Math.min(clearBottom(), footTop(true)) - FOOT_AIR });
   if (!inMargin(card)) {
@@ -208,6 +256,7 @@ export function placeCard(card: HTMLElement, passage: Passage, { need, least, wh
   const { shift, scroll } = besideLine({ top, bottom, line: passageTop(passage) ?? own, own, above: roomAfter(card), need: Math.min(need * rem, room), least: Math.min(least * rem, room) });
   shiftBy(card, shift);
   updatePanels();
+  if (answer) followAnswer(card, answer, view);
   if (scroll < 1) return;
   if (inPages()) showOnPage(card.getBoundingClientRect());
   else window.scrollBy({ top: scroll, behavior });

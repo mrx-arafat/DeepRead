@@ -39,7 +39,8 @@ type Options = {
 
 export type NotebookConnections = {
   linksOf: (note: Note) => Link[];
-  connect: (line: Line) => void;
+  /** Opens the window that connects a note's passage with another. What stops it comes back, to be said in the note: the page's notice would be behind the Notebook. */
+  connect: (line: Line) => string | null;
   /** What the "Connected with" part of a note is given. */
   parts: Omit<LinksProps, "links">;
   /** Said under one DeepRead does not have yet. */
@@ -72,6 +73,8 @@ export type ReaderConnections = {
 const NONE: readonly Connection[] = [];
 const NOTHING_CHOSEN: ConnectDraft = { other: null, why: "" };
 const named = (title: string): string => title.trim().slice(0, MAX_CONNECTED_TITLE_CHARS) || "Untitled";
+
+const TOO_LONG = "That passage is too long to connect. Choose fewer words.";
 
 export function useReaderConnections({ reader, book, chapters, notes, compact, onVisit, onHighlight, onNotice }: Options): ReaderConnections {
   const mine = useConnections(reader);
@@ -141,7 +144,7 @@ export function useReaderConnections({ reader, book, chapters, notes, compact, o
 
   const connect = (from: Line): void => {
     if (!book) return;
-    if (from.quote.length > MAX_CONNECTED_CHARS) return onNotice("That passage is too long to connect. Choose fewer words.");
+    if (from.quote.length > MAX_CONNECTED_CHARS) return onNotice(TOO_LONG);
     const { chapterId, blockId, quote, offset } = from;
     const chapterTitle = named(book.chapters.find(({ id }) => id === chapterId)?.title ?? "");
     const next: ConnectedPassage = { bookId: book.id, bookTitle: named(book.title), chapterId, chapterTitle, blockId, ...(offset !== undefined && { offset }), quote };
@@ -153,9 +156,11 @@ export function useReaderConnections({ reader, book, chapters, notes, compact, o
     setChanged(null);
     setLine(next);
   };
-  const connectNote = (from: Line): void => {
+  const connectNote = (from: Line): string | null => {
+    if (from.quote.length > MAX_CONNECTED_CHARS) return TOO_LONG;
     connect(from);
     inNotebook.current = true;
+    return null;
   };
 
   // The page's own notice would be behind the Notebook.

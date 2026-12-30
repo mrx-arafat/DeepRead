@@ -359,6 +359,7 @@ export function Notebook({ book, entries, initialDraft, removed, syncState, conn
               onEdit={startEdit}
               onRemove={() => remove(open)}
               connections={connections}
+              onConnect={() => setSourceError(connections.connect(open))}
               error={(sourceError ?? connections.failed) && <p className="inline-error notebook__error" role="alert">{sourceError ?? connections.failed}</p>}
             />
           ) : (

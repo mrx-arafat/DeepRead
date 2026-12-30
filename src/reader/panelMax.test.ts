@@ -40,7 +40,7 @@ describe("panelMax", () => {
 
   it("measures every card before it writes any, once per frame, with one look at the footer", () => {
     const [a, b, c] = [panel(100), panel(300), panel(500)];
-    for (const fake of [a, b, c]) stops.push(trackPanel(fake.element, true));
+    for (const fake of [a, b, c]) stops.push(trackPanel(fake.element, true, 28));
     expect(frames.size).toBe(1);
     runFrame();
     // The window leaves 788 (800 less the 12px gap) above the footer: 688, 488 and 288 below each top, capped at 28rem = 448.
@@ -50,7 +50,7 @@ describe("panelMax", () => {
 
   it("writes only the cards whose value changed, clamped between 48px and 28rem", () => {
     const [far, near, low] = [panel(-5000), panel(500), panel(790)];
-    for (const fake of [far, near, low]) stops.push(trackPanel(fake.element, true));
+    for (const fake of [far, near, low]) stops.push(trackPanel(fake.element, true, 28));
     runFrame();
     expect(log.filter((entry) => entry.startsWith("write"))).toEqual(["write --panel-max=448px", "write --panel-max=288px", "write --panel-max=48px"]);
     log.length = 0;
@@ -58,6 +58,17 @@ describe("panelMax", () => {
     far.top = -9000; near.top = 490;
     updatePanels();
     expect(log.filter((entry) => entry.startsWith("write"))).toEqual(["write --panel-max=298px"]);
+  });
+
+  it("lets a card with no cap of its own be as tall as the page shows at once, and no taller", () => {
+    // The page starts 76px down, under the top bar and its margin.
+    vi.stubGlobal("getComputedStyle", () => ({ fontSize: "16px", scrollPaddingTop: "76px" }));
+    const [above, high, low] = [panel(-5000), panel(100), panel(500)];
+    for (const fake of [above, high, low]) stops.push(trackPanel(fake.element, true));
+    stops.push(trackPanel(panel(100).element, true, 28));
+    runFrame();
+    // 788 above the footer: 712 of it is page, 688 is under a card that starts at 100, 288 under one at 500. A cap still caps.
+    expect(log.filter((entry) => entry.startsWith("write"))).toEqual(["write --panel-max=712px", "write --panel-max=688px", "write --panel-max=288px", "write --panel-max=448px"]);
   });
 
   it("ends a card above the strip that hides a page's cut line", () => {

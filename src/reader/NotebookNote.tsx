@@ -35,8 +35,10 @@ type Props = {
   titleOf?: (chapterId: string) => string | undefined;
   onEdit: (note: ReflectionNote) => void;
   onRemove: () => void;
-  /** What the passage is connected with, and the way to connect it with another. */
+  /** What the passage is connected with. */
   connections?: NotebookConnections;
+  /** Connects the passage with another. */
+  onConnect?: () => void;
   /** Why the passage could not be opened, shown with the actions. */
   error?: ReactNode;
 };
@@ -48,7 +50,7 @@ const noTitle = () => undefined;
  * One Notebook entry in full: the passage, then the reader's words, the saved answer, or every question of a saved ask
  * with its answer as in the margin and, under it, each line of the book the answer stands on, on its slip.
  */
-export function NotebookNote({ note, chapterTitle, onBack, onOpenSource, onOpenLine = noLine, titleOf = noTitle, onEdit, onRemove, connections, error }: Props) {
+export function NotebookNote({ note, chapterTitle, onBack, onOpenSource, onOpenLine = noLine, titleOf = noTitle, onEdit, onRemove, connections, onConnect, error }: Props) {
   const titleId = useId();
   const noun = entryNoun(note);
   const links = connections?.linksOf(note) ?? [];
@@ -114,7 +116,7 @@ export function NotebookNote({ note, chapterTitle, onBack, onOpenSource, onOpenL
       <div className="notebook-note__actions">
         <button type="button" className="quiet-button" onClick={onOpenSource}><MapPin size={17} aria-hidden /> Open passage</button>
         {/* A question or a thought about a chapter as a whole has no passage to connect. */}
-        {connections && note.quote && <button type="button" className="quiet-button" onClick={() => connections.connect(note)}><Blend size={17} aria-hidden /> Connect</button>}
+        {onConnect && note.quote && <button type="button" className="quiet-button" onClick={onConnect}><Blend size={17} aria-hidden /> Connect</button>}
         {note.mode === "reflection" && <button type="button" className="quiet-button" onClick={() => onEdit(note)}><Pencil size={17} aria-hidden /> Edit</button>}
         <button type="button" className="icon-button" aria-label={`Remove ${noun}`} title={`Remove ${noun}`} onClick={onRemove}><Trash2 size={18} aria-hidden /></button>
       </div>

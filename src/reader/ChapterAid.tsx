@@ -7,6 +7,9 @@ import { useCompactReader } from "./readerViewport.ts";
 import { RichText } from "./RichText.tsx";
 import { useAiStream, type Streamed } from "./useAiStream.ts";
 
+/** The box's own cap, in rem: as in the stylesheet (.aid). */
+const CAP_REM = 26;
+
 type BoxProps = {
   title: string;
   /** Short, so that, before it is asked for, the aid fits on one line beside its title, even on a phone. */
@@ -39,7 +42,7 @@ export function AidBox({ title, action, reopen, asked, onAsk, inline, busy, open
     const panel = panelRef.current;
     if (!panel) return;
     // Every open card shares one scroll listener and one pass per frame (panelMax.ts). The light tier follows the window size alone.
-    return trackPanel(panel, tier !== "low");
+    return trackPanel(panel, tier !== "low", CAP_REM);
   }, [inline, open, tier]);
 
   return (

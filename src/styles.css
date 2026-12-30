@@ -2303,7 +2303,9 @@ li:not(.toc-matter) + .toc-matter {
 .notebook-note__head .notebook-tag { font-size: 0.875rem; }
 .notebook-note__head p { margin-top: 0.25rem; color: var(--ink-soft); font-size: 0.875rem; overflow-wrap: anywhere; }
 .notebook-note__quote { margin: 0; padding: 0.125rem 0 0.125rem 0.875rem; border-left: 1px solid var(--pen); color: var(--ink-soft); font-family: var(--font-book); font-size: 1.0625rem; font-style: italic; line-height: 1.6; overflow-wrap: anywhere; }
-.notebook-note__quote[data-color] { padding: 0.625rem 0.875rem; border-left: 0; border-radius: var(--radius); background: var(--hl-yellow); color: var(--ink); font-style: normal; }
+/* A highlight's own colour: yellow here, and the others by the rules above, which name the colour and so win. */
+.notebook-note__quote[data-color] { padding: 0.625rem 0.875rem; border-left: 0; border-radius: var(--radius); color: var(--ink); font-style: normal; }
+.notebook-note__quote[data-color="yellow"] { background: var(--hl-yellow); }
 .notebook-note__words { font-size: 0.9375rem; line-height: 1.65; overflow-wrap: anywhere; }
 .notebook-note__reflection { display: grid; gap: 0.75rem; white-space: pre-wrap; }
 /* A saved ask: each question with its answer, as in its card (ask.css), a rule between two. Under an answer, the lines
@@ -3052,7 +3054,8 @@ h5[data-block] {
   font-family: var(--font-ui);
   font-size: 0.9375rem;
   line-height: 1.6;
-  max-height: min(28rem, var(--panel-max, calc(100vh - var(--topbar) - 4rem)));
+  /* As tall as the window leaves under it (panelMax.ts), so an answer scrolls inside only when it is longer than that. */
+  max-height: var(--panel-max, calc(100vh - var(--topbar) - 4rem));
   /* As the companion box: the note holds still and its body scrolls, so the fade stays at the bottom edge. */
   overflow: hidden;
 }
@@ -3065,7 +3068,14 @@ h5[data-block] {
 
 @supports (height: 100dvh) {
   .note {
-    max-height: min(28rem, var(--panel-max, calc(100dvh - var(--topbar) - 4rem)));
+    max-height: var(--panel-max, calc(100dvh - var(--topbar) - 4rem));
+  }
+}
+
+/* Under its paragraph, on a screen with no margin for it: the page scrolls, so the card has no scroll of its own. */
+@media (max-width: 71.99rem) {
+  .reader:not([data-compact]) .note:not([data-dock], .connected-card) {
+    max-height: none;
   }
 }
 
@@ -3227,9 +3237,14 @@ h5[data-block] {
      Its left margin spans the text column, so two cards never fit side by side and a later one goes under an earlier
      one; its empty float shape lets the text run on beside it as if it were not there. */
   .note {
+    /* As wide as the room really free beside the text where it stands: the 26rem the text makes room for at least,
+       and on a wider screen up to 34rem, past which a line is too long to read. The text does not move for it.
+       100vw less the page's side padding, because in here 100% is the text's own width. */
+    --note-width: clamp(var(--margin-note), (100vw - 3rem - var(--column)) / 2 - var(--gutter), 34rem);
+
     float: right;
-    width: var(--margin-note);
-    margin: 0 calc(-1 * (var(--gutter) + var(--margin-note))) 1rem calc(100% + var(--gutter));
+    width: var(--note-width);
+    margin: 0 calc(-1 * (var(--gutter) + var(--note-width))) 1rem calc(100% + var(--gutter));
     shape-outside: inset(0 0 0 100%);
   }
 

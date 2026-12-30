@@ -19,7 +19,7 @@ const entries: Note[] = [
   { id: "q2", chapterId: "c1", blockId: "b4", quote: "Unsaved answer", lang: "bn", mode: "word" },
 ];
 
-const connections = { linksOf: () => [], connect: () => {}, parts: { bookId: "book", books: null, onOpen: () => {}, onRewrite: async () => true, onRemove: () => {} }, held: () => "", removedOf: () => null, undo: () => {}, said: "", failed: null, clearFailed: () => {} };
+const connections = { linksOf: () => [], connect: () => null, parts: { bookId: "book", books: null, onOpen: () => {}, onRewrite: async () => true, onRemove: () => {} }, held: () => "", removedOf: () => null, undo: () => {}, said: "", failed: null, clearFailed: () => {} };
 const actions = { saveReflection: () => {}, remove: () => {}, restore: () => {}, openSource: async () => true, retry: () => {}, discard: () => {} };
 
 describe("Notebook", () => {
