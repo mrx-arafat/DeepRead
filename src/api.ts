@@ -342,7 +342,8 @@ async function keptBook<T>(path: string, init?: RequestInit, kept?: (value: T, r
       const saved = await bookStore.read(reader, path);
       const value = saved && ((await saved.json()) as T);
       // An empty kept shelf has nothing to read, and "No books yet" would be a guess: the failure is told instead.
-      if (value && !(Array.isArray(value) && value.length === 0)) {
+      const emptyShelf = path === "/api/books" && Array.isArray(value) && value.length === 0;
+      if (value && !emptyShelf) {
         if (typeof value === "object") markStoredCopy(value);
         return value;
       }

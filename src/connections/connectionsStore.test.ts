@@ -107,6 +107,7 @@ describe("a connection changed offline, and on another device meanwhile", () => 
     server.reachable = true;
     await loadConnections("me");
     expect([unsent(), [...readConnections("me").waiting]]).toEqual([[], ["k2"]]);
+    expect(heldSaid(readConnections("me"), "k2")).toBe("Waiting until you are signed in again. Kept in this browser until DeepRead can save.");
     await loadConnections("me");
     expect([thoughts(), unsent()]).toEqual([["mine", "other, again"], []]);
   });

@@ -3,13 +3,13 @@ import { applyConnectionChange, samePair } from "../../shared/connections.ts";
 import type { ConnectionChange } from "../../shared/connections.ts";
 import type { Connection } from "../../shared/types.ts";
 import { api } from "../api.ts";
-import { createKeptList, KEEP_OPEN } from "../keptList.ts";
+import { createKeptList, KEEP_OPEN, waitsFor } from "../keptList.ts";
 import type { Kept } from "../keptList.ts";
 
 /** `done`, what was just done with a connection, and where the change is while DeepRead does not have it, in the words the notes use. */
-export function heldSaid({ waiting, durable }: Pick<Kept<Connection, ConnectionChange>, "waiting" | "durable">, id: string, done = ""): string {
+export function heldSaid({ waiting, why, durable }: Pick<Kept<Connection, ConnectionChange>, "waiting" | "why" | "durable">, id: string, done = ""): string {
   const held = !waiting.has(id) ? "" : durable ? "Kept in this browser until DeepRead can save." : KEEP_OPEN;
-  return [done, held].filter(Boolean).join(" ");
+  return [done, held && why === "sign-in" && waitsFor(why), held].filter(Boolean).join(" ");
 }
 
 const connections = createKeptList<Connection, ConnectionChange>({

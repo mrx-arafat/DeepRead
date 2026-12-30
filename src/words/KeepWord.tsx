@@ -5,14 +5,14 @@ import type { ReactElement } from "react";
 import { Link } from "wouter";
 import type { KeptWord, LangCode } from "../../shared/types.ts";
 import { lineAround, MAX_WORD_CHARS, MAX_WORD_TITLE_CHARS, sameWordPlace, wordKey } from "../../shared/words.ts";
-import { KEEP_OPEN, newId } from "../keptList.ts";
+import { KEEP_OPEN, newId, waitsFor } from "../keptList.ts";
 import { readerKey } from "../library/shelfCache.ts";
 import { useSession } from "../profiles/session.tsx";
 import { blockText, offsetInBlock } from "../reader/domText.ts";
 import { blockOf, sentenceSpans } from "../reader/textRanges.ts";
 import type { Lookup } from "../reader/WordPopover.tsx";
 import { MarkedLine } from "./MarkedLine.tsx";
-import { TRANSLATION_LATER } from "./TranslationLater.tsx";
+import { translationLater } from "./TranslationLater.tsx";
 import { plainText } from "./wordAnswer.ts";
 import { changeWords, useKeptWords } from "./wordsStore.ts";
 
@@ -57,7 +57,7 @@ export type Keeping = {
 export function useKeepWord({ lookup, bookId, bookTitle, chapterTitle, lang, native, meaning }: Options): Keeping {
   const { info } = useSession();
   const reader = readerKey(info);
-  const { list, waiting, durable } = useKeptWords(reader);
+  const { list, waiting, why, durable } = useKeptWords(reader);
   const [place] = useState(() => placeOf(lookup));
   const [failed, setFailed] = useState<string | null>(null);
   // The word last kept or let go from this card.
@@ -92,8 +92,8 @@ export function useKeepWord({ lookup, bookId, bookTitle, chapterTitle, lang, nat
   }
 
   const id = here?.id ?? changed;
-  const why = here?.native === "" ? `${TRANSLATION_LATER}.` : "Waiting for connection.";
-  const waits = id === null || !waiting.has(id) ? "" : durable ? why : `${why} ${KEEP_OPEN}`;
+  const reason = here?.native === "" ? `${translationLater(why)}.` : waitsFor(why);
+  const waits = id === null || !waiting.has(id) ? "" : durable ? reason : `${reason} ${KEEP_OPEN}`;
   return { here, elsewhere, disabled: !here && (native === null || place.word.length > MAX_WORD_CHARS), waits, failed, toggle };
 }
 

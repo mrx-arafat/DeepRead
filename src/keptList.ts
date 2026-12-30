@@ -12,6 +12,9 @@ import type { Held } from "./waitingChanges.ts";
 /** A change that waited and then was not made. `said`: why, for the reader. */
 export type Unsent<C> = Held & { change: C; said: string };
 
+/** Why a change waits: no DeepRead to reach, its reader not signed in now, or not ready to go (NotYet) with DeepRead there. */
+export type HeldFor = "connection" | "sign-in" | "later";
+
 export type Kept<T, C> = {
   /** With the changes still on their way. Null: not fetched yet. */
   list: readonly T[] | null;
@@ -19,6 +22,8 @@ export type Kept<T, C> = {
   error: string | null;
   /** The ids of what was changed while DeepRead could not take it. It is sent by itself. */
   waiting: ReadonlySet<string>;
+  /** What stopped the last try to send them; null when nothing waits. */
+  why: HeldFor | null;
   /** Whether what waits outlives this page. */
   durable: boolean;
   /** Until the reader dismisses them. */
@@ -29,6 +34,9 @@ type Item = { id: string };
 
 /** Said where `durable` is false, in the words the notes use. */
 export const KEEP_OPEN = "Keep this page open. Closing it may lose unsaved changes.";
+
+/** What a change waits for, in the words the notes use. */
+export const waitsFor = (why: HeldFor | null): string => (why === "sign-in" ? "Waiting until you are signed in again." : "Waiting for connection.");
 
 /** A change DeepRead has not answered. One an item: a later change to it takes the place of the earlier. */
 type Waiting<C> = Held & {
@@ -81,11 +89,11 @@ export type KeptList<T, C> = {
   useFresh: (reader: string) => Kept<T, C>;
 };
 
-/** What this page has from DeepRead. `stuck`: the last try to send did not get through, so what is here waits. */
+/** What this page has from DeepRead. `why`: what stopped the last try to send, so that what is here waits. */
 type State<T> = {
   theirs: readonly T[] | null;
   error: string | null;
-  stuck: boolean;
+  why: HeldFor | null;
   /** DeepRead did not answer the last time it was asked: what is here can be the copy kept on this device. */
   old: boolean;
 };
@@ -112,8 +120,8 @@ export class NotYet extends Error {}
 const notNow = (error: unknown): boolean => !(error instanceof ApiFailure) || error.status >= 500 || error.status === 408 || error.status === 429;
 
 export function createKeptList<T extends Item, C>(source: Source<T, C>): KeptList<T, C> {
-  const nothing: Kept<T, C> = { list: null, error: null, waiting: new Set(), durable: true, unsent: [] };
-  const unknown: State<T> = { theirs: null, error: null, stuck: false, old: false };
+  const nothing: Kept<T, C> = { list: null, error: null, waiting: new Set(), why: null, durable: true, unsent: [] };
+  const unknown: State<T> = { theirs: null, error: null, why: null, old: false };
   const outbox = createHeldList<Waiting<C>>(`deepread.pending${source.name}`);
   const aside = createHeldList<Unsent<C>>(`deepread.unsent${source.name}`);
   const states = new Map<string, State<T>>();
@@ -141,14 +149,15 @@ export function createKeptList<T extends Item, C>(source: Source<T, C>): KeptLis
   function read(reader: string): Kept<T, C> {
     const known = shown.get(reader);
     if (known) return known;
-    const { theirs, error, stuck } = stateOf(reader);
+    const { theirs, error, why } = stateOf(reader);
     const waiting = outbox.read(reader);
     const list = waiting.reduce<readonly T[]>((now, { change }) => source.apply(now, change), theirs ?? []);
     const kept: Kept<T, C> = {
       // Only removals waiting say nothing of what is left.
       list: theirs === null && list.length === 0 ? null : list,
       error,
-      waiting: new Set(stuck ? waiting.map(({ id }) => id) : []),
+      waiting: new Set(why ? waiting.map(({ id }) => id) : []),
+      why,
       durable: outbox.durable(reader),
       unsent: aside.read(reader),
     };
@@ -197,16 +206,16 @@ export function createKeptList<T extends Item, C>(source: Source<T, C>): KeptLis
     aside.keep(reader, { id: newId(), order, change, said });
   }
 
-  /** Sends what waits, oldest first, until nothing does or DeepRead cannot take it now. Resolves to whether it all went. */
-  async function sendAll(reader: string): Promise<boolean> {
+  /** Sends what waits, oldest first, until nothing does or DeepRead cannot take it now. Resolves to what stopped it; null when it all went. */
+  async function sendAll(reader: string): Promise<HeldFor | null> {
     let upToDate = false;
     // One the browser will not let go of, or that cannot go yet, is not sent over and over.
     const settled = new Set<string>();
-    let allSent = true;
+    let left: HeldFor | null = null;
     for (;;) {
       const next = outbox.read(reader).find((one) => !settled.has(tag(one)));
-      if (!next) return allSent;
-      if (!isHere(reader)) return false;
+      if (!next) return left;
+      if (!isHere(reader)) return "sign-in";
       const asker = asking.get(tag(next));
       const settle = (refused: Error | null, said: string | null): void => {
         settled.add(tag(next));
@@ -222,7 +231,8 @@ export function createKeptList<T extends Item, C>(source: Source<T, C>): KeptLis
         const { theirs } = stateOf(reader);
         if (theirs === null || (late && source.written && !upToDate)) {
           // Had, and gone again: its reader signed out meanwhile.
-          if (upToDate || !(await catchUp(reader))) return false;
+          if (upToDate) return "sign-in";
+          if (!(await catchUp(reader))) return "connection";
           upToDate = true;
           // A later change may have taken its place meanwhile.
           continue;
@@ -238,11 +248,12 @@ export function createKeptList<T extends Item, C>(source: Source<T, C>): KeptLis
       } catch (error) {
         if (error instanceof NotYet) {
           settled.add(tag(next));
-          allSent = false;
+          left = "later";
           continue;
         }
         // A list that could not be had says nothing about the change.
-        if (unreachable(error) || readerAway(error) || (!asker && (!sent || notNow(error)))) return false;
+        if (readerAway(error)) return "sign-in";
+        if (unreachable(error) || (!asker && (!sent || notNow(error)))) return "connection";
         const refused = error instanceof Error ? error : new Error("That could not be saved. Please try again.");
         settle(refused, refused.message);
         // It had taken the place of one that still waits.
@@ -262,9 +273,9 @@ export function createKeptList<T extends Item, C>(source: Source<T, C>): KeptLis
     const round = async (): Promise<void> => {
       const locks = globalThis.navigator?.locks;
       // One tab at a time. Without locks (a plain http address) two may send the same change, which does no harm.
-      const work = (): Promise<boolean> => sendAll(reader);
-      const stuck = outbox.read(reader).length > 0 && !(await (locks ? locks.request(`deepread.pending${source.name}.${reader}`, work) : work()));
-      if (stuck !== stateOf(reader).stuck) set(reader, { stuck });
+      const work = (): Promise<HeldFor | null> => sendAll(reader);
+      const why = outbox.read(reader).length === 0 ? null : await (locks ? locks.request(`deepread.pending${source.name}.${reader}`, work) : work());
+      if (why !== stateOf(reader).why) set(reader, { why });
     };
     const done = queue.then(round);
     queue = done.catch(() => {});
@@ -293,7 +304,7 @@ export function createKeptList<T extends Item, C>(source: Source<T, C>): KeptLis
   function change(reader: string, asked: C): Promise<void> {
     const target = source.target(asked);
     const id = typeof target === "string" ? target : target.id;
-    const { theirs, stuck } = stateOf(reader);
+    const { theirs, why } = stateOf(reader);
     const waiting = outbox.read(reader);
     const previous = waiting.find((one) => one.id === id);
     const before = source.written ? (read(reader).list ?? []).filter(about(asked)).map(source.written.in) : [];
@@ -315,7 +326,7 @@ export function createKeptList<T extends Item, C>(source: Source<T, C>): KeptLis
         // Asked again, so the copy kept for reading offline has the change too.
         void pull(reader);
       };
-      asking.set(tag(next), { answer, behind: stuck || previous !== undefined, previous });
+      asking.set(tag(next), { answer, behind: why !== null || previous !== undefined, previous });
       // Not answered by its own round: it waits.
       void send(reader).finally(() => {
         if (asking.delete(tag(next))) resolve();

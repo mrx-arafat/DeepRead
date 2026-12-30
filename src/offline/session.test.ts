@@ -120,6 +120,17 @@ describe("the copy kept on this device", () => {
     expect(isStoredCopy(chapter)).toBe(true);
   });
 
+  it("should say that no word was kept yet, but never that the shelf is empty", async () => {
+    respond = () => json([], "ana");
+    await api.getWords("ana");
+    await api.listBooks();
+    await settle();
+    respond = () => Promise.reject(new TypeError("Failed to fetch"));
+    const words = await api.getWords("ana");
+    expect([words, isStoredCopy(words)]).toEqual([[], true]);
+    await expect(api.listBooks()).rejects.toThrow("not reachable");
+  });
+
   it("should keep the shelf's covers as it loads: each once, again when it is replaced, and so many at most", async () => {
     const book = (id: string, hasCover = true, coverAt?: string) => ({ id, hasCover, coverAt, progress: null });
     const shelf = [book("b1", true, "1"), ...Array.from({ length: 250 }, (_, at) => book(`s${at}`, at > 0))];

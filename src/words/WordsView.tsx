@@ -3,6 +3,7 @@ import { Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ReactElement } from "react";
 import type { BookSummary, KeptWord } from "../../shared/types.ts";
+import { waitsFor } from "../keptList.ts";
 import { UndoToast } from "../reader/UndoToast.tsx";
 import { askable, entriesOf, lettersOf, matchesEntry } from "./entries.ts";
 import { KeptStatus } from "./KeptStatus.tsx";
@@ -158,7 +159,7 @@ export function WordsView({ reader, books }: Props): ReactElement {
       )}
 
       <div role="status">
-        {removed && <UndoToast key={removed.word.id} message={`Removed "${removed.word.word}"${kept.waiting.has(removed.word.id) ? ". Waiting for connection." : ""}`} autoFocus={removed.byKeyboard} onUndo={undo} onTimeout={() => setRemoved(null)} />}
+        {removed && <UndoToast key={removed.word.id} message={`Removed "${removed.word.word}"${kept.waiting.has(removed.word.id) ? `. ${waitsFor(kept.why)}` : ""}`} autoFocus={removed.byKeyboard} onUndo={undo} onTimeout={() => setRemoved(null)} />}
       </div>
       {practising && <Practise entries={entries} onClose={() => setPractising(false)} />}
     </div>

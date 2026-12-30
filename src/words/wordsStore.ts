@@ -19,7 +19,7 @@ async function translated(word: KeptWord): Promise<KeptWord> {
   const { id, bookId, chapterId, blockId, lang } = word;
   const request: ExplainRequest = { bookId, chapterId, blockId, selection: word.word, mode: "word", lang };
   const parts = asked.get(id) ?? (await streamText("/api/ai/explain", request, () => {}).then((text) => answerParts(text, lang), orNothing<AnswerParts>({})));
-  const native = plainText(parts.said ?? (await api.translate(word.word, lang).then(({ translation }) => translation, orNothing(""))));
+  const native = plainText(parts.said ?? "") || plainText(await api.translate(word.word, lang).then(({ translation }) => translation, orNothing("")));
   if (!native) {
     asked.set(id, parts);
     throw new NotYet();

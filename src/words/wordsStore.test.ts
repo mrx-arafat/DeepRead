@@ -156,7 +156,7 @@ describe("wordsStore", () => {
         throw new ApiFailure(code, "Not you.", status);
       });
       await changeWords("me", put(code, status));
-      expect([code, waiting(), waiting("ana")]).toEqual([code, [code], []]);
+      expect([code, waiting(), readWords("me").why, waiting("ana")]).toEqual([code, [code], "sign-in", []]);
     }
     setReader("me");
     await loadWords("me");
@@ -207,26 +207,28 @@ describe("wordsStore", () => {
     const server = deepRead();
     server.fails = offline;
     const bare = (id: string, offset: number): WordChange => ({ kind: "put", word: { ...word(id, offset), native: "" } });
-    for (const [at, id] of ["neither", "tutor", "dictionary"].entries()) await changeWords("me", bare(id, at));
+    for (const [at, id] of ["neither", "tutor", "dictionary", "marks"].entries()) await changeWords("me", bare(id, at));
     forgetWords();
     await loadWords("me");
-    expect([ids(), vi.mocked(streamText).mock.calls]).toEqual([["neither", "tutor", "dictionary"], []]);
+    expect([ids(), vi.mocked(streamText).mock.calls]).toEqual([["neither", "tutor", "dictionary", "marks"], []]);
 
     server.fails = null;
     vi.mocked(streamText).mockImplementation(async (_path, body) => {
-      if ((body as { selection: string }).selection === "tutor") return "Bangla: **shikkhok**\nMeaning: One who *teaches*.";
+      const { selection } = body as { selection: string };
+      if (selection === "tutor") return "Bangla: **shikkhok**\nMeaning: One who *teaches*.";
+      if (selection === "marks") return "Bangla: ****";
       throw new ApiFailure("ai_refused", "Today's limit is used up.", 409);
     });
     vi.mocked(api.translate).mockImplementation(async (text, lang) => {
-      if (text === "dictionary") return { text, lang, translation: "obhidhan" };
+      if (text !== "neither") return { text, lang, translation: "obhidhan" };
       throw new ApiFailure("translate_unavailable", "Not now.", 502);
     });
     await loadWords("me");
     await loadWords("me");
-    expect(server.list.map(({ id, native, meaning }) => [id, native, meaning])).toEqual([["tutor", "shikkhok", "One who teaches."], ["dictionary", "obhidhan", undefined]]);
-    expect([ids(), waiting()]).toEqual([["tutor", "dictionary", "neither"], ["neither"]]);
+    expect(server.list.map(({ id, native, meaning }) => [id, native, meaning])).toEqual([["tutor", "shikkhok", "One who teaches."], ["dictionary", "obhidhan", undefined], ["marks", "obhidhan", undefined]]);
+    expect([ids(), waiting(), readWords("me").why]).toEqual([["tutor", "dictionary", "marks", "neither"], ["neither"], "later"]);
     expect(vi.mocked(streamText).mock.calls.map(([path, body]) => [path, body])).toEqual(
-      ["neither", "tutor", "dictionary"].map((selection) => ["/api/ai/explain", { bookId: "b", chapterId: "c1", blockId: "p1", selection, mode: "word", lang: "bn" }]),
+      ["neither", "tutor", "dictionary", "marks"].map((selection) => ["/api/ai/explain", { bookId: "b", chapterId: "c1", blockId: "p1", selection, mode: "word", lang: "bn" }]),
     );
   });
 
