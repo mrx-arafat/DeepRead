@@ -31,7 +31,7 @@ import type { Ai } from "./ai.ts";
 import type { AppEnv } from "./app-env.ts";
 import { createApp } from "./app.ts";
 import { hashCode } from "./codes.ts";
-import type { ParsePdf } from "./deps.ts";
+import type { AppDeps, ParsePdf } from "./deps.ts";
 import { createEncryptedStore, encryptInPlace, startsSealed } from "./encrypted-store.ts";
 import { createAi } from "./ai.ts";
 import { createLibrary } from "./library.ts";
@@ -111,7 +111,11 @@ describe("DeepRead with profiles", () => {
     parsePdf = fakeParsePdf,
     ai = { llm: fakeLlm },
     store = createLocalStore(dataDir),
-  }: { limit?: number | null; parsePdf?: ParsePdf; ai?: { llm: Ai; openrouter?: OpenRouter }; store?: ObjectStore } = {}): Promise<void> {
+    features = {},
+  }: {
+    limit?: number | null; parsePdf?: ParsePdf; ai?: { llm: Ai; openrouter?: OpenRouter }; store?: ObjectStore;
+    features?: Pick<AppDeps, "translation" | "handoff" | "voice" | "pdfReview">;
+  } = {}): Promise<void> {
     const profiles = createProfiles({ store, dataDir, limit, adminPasskey: PASSKEY, adminName: "Arafat" });
     started.push(profiles);
     const key = sessionKey(await loadSessionSecret(dataDir), PASSKEY);
@@ -123,6 +127,7 @@ describe("DeepRead with profiles", () => {
       openrouter: ai.openrouter,
       quickTranslate: async (text) => text,
       remoteKey: REMOTE_KEY,
+      ...features,
     });
   }
 
@@ -592,6 +597,45 @@ describe("DeepRead with profiles", () => {
       expect((await call("POST", "/api/books", cookie, form, { "x-deepread-reader": reader })).status).toBe(201);
     }
     expect((await call("POST", "/api/books", adminCookie, undefined, { "x-deepread-reader": mina.id })).status).toBe(409);
+  });
+
+  it("should refuse every address to a page opened for someone else, and change nothing for whoever is signed in now", async () => {
+    const adminCookie = await signIn(admin, PASSKEY);
+    const [ann, ben] = [await addProfile(adminCookie, "Ann", "246810"), await addProfile(adminCookie, "Ben", "135790")];
+    // Another tab signed Ben in, so Ann's page sends his cookie. Both have the book, under the same id.
+    const cookie = await signIn(ben.id, "135790");
+    const id = await upload(await signIn(ann.id, "246810"), "Walden");
+    expect(await upload(cookie, "Walden")).toBe(id);
+    const place = { chapterId: "c1", blockId: "c1-b0", offset: 3 };
+    const note = { id: "n1", chapterId: "c1", blockId: "c1-b0", quote: "Walden", mode: "word", lang: "bn" };
+    const before = await (await call("GET", `/api/books/${id}`, cookie)).text();
+    // With every feature on, so that every address is there. None is reached, so they need not work.
+    const unused = {} as never;
+    await flushed();
+    await start({ ai: { llm: fakeLlm, openrouter: unused }, features: { translation: unused, handoff: unused, voice: unused, pdfReview: { jobs: unused, settings: unused } } });
+    const addresses = new Set(app.routes.filter(({ method }) => method !== "ALL").map(({ method, path }) => `${method} ${path}`));
+    const answered: string[] = [];
+    for (const address of addresses) {
+      const [method, path] = address.split(" ") as [string, string];
+      const answer = await call(method, path.replace(":id", id).replace(/:[^/]+/g, "n1"), cookie, undefined, { "x-deepread-reader": ann.id });
+      const refused = answer.status === 409 && (await json<ApiError>(answer)).message === "Someone else is signed in now. Switch back to your profile and try again.";
+      if (!refused) answered.push(address);
+    }
+    // Only what says who is signed in, or changes it. An address added anywhere else has to be refused.
+    expect(answered.sort()).toEqual([
+      "DELETE /api/session", "GET /api/health", "GET /api/profiles", "GET /api/profiles/:id/avatar", "GET /api/session", "POST /api/session",
+    ]);
+
+    await flushed();
+    await start();
+    expect(await (await call("GET", `/api/books/${id}`, cookie)).text()).toBe(before);
+    expect(await json<Note[]>(call("GET", `/api/books/${id}/notes`, cookie))).toEqual([]);
+
+    // Ben's own page is served, and so is one from before pages named their reader.
+    for (const headers of [{ "x-deepread-reader": ben.id }, undefined]) {
+      expect((await call("PUT", `/api/books/${id}/progress`, cookie, place, headers)).status).toBe(200);
+      expect((await call("PUT", `/api/books/${id}/notes/n1`, cookie, { note, before: null }, headers)).status).toBe(204);
+    }
   });
 
   it("should let the admin sign a profile out everywhere, but not the admin's own profile", async () => {

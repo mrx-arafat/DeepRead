@@ -30,7 +30,7 @@ export function Cover({ book }: { book: Pick<BookSummary, "id" | "title" | "auth
       {showPicture && (
         <img
           className="cover-picture"
-          // The address carries when the reader chose it: covers are kept for a day, and a replaced one must not wait that long.
+          // The address carries when the reader chose it, so a replaced cover is a new picture on the page at once.
           src={`/api/books/${book.id}/cover${book.coverAt ? `?v=${encodeURIComponent(book.coverAt)}` : ""}`}
           alt=""
           loading="lazy"

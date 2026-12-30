@@ -1365,11 +1365,15 @@ describe("DeepRead API", () => {
       const image = await app.request(`/api/books/${covered.id}/cover`);
       expect(image.status).toBe(200);
       expect(image.headers.get("content-type")).toBe("image/webp");
-      expect(image.headers.get("cache-control")).toMatch(/max-age=\d+/);
+      // Asked for again each time, as the next reader at this browser must not find it.
+      expect(image.headers.get("cache-control")).toBe("private, no-cache");
       expect(new Uint8Array(await image.arrayBuffer())).toEqual(coverBytes("Covered Book"));
       const etag = image.headers.get("etag") ?? "";
       expect(etag).toMatch(/^"[^"]+"$/);
-      expect((await app.request(`/api/books/${covered.id}/cover`, { headers: { "if-none-match": etag } })).status).toBe(304);
+      // A proxy that compresses marks the tag as weak.
+      for (const held of [etag, `W/${etag}`]) {
+        expect((await app.request(`/api/books/${covered.id}/cover`, { headers: { "if-none-match": held } })).status).toBe(304);
+      }
 
       const none = await app.request(`/api/books/${plain.id}/cover`);
       expect(none.status).toBe(404);

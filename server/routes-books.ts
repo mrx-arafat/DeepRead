@@ -255,8 +255,8 @@ async function sendPdf(c: Context, pdf: StoredPdf): Promise<Response> {
   const headers = {
     "Content-Type": "application/pdf",
     "Accept-Ranges": "bytes",
-    // The id contains a hash of the file, so the bytes behind one URL never change.
-    "Cache-Control": "private, max-age=86400",
+    // Never kept by the browser: the next reader at it must not find the file at its address.
+    "Cache-Control": "private, no-store",
   };
   const range = parseRange(c.req.header("range"), size);
   if (range === "unsatisfiable") {
@@ -511,16 +511,6 @@ export function collectionsRoutes(): Hono<AppEnv> {
   return routes;
 }
 
-/**
- * The refusal when a book was meant for someone other than who is signed in, or null. The page names its reader as it adds
- * a book, since another tab may have signed someone else in meanwhile. A request that names nobody is not checked.
- */
-function readerChanged(c: Context<AppEnv>): Response | null {
-  const meant = c.req.header("x-deepread-reader");
-  if (!meant || meant === (c.var.session?.profile.id ?? "single")) return null;
-  return apiError(c, 409, "reader_changed", "Someone else is signed in now. Switch back to your profile to add it.");
-}
-
 /** The books of whoever is reading: every route works on c.var.library. */
 export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; renderCover: RenderCover; variant?: FigureVariants; reviewJobs?: ReviewJobs; uploadAnswerMs?: number; fetchBook?: FetchBook }): Hono<AppEnv> {
   const variant = deps.variant ?? createFigureVariants();
@@ -542,8 +532,6 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
       onError: (c) => apiError(c, 413, "too_large", "This book is larger than 300 MB. Try a smaller PDF or EPUB file."),
     }),
     async (c) => {
-      const changed = readerChanged(c);
-      if (changed) return changed;
       // Before the body is read: an upload waiting its turn is not held in memory, and one turned away never is.
       const release = await parseGate.enter();
       if (!release) {
@@ -571,8 +559,6 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
   // A book from a Collections source: the featured list or any Project Gutenberg number, since the browser sends
   // only an id. Both roads end in the same dedupe (the catalog id) and the same keepBook an upload goes through.
   routes.post("/catalog/:classicId", async (c) => {
-    const changed = readerChanged(c);
-    if (changed) return changed;
     const requested = c.req.param("classicId");
     const classic = findClassic(requested);
     const gutenberg = sources.get("gutenberg")!;
@@ -617,8 +603,6 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
   // Sources other than Gutenberg namespace their ids into the catalog id, so a name clash across sources cannot
   // make one book stand in for another.
   routes.post("/from/:name/:sourceId", async (c) => {
-    const changed = readerChanged(c);
-    if (changed) return changed;
     const name = c.req.param("name");
     const sourceId = c.req.param("sourceId");
     const source = sources.get(name);
@@ -1046,11 +1030,11 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
     if (!cover) return apiError(c, 404, "cover_not_found", "This book has no cover of its own.");
     const headers = {
       "Content-Type": cover.type,
-      // The cover is drawn once from the PDF, and the id contains a hash of that file, so it hardly ever changes.
-      "Cache-Control": "private, max-age=86400",
-      ETag: `"${createHash("sha256").update(cover.data).digest("base64url").slice(0, 27)}"`,
+      // Asked for again each time, as figures are, so the next reader at this browser does not find it.
+      "Cache-Control": "private, no-cache",
+      ETag: strongTag(cover.data),
     };
-    if (c.req.header("if-none-match") === headers.ETag) return c.body(null, 304, headers);
+    if (notModified(c, headers.ETag)) return c.body(null, 304, headers);
     return c.body(cover.data, 200, headers);
   });
 

@@ -54,7 +54,7 @@ import type {
   TranslationTest,
 } from "../shared/types.ts";
 import { currentReader, progressFiler } from "./library/shelfCache.ts";
-import { bookStore, markStoredCopy, READER_HEADER } from "./offline/bookStore.ts";
+import { bookStore, COVER_AT_HEADER, coverPath, markStoredCopy, READER_HEADER } from "./offline/bookStore.ts";
 
 export class ApiFailure extends Error {
   readonly code: string;
@@ -101,6 +101,9 @@ async function connect(path: string, init?: RequestInit): Promise<Response> {
 /** Fired on window when DeepRead answers that nobody is signed in (the session ended): App shows the profiles. */
 export const SIGNED_OUT_EVENT = "deepread:signed-out";
 
+/** Fired on window for each request refused because someone else is signed in by now; `detail.message` says it to the reader. */
+export const READER_CHANGED_EVENT = "deepread:reader-changed";
+
 /** What an upload reports while it runs: the bytes the browser has sent of the whole request. */
 export interface UploadWatch {
   onSent?: (sent: number, total: number) => void;
@@ -142,6 +145,7 @@ async function accepted(res: Response): Promise<Response> {
       await sessionChanging();
       window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
     }
+    if (error.code === "reader_changed") window.dispatchEvent(new CustomEvent(READER_CHANGED_EVENT, { detail: { message: error.message } }));
     throw error;
   }
   return res;
@@ -208,11 +212,24 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return readJson<T>(res, init?.signal);
 }
 
-const json = (method: string, body: unknown): RequestInit => ({
+const json = (method: string, body: unknown, headers: Record<string, string> = {}): RequestInit => ({
   method,
-  headers: { "content-type": "application/json" },
+  headers: { "content-type": "application/json", ...headers },
   body: JSON.stringify(body),
 });
+
+/** Names who a request is for: the server refuses it when someone else is signed in by now. */
+const meantFor = (reader: string): Record<string, string> => ({ [READER_HEADER]: reader });
+
+/**
+ * A request that changes something for the reader this page is open for, and names them. Another tab may have signed
+ * someone else in since, and the server must not change that reader's books instead. Names nobody until the session has
+ * said who reads.
+ */
+const mine = (init: RequestInit): RequestInit => {
+  const reader = currentReader();
+  return reader ? { ...init, headers: { ...(init.headers as Record<string, string> | undefined), ...meantFor(reader) } } : init;
+};
 
 /** A book from Collections for `reader`: the server refuses it, as it does an upload, when someone else is signed in by now. */
 const addFor = (reader: string): RequestInit => ({ method: "POST", headers: { "x-deepread-reader": reader } });
@@ -230,10 +247,19 @@ async function afterSaving(bookId?: string): Promise<void> {
   clearTimeout(timer);
 }
 
+// Whose answer each shelf and book is, as the server said when it sent it.
+const answeredFor = new WeakMap<object, string>();
+
+/** Whether the server sent this shelf or book for someone other than the reader of this tab: another tab signed them in. */
+export function ofAnotherReader(value: object): boolean {
+  const reader = answeredFor.get(value);
+  return reader !== undefined && reader !== currentReader();
+}
+
 async function bookDetail(id: string): Promise<BookDetail> {
   await afterSaving(id);
   return keptBook<BookDetail>(`/api/books/${id}`, undefined, (book, reader) => {
-    if (book.hasCover) void keepPicture(`/api/books/${id}/cover`, reader, true);
+    if (book.hasCover) void keepCover(book);
     void listOnShelf(id, reader);
   });
 }
@@ -241,17 +267,49 @@ async function bookDetail(id: string): Promise<BookDetail> {
 // Asked as the app starts. A first visit's shelf can answer before it, so storing waits to hear who is signed in.
 let sessionAsked: Promise<unknown> = Promise.resolve();
 
-/**
- * Figures and covers are fetched by <img>, which this module never sees, so they are fetched again to be kept.
- * `changes`: the picture at this address can be replaced (a cover), so the server is asked each time, past the browser's
- * own day-old copy; a figure is named after its content.
- */
-async function keepPicture(path: string, reader: string, changes = false): Promise<void> {
-  if (!changes && (await bookStore.read(reader, path))) return;
+// Figures and covers are fetched by <img>, which this module never sees, so they are fetched again to be kept.
+
+/** A figure is named after its content, so one kept already is the right one. */
+async function keepFigure(path: string, reader: string): Promise<void> {
+  if (await bookStore.read(reader, path)) return;
   try {
-    await bookStore.keep(path, await fetch(path, changes ? { cache: "no-cache" } : undefined), false);
+    await bookStore.keep(path, await fetch(path), false);
   } catch {
     // Offline by now: the picture is missing when the book is next read offline.
+  }
+}
+
+/** The picture at a cover's address can be replaced, so the server is asked. Resolves with whether it answered. */
+async function keepCover(book: Pick<BookSummary, "id" | "coverAt">): Promise<boolean> {
+  try {
+    const path = coverPath(book.id);
+    const answer = await fetch(path, { cache: "no-cache" });
+    // The copy kept here, which the service worker gives when DeepRead is out of reach: it can be of the cover before.
+    if (answer.headers.has(COVER_AT_HEADER)) return false;
+    const headers = new Headers(answer.headers);
+    headers.set(COVER_AT_HEADER, book.coverAt ?? "");
+    await bookStore.keep(path, new Response(answer.body, { status: answer.status, headers }), false);
+    return !noServer(answer.status);
+  } catch {
+    // Offline by now: the shelf shows the cover it makes itself.
+    return false;
+  }
+}
+
+// The sign-in the shelf's covers are being kept for, while they are: the shelf can load again meanwhile.
+let keepingCovers: string | null = null;
+
+/** The shelf's covers, so it looks the same offline. One at a time, behind the pictures on the page. */
+async function keepCovers(books: BookSummary[], reader: string): Promise<void> {
+  const turn = sessionTurn();
+  if (keepingCovers === turn) return;
+  keepingCovers = turn;
+  try {
+    for (const book of await bookStore.missingCovers(reader, books)) {
+      if (turn !== sessionTurn() || !(await keepCover(book))) return;
+    }
+  } finally {
+    if (keepingCovers === turn) keepingCovers = null;
   }
 }
 
@@ -268,6 +326,7 @@ async function keptBook<T>(path: string, init?: RequestInit, kept?: (value: T, r
     const reader = res.headers?.get(READER_HEADER);
     const copy = reader ? res.clone() : null;
     const value = await readJson<T>(res, init?.signal);
+    if (reader && typeof value === "object" && value !== null) answeredFor.set(value, reader);
     if (reader && copy) {
       void sessionAsked
         .catch(() => {})
@@ -307,7 +366,10 @@ async function listOnShelf(id: string, reader: string): Promise<void> {
 /** The shelf, dropping the kept copies of books that are no longer on it and bringing the others' places up to date. */
 const shelfList = (): Promise<BookSummary[]> =>
   keptBook<BookSummary[]>("/api/books", undefined, (books, reader) => {
-    void bookStore.keepOnly(reader, books.map((book) => book.id)).then(() => bookStore.freshenPlaces(reader, books));
+    void bookStore
+      .keepOnly(reader, books.map((book) => book.id))
+      .then(() => bookStore.freshenPlaces(reader, books))
+      .then(() => keepCovers(books, reader));
   });
 
 // Moves on with every sign-in, sign-out and switch, in any tab: an answer to a question asked before one is out of date.
@@ -427,12 +489,12 @@ export const api = {
   },
   updateBook: (id: string, update: BookUpdate) => {
     changing(id);
-    return request<BookDetail>(`/api/books/${id}`, json("PATCH", update));
+    return request<BookDetail>(`/api/books/${id}`, mine(json("PATCH", update)));
   },
   deleteBook: (id: string) => {
     changing(id);
-    return request<void>(`/api/books/${id}`, { method: "DELETE" }).then(async () => {
-      const reader = currentReader();
+    const reader = currentReader();
+    return request<void>(`/api/books/${id}`, mine({ method: "DELETE" })).then(async () => {
       if (reader) await bookStore.forgetBook(reader, id);
     });
   },
@@ -441,36 +503,36 @@ export const api = {
     changing(id);
     const form = new FormData();
     form.append("file", picture, "cover.jpg");
-    return request<BookDetail>(`/api/books/${id}/cover`, { method: "PUT", body: form });
+    return request<BookDetail>(`/api/books/${id}/cover`, mine({ method: "PUT", body: form }));
   },
   /** Back to the PDF's own first page as the cover (or the made one, when that page is not a cover). */
   resetCover: (id: string) => {
     changing(id);
-    return request<BookDetail>(`/api/books/${id}/cover`, { method: "DELETE" });
+    return request<BookDetail>(`/api/books/${id}/cover`, mine({ method: "DELETE" }));
   },
   /** Has the book's own PDF read again. What the reader kept in it moves with the words. It can take minutes. */
   readBookAgain: async (id: string) => {
     changing(id);
-    const answer = await uploadAnswer(await accept(`/api/books/${id}/read-again`, { method: "POST" }));
+    const answer = await uploadAnswer(await accept(`/api/books/${id}/read-again`, mine({ method: "POST" })));
     changing(id);
     return readJson<BookDetail>(answer);
   },
   /** Pins the book to the top of the reader's shelf. Resolves with the time the server pinned it. */
   pinBook: async (id: string) => {
     changing(id);
-    return (await request<{ pinnedAt: string }>(`/api/books/${id}/pin`, { method: "PUT" })).pinnedAt;
+    return (await request<{ pinnedAt: string }>(`/api/books/${id}/pin`, mine({ method: "PUT" }))).pinnedAt;
   },
   unpinBook: (id: string) => {
     changing(id);
-    return request<void>(`/api/books/${id}/pin`, { method: "DELETE" });
+    return request<void>(`/api/books/${id}/pin`, mine({ method: "DELETE" }));
   },
   setReadingStatus: async (id: string, status: ReadingStatus): Promise<ReadingStatus> => {
     changing(id);
-    return (await request<{ readingStatus: ReadingStatus }>(`/api/books/${id}/reading-status`, json("PUT", { status }))).readingStatus;
+    return (await request<{ readingStatus: ReadingStatus }>(`/api/books/${id}/reading-status`, mine(json("PUT", { status })))).readingStatus;
   },
   getChapter: (bookId: string, chapterId: string, signal?: AbortSignal) =>
     keptBook<Chapter>(`/api/books/${bookId}/chapters/${chapterId}`, { signal }, (chapter, reader) => {
-      for (const { image } of chapter.blocks) if (image) void keepPicture(`/api/books/${encodeURIComponent(bookId)}/${image.src}`, reader);
+      for (const { image } of chapter.blocks) if (image) void keepFigure(`/api/books/${encodeURIComponent(bookId)}/${image.src}`, reader);
     }),
   /** Every place in one book that holds the words. */
   searchBook: (bookId: string, query: string, signal?: AbortSignal) =>
@@ -525,7 +587,7 @@ export const api = {
     const file = progressFiler();
     const reader = currentReader();
     // `keepalive`: the save made as the page closes is still delivered.
-    const done = request<ReadingProgress>(`/api/books/${bookId}/progress`, { ...json("PUT", { chapterId, blockId, offset, textVersion: textVersion ?? null }), keepalive: true }).then(
+    const done = request<ReadingProgress>(`/api/books/${bookId}/progress`, mine({ ...json("PUT", { chapterId, blockId, offset, textVersion: textVersion ?? null }), keepalive: true })).then(
       (progress) => {
         file(bookId, progress);
         if (reader) void bookStore.patchProgress(reader, bookId, progress);
@@ -541,24 +603,25 @@ export const api = {
     saves.add(settled);
     return done;
   },
-  getNotes: (bookId: string, signal?: AbortSignal) => request<Note[]>(`/api/books/${bookId}/notes`, { signal }),
-  changeNote: (bookId: string, change: NoteChange) =>
+  /** `reader`: whose notes the page holds (noteSync.ts), so nobody else's are taken for theirs, nor changed. */
+  getNotes: (bookId: string, reader: string) => request<Note[]>(`/api/books/${bookId}/notes`, { headers: meantFor(reader) }),
+  changeNote: (bookId: string, change: NoteChange, reader: string) =>
     change.kind === "put"
-      ? request<void>(`/api/books/${bookId}/notes/${encodeURIComponent(change.note.id)}`, json("PUT", { note: change.note, before: change.before }))
-      : request<void>(`/api/books/${bookId}/notes/${encodeURIComponent(change.id)}`, { method: "DELETE" }),
+      ? request<void>(`/api/books/${bookId}/notes/${encodeURIComponent(change.note.id)}`, json("PUT", { note: change.note, before: change.before }, meantFor(reader)))
+      : request<void>(`/api/books/${bookId}/notes/${encodeURIComponent(change.id)}`, { method: "DELETE", headers: meantFor(reader) }),
   storage: () => request<StorageView>("/api/storage"),
   /** The words the reader kept; the copy on this device answers when DeepRead cannot be reached. */
-  getWords: () => keptBook<KeptWord[]>("/api/words"),
-  changeWord: (change: WordChange) =>
+  getWords: (reader: string) => keptBook<KeptWord[]>("/api/words", { headers: meantFor(reader) }),
+  changeWord: (change: WordChange, reader: string) =>
     change.kind === "put"
-      ? request<void>(`/api/words/${encodeURIComponent(change.word.id)}`, json("PUT", change.word))
-      : request<void>(`/api/words/${encodeURIComponent(change.id)}`, { method: "DELETE" }),
+      ? request<void>(`/api/words/${encodeURIComponent(change.word.id)}`, json("PUT", change.word, meantFor(reader)))
+      : request<void>(`/api/words/${encodeURIComponent(change.id)}`, { method: "DELETE", headers: meantFor(reader) }),
   /** The passages the reader connected; as with the words, a copy is kept on this device. */
-  getConnections: () => keptBook<Connection[]>("/api/connections"),
-  changeConnection: (change: ConnectionChange) =>
+  getConnections: (reader: string) => keptBook<Connection[]>("/api/connections", { headers: meantFor(reader) }),
+  changeConnection: (change: ConnectionChange, reader: string) =>
     change.kind === "put"
-      ? request<void>(`/api/connections/${encodeURIComponent(change.connection.id)}`, json("PUT", change.connection))
-      : request<void>(`/api/connections/${encodeURIComponent(change.id)}`, { method: "DELETE" }),
+      ? request<void>(`/api/connections/${encodeURIComponent(change.connection.id)}`, json("PUT", change.connection, meantFor(reader)))
+      : request<void>(`/api/connections/${encodeURIComponent(change.id)}`, { method: "DELETE", headers: meantFor(reader) }),
   /** What the reader saved in their books: one part of the shelf, the one after the book `after`. */
   savedPassages: (after: string | null, signal?: AbortSignal) =>
     request<SavedPassages>(`/api/connections/passages${after === null ? "" : `?${new URLSearchParams({ after })}`}`, { signal }),
@@ -578,9 +641,9 @@ export const api = {
 
   /** Who one of the reader's own books is shared with. */
   bookShares: (bookId: string) => request<BookShare[]>(`/api/books/${bookId}/shares`),
-  shareBook: (bookId: string, profileId: string) => request<void>(`/api/books/${bookId}/shares/${profileId}`, { method: "PUT" }),
+  shareBook: (bookId: string, profileId: string) => request<void>(`/api/books/${bookId}/shares/${profileId}`, mine({ method: "PUT" })),
   /** Their notes and place in it are kept, hidden, in case it is shared with them again. */
-  unshareBook: (bookId: string, profileId: string) => request<void>(`/api/books/${bookId}/shares/${profileId}`, { method: "DELETE" }),
+  unshareBook: (bookId: string, profileId: string) => request<void>(`/api/books/${bookId}/shares/${profileId}`, mine({ method: "DELETE" })),
   sharing: () => request<SharingOverview>("/api/shares"),
 
   /** Who is signed in. With no DeepRead to ask, whoever was when it was last reached, while their sign-in lasts. */
@@ -625,7 +688,7 @@ export const api = {
    */
   chapterClosing: async (bookId: string, chapterId: string, lang: LangCode, signal?: AbortSignal): Promise<string> => {
     const body: ChapterAidRequest = { bookId, chapterId, kind: "closing", lang };
-    const aid = await request<ChapterAid | undefined>("/api/ai/chapter", { ...json("POST", body), signal });
+    const aid = await request<ChapterAid | undefined>("/api/ai/chapter", mine({ ...json("POST", body), signal }));
     if (aid?.kind !== "closing" || typeof aid.text !== "string" || !aid.text.trim()) {
       throw new ApiFailure("closing_invalid", "The closing line did not come back as text.", 502);
     }
@@ -634,7 +697,7 @@ export const api = {
   /** Questions on a whole chapter, sent whole like the closing line and kept by the server for the next time. */
   chapterQuiz: async (bookId: string, chapterId: string, lang: LangCode, signal?: AbortSignal): Promise<QuizQuestion[]> => {
     const body: ChapterAidRequest = { bookId, chapterId, kind: "quiz", lang };
-    const aid = await request<ChapterAid | undefined>("/api/ai/chapter", { ...json("POST", body), signal });
+    const aid = await request<ChapterAid | undefined>("/api/ai/chapter", mine({ ...json("POST", body), signal }));
     if (aid?.kind !== "quiz" || !Array.isArray(aid.questions) || aid.questions.length === 0) {
       throw new ApiFailure("quiz_invalid", "The question did not come back. Please try again.", 502);
     }
@@ -646,16 +709,16 @@ export const api = {
    */
   speedCheck: async (stretch: SpeedCheckRequest, signal?: AbortSignal): Promise<QuizQuestion[]> => {
     const body: ChapterAidRequest = { ...stretch, kind: "check" };
-    const aid = await request<ChapterAid | undefined>("/api/ai/chapter", { ...json("POST", body), signal });
+    const aid = await request<ChapterAid | undefined>("/api/ai/chapter", mine({ ...json("POST", body), signal }));
     if (aid?.kind !== "check" || !Array.isArray(aid.questions) || aid.questions.length === 0) {
       throw new ApiFailure("quiz_invalid", "The questions did not come back. Please try again.", 502);
     }
     return aid.questions;
   },
   aiStatus: () => request<AiStatus>("/api/ai/providers"),
-  chooseAi: (id: AiProviderId) => request<AiStatus>("/api/ai/provider", json("PUT", { id })),
+  chooseAi: (id: AiProviderId) => request<AiStatus>("/api/ai/provider", mine(json("PUT", { id }))),
   /** Asks the admin for a helper the reader was not given. */
-  requestAi: (id: AiProviderId) => request<AiStatus>("/api/ai/request", json("POST", { id })),
+  requestAi: (id: AiProviderId) => request<AiStatus>("/api/ai/request", mine(json("POST", { id }))),
   /** What readers have asked the admin for, oldest first. */
   aiRequests: () => request<AiRequest[]>("/api/admin/ai-requests"),
   /**
@@ -670,12 +733,12 @@ export const api = {
   bookReview: (id: string) => request<{ review: BookReview | null }>(`/api/books/${id}/review`),
   cancelBookReview: (id: string) => {
     changing(id);
-    return request<{ review: BookReview | null }>(`/api/books/${id}/review/cancel`, { method: "POST" });
+    return request<{ review: BookReview | null }>(`/api/books/${id}/review/cancel`, mine({ method: "POST" }));
   },
   /** Checks a book again whose check did not finish. Its owner only. */
   retryBookReview: (id: string) => {
     changing(id);
-    return request<{ review: BookReview }>(`/api/books/${id}/review/retry`, { method: "POST" });
+    return request<{ review: BookReview }>(`/api/books/${id}/review/retry`, mine({ method: "POST" }));
   },
   adminPdfReview: () => request<ReviewSettingsView>("/api/admin/pdf-review"),
   savePdfReview: (patch: ReviewSettingsPatch) => request<ReviewSettingsView>("/api/admin/pdf-review", json("PUT", patch)),
@@ -707,7 +770,7 @@ export const api = {
   /** Which model translates this book, and the ones the admin may choose. Refused to anyone else. */
   bookTranslationModel: (bookId: string) => request<TranslatorPick>(`/api/books/${bookId}/translation-model`),
   saveBookTranslationModel: (bookId: string, model: string | null) =>
-    request<TranslatorPick>(`/api/books/${bookId}/translation-model`, json("PUT", { model })),
+    request<TranslatorPick>(`/api/books/${bookId}/translation-model`, mine(json("PUT", { model }))),
   /** Whether this reader may show translations, and which service makes them. */
   translationSettings: (bookId: string) => request<TranslationSettings>(`/api/translation?book=${bookId}`),
   /** Whether this reader gets the button that opens a deep dive in an outside chat (Open in ChatGPT). */
@@ -728,7 +791,7 @@ const CUT_OFF = "The answer stopped before it was finished.";
  * or breaks without that word, so a half answer never passes for a whole one.
  */
 async function streamEvents(path: string, body: unknown, onEvent: (event: string, data: string) => void, signal?: AbortSignal): Promise<void> {
-  const res = await accept(path, { ...json("POST", body), signal });
+  const res = await accept(path, mine({ ...json("POST", body), signal }));
   if (!res.body) throw new ApiFailure("no_stream", "The server sent an empty answer.", 502);
 
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();

@@ -25,7 +25,7 @@ describe("NoteSyncStatus", () => {
     expect(refused).toContain("Discard refused changes");
     expect(refused).toContain('aria-live="polite"');
     const signedOut = render({ phase: "offline", pending: 1, durable: true, reason: "sign-in" });
-    expect(signedOut).toContain("Sign in again");
+    expect(signedOut).toContain("Waiting until you are signed in again");
     expect(signedOut).not.toContain("Discard refused changes");
   });
 });

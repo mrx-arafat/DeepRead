@@ -120,6 +120,37 @@ describe("the copy kept on this device", () => {
     expect(isStoredCopy(chapter)).toBe(true);
   });
 
+  it("should keep the shelf's covers as it loads: each once, again when it is replaced, and so many at most", async () => {
+    const book = (id: string, hasCover = true, coverAt?: string) => ({ id, hasCover, coverAt, progress: null });
+    const shelf = [book("b1", true, "1"), ...Array.from({ length: 250 }, (_, at) => book(`s${at}`, at > 0))];
+    respond = (call) => (call === "GET /api/books" ? json(shelf, cookie!) : new Response("picture", { headers: { [READER_HEADER]: cookie! } }));
+    const load = async () => {
+      calls = [];
+      await api.listBooks();
+      await vi.waitFor(() => expect(calls.at(-1)).toBe(last));
+      await settle();
+      return calls.filter((call) => call.endsWith("/cover")).length;
+    };
+    let last = "GET /api/books/s199/cover";
+    expect(await load()).toBe(200);
+    // The book without a cover of its own is not asked about.
+    expect(calls).not.toContain("GET /api/books/s0/cover");
+    shelf[0]!.coverAt = "2";
+    last = "GET /api/books/b1/cover";
+    expect(await load()).toBe(1);
+
+    // DeepRead went away after it sent the shelf, so the service worker answers with the copy kept here: it is not the new
+    // picture, and the next shelf asks again.
+    const online = respond;
+    shelf[0]!.coverAt = "3";
+    const copy = await bookStore.read("ana", "/api/books/b1/cover");
+    respond = (call) => (call.endsWith("/cover") ? copy!.clone() : online(call));
+    expect(await load()).toBe(1);
+    respond = online;
+    expect(await load()).toBe(1);
+    expect((await Promise.all([api.listBooks(), settle()])) && calls.at(-1)).toBe("GET /api/books");
+  });
+
   it("should take a replaced cover the next time the book is opened", async () => {
     const usual = respond;
     let cover = "old";

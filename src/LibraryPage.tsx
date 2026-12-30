@@ -67,7 +67,7 @@ export function LibraryPage() {
   const keptPage: KeptPage | null = path === WORDS_PATH ? "words" : path === CONNECTIONS_PATH ? "connections" : null;
   useDocumentTitle(`${keptPage === "words" ? "My words" : keptPage ? "My connections" : collecting ? "Collections" : "Your books"} - ${APP_NAME}`);
   const { lang } = usePrefs();
-  const { info } = useSession();
+  const { info, changedWhy, dismissChangedWhy } = useSession();
   // Null with no profiles (nobody to show or switch) and while nobody is signed in (App shows the profiles then).
   const session = info?.mode === "profiles" ? info.session : null;
   const reader = readerKey(info);
@@ -511,6 +511,15 @@ export function LibraryPage() {
     />
   );
 
+  const changedNotice = changedWhy && (
+    <div className="inline-notice adds-notice">
+      <div>
+        <p role="alert">{changedWhy}</p>
+      </div>
+      <button type="button" className="quiet-button" onClick={() => { dismissChangedWhy(); setFocusAfterRemoval(ADD_BUTTON); }}>Dismiss</button>
+    </div>
+  );
+
   return (
     <>
       {session?.impersonatedBy && <ReadingAs session={session} admin={session.impersonatedBy} />}
@@ -540,6 +549,7 @@ export function LibraryPage() {
         {keptPage ? (
           <div className="library-body">
             <KeptHead page={keptPage} alone={!shelf} />
+            {changedNotice}
             <Suspense fallback={<p className="words-loading" role="status">Loading...</p>}>
               {keptPage === "words" ? <WordsView reader={reader} books={books} /> : <ConnectionsView reader={reader} books={books} reading={resume ?? null} />}
             </Suspense>
@@ -638,6 +648,8 @@ export function LibraryPage() {
           <AppearanceMenu />
           {session && <ProfileMenu session={session} />}
         </div>
+
+        {changedNotice}
 
         {(!empty || batchRunning) && uploadPanel}
 

@@ -517,6 +517,45 @@ describe("createNoteSync", () => {
     expect(storage.length).toBe(0);
   });
 
+  it("should hold a note for its reader while someone else is signed in, and show nothing of theirs", async () => {
+    const storage = memoryStorage();
+    const libraries: Record<string, Note[]> = { ann: [note("a")], ben: [note("b")] };
+    let signedIn = "ann";
+    let asked = 0;
+    const answer = (reader: string): string => {
+      asked += 1;
+      if (reader !== signedIn) throw new ApiFailure("reader_changed", "Someone else is signed in now.", 409);
+      return reader;
+    };
+    const server = {
+      changeNote: async (_bookId: string, change: NoteChange, reader: string) => {
+        const library = answer(reader);
+        libraries[library] = applyNoteChange(libraries[library]!, change);
+      },
+      getNotes: async (_bookId: string, reader: string) => libraries[answer(reader)]!,
+    };
+    const open = () => createNoteSync({ ...profile("ann"), bookId: "book", lang: "bn", api: server, storage, onChange: () => {} });
+    const sync = open();
+    await sync.load();
+
+    signedIn = "ben";
+    asked = 0;
+    await sync.change({ kind: "put", note: note("c"), before: null });
+    // Waiting, as with no connection: not refused, which would ask Ann to discard it. Tried once, not over and over.
+    expect(sync.state()).toEqual({ phase: "offline", pending: 1, durable: true, reason: "sign-in" });
+    expect(asked).toBe(1);
+    await sync.refresh();
+    expect(sync.current()).toEqual([note("a"), note("c")]);
+    expect(libraries.ben).toEqual([note("b")]);
+    sync.close();
+
+    signedIn = "ann";
+    const back = open();
+    await back.load();
+    expect(libraries).toEqual({ ann: [note("a"), note("c")], ben: [note("b")] });
+    expect(back.state()).toMatchObject({ phase: "saved", pending: 0 });
+  });
+
   it("should hand the notes from before profiles to the single library or the admin, and to no one else", async () => {
     const old = { kind: "put", note: note("from the old outbox"), before: null } satisfies NoteChange;
     const entries = {

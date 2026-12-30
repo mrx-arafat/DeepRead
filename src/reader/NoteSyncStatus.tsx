@@ -13,7 +13,7 @@ export function NoteSyncStatus({ state, onRetry, onDiscard }: NoteSyncStatusProp
   const { phase, pending, durable, reason } = state;
   const Icon = phase === "saved" ? Check : phase === "saving" ? LoaderCircle : phase === "offline" ? CloudOff : TriangleAlert;
   const label = phase === "saved" ? "Notes saved" : phase === "saving" ? "Notes saving" : phase === "rejected" ? "Some note changes could not be saved" :
-    phase === "storage-unavailable" ? "Note recovery is unavailable" : reason === "sign-in" ? "Sign in again to save notes" : "Waiting for connection";
+    phase === "storage-unavailable" ? "Note recovery is unavailable" : reason === "sign-in" ? "Waiting until you are signed in again" : "Waiting for connection";
   const recovery = pending > 0 && phase !== "saving" && phase !== "saved";
 
   return (

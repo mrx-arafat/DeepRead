@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { Link } from "wouter";
 import { shortTitle } from "../bookText.ts";
-import { dismissAdds, readAdds, watchAdds } from "./adds.ts";
+import { dismissAdds, failedLines, readAdds, watchAdds } from "./adds.ts";
 import type { Add } from "./adds.ts";
 
 const named = ({ book }: Add): string => `"${shortTitle(book.title)}"`;
@@ -26,9 +26,9 @@ export function AddsNotice({ reader }: { reader: string }) {
             </>
           )}
         </p>
-        {failed.map((add) => (
-          <p key={add.book.key} className="inline-error" role="alert">
-            {named(add)} could not be added. {add.message}
+        {failedLines(failed).map((line) => (
+          <p key={line} className="inline-error" role="alert">
+            {line}
           </p>
         ))}
       </div>

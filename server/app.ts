@@ -1,5 +1,6 @@
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
+import type { MiddlewareHandler } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { join } from "node:path";
 import type { QuickTranslation, StorageView } from "../shared/types.ts";
@@ -25,6 +26,17 @@ import { readerGuard } from "./sessions.ts";
 
 const MAX_TRANSLATE_CHARS = 200;
 
+/**
+ * Refuses a request meant for someone other than who is signed in: another tab may have signed them in since the page was
+ * opened, and what it saves or asks for (a place or a note can wait in a browser for days) must not be theirs instead.
+ * The page names its reader; one from before pages did is not checked. The admin reading as someone is that reader.
+ */
+const readerNamed: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const meant = c.req.header("x-deepread-reader");
+  if (!meant || meant === (c.var.session?.profile.id ?? "single")) return next();
+  return apiError(c, 409, "reader_changed", "Someone else is signed in now. Switch back to your profile and try again.");
+};
+
 export function createApp(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
@@ -35,6 +47,8 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
 
   // Every route after this reads c.var.library, the books of whoever is signed in; with profiles, nobody gets no further.
   app.use("/api/*", readerGuard(deps));
+  // Before every address below, so nothing is read, fetched or stored for the wrong reader, whatever is added there.
+  app.use("/api/*", readerNamed);
   if (deps.accounts) app.route("/api/admin", adminRoutes(deps.accounts, deps.llm, deps.openrouter));
   // The admin's API services: only with profiles on, where there is an admin to hold them (with one library, .env does it).
   if (deps.accounts && deps.openrouter) app.route("/api/admin/openrouter", openrouterRoutes({ openrouter: deps.openrouter, llm: deps.llm, profiles: deps.accounts.profiles, review: deps.pdfReview?.settings }));

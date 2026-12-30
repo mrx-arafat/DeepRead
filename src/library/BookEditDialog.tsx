@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef } from "react";
 import type { BookSummary, BookUpdate } from "../../shared/types.ts";
+import { useHoldReader } from "../profiles/session.tsx";
 import { BookTranslationModel } from "../reader/BookTranslationModel.tsx";
 import { BookEditForm } from "./BookEditForm.tsx";
 import type { CoverActions } from "./BookEditForm.tsx";
@@ -21,6 +22,7 @@ type Props = {
 export function BookEditDialog({ book, saving, onSave, onCover, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const headingId = useId();
+  useHoldReader();
 
   useLayoutEffect(() => {
     const box = dialog.current;

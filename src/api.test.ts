@@ -1,9 +1,63 @@
 import { afterEach, describe, expect, it, vi, onTestFinished } from "vitest";
 import type { AskRequest } from "../shared/types.ts";
-import { api, streamAsk, streamText } from "./api.ts";
+import { api, ofAnotherReader, READER_CHANGED_EVENT, streamAsk, streamText } from "./api.ts";
+import { setReader } from "./library/shelfCache.ts";
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  setReader("");
+});
+
+describe("requests that change something for a reader", () => {
+  const note = { id: "n1", chapterId: "c1", blockId: "b1", quote: "q", mode: "word", lang: "bn" } as const;
+  const writes: Record<string, () => Promise<unknown>> = {
+    place: () => api.saveProgress("a-b", "c1", "b1", 0),
+    "the notes, read": () => api.getNotes("a-b", "ann"),
+    note: () => api.changeNote("a-b", { kind: "put", note, before: null }, "ann"),
+    "note removed": () => api.changeNote("a-b", { kind: "remove", id: "n1" }, "ann"),
+    status: () => api.setReadingStatus("a-b", "finished"),
+    pin: () => api.pinBook("a-b"),
+    unpin: () => api.unpinBook("a-b"),
+    edition: () => api.updateBook("a-b", { title: "T" }),
+    cover: () => api.setCover("a-b", new Blob(["x"])),
+    "cover reset": () => api.resetCover("a-b"),
+    "read again": () => api.readBookAgain("a-b"),
+    "delete": () => api.deleteBook("a-b"),
+    share: () => api.shareBook("a-b", "ben"),
+    unshare: () => api.unshareBook("a-b", "ben"),
+    "check cancelled": () => api.cancelBookReview("a-b"),
+    "check again": () => api.retryBookReview("a-b"),
+    "translation model": () => api.saveBookTranslationModel("a-b", null),
+    "AI helper": () => api.chooseAi("claude"),
+    "AI helper asked for": () => api.requestAi("claude"),
+    "closing line": () => api.chapterClosing("a-b", "c1", "bn"),
+    quiz: () => api.chapterQuiz("a-b", "c1", "bn"),
+    "speed check": () => api.speedCheck({ bookId: "a-b", chapterId: "c1", lang: "bn", from: { blockId: "b1", start: 0 }, to: { blockId: "b1", start: 9 } }),
+    explain: () => streamText("/api/ai/explain", {}, () => {}),
+  };
+
+  it.each(Object.entries(writes))("should name the reader the page is for, and tell the page once when someone else is here: %s", async (_, write) => {
+    setReader("ann");
+    const page = new EventTarget();
+    const told: unknown[] = [];
+    page.addEventListener(READER_CHANGED_EVENT, (event) => told.push((event as CustomEvent).detail));
+    vi.stubGlobal("window", page);
+    const named: (string | null)[] = [];
+    vi.stubGlobal("fetch", async (_path: string, init?: RequestInit) => {
+      named.push(new Headers(init?.headers).get("x-deepread-reader"));
+      return new Response(JSON.stringify({ error: "reader_changed", message: "Someone else is signed in now." }), { status: 409 });
+    });
+
+    await expect(write()).rejects.toMatchObject({ code: "reader_changed", status: 409 });
+    expect(named).toEqual(["ann"]);
+    expect(told).toEqual([{ message: "Someone else is signed in now." }]);
+  });
+
+  it.each([["ann", false], ["ben", true]])("should know whose shelf it was given: %s's, in Ann's tab", async (sentFor, another) => {
+    setReader("ann");
+    vi.stubGlobal("fetch", async () => new Response("[]", { headers: { "x-deepread-reader": sentFor } }));
+    expect(ofAnotherReader(await api.listBooks())).toBe(another);
+  });
 });
 
 describe("api requests that fail", () => {

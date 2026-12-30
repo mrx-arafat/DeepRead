@@ -14,6 +14,12 @@ const MARKER = "/offline/session";
 /** The response header naming the profile whose library answered ("single" without profiles). */
 export const READER_HEADER = "X-DeepRead-Reader";
 
+/** On a kept cover: the `coverAt` of the book it was fetched for, so a replaced one is known without asking. */
+export const COVER_AT_HEADER = "X-DeepRead-Cover-At";
+/** The covers kept for the shelf: 600 pixels wide, some 50 KB each. An opened book keeps its own beside them. */
+export const SHELF_COVERS = 200;
+export const coverPath = (bookId: string): string => `/api/books/${bookId}/cover`;
+
 export const readerCacheName = (reader: string): string => `${PREFIX}:${reader}`;
 
 const json = (value: unknown): Response => new Response(JSON.stringify(value), { headers: { "content-type": "application/json" } });
@@ -143,6 +149,20 @@ export function createBookStore(storage: () => CacheStorage | undefined = () => 
         const id = bookOf(path);
         return id !== undefined && !bookIds.includes(decodeURIComponent(id));
       })),
+
+    /**
+     * The books on the shelf whose covers should be fetched to be kept: those not here yet, first on the shelf first and
+     * as many as there is room for, and those replaced since.
+     */
+    missingCovers: (reader: string, books: BookSummary[]): Promise<BookSummary[]> =>
+      attempt([], async (caches) => {
+        const cache = await cacheOf(caches, reader);
+        if (!cache) return [];
+        const covered = books.filter((book) => book.hasCover);
+        const kept = await Promise.all(covered.map(async (book) => (await cache.match(coverPath(book.id)))?.headers.get(COVER_AT_HEADER)));
+        let room = SHELF_COVERS - kept.filter((at) => at !== undefined).length;
+        return covered.filter((book, at) => (kept[at] === undefined ? room-- > 0 : kept[at] !== (book.coverAt ?? "")));
+      }),
 
     /**
      * The shelf's places, copied into the books kept beside it where they are newer: the reader read on elsewhere. A book

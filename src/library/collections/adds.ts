@@ -2,6 +2,7 @@
 // after another. Kept outside the window: closing it stops nothing, and the library says how it went.
 import { api, ApiFailure } from "../../api.ts";
 import type { BookDetail } from "../../../shared/types.ts";
+import { shortTitle } from "../bookText.ts";
 import { addBook, currentReader } from "../shelfCache.ts";
 import { catalogIdOf, GUTENBERG } from "./books.ts";
 import type { ShelfBook } from "./books.ts";
@@ -19,6 +20,14 @@ export interface Add {
 /** Someone else's upload can fill the server's one place for a while; it asks for a minute. */
 const BUSY_TRIES = 6;
 const BUSY_WAIT_MS = 15_000;
+
+/** A line for each reason: a book alone in it is named, several are counted. */
+export function failedLines(failed: readonly Add[]): string[] {
+  return [...new Set(failed.map((add) => add.message))].map((reason) => {
+    const books = failed.filter((add) => add.message === reason);
+    return `${books.length > 1 ? `${books.length} books` : `"${shortTitle(books[0]!.book.title)}"`} could not be added. ${reason}`;
+  });
+}
 
 let adds: ReadonlyMap<string, Add> = new Map();
 let working = false;

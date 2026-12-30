@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { useLocation } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
 import type { Block, BookDetail, Chapter, ReadingProgress } from "../../shared/types.ts";
+import { ofAnotherReader } from "../api.ts";
 import { tierParams } from "../deviceTier.ts";
 import { isStoredCopy } from "../offline/bookStore.ts";
 import { bookPercent, chapterMinutesLeft, indexAtLine } from "./book.ts";
@@ -582,7 +583,8 @@ export function useReadingPosition(
     // the server's: the book opens there, and the server is sent it again.
     const resume = resumeAt(bookId, book.progress ?? null, book.textVersion);
     if (resume?.fromDevice && resume.unsynced) retryPlace(bookId);
-    else if (resume) forgetPlace(bookId);
+    // Someone else's place in it, sent because another tab signed them in, replaces nothing kept for this reader.
+    else if (resume && !ofAnotherReader(book)) forgetPlace(bookId);
     const progress = (kept?.chapterId === start.id ? kept : null) ?? saved.current ?? resume?.place ?? null;
     const place = progress?.chapterId === start.id ? progress : null;
     const landing = landedIn(history.state);

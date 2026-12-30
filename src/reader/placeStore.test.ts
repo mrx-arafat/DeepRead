@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "../api.ts";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { api, ofAnotherReader } from "../api.ts";
+import { setReader } from "../library/shelfCache.ts";
 import { flushPlaces, forgetPlace, resetPlaces, resumeAt, retryPlace, savePlace } from "./placeStore.ts";
 
-vi.mock("../api.ts", () => ({ api: { saveProgress: vi.fn() } }));
+vi.mock("../api.ts", () => ({ api: { saveProgress: vi.fn() }, ofAnotherReader: vi.fn(() => false) }));
 
 const A = { chapterId: "c1", blockId: "c1-b4", offset: 120 };
 const B = { chapterId: "c2", blockId: "c2-b9", offset: 0 };
@@ -95,6 +96,36 @@ describe("placeStore", () => {
     expect(kept()).toMatchObject({ ...A, synced: true });
     await vi.advanceTimersByTimeAsync(300_000);
     expect(save).toHaveBeenCalledTimes(6);
+  });
+
+  it("holds a place for its reader while someone else is signed in, and sends it once they are back", async () => {
+    const theirs = (reader: string) => JSON.parse(store.get(`deepread.place:${reader}:book`) ?? "null");
+    const list = (place: typeof A, updatedAt: string) => [{ id: "book", progress: progress(place, updatedAt) }];
+    onTestFinished(() => setReader(""));
+    setReader("ann");
+    save.mockRejectedValue(Object.assign(new Error("someone else"), { code: "reader_changed" }));
+    savePlace("book", A);
+    // Ten minutes with Ben signed in in another tab: 4, 8, 16, 32 s apart, then once a minute.
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(save.mock.calls.length).toBeLessThan(16);
+    expect(theirs("ann")).toMatchObject({ ...A, synced: false });
+
+    // This page still takes Ann for its reader, and is given Ben's shelf, where he read on in the same book just now.
+    vi.mocked(ofAnotherReader).mockReturnValueOnce(true);
+    flushPlaces(list(B, "2026-11-27T12:10:00Z"));
+    expect(theirs("ann")).toMatchObject({ ...A, synced: false });
+
+    // Ben stops on the very same line while Ann's place is still on its way: only his own answer says it is saved.
+    let answer!: () => void;
+    save.mockReset();
+    save.mockReturnValueOnce(new Promise((resolve) => { answer = () => resolve({} as never); }));
+    save.mockRejectedValue(new Error("offline"));
+    retryPlace("book");
+    setReader("ben");
+    savePlace("book", A);
+    answer();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([theirs("ann").synced, theirs("ben").synced]).toEqual([true, false]);
   });
 
   it("sends one request per book at a time, so an older place cannot land after a newer one", async () => {

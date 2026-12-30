@@ -35,7 +35,7 @@ vi.mock("react", () => {
 vi.mock("wouter", () => ({ useLocation: () => ["/book/book/c1", hooks.navigate] }));
 vi.mock("react-dom", () => ({ flushSync: (change: () => void) => change() }));
 vi.mock("wouter/use-browser-location", () => ({ useHistoryState: () => history.state }));
-vi.mock("../api.ts", () => ({ api: { saveProgress: vi.fn().mockResolvedValue({}) } }));
+vi.mock("../api.ts", () => ({ api: { saveProgress: vi.fn().mockResolvedValue({}) }, ofAnotherReader: () => false }));
 vi.mock("./paging.ts", () => ({ inPages: () => hooks.pages, pageFrame: () => ({ top: 50, bottom: 750 }), footTop: () => hooks.footTop }));
 
 describe("interpolatedOffset", () => {

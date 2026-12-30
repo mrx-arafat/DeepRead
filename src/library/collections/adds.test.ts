@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readShelf, rememberBooks, setReader } from "../shelfCache.ts";
-import { addToShelf, readAdds } from "./adds.ts";
+import { addToShelf, failedLines, readAdds } from "./adds.ts";
 import type { ShelfBook } from "./books.ts";
 
-const SOMEONE_ELSE = "Someone else is signed in now. Switch back to your profile to add it.";
+const SOMEONE_ELSE = "Someone else is signed in now. Switch back to your profile and try again.";
 
 const chosen = (source: string, id: string): ShelfBook => ({
   key: `${source}:${id}`, source, id, title: id, author: null, edition: null, summary: null, summaryBy: null, inside: null, tags: [], words: 0, sourceUrl: null,
@@ -12,6 +12,8 @@ const chosen = (source: string, id: string): ShelfBook => ({
 /** The server's add roads: each POST gets the next answer. Returns the reader each one was meant for, beside its address. */
 function answering(...answers: [status: number, body: object][]): [path: string, reader: string | null][] {
   const asked: [string, string | null][] = [];
+  // A refusal is told on window as well (src/api.ts).
+  vi.stubGlobal("window", new EventTarget());
   vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
     asked.push([path, new Headers(init?.headers).get("x-deepread-reader")]);
     const [status, body] = answers[asked.length - 1] ?? [201, { id: "too-many" }];
@@ -61,5 +63,13 @@ describe("adding books from Collections", () => {
     expect(asked).toHaveLength(1);
     expect(books.map((book) => readAdds().get(book.key))).toMatchObject(books.map(() => ({ state: "failed", message: SOMEONE_ELSE })));
     expect(readShelf("ann").books).toEqual([]);
+  });
+
+  it("should say one line for the books refused for the same reason, and name a book that has a reason of its own", () => {
+    const failed = (id: string, message: string) => ({ book: chosen("archive", id), reader: "ann", state: "failed" as const, message, bookId: null });
+    expect(failedLines([failed("One", SOMEONE_ELSE), failed("Two", "It is too large."), failed("Three", SOMEONE_ELSE)])).toEqual([
+      `2 books could not be added. ${SOMEONE_ELSE}`,
+      '"Two" could not be added. It is too large.',
+    ]);
   });
 });

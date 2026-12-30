@@ -74,6 +74,9 @@ export function noteOwner(info: SessionInfo | null): NoteOwner {
 /** Answers that mean "try again later", not "never": the session ended, the request timed out, too many requests. */
 const NOT_NOW: readonly number[] = [401, 408, 429];
 
+/** Nobody is signed in, or someone else is: the notes wait here until their reader is back. */
+const signedOut = (error: unknown): boolean => error instanceof ApiFailure && (error.status === 401 || error.code === "reader_changed");
+
 /** localStorage, or null where the browser refuses it (blocked site data, some private windows). */
 function browserStorage(): Storage | null {
   try {
@@ -130,6 +133,7 @@ export function forgetHeldNotes(bookId: string, owner: NoteOwner, storage = brow
 export function createNoteSync(options: NoteSyncOptions): NoteSync {
   const { bookId, lang, onChange } = options;
   const owner: NoteOwner = { profileId: options.profileId, inheritsOldNotes: options.inheritsOldNotes };
+  const reader = owner.profileId ?? "single";
   const server = options.api ?? api;
   const storage = options.storage === undefined ? browserStorage() : options.storage;
 
@@ -287,12 +291,12 @@ export function createNoteSync(options: NoteSyncOptions): NoteSync {
       const entry = outbox[0]!;
       const { change } = entry;
       try {
-        await server.changeNote(bookId, change);
+        await server.changeNote(bookId, change, reader);
         kept = applyNoteChange(kept, change);
       } catch (error) {
-        const refused = error instanceof ApiFailure && error.status >= 400 && error.status < 500 && !NOT_NOW.includes(error.status);
+        const refused = error instanceof ApiFailure && error.status >= 400 && error.status < 500 && !NOT_NOW.includes(error.status) && !signedOut(error);
         phase = refused ? "rejected" : "offline";
-        reason = refused ? "refused" : error instanceof ApiFailure && error.status === 401 ? "sign-in" : "connection";
+        reason = refused ? "refused" : signedOut(error) ? "sign-in" : "connection";
         if (refused) {
           entry.rejected = true;
           const pending = outbox.find((current) => current.id === entry.id);
@@ -336,13 +340,13 @@ export function createNoteSync(options: NoteSyncOptions): NoteSync {
     await send();
     if (closed) return;
     try {
-      kept = await server.getNotes(bookId);
+      kept = await server.getNotes(bookId, reader);
       if (!outbox.length) { phase = "saved"; reason = undefined; }
       report();
     } catch (error) {
       if (!outbox.some((entry) => entry.rejected)) {
         phase = "offline";
-        reason = error instanceof ApiFailure && error.status === 401 ? "sign-in" : "connection";
+        reason = signedOut(error) ? "sign-in" : "connection";
       }
       report();
     }
