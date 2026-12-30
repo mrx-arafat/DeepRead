@@ -3260,6 +3260,11 @@ h5[data-block] {
     display: none;
   }
 
+  /* And an answer in one long part keeps to the height a card had before, so the next question's card is not sent far down under it. */
+  .note[data-folded]:not(.ask, .connected-card) {
+    max-height: min(var(--panel-max, 28rem), 28rem);
+  }
+
   .note-more {
     display: block;
     font-size: 0.875rem;
