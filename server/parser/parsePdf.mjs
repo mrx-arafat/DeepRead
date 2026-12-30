@@ -14,6 +14,7 @@ import { createRequire } from "node:module";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { alnum, collectDiagnostics, includeWord, pageFragment } from "./diagnostics.ts";
 import { separateMatter } from "./matter.mjs";
+import { EDGE_MARKS, PAGE_NUMBER, endsInClause, endsLikeProse, endsSentence, inCapitals, numberApart, opensAfresh, readsOn, startsLowerCase, takeOff } from "./runningHeads.ts";
 import { drawPageVisuals, ocrRunnerForOneParse } from "./pdfVisuals.mjs";
 import { applyHiddenWordHints, englishWordRepairsEnabled, isCutWord, isEnglishWord, isEnglishWordForm, joinCutWords, joinLetterSpaced, splitGluedWords } from "./wordRepair.ts";
 
@@ -263,7 +264,7 @@ async function extract(filePath, o, warnings) {
         // Read it before drawing this page, so a book that check rejects is not rendered and encoded page by page first.
         if (scanned && !lookedAhead && (o.images || o.ocr) && (!o.ocr || ocrRunner.unavailable)) {
           lookedAhead = true;
-          const current = { num: p, view: page.view, items, figures: [], rawAlnum, droppedAlnum: 0, hfAlnum: 0 };
+          const current = { num: p, view: page.view, items, figures: [], rawAlnum, droppedAlnum: 0, removed: [] };
           const textPages = [...pages, current].filter((pg) => visibleChars(pg.items) >= 40).length;
           const rest = await readTextAhead(doc, p + 1, textPages, o, deadline, readEarly);
           if (rest) return { numPages: doc.numPages, info, outline, pages: [...pages, current, ...rest] };
@@ -332,11 +333,11 @@ async function extract(filePath, o, warnings) {
         const fromOcr = items !== nativeItems;
         const repairEnglish = englishWordRepairsEnabled(o.ocrLanguage, info?.Language, items);
         const nativeBeforeOcr = fromOcr && repairEnglish && nativeItems.length ? nativeItems : undefined;
-        pages.push({ num: p, view: page.view, upright, viewport: page.getViewport({ scale: 1 }), quality, items, figures, fromOcr, nativeBeforeOcr, repairEnglish, rawAlnum, droppedAlnum: 0, hfAlnum: 0 });
+        pages.push({ num: p, view: page.view, upright, viewport: page.getViewport({ scale: 1 }), quality, items, figures, fromOcr, nativeBeforeOcr, repairEnglish, rawAlnum, droppedAlnum: 0, removed: [] });
         page.cleanup();
       } catch (e) {
         failures++;
-        pages.push({ num: p, view: [0, 0, 612, 792], items: [], failed: true, rawAlnum: 0, droppedAlnum: 0, hfAlnum: 0 });
+        pages.push({ num: p, view: [0, 0, 612, 792], items: [], failed: true, rawAlnum: 0, droppedAlnum: 0, removed: [] });
         if (failures > Math.max(10, doc.numPages * 0.2)) {
           throw new PdfParseError("timeout", `Too many pages failed to load (last: ${e.message}).`);
         }
@@ -647,7 +648,7 @@ function buildLines(page, spacedInitials) {
         }
       }
       pendingSpace = false;
-      const part = { text: it.s, x: it.x, x2: it.x + it.w, style: it.style };
+      const part = { text: it.s, x: it.x, x2: it.x + it.w, style: it.style, item: it };
       const glyph = it.s.trim();
       const raised = it.size < 0.85 * size && it.y - baseY > 0.15 * size && NOTE_MARK.test(glyph);
       // The preceding word or punctuation distinguishes a prose reference from a list label or an exponent on a number.
@@ -703,9 +704,9 @@ function buildLines(page, spacedInitials) {
       target.text = initial + (gap > 0.15 * target.size ? " " : "") + target.text;
       target.x = dc.x;
       includeWord(target.evidence, dc);
-      target.parts.unshift({ text: initial, x: dc.x, x2: dc.x + dc.w, style: dc.style });
+      target.parts.unshift({ text: initial, x: dc.x, x2: dc.x + dc.w, style: dc.style, item: dc });
     } else {
-      const part = { text: dc.s.trim(), x: dc.x, x2: dc.x + dc.w, style: dc.style };
+      const part = { text: dc.s.trim(), x: dc.x, x2: dc.x + dc.w, style: dc.style, item: dc };
       const evidence = pageFragment(page.num);
       includeWord(evidence, dc);
       lines.push({ evidence, orphan: true, page: page.num, view, x: dc.x, x2: dc.x + dc.w, y: dc.y, size: dc.size, text: part.text, parts: [part], mono: false, top: view[3] - dc.y, bottom: dc.y - view[1] });
@@ -822,16 +823,18 @@ function orderColumns(lines) {
 // ---------------------------------------------------------------------------------------------
 // Stage 3: running headers / footers / page numbers
 
+const NUMBER_ONLY = { words: "", foot: false, ownType: false, readsPast: false };
+
+/** A page number goes. A line of words goes only when it is plainly a running head or foot (runningHeads.ts): in doubt it stays. */
 function removeHeadersFooters(pages) {
-  const PAGE_NO_RE = /^(?:page\s*)?(\d{1,6}|[ivxlcdm]{1,15})(?:\s*(?:of|\/)\s*\d+)?$/i;
-  const edgeMarks = /^[\s\-\u2013\u2014|\u2022\u00B7]+|[\s\-\u2013\u2014|\u2022\u00B7]+$/g;
   const keyOf = (text) =>
     text
       .toLowerCase()
       .replace(/\d+/g, "#")
       .replace(/\b[ivxlcdm]+\b/g, "#") // roman page numbers in front matter
       .replace(/\s+/g, " ")
-      .replace(edgeMarks, "");
+      .replace(EDGE_MARKS, "");
+  const bareNumber = (text) => PAGE_NUMBER.exec(text.replace(EDGE_MARKS, ""));
   const zoneOf = (pg, ln) => {
     const h = pg.view[3] - pg.view[1];
     if (ln.top <= 0.12 * h + ln.size) return "T";
@@ -839,11 +842,10 @@ function removeHeadersFooters(pages) {
     return null;
   };
   // running heads are body-size or smaller; display text (chapter labels/numbers) never is
-  const sizeW = new Map();
-  for (const pg of pages) for (const l of pg.lines) sizeW.set(Math.round(l.size * 2) / 2, (sizeW.get(Math.round(l.size * 2) / 2) ?? 0) + l.text.length);
-  const body = [...sizeW].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 10;
+  const { size: body, leading, isBody, columnOf } = pageShape(pages);
   const edgeLines = ({ lines }) => (lines.length <= 4 ? lines : [...lines.slice(0, 2), ...lines.slice(-2)]);
-  const stats = new Map();
+  const edges = [];
+  const edgesOf = new Map(pages.map((pg) => [pg, []]));
   for (const pg of pages) {
     for (const ln of edgeLines(pg)) {
       const zone = zoneOf(pg, ln);
@@ -852,93 +854,198 @@ function removeHeadersFooters(pages) {
       const label = zone === "B" && noteLabel(ln);
       if (label && pg.lines.some((l) => l.y > ln.y && ln.size < 0.85 * l.size && l.parts?.some((part) =>
         part.markers?.some((m) => m.glyph.normalize("NFKC") === label)))) continue;
-      const k = PAGE_NO_RE.test(ln.text.trim()) ? `${zone}:#pageno` : `${zone}:${keyOf(ln.text)}`;
-      ln._hf = k;
-      if (!stats.has(k)) stats.set(k, []);
-      stats.get(k).push(ln);
+      const edge = { ln, pg, zone, label };
+      edges.push(edge);
+      edgesOf.get(pg).push(edge);
     }
   }
+  const gone = new Map(); // line -> what the check is told of it
   let removed = 0;
-  const patterns = [];
-  const fixedTitles = new Set();
-  const lettersOf = (text) => text.toLowerCase().replace(/[^\p{L}]/gu, "");
-  const heads = [];
-  for (const [k, lns] of stats) {
-    const pagesSeen = new Set(lns.map((l) => l.page));
-    if (pagesSeen.size < 3) continue;
-    // must sit at a consistent vertical position (a chapter heading that matches the running head will not)
-    const ys = lns.map((l) => Math.round(l.y / 4) * 4);
-    const ym = mode(ys);
-    const consistent = lns.filter((l) => Math.abs(l.y - ym) <= 6 || k.endsWith("#pageno"));
-    if (new Set(consistent.map((l) => l.page)).size < 3) continue;
-    const previousWithText = new Map();
-    for (const l of consistent) {
-      l._remove = true;
-      // A title such as "Chapter 2" can repeat on consecutive or facing pages without a folio.
-      const previous = previousWithText.get(l.text);
-      if (previous && l.page > previous.page && l.page - previous.page <= 2) {
-        fixedTitles.add(previous);
-        fixedTitles.add(l);
-      }
-      previousWithText.set(l.text, l);
+
+  /** The lines that repeat, numbers aside, at one height on three pages or more. */
+  const repeating = () => {
+    const groups = new Map();
+    for (const edge of edges) {
+      if (gone.has(edge.ln)) continue;
+      const key = bareNumber(edge.ln.text) ? `${edge.zone}:#pageno` : `${edge.zone}:${keyOf(edge.ln.text)}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(edge);
     }
-    removed += consistent.length;
-    patterns.push(k);
-    const letters = lettersOf(consistent[0].text);
-    if (letters.length >= 8) heads.push({ zone: k[0], y: ym, letters });
-  }
-  // OCR spells the same head another way on some pages ("l8THEQUIETRIVER"): at that height, with its letters and at
-  // most a misread folio beside them, a line is that head.
-  for (const pg of pages) for (const ln of edgeLines(pg)) {
-    if (ln._remove || ln.size > 1.5 * body) continue;
-    const zone = zoneOf(pg, ln);
-    const letters = lettersOf(ln.text);
-    if (!heads.some((head) => head.zone === zone && Math.abs(ln.y - head.y) <= 10 && letters.length <= head.letters.length + 4 &&
-      (letters.endsWith(head.letters) || letters.startsWith(head.letters)))) continue;
-    ln._remove = true;
-    removed++;
+    const found = [];
+    for (const [key, all] of groups) {
+      if (new Set(all.map(({ ln }) => ln.page)).size < 3) continue;
+      // must sit at a consistent vertical position (a chapter heading that matches the running head will not)
+      const y = mode(all.map(({ ln }) => Math.round(ln.y / 4) * 4));
+      const level = all.filter(({ ln }) => Math.abs(ln.y - y) <= 6 || key.endsWith("#pageno"));
+      if (new Set(level.map(({ ln }) => ln.page)).size >= 3) found.push({ key, zone: key[0], y, edges: level });
+    }
+    return found;
+  };
+
+  const fixedTitles = new Set();
+  const patterns = [];
+  for (const { key, edges: level } of repeating()) {
+    const previousWithText = new Map();
+    for (const { ln } of level) {
+      if (key.endsWith("#pageno")) gone.set(ln, NUMBER_ONLY);
+      // A title such as "Chapter 2" can repeat on consecutive or facing pages without a folio.
+      const previous = previousWithText.get(ln.text);
+      if (previous && ln.page > previous.page && ln.page - previous.page <= 2) {
+        fixedTitles.add(previous);
+        fixedTitles.add(ln);
+      }
+      previousWithText.set(ln.text, ln);
+    }
+    if (key.endsWith("#pageno")) patterns.push(key);
   }
 
-  // Running heads of short chapters repeat too rarely for the rule above ("xxii Introduction").
-  // They still carry the printed page number, whose offset from the physical page is constant
-  // over long runs of the book; a margin line led or trailed by a number with such an offset goes.
-  const remainingCounts = new Map();
+  // A printed page number keeps the same offset from the physical page over long runs of the book, which tells it from
+  // the other numbers that lead or trail a line in the margin.
   const candidatesByPage = [];
+  const pagesWithOffset = new Map();
   for (const pg of pages) {
     const candidates = [];
-    for (const ln of pg.lines) {
-      // Bare folios often repeat in the same spot and have already been marked for removal.
-      if (!ln._hf || ln.text.length > 90) continue;
-      const text = ln.text.replace(edgeMarks, "");
-      const folio = PAGE_NO_RE.exec(text);
-      if (!folio && fixedTitles.has(ln)) continue;
+    for (const edge of edgesOf.get(pg)) {
+      const { ln } = edge;
+      const text = ln.text.replace(EDGE_MARKS, "");
+      const folio = PAGE_NUMBER.exec(text);
+      const apart = folio || ln.tableId ? null : numberApart(ln, columnOf(pg, ln));
+      if (!apart && ln.text.length > 90) continue;
+      if (!folio && !apart && fixedTitles.has(ln)) continue;
       const words = text.split(/\s+/);
       // In "Page 5 of 30", only 5 identifies this page.
-      for (const label of folio ? [folio[1]] : new Set([words[0], words.at(-1)])) {
+      for (const label of folio ? [folio[1]] : apart ? [apart.label] : new Set([words[0], words.at(-1)])) {
         const arabic = /^\d{1,6}$/.test(label);
         if (!arabic && !/^[ivxlcdm]{1,15}$/i.test(label)) continue;
         const value = arabic ? Number(label) : romanToInt(label);
         if (!arabic && (value > 3999 || romanLabel(value) !== label.toUpperCase())) continue;
         const key = `${arabic ? "arabic" : "roman"}:${value - pg.num}`;
-        candidates.push({ ln, key, label, value, arabic, standalone: Boolean(folio) });
+        candidates.push({ edge, ln, key, label, value, arabic, apart, standalone: Boolean(folio) });
       }
     }
     candidatesByPage.push(candidates);
-    // As before, removing any extra lines needs three pages of evidence among the remaining lines.
-    const remainingKeys = new Set(candidates.filter((c) => !c.ln._remove).map((c) => c.key));
-    for (const key of remainingKeys) remainingCounts.set(key, (remainingCounts.get(key) ?? 0) + 1);
+    for (const key of new Set(candidates.map((c) => c.key))) pagesWithOffset.set(key, (pagesWithOffset.get(key) ?? 0) + 1);
   }
   const pageLabels = printedPageLabels(candidatesByPage);
-  for (const candidates of candidatesByPage) for (const { ln, key } of candidates) {
-    if (ln._remove || (remainingCounts.get(key) ?? 0) < 3) continue;
-    ln._remove = true;
-    removed++;
+  const numbered = new Set(); // the lines that hold their page's number
+  for (const candidates of candidatesByPage) for (const { edge, ln, key, apart, standalone } of candidates) {
+    if (gone.has(ln) || pagesWithOffset.get(key) < 3) continue;
+    // Its page number stands by itself elsewhere, so this is another number.
+    if (!standalone && candidates.some((other) => other.standalone && other.key === key)) continue;
+    if (standalone) gone.set(ln, NUMBER_ONLY);
+    else {
+      numbered.add(ln);
+      const chars = apart ? alnum(apart.parts.map((part) => part.text).join("")) : 0;
+      if (!apart || !takeOff(ln, apart.parts)) continue;
+      edge.numberTaken = true;
+      edge.pg.removed.push({ ...NUMBER_ONLY, chars });
+      removed++;
+    }
   }
+
+  // Now the words. The text around a line is what is left once numbers and repeating lines are looked past.
+  const repeated = repeating().filter(({ key }) => !key.endsWith("#pageno"));
+  const inPattern = new Set(repeated.flatMap(({ edges: level }) => level.map(({ ln }) => ln)));
+  const textLines = (pg) => (pg?.lines ?? []).filter((l) => isBody(l) && !gone.has(l) && !inPattern.has(l) && !bareNumber(l.text));
+  const around = ({ ln, pg, zone }) => {
+    const own = textLines(pg).filter((l) => l !== ln);
+    return zone === "T"
+      ? { before: textLines(pages[pg.num - 2]).at(-1)?.text, after: own.find((l) => l.y < ln.y)?.text }
+      : { before: own.findLast((l) => l.y > ln.y)?.text, after: textLines(pages[pg.num])[0]?.text };
+  };
+  const passes = (edge) => {
+    const { before, after } = around(edge);
+    return readsOn(before, after);
+  };
+  const ownType = ({ ln }) => ln.size < 0.93 * body || inCapitals(ln.text);
+  const setApart = ({ ln, pg, zone }) => {
+    const gaps = pg.lines.filter((l) => l !== ln && !gone.has(l)).map((l) => (zone === "T" ? ln.y - l.y : l.y - ln.y)).filter((gap) => gap > 0.5 * ln.size);
+    return !gaps.length || Math.min(...gaps) > 1.35 * (leading.get(pg) ?? 1.2 * body);
+  };
+  // "1. Ibid., p. 10." comes back at the foot of page after page, but it is a note.
+  const isNote = ({ ln, zone, label }) => zone === "B" && ((label && !numbered.has(ln)) || /\b(?:ibid|idem|op\. ?cit|loc\. ?cit)\b/i.test(ln.text));
+  const lettersOf = (text) => text.toLowerCase().replace(/[^\p{L}]/gu, "");
+  const heads = [];
+  const wordsOf = ({ ln }) => (numbered.has(ln) ? ln.text.replace(/^(?:\d+|[ivxlcdm]+)\s+|\s+(?:\d+|[ivxlcdm]+)$/gi, "") : ln.text);
+  const takeHead = (edge, readsPast) => gone.set(edge.ln, { words: wordsOf(edge), foot: edge.zone === "B", ownType: ownType(edge), readsPast });
+  for (const { key, zone, y, edges: level } of repeated) {
+    if (level.some(isNote)) continue;
+    const count = level.length;
+    const { text, size } = level[0].ln;
+    const facing = level.filter(({ ln }, i) => level[i + 1]?.ln.page - ln.page <= 2).length >= 2;
+    const counts = new Set(level.map(({ ln }) => ln.text.match(/\d+|\b[ivxlcdm]+\b/gi)?.join(" "))).size > 1;
+    // One page break may run on past a refrain too, so it takes more than one. Where no capital tells, in verse or in a
+    // script that has none, only the open end of the page before does, and that takes many pages.
+    const open = level.filter((edge) => {
+      const { before, after } = around(edge);
+      return before !== undefined && !endsSentence(before) && !(counts && after !== undefined && opensAfresh(after));
+    }).length;
+    const readsPast = level.filter(passes).length >= Math.max(2, count / 4) || (count >= 8 && open >= count / 4);
+    let isHead;
+    if (endsLikeProse(text)) {
+      // "What Is Truth?" can be a title, and "All rights reserved." a stamp in small type.
+      isHead = !counts && !endsInClause(text) && ((zone === "T" && readsPast) || (count >= 8 && level.every(ownType)));
+    } else {
+      // "Day 3" on one page and "Day 4" on the next are titles, unless sentences run on over them.
+      isHead = readsPast || (facing && level.every((edge) => ownType(edge) && (!counts || (numbered.has(edge.ln) && edge.ln.size < 0.93 * body && inCapitals(edge.ln.text)))));
+    }
+    if (!isHead) continue;
+    for (const edge of level) takeHead(edge, readsPast);
+    patterns.push(key);
+    heads.push({ zone, y, size, count, letters: lettersOf(text), readsPast });
+  }
+  // OCR spells the same head another way on some pages ("l8THEQUIETRIVER"): at that height, with its letters and at
+  // most a misread folio beside them, a line is that head.
+  for (const pg of pages) for (const ln of edgeLines(pg)) {
+    if (gone.has(ln) || ln.size > 1.5 * body) continue;
+    const zone = zoneOf(pg, ln);
+    const letters = lettersOf(ln.text);
+    const head = heads.find((h) => h.letters.length >= 8 && h.zone === zone && Math.abs(ln.y - h.y) <= 10 && letters.length <= h.letters.length + 4 &&
+      (letters.endsWith(h.letters) || letters.startsWith(h.letters)));
+    if (head) takeHead({ ln, zone }, head.readsPast);
+  }
+  // The heads of short chapters repeat too rarely for the rule above ("xxii Introduction"). They stand beside the page's
+  // number, set apart from the text, which reads on past them there or past the other heads in that place.
+  const beside = edges.filter((edge) => {
+    const { ln, zone, label } = edge;
+    if (gone.has(ln) || !numbered.has(ln) || isNote(edge) || (zone === "B" && label && !edge.numberTaken)) return false;
+    const words = wordsOf(edge);
+    return !endsLikeProse(words) && !startsLowerCase(words) && words.split(/\s+/).length <= 10 && (ownType(edge) || setApart(edge));
+  });
+  const passedBeside = beside.filter(passes);
+  for (const edge of beside) {
+    const sameSlot = ({ ln, zone }) => zone === edge.zone && Math.abs(ln.y - edge.ln.y) <= 6 && Math.abs(ln.size - edge.ln.size) <= 0.5;
+    const slot = passedBeside.filter(sameSlot).length + heads.filter((h) => sameSlot({ ln: h, zone: h.zone })).reduce((n, h) => n + h.count, 0);
+    if (passedBeside.includes(edge) || slot >= 3) takeHead(edge, true);
+  }
+
   for (const pg of pages) {
-    for (const l of pg.lines) if (l._remove) pg.hfAlnum += alnum(l.text);
-    pg.lines = pg.lines.filter((l) => !l._remove);
+    for (const l of pg.lines) if (gone.has(l)) pg.removed.push({ ...gone.get(l), chars: alnum(l.text) });
+    pg.lines = pg.lines.filter((l) => !gone.has(l));
   }
-  return { removed, patterns, pageLabels };
+  return { removed: removed + gone.size, patterns, pageLabels };
+}
+
+/** The usual size of the book's text, each page's line spacing, and the column a line stands beside. */
+function pageShape(pages) {
+  const weights = new Map();
+  for (const pg of pages) for (const l of pg.lines) {
+    const size = Math.round(l.size * 2) / 2;
+    weights.set(size, (weights.get(size) ?? 0) + l.text.length);
+  }
+  const size = [...weights].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 10;
+  const isBody = (l) => Math.abs(l.size / size - 1) < 0.1;
+  const leading = new Map();
+  for (const pg of pages) {
+    const own = pg.lines.filter(isBody);
+    const gaps = own.slice(1).map((l, i) => own[i].y - l.y).filter((gap) => gap > 0.6 * size && gap < 3 * size);
+    if (gaps.length >= 3) leading.set(pg, median(gaps));
+  }
+  const columnOf = (pg, line) => {
+    const own = pg.lines.filter((l) => l !== line && isBody(l));
+    return own.length < 3 ? null : { left: mode(own.map((l) => Math.round(l.x))), right: Math.max(...own.map((l) => l.x2)) };
+  };
+  return { size, isBody, leading, columnOf };
 }
 
 function fillPageLabelRun(labels, run) {

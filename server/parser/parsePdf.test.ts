@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ParsedBook } from "../../shared/types.ts";
+import { collectDiagnostics, pageFragment } from "./diagnostics.ts";
 import { parsePdf } from "./parsePdf.mjs";
 import type { ParseOptions } from "./parsePdf.mjs";
 import * as visuals from "./pdfVisuals.mjs";
@@ -182,6 +183,86 @@ describe("printed page labels", () => {
   it("reads folios framed by the footer's printed separators", async () => {
     const book = await parseFolios(["- 47 -", "| 48 |", "-49-"]);
     expect(book.pageLabels).toEqual({ 1: "47", 2: "48", 3: "49" });
+  });
+});
+
+describe("lines at the edges of a page", () => {
+  const PAGES = 8, LINES = 41;
+  const WORDS = "the river kept its slow way past the mill and the people went out to look at the water while the old ferryman told them what winter had done to his boat".split(" ");
+  /** Made-up prose, no two lines alike. It runs on from page to page, or each page is complete in itself. */
+  const proseOf = (p: number, complete = false) => Array.from({ length: LINES }, (_, l) => {
+    const at = complete ? l : p * LINES + l;
+    const words = [`${"abcdefgh"[p]}${"abcdefghijklmnopqrstu"[l % 21]}${"xz"[Math.floor(l / 21)]}o`, ...Array.from({ length: 9 }, (_, i) => WORDS[(p * 13 + l * 9 + i) % WORDS.length]!)].join(" ");
+    const opened = at % 6 === 0 ? words[0]!.toUpperCase() + words.slice(1) : words;
+    return at % 6 === 5 || (complete && l === LINES - 1) ? `${opened}.` : opened;
+  });
+  const yOf = (l: number) => 720 - l * 16;
+  type Sheet = { text: string[]; /** Drawn beside or around the text. */ also?: string[] };
+  let dir: string;
+  beforeAll(async () => { dir = await mkdtemp(join(tmpdir(), "deepread-edges-")); });
+  afterAll(async () => { await rm(dir, { recursive: true, force: true }); });
+  async function read(sheetOf: (p: number) => Sheet) {
+    const sheets = Array.from({ length: PAGES }, (_, p) => sheetOf(p));
+    const [first, ...rest] = sheets.map(({ text, also = [] }) => [...text.map((line, l) => draw(line, 72, yOf(l))), ...also].join("\n"));
+    const path = join(dir, "edges.pdf");
+    await writeFile(path, layoutPdf(first!, false, rest));
+    const { chapters, diagnostics, pageLabels } = await parsePdf(path, { images: false, ocr: false });
+    const text = chapters.flatMap((chapter) => chapter.blocks).map((block) => block.text).join(" ");
+    return { text, lost: sheets.flatMap((sheet) => sheet.text).filter((line) => !text.includes(line)), diagnostics, pageLabels };
+  }
+
+  it.each<[string, (p: number) => Sheet]>([
+    ["the first line, in the outer margin", (p) => ({ text: proseOf(p), also: [draw(String(p + 31), 540, yOf(0))] })],
+    ["a low last line, in the left margin", (p) => ({ text: proseOf(p), also: [draw(String(p + 31), 48, yOf(LINES - 1))] })],
+    ["a short last line, across a wide gap", (p) => ({ text: [...proseOf(p).slice(0, -1), `and ${"abcdefgh"[p]}o went home`], also: [draw(String(p + 31), 300, yOf(LINES - 1))] })],
+  ])("takes away only a page number that stands level with %s", async (_, sheetOf) => {
+    const { text, lost, diagnostics, pageLabels } = await read(sheetOf);
+    expect(lost).toEqual([]);
+    expect(text).not.toMatch(/\d/);
+    expect(pageLabels).toEqual(Object.fromEntries(Array.from({ length: PAGES }, (_, p) => [p + 1, String(p + 31)])));
+    expect(diagnostics.pages.map((page) => page.coverage)).toEqual(Array(PAGES).fill(1));
+    // The paragraphs are as they would be on pages with no number.
+    const { text: plain } = await read((p) => ({ text: sheetOf(p).text }));
+    expect(text).toBe(plain);
+  });
+
+  it.each<[string, (p: number) => Sheet]>([
+    ["a numbered saying opens each page", (p) => ({ text: proseOf(p).map((line, l) => (l ? line : `${p + 1} ${line}`)) })],
+    ["a title that counts on stands alone at the top", (p) => ({ text: proseOf(p, true), also: [draw(`Day ${p + 1}`, 72, 752)] })],
+    // Between the third page and the fourth a sentence runs on, as one may anywhere.
+    ["a refrain opens some of the pages", (p) => ({ text: proseOf(p, true).map((line, l) => (p === 2 && l === LINES - 1 ? line.slice(0, -1) : p === 3 && l === 0 ? line.toLowerCase() : line)), also: p % 2 ? [draw("And still the river kept its way", 72, 752)] : [] })],
+    ["a short note stands at the foot", (p) => ({ text: proseOf(p).slice(0, -2), also: [draw(`1. Ibid., p. ${p * 7 + 3}.`, 72, 70, "F1", 9)] })],
+  ])("keeps every line when %s", async (_, sheetOf) => {
+    const { text, lost, diagnostics } = await read(sheetOf);
+    expect(lost).toEqual([]);
+    for (let p = 0; p < PAGES; p++) for (const [, line] of sheetOf(p).also?.map((op) => /Tm \((.*)\) Tj/.exec(op)!) ?? []) expect(text).toContain(line);
+    expect(diagnostics.pages.flatMap((page) => page.flags)).toEqual([]);
+  });
+
+  it.each<[string, (p: number) => string]>([
+    ["beside its number", (p) => draw(`Winter Tales ${p + 31}`, 250, 752)],
+    ["close above the text", () => draw("Winter Tales", 250, yOf(-1))],
+    ["changing with each chapter", (p) => draw(`${["xi", "xii", "xiii", "xiv", "1", "2", "3", "4"][p]} Winter ${["Boats", "Mills", "Roads", "Fairs"][p >> 1]}`, 250, 752, "F1", 9)],
+    ["that is the publisher's stamp at each foot", () => draw("Winter Press. All rights reserved.", 72, 50, "F1", 8)],
+  ])("still takes away a running head %s", async (_, head) => {
+    const { text, lost, diagnostics } = await read((p) => ({ text: proseOf(p), also: [head(p)] }));
+    expect(lost).toEqual([]);
+    expect(text).not.toContain("Winter");
+    expect(diagnostics.pages.flatMap((page) => page.flags)).toEqual([]);
+  });
+
+  it("flags a page whose text was taken for a running head, however little of the page it is", () => {
+    const page = (words: string, readsPast: boolean) => ({
+      num: 1, rawAlnum: 5000, droppedAlnum: 0, items: [{ s: words }], removed: [{ words, chars: 30, foot: false, ownType: false, readsPast }],
+    });
+    const flagsOf = (words: string, readsPast: boolean) => {
+      const kept = { ...pageFragment(1), chars: 4970 };
+      return collectDiagnostics([page(words, readsPast)], new Map([["c1-b1", { kind: "body", page: 1, lines: [{ evidence: kept }] }]]), []).pages[0]!.flags;
+    };
+    expect(flagsOf("Winter Tales", true)).not.toContain("low-coverage");
+    expect(flagsOf("Winter Tales", false)).toContain("low-coverage");
+    expect(flagsOf("and the people went out to look", true)).toContain("low-coverage");
+    expect(flagsOf("He told them what winter had done.", true)).toContain("low-coverage");
   });
 });
 

@@ -1,5 +1,6 @@
 import type { PDFPageProxy } from "pdfjs-dist";
 import type { BlockDiagnostic, BookDiagnostics, PageDiagnostic } from "../../shared/diagnostics.ts";
+import { endsInClause, endsLikeProse, startsLowerCase } from "./runningHeads.ts";
 
 type Rect = [number, number, number, number];
 export type OcrCounts = { rejectedWords: number; acceptedWords: number; confidenceSum: number };
@@ -36,8 +37,21 @@ type SourceBlock = { page: number; lines?: Line[]; noteLines?: Line[]; labelEvid
   | { kind: "image"; x: number; y: number; width: number; height: number }
   | { kind: "body" | "small" | "large" | "heading" | "table" | "orphan" }
 );
+/** What was left out at the edge of a page as a page number, a running head or a running foot. */
+export type EdgeRemoval = {
+  /** The line without its page number: empty for a number alone. */
+  words: string;
+  /** Letters and digits left out, the page number's among them. */
+  chars: number;
+  /** At the foot of its page, where notes stand too. */
+  foot: boolean;
+  /** Set in smaller type than the text, or in capitals. */
+  ownType: boolean;
+  /** The text reads on past it, here or where the same line stands on other pages. */
+  readsPast: boolean;
+};
 type Page = {
-  num: number; rawAlnum: number; droppedAlnum: number; hfAlnum: number; failed?: boolean;
+  num: number; rawAlnum: number; droppedAlnum: number; removed: EdgeRemoval[]; failed?: boolean;
   viewport?: ReturnType<PDFPageProxy["getViewport"]>;
   upright?: ReturnType<PDFPageProxy["getViewport"]> | null;
   quality?: { sparse: boolean; garbled: boolean; recovered: boolean; ocrFailed: boolean; ocrStats?: OcrStats };
@@ -97,6 +111,24 @@ function pageList(numbers: number[]) {
   return `${numbers.length === 1 ? "page" : "pages"} ${shown.join(", ")}`;
 }
 
+/** What was rightly left out at the edges. Asked again here, of what is in fact gone, so that a mistake shows as text that is missing. */
+function edgeMatter(pages: Page[]): (line: EdgeRemoval) => boolean {
+  const titleOf = (words: string) => words.toLowerCase().replace(/[^\p{L}]/gu, "");
+  const times = new Map<string, number>();
+  // As a title, numbers aside, and word for word: a title has letters only, so the two never meet.
+  for (const { words } of pages.flatMap((page) => page.removed)) for (const key of [titleOf(words), `= ${words}`]) times.set(key, (times.get(key) ?? 0) + 1);
+  return ({ words, foot, ownType, readsPast }) => {
+    if (!words) return true;
+    if (!(ownType || readsPast) || words.split(/\s+/).length > 14) return false;
+    const repeats = times.get(titleOf(words))! >= 3;
+    if (endsLikeProse(words)) {
+      const stamp = ownType && times.get(`= ${words}`)! >= 8 && !/^[\d*†‡§]/.test(words);
+      return !endsInClause(words) && (stamp || (repeats && readsPast && !foot));
+    }
+    return repeats || ownType || !startsLowerCase(words);
+  };
+}
+
 export function collectDiagnostics(pages: Page[], emitted: Map<string, SourceBlock>, warnings: string[]): BookDiagnostics {
   const counts = pages.map(() => ({ kept: 0, recognized: false, lowConfidence: false, orphan: false }));
   const blocks: Record<string, BlockDiagnostic> = {};
@@ -127,6 +159,7 @@ export function collectDiagnostics(pages: Page[], emitted: Map<string, SourceBlo
     blocks[id] = { boxes, flags, ...(words ? { minConfidence: min } : {}) };
   }
 
+  const isEdgeMatter = edgeMatter(pages);
   let expectedTotal = 0, keptTotal = 0, rejectedWords = 0;
   const rejectedPages: number[] = [];
   const diagnostics = pages.map((page, index): PageDiagnostic => {
@@ -136,7 +169,8 @@ export function collectDiagnostics(pages: Page[], emitted: Map<string, SourceBlo
     const native = !quality?.recovered && page.items.some((it) => it.s.trim());
     let source: PageDiagnostic["source"] = native ? "native" : "blank";
     if (recognized || quality?.recovered) source = native ? "mixed" : "ocr";
-    const expected = Math.max(0, page.rawAlnum - page.droppedAlnum - page.hfAlnum);
+    const lostLine = page.removed.some((line) => !isEdgeMatter(line));
+    const expected = Math.max(0, page.rawAlnum - page.droppedAlnum - page.removed.filter(isEdgeMatter).reduce((sum, line) => sum + line.chars, 0));
     const coverage = expected ? Math.min(1, kept / expected) : undefined;
     expectedTotal += expected;
     keptTotal += Math.min(expected, kept);
@@ -147,7 +181,8 @@ export function collectDiagnostics(pages: Page[], emitted: Map<string, SourceBlo
     if (page.failed) flags.push("page-failed");
     if (quality?.ocrFailed || ocrStats?.failed || (ocrStats?.pageAttempted && !quality?.recovered)) flags.push("ocr-failed");
     if (lowConfidence) flags.push("low-confidence");
-    if (coverage !== undefined && coverage < 0.97) flags.push("low-coverage");
+    // A whole line of the text is never too little to mention.
+    if (lostLine || (coverage !== undefined && coverage < 0.97)) flags.push("low-coverage");
     if (orphan || expected > kept) flags.push("orphan-text");
     if (ocrStats?.rejectedWords) {
       rejectedPages.push(page.num);
