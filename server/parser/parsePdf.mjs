@@ -13,6 +13,7 @@ import { basename, dirname } from "node:path";
 import { createRequire } from "node:module";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { alnum, collectDiagnostics, includeWord, pageFragment } from "./diagnostics.ts";
+import { follows, link, linkEndNotes, NOTES, stuckNumbers } from "./endNotes.ts";
 import { chaptersFromContentsPage, chaptersFromLinks, chaptersFromPageTops, frontPages, NUMBERED, numberedAlike } from "./findChapters.ts";
 import { plainWeight } from "./plain-weight.ts";
 import { separateMatter } from "./matter.mjs";
@@ -726,12 +727,18 @@ function buildLines(page, spacedInitials) {
         }
       }
       if (raised && !prev) part.leadingLabel = glyph;
+      part.at = text.length;
       text += it.s;
       includeWord(evidence, it);
       parts.push(part);
       if (it.mono) monoChars += it.s.length;
       x2 = Math.max(x2, it.x + it.w);
       prev = it;
+    }
+    if (monoChars <= totalChars * 0.9) for (const { start, end } of stuckNumbers(text)) {
+      const part = parts.find((p) => p.at <= start && end <= p.at + p.text.length);
+      const at = start - (part?.at ?? 0);
+      if (part && !part.markers?.some((m) => m.at === at)) (part.markers ??= []).push({ at, glyph: text.slice(start, end), page: page.num, stuck: true });
     }
     text = monoChars > totalChars * 0.9 ? text.trim() : text.replace(/\s+/g, " ").trim();
     if (!text) continue;
@@ -1946,7 +1953,18 @@ function trailingNotes(pg, stats) {
       return { start: last + 1, small: 0.85 * size };
     }
   }
-  return null;
+  // Notes in larger print: low on the page, set apart, each numbered like a number of the text above, and nothing but
+  // them down to the end of the page. Text taken for a note would be moved, so anything else there means they are none.
+  if (pg.lines.some((line) => line.column != null)) return null;
+  const start = pg.lines.findIndex((line, i) => {
+    if (i === 0 || line.bottom >= (pg.view[3] - pg.view[1]) * 0.35 || pg.lines[i - 1].y - line.y <= 1.4 * stats.leading || !noteLabel(line)) return false;
+    const above = new Set(pg.lines.slice(0, i).flatMap((l) => l.parts ?? []).flatMap((part) => part.markers ?? []).map((m) => m.glyph.normalize("NFKC")));
+    return endsSentence(pg.lines.at(-1).text) && pg.lines.slice(i).every((l, k, below) => {
+      if (Math.abs(l.size - line.size) > 0.05 * line.size) return false;
+      return noteLabel(l) ? above.has(noteLabel(l)) : below[k - 1].y - l.y <= 1.4 * l.size && l.x - line.x < 3 * l.size;
+    });
+  });
+  return start < 0 ? null : { start, small: 1.05 * pg.lines[start].size };
 }
 
 function buildBlocks(pages, stats, starts, lex, warnings, span) {
@@ -1958,6 +1976,7 @@ function buildBlocks(pages, stats, starts, lex, warnings, span) {
   let cur = null;
   let deferred = []; // footnote-like small blocks held back while a paragraph continues across a page break
   let startIdx = 0;
+  let noteList = null; // under a "Notes" heading. `next`: the number the next note has, 0 when it can be any; `whole`: a chapter of notes
   const flush = () => {
     if (!cur) return;
     blocks.push(cur);
@@ -2045,6 +2064,16 @@ function buildBlocks(pages, stats, starts, lex, warnings, span) {
         else if (kind === "large") startNew = !prev || prev.y - l.y > 2.6 * l.size || Math.abs(l.size - cur.size) > 0.08 * cur.size;
         else if (!prev) startNew = !continuesAcrossPage(cur, l, pg, stats);
         else startNew = paragraphBreak(prev, l, layout, stats, cur);
+      }
+      if (forced) noteList = null;
+      if (NOTES.test(l.text) && (startNew || kind === "heading" || kind === "large")) noteList = { next: 0, whole: forced };
+      else if (noteList) {
+        const label = noteLabel(l);
+        if (/^\d+$/.test(label ?? "") && (noteList.next === 0 || follows(label, noteList.next))) {
+          startNew = true; // "112 Smith, p. 4." under "111 Smith, p. 3." is a note of its own, whatever its spacing says
+          noteList.next = Number(label) + 1;
+        } else if (noteList.whole && kind === "heading") noteList.next = 0;
+        else if (!noteList.whole && startNew) noteList = null; // the text goes on after the notes
       }
       if (isFootnote) {
         // hold footnotes so a body paragraph that continues on the next page is not cut in two
@@ -2253,7 +2282,7 @@ function typography(block, text, stats, markers) {
       if (markers && part.markers && aligned) {
         const marker = part.markers.find((m) => m.at === at);
         if (marker && text.startsWith(marker.glyph, cursor)) markers.push({
-          page: marker.page, label: marker.glyph.normalize("NFKC"), start: cursor, end: cursor + marker.glyph.length,
+          page: marker.page, label: marker.glyph.normalize("NFKC"), start: cursor, end: cursor + marker.glyph.length, ...(marker.stuck && { stuck: true }),
         });
       }
       const style = part.style ?? { fontFamily: block.mono ? "monospace" : "sans-serif", bold: false, italic: false };
@@ -2294,7 +2323,7 @@ function codeText(block) {
   }).join("\n");
 }
 
-/** Pair only unique labels on each physical page, including markers inside continued paragraphs. */
+/** Pair only unique labels on each physical page, including markers inside continued paragraphs; then what is left with the notes at an end. */
 function linkFootnotes(chapters, pages) {
   const pairs = [];
   for (const { markers, notes } of pages.values()) {
@@ -2304,10 +2333,12 @@ function linkFootnotes(chapters, pages) {
     let matched = 0;
     for (const [label, occurrences] of Map.groupBy(markers, (marker) => marker.label)) {
       const matching = byLabel.get(label);
-      if (occurrences.length === 1 && matching?.length === 1) {
-        pairs.push([occurrences[0], matching[0]]);
+      const raised = occurrences.filter((marker) => !marker.stuck);
+      const own = raised.length ? raised : occurrences;
+      if (own.length === 1 && matching?.length === 1) {
+        pairs.push([own[0], matching[0]]);
         matched++;
-      } else unmatched.push(...occurrences);
+      } else unmatched.push(...raised);
     }
     const unlabelled = byLabel.get(undefined);
     if (unmatched.length === 1 && matched + 1 === notes.length && unlabelled?.length === 1 &&
@@ -2326,13 +2357,9 @@ function linkFootnotes(chapters, pages) {
     moved.add(to);
   }
   for (const chapter of moved) chapter.blocks.forEach((block, i) => { block.id = `${chapter.id}-b${i + 1}`; });
-  const linked = new Set();
-  for (const [marker, note] of pairs) {
-    note.block.format = "footnote";
-    (marker.block.noteRefs ??= []).push({ start: marker.start, end: marker.end, target: note.block.id });
-    linked.add(marker.block);
-  }
-  for (const block of linked) block.noteRefs.sort((a, b) => a.start - b.start);
+  for (const [marker, note] of pairs) link(marker, note.block);
+  const linked = new Set(pairs.map(([marker]) => marker));
+  linkEndNotes(chapters, [...pages.values()].flatMap((page) => page.markers).filter((marker) => !linked.has(marker)));
 }
 
 function toBook(chapters, meta, stats, emitted) {

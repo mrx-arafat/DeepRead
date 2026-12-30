@@ -175,6 +175,7 @@ describe("owner EPUB export", () => {
     expect(refs[0]!.attr[epubType]).toBe("noteref");
     const note = elements(back).find((e) => e.attr[epubType] === "footnote")!;
     expect(note.text).toBe("A note.");
+    expect(elements(back, "aside")).toEqual([]); // readers that hide footnotes would show an empty chapter
     expect(decodeURIComponent(refs[0]!.attr.href!.split("#")[1]!)).toBe(note.attr.id);
     expect(elements(elements(body, "ol")[0]!, "li").map((e) => e.text)).toEqual(["1. One", "2. Two"]);
     expect(elements(elements(body, "ul")[0]!, "li")[0]!.text).toBe("• Three");

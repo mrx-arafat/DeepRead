@@ -132,7 +132,7 @@ function inlineText(block: EpubBlock, notes: Map<string, string>) {
   };
 }
 
-function textBlock(block: EpubBlock, notes: Map<string, string>, pageBreak: string, tag?: string): string {
+function textBlock(block: EpubBlock, notes: Map<string, string>, pageBreak: string, tag?: string, atEnd = false): string {
   const attr = attributes(block);
   const render = inlineText(block, notes);
   if (tag) return `<${tag}${attr}>${pageBreak}${render()}</${tag}>`;
@@ -150,6 +150,9 @@ function textBlock(block: EpubBlock, notes: Map<string, string>, pageBreak: stri
     return `${pageBreak}<table${attr}><tbody>${body}</tbody></table>`;
   }
   if (block.type === "code") return `${pageBreak}<pre${attr}><code>${render()}</code></pre>`;
+  // Apple Books takes a footnote in an <aside> off the page and shows it only where its number is pressed: a chapter of
+  // notes would look empty.
+  if (block.format === "footnote" && atEnd) return `${pageBreak}<p${attr} epub:type="footnote" role="doc-footnote">${render()}</p>`;
   if (block.format === "footnote") return `${pageBreak}<aside${attr} epub:type="footnote" role="doc-footnote"><p>${render()}</p></aside>`;
   const cls = block.format === "caption" || block.format === "figure-text" ? ` class="${block.format}"` : "";
   return `${pageBreak}<p${attr}${cls}>${render()}</p>`;
@@ -215,7 +218,7 @@ function chapterDocument(book: EpubBook, number: number, index: Index): string {
       parts.push("</figure>");
     } else {
       const tag = list ? "li" : block.type === "heading" ? `h${repeated && i === 0 ? 1 : (block.level ?? 1) + 1}` : undefined;
-      parts.push(textBlock(block, index.notes, marker, tag));
+      parts.push(textBlock(block, index.notes, marker, tag, matter === "backmatter"));
     }
   }
   if (list) parts.push(`</${list}>`);

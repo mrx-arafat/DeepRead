@@ -684,6 +684,74 @@ describe("parsePdf layout fidelity", () => {
     expect(blocks[1]!.format).toBe("footnote");
   });
 
+  describe("numbers printed as large as the text, and notes gathered at an end", () => {
+    const LINE = "the river ran slowly past the old mill and nobody could say when";
+    /** Prose of 14 lines; `ends` says what line 3 and line 10 end with. */
+    const page = (id: string, ends: string[] = [], top = 660) =>
+      Array.from({ length: 14 }, (_, i) => draw(`${id}l${i} ${LINE}${i === 3 && ends[0] ? ` ${ends[0]}` : i === 10 && ends[1] ? ` ${ends[1]}` : i % 5 === 4 ? "." : ""}`, i % 5 === 0 ? 90 : 72, top - i * 20)).join("\n");
+    const title = (text: string) => draw(text, 72, 720, "F3", 20);
+    const rows = (texts: string[], y: number, size = 10) => texts.map((text, i) => draw(text, 72, y - i * 16, "F1", size)).join("\n");
+    /** Each linked number and what its note says. */
+    const links = (book: ParsedBook) => {
+      const blocks = book.chapters.flatMap((chapter) => chapter.blocks);
+      return blocks.flatMap((block) => (block.noteRefs ?? []).map((ref) => [block.text.slice(ref.start - 4, ref.end), blocks.find((note) => note.id === ref.target && note.format === "footnote")?.text]));
+    };
+
+    it.each([
+      ["after a full stop, small notes", "at Calcutta.1 Then", "at Hull,2 then", 8],
+      ["on a word, small notes", "at Calcutta1 then", "at Hull2 then", 8],
+      ["after a full stop, notes nearly as large as the text", "at Calcutta.1 Then", "at Hull,2 then", 10.8],
+      ["after a full stop, notes as large as the text", "at Calcutta.1 Then", "at Hull,2 then", 12],
+    ])("should link a number %s", async (_, first, second, size) => {
+      const { book } = await parse("stuck-numbers", `${page("a", [first, second])}\n${rows(["1. A town in the east.", "2. A port in the north."], 110, size)}`, native, [page("b")]);
+      expect(links(book)).toEqual([[first.slice(first.indexOf("1") - 4, first.indexOf("1") + 1), "1. A town in the east."], [second.slice(second.indexOf("2") - 4, second.indexOf("2") + 1), "2. A port in the north."]]);
+    });
+
+    it("should link the notes at the end of each chapter to that chapter's numbers", async () => {
+      const chapter = (n: number) => [title(`Chapter ${n}`), page(`c${n}`, ["at Calcutta.1 Then", "at Hull.2 Then"]), draw("Notes", 72, 330, "F3", 14), rows([`1. First of chapter ${n}.`, `2. Second of chapter ${n}.`], 300)].join("\n");
+      const { book } = await parse("chapter-notes", chapter(1), native, [chapter(2), chapter(3)]);
+      expect(links(book)).toEqual([1, 2, 3].flatMap((n) => [["tta.1", `1. First of chapter ${n}.`], ["ull.2", `2. Second of chapter ${n}.`]]));
+    });
+
+    it("should link the notes at the end of each chapter when they are counted through the book", async () => {
+      const chapter = (n: number) => [title(`Chapter ${n}`), page(`c${n}`, [`at Calcutta.${n * 2 - 1} Then`, `at Hull.${n * 2} Then`]), draw("Notes", 72, 330, "F3", 14), rows([`${n * 2 - 1}. Odd note.`, `${n * 2}. Even note.`], 300)].join("\n");
+      const { book } = await parse("counted-through", chapter(1), native, [chapter(2), chapter(3)]);
+      expect(links(book).map(([, note]) => note)).toEqual([1, 3, 5].flatMap((n) => [`${n}. Odd note.`, `${n + 1}. Even note.`]));
+    });
+
+    it("should link the notes at the end of the book to the chapter each list is named after", async () => {
+      const chapter = (n: number) => [title(`Chapter ${n}`), page(`c${n}`, ["at Calcutta.1 Then", "at Hull.2 Then"])].join("\n");
+      const notes = [title("Notes"), ...[1, 2, 3].map((n) => `${draw(`Chapter ${n}`, 72, 700 - n * 90, "F3", 12)}\n${rows([`1. First of chapter ${n}.`, `2. Second of chapter ${n}.`], 680 - n * 90)}`)].join("\n");
+      const { book } = await parse("book-notes", chapter(1), native, [chapter(2), chapter(3), notes]);
+      expect(book.chapters.at(-1)).toMatchObject({ title: "Notes", kind: "back" });
+      expect(links(book)).toEqual([1, 2, 3].flatMap((n) => [["tta.1", `1. First of chapter ${n}.`], ["ull.2", `2. Second of chapter ${n}.`]]));
+    });
+
+    it("should give each of a long list of notes its own line, though they have no full stop", async () => {
+      const numbers = Array.from({ length: 104 }, (_, i) => i + 1);
+      const text = Array.from({ length: 52 }, (_, i) => page(`p${i}`, [`at Calcutta.${i * 2 + 1} Then`, `at Hull.${i * 2 + 2} Then`]));
+      text[0] = `${title("Chapter 1")}\n${text[0]}`;
+      text[17] = `${title("Chapter 2")}\n${text[17]}`;
+      text[34] = `${title("Chapter 3")}\n${text[34]}`;
+      const notes = [0, 40, 80].map((from) => `${from ? "" : title("Notes")}\n${rows(numbers.slice(from, from + 40).map((n) => `${n} The Book of Mills, p. ${n}.`), 690)}`);
+      const { book } = await parse("long-notes", text[0]!, native, [...text.slice(1), ...notes]);
+      expect(links(book).map(([, note]) => note)).toEqual(numbers.map((n) => `${n} The Book of Mills, p. ${n}.`));
+    });
+
+    it("should link no number when it is not clear which note it belongs to", async () => {
+      const text = page("a", ["see No.1 Then", "in fig.2 Then"]);
+      const { book: figures } = await parse("not-notes", `${text}\n${rows(["1. A town in the east.", "2. A port in the north."], 110, 8)}`, native, [page("b")]);
+      expect(links(figures)).toEqual([]);
+      const { book: list } = await parse("list-below", `${page("a", ["at Calcutta.1 Then"])}\n${rows(["1. Wash the wheel.", "2. Oil the wheel."], 110, 12)}`, native, [page("b")]);
+      expect(links(list)).toEqual([]);
+      const { blocks: point } = await parse("point-then-text", [page("a", ["at Calcutta.1 Then"]), draw("1. A first point.", 72, 340), page("b", [], 300)].join("\n"), native, [page("c")]);
+      expect(point.map((block) => block.text.slice(0, 7))).toEqual(["al0 the", "al5 the", "al10 th", "1. A fi", "bl0 the", "bl5 the", "bl10 th", "cl5 the", "cl10 th"]);
+      const steps = [title("Chapter 1"), page("c", ["at Calcutta.1 Then", "at Hull.1 Then"]), draw("Notes", 72, 330, "F3", 14), rows(["1. First.", "2. Second."], 300)].join("\n");
+      const { book: twice } = await parse("twice", steps, native, [`${title("Chapter 2")}\n${page("d")}`, `${title("Chapter 3")}\n${page("e")}`]);
+      expect(links(twice)).toEqual([]);
+    });
+  });
+
   it("matches a footnote when most of the page's text is in the note itself", async () => {
     const { blocks } = await parse("long-note", [
       marked("A short account", "2", " survives.", 700, 6),
