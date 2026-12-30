@@ -2397,7 +2397,7 @@ li:not(.toc-matter) + .toc-matter {
   position: fixed;
   inset: auto 0 0;
   z-index: 15;
-  padding: 0.25rem var(--side) calc(0.5rem + env(safe-area-inset-bottom));
+  padding: 0.25rem var(--side) calc(0.5rem + var(--safe-bottom));
   background: var(--paper);
   color: var(--ink-faint);
   font-size: 0.8125rem;
@@ -2446,11 +2446,25 @@ li:not(.toc-matter) + .toc-matter {
 :root[data-layout="pages"] .topbar {
   position: fixed;
   inset: 0 var(--safe-right) auto var(--safe-left);
-  transition: transform 0.2s ease-out;
 }
 
 :root[data-layout="pages"] .topbar-away:not(:has(:focus-visible, :popover-open)) {
   transform: translateY(calc(-100% - 3px));
+}
+
+/* Coming back, the bar stands in its place at once and fades in. Were it to slide in, a quick press where a button is
+   about to be would land on the page. A phone's bars do the same (reader/phone.css). */
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-layout="pages"] .reader:not([data-compact]) .topbar {
+    transition: opacity 0.2s ease-out;
+  }
+
+  :root[data-layout="pages"] .reader:not([data-compact]) .topbar-away:not(:has(:focus-visible, :popover-open)) {
+    opacity: 0;
+    transition:
+      transform 0.2s ease-out,
+      opacity 0s 0.2s;
+  }
 }
 
 .page-mask {
@@ -2673,10 +2687,6 @@ li:not(.toc-matter) + .toc-matter {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root[data-layout="pages"] .topbar {
-    transition: none;
-  }
-
   .page-turn-button {
     transition: none;
   }
@@ -2714,7 +2724,7 @@ li:not(.toc-matter) + .toc-matter {
 /* After the last chapter on the page: where the next one is loading, or the end of the book. */
 .flow-end {
   min-height: 2.75rem;
-  padding-bottom: 4rem;
+  padding-bottom: calc(4rem + var(--safe-bottom));
   color: var(--ink-faint);
   font-size: 0.9375rem;
   text-align: center;
@@ -7222,27 +7232,81 @@ select,
   }
 }
 
-/* A newer DeepRead is waiting (offline/UpdateNotice.tsx): out of the way of the text, and only a tap takes it. */
+/* A newer DeepRead is waiting (offline/UpdateNotice.tsx). The notice stays until it is taken, so it covers nothing: it has
+   a strip of its own at the very foot of the window, and whatever stands at the foot moves up by that strip, as it does
+   for a phone's home bar. Over the player and the search, under the messages and the cards. */
+:root:has(.update-notice) {
+  --safe-bottom: calc(env(safe-area-inset-bottom, 0px) + 3.75rem);
+}
+
+/* In a book the strip is paper under the same short fade as the page's footer, so no line runs behind the notice where the
+   footer has made way for the player or the search. */
+:root:has(.update-notice) .reader::after {
+  content: "";
+  position: fixed;
+  /* A pixel past the window: at an uneven zoom its last row would show the text again. */
+  inset: auto 0 -1px;
+  z-index: 14;
+  height: calc(var(--safe-bottom) + 1.25rem);
+  background: linear-gradient(to bottom, transparent, var(--paper) 1.25rem);
+  pointer-events: none;
+}
+
+/* These lie over the notice while they are open, or stand on a phone's keyboard, and need no room for it. */
+dialog,
+.settings:not(.voice-settings),
+.popover[data-dock],
+.find-bar[data-typing] {
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* The search stands on the strip, so its longest list ends that much sooner, below the top bar. */
+@media (min-width: 40.01rem) {
+  :root:has(.update-notice) .find-bar {
+    max-height: calc(100vh - var(--topbar) - 2.5rem - var(--safe-bottom));
+  }
+}
+
 .update-notice {
   position: fixed;
-  top: calc(0.5rem + env(safe-area-inset-top, 0px));
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 60;
+  right: 0.5rem;
+  bottom: calc(0.4375rem + env(safe-area-inset-bottom, 0px));
+  left: 0.5rem;
+  z-index: 27;
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  white-space: nowrap;
-  padding: 0.25rem 1rem;
+  gap: 0.25rem;
+  width: fit-content;
   min-height: 2.75rem;
+  margin-inline: auto;
+  padding-left: 1rem;
   border: 1px solid var(--rule);
-  border-radius: 999px;
-  background: var(--paper);
+  border-radius: var(--radius);
+  background: var(--raised);
   color: var(--ink);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 0.16);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.08),
+    0 8px 24px rgb(0 0 0 / 0.14);
+  font-family: var(--font-ui);
   font-size: 0.875rem;
+  line-height: 1.3;
+  animation: toast-in 160ms ease-out;
 }
 
 .update-notice .link-button {
+  flex: none;
+  min-width: 2.75rem;
   min-height: 2.75rem;
+  padding-inline: 0.75rem 1rem;
+}
+
+/* Inside the button, which is as tall as the notice: around it the ring would cross the words beside it. */
+.update-notice .link-button:focus-visible {
+  outline-offset: -5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .update-notice {
+    animation: none;
+  }
 }

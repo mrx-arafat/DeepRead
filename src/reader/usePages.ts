@@ -42,7 +42,7 @@ const BAR_INTRO_MS = 2500;
 
 // Everything a reader acts on: a press there is never a page turn.
 export const CONTROLS =
-  "a, button, input, select, textarea, label, summary, [contenteditable], [data-block], .alone, .note, .tip, .aid, .pause, .topbar, .reader-dock, .listen-bar, .find-bar, .toast, dialog, [popover], .book-end, .page-turn-controls, .page-toolbar-reveal";
+  "a, button, input, select, textarea, label, summary, [contenteditable], [data-block], .alone, .note, .tip, .aid, .pause, .topbar, .reader-dock, .listen-bar, .find-bar, .toast, .update-notice, dialog, [popover], .book-end, .page-turn-controls, .page-toolbar-reveal";
 
 // Where a wheel or a swipe belongs to the control under it, not to the page: a slider, the menus, the player.
 const OWN_GESTURES = "input, select, textarea, dialog, [popover], .topbar, .reader-dock, .listen-bar, .find-bar, .page-turn-controls, .page-toolbar-reveal, .flash-stage";

@@ -8,10 +8,18 @@ export const BOTTOM_EDGE = 90;
 
 export type Place = "above" | "below" | "in";
 
+// How far up the player and a phone's tools stand for the notice of a new version, which has the foot of the window
+// (offline/UpdateNotice.tsx), in px. The notice stays until the page is loaded again.
+let strip = 0;
+
+export function setNoticeStrip(px: number): void {
+  strip = px;
+}
+
 /** Whether a box (viewport coordinates) is above the window, below it, or at least partly in view. */
 export function placeInView(box: Box, windowHeight: number): Place {
   if (box.bottom <= TOP_EDGE) return "above";
-  if (box.top >= windowHeight - BOTTOM_EDGE) return "below";
+  if (box.top >= windowHeight - strip - BOTTOM_EDGE) return "below";
   return "in";
 }
 
@@ -20,14 +28,17 @@ const CLEAR_TOP = 90;
 
 /**
  * The scroll position that shows a sentence, or null when it is well in view already. One the top bar cuts comes down
- * just clear of it, so the page hardly moves under a reader who is on those lines; any other goes a third of the way down.
+ * just clear of it, so the page hardly moves under a reader who is on those lines; any other goes a third of the way down,
+ * or as much higher as a long one needs to end above the player.
  * With `onward`, for a page that follows the voice by itself, null too when that is further back: a reader who has read a
  * little ahead keeps the lines they are on, and the voice comes down the window to them.
  */
 export function scrollTopFor(box: Box, windowHeight: number, scrollY: number, onward = false): number | null {
-  if (box.top >= TOP_EDGE && box.bottom <= windowHeight - 140) return null;
+  const end = windowHeight - strip - 140;
+  if (box.top >= TOP_EDGE && box.bottom <= end) return null;
   const cut = box.top < TOP_EDGE && box.bottom > TOP_EDGE;
-  const move = box.top - (cut ? CLEAR_TOP : windowHeight * 0.3);
+  const highest = Math.max(CLEAR_TOP, end - (box.bottom - box.top));
+  const move = box.top - (cut ? CLEAR_TOP : Math.min(windowHeight * 0.3, highest));
   return onward && move < 0 ? null : scrollY + move;
 }
 

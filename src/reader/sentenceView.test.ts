@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { clearSpan, dockFor, placeInView, scrollTopFor } from "./sentenceView.ts";
+import { afterEach, describe, expect, it } from "vitest";
+import { clearSpan, dockFor, placeInView, scrollTopFor, setNoticeStrip } from "./sentenceView.ts";
 
 const WINDOW = 900;
 const VIEW = { top: 64, bottom: 836 };
@@ -40,6 +40,28 @@ describe("scrollTopFor", () => {
     // The reader is a little ahead: the sentence is at the top edge, and a third of the way down would be back up.
     expect(scrollTopFor({ top: 58, bottom: 118 }, WINDOW, 1000, true)).toBeNull();
     expect(scrollTopFor({ top: 800, bottom: 860 }, WINDOW, 1000, true)).toBe(1000 + 800 - 270);
+  });
+});
+
+describe("while the notice of a new version has moved the player up", () => {
+  afterEach(() => setNoticeStrip(0));
+
+  it("should follow the voice, and offer the way back, that much sooner", () => {
+    const low = { top: 700, bottom: 730 };
+    const behindPlayer = { top: 780, bottom: 830 };
+    expect(scrollTopFor(low, WINDOW, 1000, true)).toBeNull();
+    expect(placeInView(behindPlayer, WINDOW)).toBe("in");
+    setNoticeStrip(53);
+    expect(scrollTopFor(low, WINDOW, 1000, true)).toBe(1000 + 700 - 270);
+    expect(placeInView(behindPlayer, WINDOW)).toBe("below");
+  });
+
+  it("should bring a long sentence higher than a third of the way down, so its end is not under the player", () => {
+    setNoticeStrip(53);
+    // 254 px of text on a 568 px phone: it has to end by 375, so it starts at 121 and not at 170.
+    expect(scrollTopFor({ top: 500, bottom: 754 }, 568, 1000)).toBe(1000 + 500 - 121);
+    // On a phone held sideways it does not fit: as high as the top bar lets it.
+    expect(scrollTopFor({ top: 300, bottom: 425 }, 390, 1000)).toBe(1000 + 300 - 90);
   });
 });
 

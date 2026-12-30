@@ -1,7 +1,7 @@
 /* The reader on a phone, held either way (readerViewport.ts sets data-compact). */
 
-/* The bars: the book's name at the top, the tools at the foot. They slide over the text and away again (useQuietBars.ts,
-   usePages.ts), so the page itself never moves for them. */
+/* The bars: the book's name at the top, the tools at the foot. They come over the text and slide away again
+   (useQuietBars.ts, usePages.ts), so the page itself never moves for them. */
 .reader[data-compact] {
   --dock: 3.5rem;
   --player: 0rem;
@@ -15,10 +15,6 @@
 
 .reader[data-compact]:has(.listen-bar) {
   --player: 3.75rem;
-}
-
-.reader[data-compact] :is(.topbar, .reader-dock) {
-  transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .reader[data-compact] .topbar-away:not(:has(:focus-visible, :popover-open)) {
@@ -68,6 +64,21 @@
 
 .reader-dock-away:not(:has(:focus-visible, :popover-open)) {
   transform: translateY(100%);
+}
+
+/* As on a wider window (styles.css): coming back, the bars stand in their place at once and fade in, so a quick tap
+   reaches the button it is meant for. */
+@media (prefers-reduced-motion: no-preference) {
+  .reader[data-compact] :is(.topbar, .reader-dock) {
+    transition: opacity 220ms ease-out;
+  }
+
+  .reader[data-compact] :is(.topbar-away, .reader-dock-away):not(:has(:focus-visible, :popover-open)) {
+    opacity: 0;
+    transition:
+      transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      opacity 0s 220ms;
+  }
 }
 
 .reader-dock > button {
@@ -255,12 +266,6 @@
    whole book would be set again as listening starts and stops. */
 .reader[data-compact]:has(.listen-bar) .page-turn-controls {
   display: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .reader[data-compact] :is(.topbar, .reader-dock) {
-    transition: none;
-  }
 }
 
 /* A chapter's preview or summary is part of the page, as an explanation is: it scrolls with the text or runs over the pages. */
@@ -483,9 +488,17 @@
   color: var(--ink-soft);
 }
 
+/* The voice settings stand right on the player they belong to, over the tools rather than halfway across them. */
+@media (max-width: 40rem) {
+  .reader[data-compact]:has(.listen-bar) .voice-settings {
+    bottom: calc(var(--player) + var(--safe-bottom));
+  }
+}
+
 /* Held sideways the settings take one side, over the tools, and the page stays in view on the other. */
 @media (max-height: 30rem) and (min-width: 40.01rem) {
   .reader[data-compact] .settings {
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
     inset: auto 0 0 auto;
     width: min(24rem, 60vw);
     max-height: calc(100vh - var(--topbar) - 0.5rem);
