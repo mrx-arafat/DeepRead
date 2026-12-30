@@ -1,22 +1,24 @@
 import { reviewPending } from "../shared/pdf-review.ts";
-import { ArrowUpDown, Blend, BookA, FileUp, LayoutGrid, LibraryBig, List, Plus, X } from "lucide-react";
+import { ArrowUpDown, LayoutGrid, List, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Link, useLocation } from "wouter";
 import { formatBytes } from "../shared/bytes.ts";
-import { LANGUAGES } from "../shared/types.ts";
 import type { BookSummary, BookUpdate, ReadingStatus } from "../shared/types.ts";
 import { api } from "./api.ts";
 import { batchSummary, cancelBatch, dismissBatch, readBatch, startBatch, watchBatch } from "./library/batchUpload.ts";
 import { AddsNotice } from "./library/collections/AddsNotice.tsx";
 import { CollectionsDialog } from "./library/collections/CollectionsDialog.tsx";
-import { COLLECTIONS_PATH } from "./library/collections/place.ts";
-import { Mark } from "./Mark.tsx";
+import { COLLECTIONS_PATH, stepsOver } from "./library/collections/place.ts";
 import { BookRow } from "./library/BookRow.tsx";
 import type { Mode } from "./library/BookRow.tsx";
 import { addFailure, filterBooks, latestRead, shortTitle, splitPinned } from "./library/bookText.ts";
 import type { StartedBook } from "./library/bookText.ts";
-import { LibrarySearch } from "./library/LibrarySearch.tsx";
+import { EditionPage } from "./library/EditionPage.tsx";
+import { framePage } from "./library/framePage.ts";
+import type { FramePage } from "./library/framePage.ts";
 import { LibrarySidebar } from "./library/LibrarySidebar.tsx";
+import { LibraryTop } from "./library/LibraryTop.tsx";
+import { SharingPage } from "./library/SharingPage.tsx";
 import { loadReader } from "./loadReader.ts";
 import { ContinueCard } from "./library/ContinueCard.tsx";
 import { UpNextCard } from "./library/UpNextCard.tsx";
@@ -26,22 +28,20 @@ import { titleFromFileName, UploadPanel } from "./library/UploadPanel.tsx";
 import type { UploadState } from "./library/UploadPanel.tsx";
 import { useFileDrop } from "./library/useFileDrop.ts";
 import { APP_NAME, useDocumentTitle } from "./pageTitle.ts";
-import { usePrefs } from "./prefs.ts";
-import { AppearanceMenu } from "./library/appearance-menu.tsx";
-import { ProfileMenu } from "./profiles/ProfileMenu.tsx";
 import { ReadingAs } from "./profiles/ReadingAs.tsx";
 import { useSession } from "./profiles/session.tsx";
 import { forgetHeldNotes, noteOwner } from "./reader/noteSync.ts";
 import { flushPlaces } from "./reader/placeStore.ts";
 import { useConnections } from "./connections/connectionsStore.ts";
-import { CONNECTIONS_PATH, KeptHead, WORDS_PATH } from "./library/KeptHead.tsx";
-import type { KeptPage } from "./library/KeptHead.tsx";
+import { KeptHead } from "./library/KeptHead.tsx";
 import { entriesOf } from "./words/entries.ts";
 import { useWords } from "./words/wordsStore.ts";
 
 // Fetched the first time it is opened, so the shelf does not wait for it.
 const ConnectionsView = lazy(() => import("./connections/ConnectionsView.tsx").then((module) => ({ default: module.ConnectionsView })));
 const WordsView = lazy(() => import("./words/WordsView.tsx").then((module) => ({ default: module.WordsView })));
+// Only the admin opens it, so readers never download it.
+const AdminDashboard = lazy(() => import("./admin/AdminDashboard.tsx").then((module) => ({ default: module.AdminDashboard })));
 
 const ADD_BUTTON = "add";
 const READER_AFTER_MS = 500;
@@ -57,16 +57,31 @@ const STATUS_FILTERS: { value: ReadingStatus | "all"; label: string }[] = [
 /** Marks the page before the Collections window as this library, which closing the window can go back to. */
 const OPENED_HERE = { collections: "opened here" };
 
+const TITLES: Record<FramePage["page"], string> = {
+  shelf: "Your books",
+  words: "My words",
+  connections: "My connections",
+  sharing: "Sharing",
+  edition: "Edition and sources",
+  admin: "Admin",
+};
+
 /** The one row that is being edited or asked to confirm its removal. */
 type Active = { kind: "edit" | "share" | "again"; id: string } | { kind: "delete"; id: string; error: string | null };
 
+/**
+ * The library: the shelf, and the pages beside it (My words, My connections, Sharing, a book's edition, the admin's page)
+ * in one frame. It stays as the page in it changes, so the books are asked for once, and the search, the filter and a
+ * book on its way are still there on the way back.
+ */
 export function LibraryPage() {
   const [path, navigate] = useLocation();
   // The Collections window has an address of its own: a reload, a copied link and Back all find it where it was.
   const collecting = path === COLLECTIONS_PATH;
-  const keptPage: KeptPage | null = path === WORDS_PATH ? "words" : path === CONNECTIONS_PATH ? "connections" : null;
-  useDocumentTitle(`${keptPage === "words" ? "My words" : keptPage ? "My connections" : collecting ? "Collections" : "Your books"} - ${APP_NAME}`);
-  const { lang } = usePrefs();
+  const place = framePage(path);
+  const { page } = place;
+  const home = page === "shelf";
+  useDocumentTitle(`${collecting ? "Collections" : TITLES[page]} - ${APP_NAME}`);
   const { info, changedWhy, dismissChangedWhy } = useSession();
   // Null with no profiles (nobody to show or switch) and while nobody is signed in (App shows the profiles then).
   const session = info?.mode === "profiles" ? info.session : null;
@@ -146,14 +161,34 @@ export function LibraryPage() {
     }),
     [],
   );
-  const input = useRef<HTMLInputElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const selectedFilter = useRef<HTMLButtonElement>(null);
   const uploadingNow = useRef(false);
   // A file dropped on a dialog over the shelf is not meant for the shelf.
   const showingContext = context?.reader === reader && books?.some((book) => book.id === context.book.id) === true;
   const inDialog = active?.kind === "edit" || active?.kind === "share" || showingContext || collecting;
-  const dragging = useFileDrop(onDrop, !inDialog && !keptPage);
+  const dragging = useFileDrop(onDrop, !inDialog && home);
+
+  // Each page opens at its top, and the shelf where it was left. The first page is left to the browser, which knows
+  // where it was before a reload or a book.
+  const shelfAt = useRef(0);
+  const shownPage = useRef(page);
+  useLayoutEffect(() => {
+    if (shownPage.current !== page) window.scrollTo(0, home ? shelfAt.current : 0);
+    shownPage.current = page;
+    if (!home) return;
+    const follow = () => {
+      shelfAt.current = window.scrollY;
+    };
+    window.addEventListener("scroll", follow, { passive: true });
+    return () => window.removeEventListener("scroll", follow);
+  }, [page, home]);
+
+  // The finished card opens its book after a few seconds. Whoever has gone to another page meanwhile is not taken along.
+  const arrived = upload?.phase === "ready";
+  useEffect(() => {
+    if (!home && arrived) setUpload(null);
+  }, [home, arrived]);
 
   useEffect(() => {
     // `current` drops the answer of a request the reader has already replaced by pressing "Try again".
@@ -236,11 +271,22 @@ export function LibraryPage() {
     setFocusFilterAfterStatus(false);
   }, [focusFilterAfterStatus, visibleBooks]);
 
+  /** Quietly: the shelf stays as it is until the new list is here. */
+  const askAgain = () => setAttempt((n) => n + 1);
+
   function closeCollections(): void {
     // Closed by Back, or by opening a book from it: the page has gone where it should already.
     if (location.pathname !== COLLECTIONS_PATH) return;
-    if ((history.state as typeof OPENED_HERE | null)?.collections) history.back();
-    else navigate("/", { replace: true });
+    // A book opened from a grid of them added a step of its own: back past those too, to the page before the window.
+    const over = stepsOver(history.state);
+    const home = () => navigate("/", { replace: true });
+    if ((history.state as typeof OPENED_HERE | null)?.collections) history.go(-1 - over);
+    else if (over === 0) home();
+    else {
+      // Come to by its address, there is no page before the window: its first step becomes the library.
+      window.addEventListener("popstate", home, { once: true });
+      history.go(-over);
+    }
   }
 
   function onDrop(files: FileList) {
@@ -252,8 +298,19 @@ export function LibraryPage() {
     choose(Array.from(files));
   }
 
+  function search(next: string) {
+    setQuery(next);
+    // The books that match are on the shelf, from its top.
+    if (home || !next) return;
+    shelfAt.current = 0;
+    navigate("/");
+  }
+
   /** One file is added and opened as ever; several are queued, and none opens by itself. */
   function choose(files: File[]) {
+    if (files.length === 0) return;
+    // What becomes of it is told on the shelf, where the book lands.
+    if (!home) navigate("/");
     if (uploadingNow.current || readBatch()?.running) return setError("A book is still being added. Try again when it finishes.");
     if (files.length < 2) return void add(files[0]);
     setError(null);
@@ -466,7 +523,8 @@ export function LibraryPage() {
   const showResume = Boolean(resume && !query.trim() && (statusFilter === "all" || statusFilter === "reading"));
   const showUpNext = Boolean(upNext && !query.trim() && statusFilter === "all");
   // A shelf with books on it gets the sidebar; a first visit keeps the welcome.
-  const shelf = Boolean(books && books.length > 0);
+  // Another page has it before the list comes: it seldom turns out to be empty, and the page would jump aside.
+  const shelf = books ? books.length > 0 : !home;
 
   function row(book: BookSummary) {
     const mine = active?.id === book.id ? active : null;
@@ -520,23 +578,26 @@ export function LibraryPage() {
     </div>
   );
 
+  const found = (value: ReadingStatus | "all") => (value === "all" ? searchedBooks.length : searchedBooks.filter((book) => book.readingStatus === value).length);
+
   return (
     <>
       {session?.impersonatedBy && <ReadingAs session={session} admin={session.impersonatedBy} />}
-      <main className="library" data-shelf={shelf || undefined} data-dragging={dragging || undefined}>
+      <main className="library" data-page={page} data-shelf={shelf || undefined} data-dragging={dragging || undefined}>
         {shelf && (
           <LibrarySidebar
             filters={STATUS_FILTERS}
-            selected={keptPage ? null : statusFilter}
+            selected={home ? statusFilter : null}
             selectedRef={selectedFilter}
             onSelect={(value) => {
+              if (value !== statusFilter) shelfAt.current = 0;
               setStatusFilter(value);
-              if (keptPage) navigate("/");
+              if (!home) navigate("/");
             }}
             words={wordCount}
             connections={connectionCount}
-            kept={keptPage}
-            count={(value) => (value === "all" ? searchedBooks.length : searchedBooks.filter((book) => book.readingStatus === value).length)}
+            page={page}
+            count={(value) => books && found(value)}
           >
             {(showResume || showUpNext) && (
               <div className="library-side-foot">
@@ -546,111 +607,40 @@ export function LibraryPage() {
             )}
           </LibrarySidebar>
         )}
-        {keptPage ? (
-          <div className="library-body">
-            <KeptHead page={keptPage} alone={!shelf} />
-            {changedNotice}
-            <Suspense fallback={<p className="words-loading" role="status">Loading...</p>}>
-              {keptPage === "words" ? <WordsView reader={reader} books={books} /> : <ConnectionsView reader={reader} books={books} reading={resume ?? null} />}
-            </Suspense>
-          </div>
-        ) : (
-        <div className="library-body" data-view={view}>
-        {/* Held back until the list has loaded: a first visit turns this into the welcome below, and showing the add button first would make it jump. */}
-        <div className="library-top" data-empty={empty || undefined} data-profiles={session ? true : undefined} data-waiting={(books === null && !loadError) || undefined}>
-          {books && books.length > 0 ? (
-            <LibrarySearch query={query} onQuery={setQuery} count={visibleBooks.length} />
-          ) : (
-            <header className="library-head">
-              <h1>
-                <Mark size={44} /> DeepRead
-              </h1>
-            </header>
-          )}
-          {empty && (
-            <div className="library-intro">
-              <p>Read a book in English. Tap any word, select any passage, and get it explained right there.</p>
-              <p>Meanings in {LANGUAGES[lang]} and simple English. Read a PDF or a DRM-free, reflowable EPUB.</p>
-            </div>
-          )}
-          <div className="drop" data-dragging={dragging || undefined}>
-            <input
-              ref={input}
-              type="file"
-              multiple
-              accept="application/pdf,.pdf,application/epub+zip,.epub"
-              className="visually-hidden"
-              tabIndex={-1}
-              aria-hidden
-              onChange={(event) => {
-                // Copied out first: clearing the input empties its list.
-                choose(Array.from(event.target.files ?? []));
-                event.target.value = "";
-              }}
-            />
-            {empty && (
-              <span className="drop-mark">
-                <Mark size={152} />
-              </span>
-            )}
-            <div className="drop-body">
-              {empty && !upload && !batchRunning && (
-                <>
-                  <p className="library-empty">No books yet. Add a PDF or EPUB to start reading.</p>
-                  <p className="library-empty-more">
-                    Each book gets a cover here, and the one you read last waits under Continue reading, so you can pick up where you stopped.
-                  </p>
-                </>
-              )}
-              {/* An empty shelf has room for the arriving book in its own box; a full one shows it under the header. */}
-              {empty && upload && !batchRunning ? (
-                uploadPanel
-              ) : (
-                <div className="drop-actions">
-                  {/* aria-disabled, not disabled: the button keeps keyboard focus while the book it started is on its way. */}
-                  <button
-                    ref={addButton}
-                    type="button"
-                    className="button"
-                    title="Add a PDF or EPUB book"
-                    aria-disabled={adding || undefined}
-                    onClick={() => {
-                      if (!adding) input.current?.click();
-                    }}
-                  >
-                    {shelf ? <Plus size={18} aria-hidden /> : <FileUp size={18} aria-hidden />} Add a book
-                  </button>
-                  <button
-                    type="button"
-                    className="quiet-button classics-button"
-                    onClick={() => navigate(COLLECTIONS_PATH, { state: OPENED_HERE })}
-                  >
-                    <LibraryBig size={18} aria-hidden /> Collections
-                  </button>
-                  {/* With no book left there is no sidebar, and what the reader kept still needs a way in. */}
-                  {empty && Boolean(wordCount) && (
-                    <Link href={WORDS_PATH} className="quiet-button">
-                      <BookA size={18} aria-hidden /> My words
-                    </Link>
-                  )}
-                  {empty && Boolean(connectionCount) && (
-                    <Link href={CONNECTIONS_PATH} className="quiet-button">
-                      <Blend size={18} aria-hidden /> My connections
-                    </Link>
-                  )}
-                  <span className="drop-hint">
-                    {dragging ? "Drop PDF or EPUB files to add them" : empty ? "or drop PDF or EPUB files here" : "or drop PDF or EPUB files anywhere"}
-                  </span>
-                </div>
-              )}
-            </div>
-          </div>
-          <AppearanceMenu />
-          {session && <ProfileMenu session={session} />}
-        </div>
+        <div className="library-body" data-view={home ? view : undefined}>
+        <LibraryTop
+          home={home}
+          empty={empty}
+          shelf={shelf}
+          waiting={books === null && !loadError && home}
+          session={session}
+          query={query}
+          onQuery={search}
+          found={visibleBooks.length}
+          adding={adding}
+          dragging={dragging}
+          arriving={empty && !batchRunning && uploadPanel}
+          addButton={addButton}
+          onFiles={choose}
+          onCollections={() => navigate(COLLECTIONS_PATH, { state: OPENED_HERE })}
+          words={wordCount}
+          connections={connectionCount}
+        />
 
         {changedNotice}
 
+        {!home ? (
+          <Suspense fallback={<p className="words-loading" role="status">Loading...</p>}>
+            {(page === "words" || page === "connections") && <KeptHead page={page} alone={!shelf} />}
+            {page === "words" && <WordsView reader={reader} books={books} />}
+            {page === "connections" && <ConnectionsView reader={reader} books={books} reading={resume ?? null} />}
+            {page === "sharing" && <SharingPage onShelfChanged={askAgain} />}
+            {place.page === "edition" && <EditionPage key={place.bookId} bookId={place.bookId} />}
+            {/* App sends nobody else here: without the admin signed in, /admin asks for the passkey. */}
+            {page === "admin" && session?.admin && <AdminDashboard session={session} onShelfChanged={askAgain} />}
+          </Suspense>
+        ) : (
+        <>
         {(!empty || batchRunning) && uploadPanel}
 
         {batch?.result && (
@@ -694,7 +684,7 @@ export function LibraryPage() {
             <p className="inline-error" role="alert">
               {loadError}
             </p>
-            <button type="button" className="quiet-button" onClick={() => setAttempt((n) => n + 1)}>
+            <button type="button" className="quiet-button" onClick={askAgain}>
               Try again
             </button>
           </div>
@@ -751,8 +741,9 @@ export function LibraryPage() {
           </section>
         )}
         {collecting && <CollectionsDialog reader={reader} owned={fromCollections} onClose={closeCollections} />}
-        </div>
+        </>
         )}
+        </div>
         {showingContext && context && <ResumeContext key={`${reader}:${context.book.id}`} book={context.book} onClose={() => setContext(null)} />}
       </main>
     </>

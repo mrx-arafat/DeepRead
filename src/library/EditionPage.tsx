@@ -3,14 +3,12 @@ import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import type { BookDetail } from "../../shared/types.ts";
 import { api } from "../api.ts";
-import { APP_NAME, useDocumentTitle } from "../pageTitle.ts";
 import "./classics.css";
 
 /** Who made this edition of a book, where it came from and on what terms, as its EPUB says. */
 export function EditionPage({ bookId }: { bookId: string }) {
   const [book, setBook] = useState<BookDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  useDocumentTitle(`Edition and sources - ${APP_NAME}`);
 
   useEffect(() => {
     let current = true;
@@ -25,7 +23,7 @@ export function EditionPage({ bookId }: { bookId: string }) {
 
   const edition = book?.edition;
   return (
-    <main className="admin edition">
+    <div className="admin edition">
       <header className="admin-head">
         <div className="admin-title">
           <Link href="/" className="admin-home" aria-label="Back to your books" title="Back to your books">
@@ -55,6 +53,6 @@ export function EditionPage({ bookId }: { bookId: string }) {
           )}
         </>
       )}
-    </main>
+    </div>
   );
 }

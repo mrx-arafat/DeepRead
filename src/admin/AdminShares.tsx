@@ -14,7 +14,7 @@ const sinceText = (iso: string): string =>
  * Under the profiles on the admin's page: every book one profile shares with another, with a way to stop each.
  * `changed` is anything that changes when the profiles do (a profile removed takes its shares with it).
  */
-export function AdminShares({ changed }: { changed: unknown }) {
+export function AdminShares({ changed, onStopped }: { changed: unknown; onStopped: (share: AdminShare) => void }) {
   const [shares, setShares] = useState<AdminShare[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [stopping, setStopping] = useState<string | null>(null);
@@ -36,6 +36,7 @@ export function AdminShares({ changed }: { changed: unknown }) {
     try {
       await api.adminStopShare(share);
       setShares((all) => all?.filter((one) => keyOf(one) !== keyOf(share)) ?? null);
+      onStopped(share);
     } catch (err) {
       setError(reason(err, "Could not stop sharing that book. Please try again."));
     } finally {

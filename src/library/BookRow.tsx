@@ -1,4 +1,5 @@
 import { reviewMessage, reviewPending } from "../../shared/pdf-review.ts";
+import { ChevronDown } from "lucide-react";
 import { memo, useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { Link } from "wouter";
@@ -13,6 +14,8 @@ import { startOpening } from "./openBook.ts";
 import { reviewNote } from "./reviewNote.ts";
 import { ShareDialog } from "./ShareDialog.tsx";
 import "../reader/review.css";
+
+const STATUSES: Record<ReadingStatus, string> = { saved: "Saved for later", reading: "Reading", finished: "Finished" };
 
 export type Mode = "view" | "edit" | "delete" | "share" | "again";
 
@@ -207,7 +210,7 @@ export const BookRow = memo(function BookRow({ book, mode, pending, deleteError,
           />
         </div>
       )}
-      {/* Above the status menu, which stays at the foot of the card, level with its neighbours'. */}
+      {/* Above the status and the "more" button, which stay at the foot of the card, level with its neighbours'. */}
       {mode !== "delete" && failed && retryError && (
         <p className="inline-error shelf-item-error" role="alert">
           {retryError}
@@ -217,10 +220,16 @@ export const BookRow = memo(function BookRow({ book, mode, pending, deleteError,
         <div className="shelf-status">
           <label className="visually-hidden" htmlFor={`status-${book.id}`}>Reading status for {book.title}</label>
           <select id={`status-${book.id}`} value={book.readingStatus} disabled={pending !== null} onChange={(event) => onStatus(book, event.target.value as ReadingStatus)}>
-            <option value="saved">Saved for later</option>
-            <option value="reading">Reading</option>
-            <option value="finished">Finished</option>
+            {Object.entries(STATUSES).map(([value, label]) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
           </select>
+          {/* Under a cover the menu lies clear over these words: a closed menu cannot shorten its own, and the
+              narrowest phones have no room for "Saved for later" beside the "more" button. */}
+          <span className="shelf-status-word" aria-hidden>
+            {book.readingStatus === "saved" ? <>Saved<i> for later</i></> : STATUSES[book.readingStatus]}
+            <ChevronDown size={14} aria-hidden />
+          </span>
         </div>
       )}
       {deleteError && (

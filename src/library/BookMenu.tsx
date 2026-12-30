@@ -43,13 +43,19 @@ export function BookMenu({ bookId, title, disabled, triggerRef, pinned, onPin, o
   const panel = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [above, setAbove] = useState(false);
+  const [room, setRoom] = useState<number | undefined>();
 
   useLayoutEffect(() => {
     if (!open) return;
     function position() {
       const trigger = triggerRef.current?.getBoundingClientRect();
-      const height = panel.current?.offsetHeight;
-      if (trigger && height) setAbove(menuOpensAbove(trigger.top, trigger.bottom, height, window.innerHeight));
+      // Its whole height, also while it is cut short below.
+      const height = panel.current?.scrollHeight;
+      if (!trigger || !height) return;
+      const up = menuOpensAbove(trigger.top, trigger.bottom, height, window.innerHeight);
+      setAbove(up);
+      // A phone on its side has room for only some of the actions either way: the rest are scrolled to inside the panel.
+      setRoom(Math.max(0, (up ? trigger.top : window.innerHeight - trigger.bottom) - 12));
     }
     position();
     window.addEventListener("resize", position);
@@ -102,7 +108,7 @@ export function BookMenu({ bookId, title, disabled, triggerRef, pinned, onPin, o
         <Ellipsis size={20} aria-hidden />
       </button>
       {open && (
-        <div className="shelf-menu-panel" id={panelId} ref={panel} data-above={above || undefined}>
+        <div className="shelf-menu-panel" id={panelId} ref={panel} data-above={above || undefined} style={{ maxHeight: room }}>
           {pinned ? (
             <button type="button" aria-label={`Unpin ${title}`} onClick={() => choose(onPin)}>
               <PinOff size={18} aria-hidden /> Unpin

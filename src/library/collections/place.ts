@@ -16,6 +16,15 @@ export interface Place {
 
 export const START: Place = { shelf: null, typed: "", only: null, book: null };
 
+/**
+ * How many steps of the page's history the window has added above the one it opened on: one for each book opened from a
+ * grid of them, so that Back comes back to the grid. Kept in the step's own state, as `over`.
+ */
+export function stepsOver(state: unknown): number {
+  const over = typeof state === "object" && state !== null && "over" in state ? state.over : 0;
+  return typeof over === "number" && Number.isInteger(over) && over > 0 ? over : 0;
+}
+
 export function placeFrom(search: string): Place {
   const params = new URLSearchParams(search);
   const [, source, name] = /^([a-z0-9-]{1,24}):(.{1,120})$/.exec(params.get("shelf") ?? "") ?? [];

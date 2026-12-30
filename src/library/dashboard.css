@@ -155,6 +155,7 @@
 .library[data-shelf] .library-body { padding: calc(1.75rem + var(--safe-top)) clamp(1rem, 3.5vw, 3.5rem) 4rem; }
 .library-side { position: sticky; top: 0; display: flex; flex-direction: column; height: 100dvh; overflow-y: auto; padding: calc(2rem + var(--safe-top)) 1.125rem 1.125rem; }
 .library-brand { display: flex; align-items: center; gap: 0.75rem; padding: 0 0.75rem 2rem; font-family: var(--font-book); font-size: 2.125rem; font-weight: 400; letter-spacing: -0.01em; line-height: 1.1; }
+.library-brand a, .library-name { display: flex; align-items: center; gap: inherit; min-width: 0; min-height: 2.75rem; color: inherit; text-decoration: none; }
 .library-nav { display: grid; gap: 0.25rem; }
 .library-nav i { font-style: normal; }
 .library-nav .nav-short { display: none; }
@@ -182,6 +183,22 @@
 .kept-switch a { display: grid; place-items: center; min-height: 2.75rem; border-radius: 0.5rem; color: var(--ink-soft); font-weight: 600; text-decoration: none; }
 .kept-switch a[aria-current="page"] { background: var(--raised); color: var(--pen); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
 @media (min-width: 60rem) { .library[data-shelf] .kept-switch { display: none; } }
+
+/* ---- The pages beside the shelf, in its frame: Sharing, a book's edition and the admin's page bring their own column ---- */
+.library .admin { max-width: 56rem; margin: 2rem 0 0; padding: 0; }
+.library .edition { max-width: 40rem; }
+.library .admin h1 { font-family: var(--font-display); font-size: clamp(1.875rem, 1.3rem + 1.7vw, 2.75rem); font-weight: 500; letter-spacing: -0.022em; line-height: 1.1; }
+.library .admin :is(.admin-delete, .quiet-button.danger) { color: var(--danger); }
+@media (min-width: 60rem) { .library[data-shelf] :is(.words, .connections) { margin-top: 2rem; } }
+/* With no sidebar and no first book to add, the bar is the name, the appearance and the profile. */
+.library:not([data-shelf], [data-page="shelf"]) .library-top { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "brand appearance profile"; align-items: center; }
+.library-name { gap: 0.625rem; width: fit-content; font-family: var(--font-display); font-size: 1.5rem; font-weight: 500; letter-spacing: -0.02em; }
+/* On a small screen the page comes first: adding books and the book being read are on the shelf, one press away. */
+@media (max-width: 59.999rem) {
+  .library[data-shelf]:not([data-page="shelf"]) :is(.library-side-foot, .library-top > .drop) { display: none; }
+  .library[data-shelf]:not([data-page="shelf"]) .library-top:not([data-empty]) { flex-wrap: nowrap; }
+  .library .admin { margin-top: 1.25rem; }
+}
 
 /* The book being read and the next one saved, as one card at the foot of the side. */
 .library-side-foot { display: grid; margin-top: auto; padding: 0.25rem; border: 1px solid var(--rule); border-radius: 0.875rem; background: var(--raised); }
@@ -286,33 +303,35 @@
 .library[data-shelf] .shelf-item[data-current] .shelf-link::after { content: ""; position: absolute; top: 0; right: 0.875rem; width: 0.875rem; height: 1.5rem; background: #b8342c; clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 74%, 0 100%); }
 .library[data-shelf] .shelf-shared { right: auto; left: 0.5rem; }
 
-/* Covers: the menu and the reading status lie on the cover; progress sits aligned under the author. */
-.library-body[data-view="grid"] .shelf-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto 1fr auto auto; align-content: start; }
+/* Covers: under each one its name, how far it is, and one line with the reading status and the menu. Both always show:
+   a control that waits for a pointer is not found by one, and cannot be reached by a finger. */
+.library-body[data-view="grid"] .shelf-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto 1fr auto auto auto auto; }
 .library-body[data-view="grid"] .shelf-item > * { grid-column: 1 / -1; }
 .library-body[data-view="grid"] .shelf-item > .shelf-link { grid-row: 1; }
+.library-body[data-view="grid"] .shelf-item > .shelf-item-error { grid-row: 5; }
 .library-body[data-view="grid"] .shelf-info { display: contents; }
-.library-body[data-view="grid"] .shelf-menu { z-index: 2; grid-column: 2; grid-row: 1; align-self: start; justify-self: end; margin: 0.375rem; }
-.library-body[data-view="grid"] .shelf-menu:has([aria-expanded="true"]) { z-index: 5; }
-.library-body[data-view="grid"] .shelf-item > .shelf-status { z-index: 2; grid-row: 1; align-self: end; margin: 0.5rem; padding: 0; }
-.library-body[data-view="grid"] .shelf-menu .icon-button { border-radius: 50%; background: var(--raised); color: var(--ink); box-shadow: 0 2px 8px rgb(0 0 0 / 0.35); }
-.library-body[data-view="grid"] .shelf-status select { border-color: var(--rule); border-radius: 0.5rem; background-color: var(--raised); color: var(--ink); font-size: 0.8125rem; box-shadow: 0 2px 8px rgb(0 0 0 / 0.35); }
-.library-body[data-view="grid"] .shelf-menu-panel { top: 3.5rem; }
-.library-body[data-view="grid"] .shelf-menu-panel[data-above] { top: auto; bottom: calc(100% - 0.25rem); }
-.library-body[data-view="grid"] .read-bar { grid-column: 1 / -1; margin-top: 0.5rem; }
+.library-body[data-view="grid"] .shelf-item > .shelf-status { grid-column: 1; grid-row: 6; position: relative; display: flex; align-items: center; min-height: 2.75rem; margin: 0; padding: 0; }
+/* The button reaches past the edge of the cover, so that its dots end where the cover does. */
+.library-body[data-view="grid"] .shelf-menu { grid-column: 2; grid-row: 6; margin-right: -0.75rem; }
+/* As wide as its longest action, which is wider than most covers. */
+.library-body[data-view="grid"] .shelf-menu-panel { left: auto; width: 13rem; }
+.library-body[data-view="grid"] .shelf-status select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+.library-body[data-view="grid"] .read-bar { margin-top: 0.5rem; }
 .library-body[data-view="grid"] .shelf-meta { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0.375rem; grid-column: 1 / -1; margin-top: 0.375rem; color: var(--ink-faint); font-size: 0.75rem; line-height: 1.35; }
 .library-body[data-view="grid"] .shelf-meta-lead { color: var(--ink-soft); font-weight: 600; }
 .library-body[data-view="grid"] .shelf-item[data-new] .shelf-meta-lead { color: var(--pen); }
-@media (hover: hover) {
-  .library-body[data-view="grid"] :is(.shelf-status, .shelf-item:not([data-improving]) .shelf-menu .icon-button) { opacity: 0; }
-  .library-body[data-view="grid"] .shelf-item:is(:hover, :focus-within) :is(.shelf-status, .shelf-menu .icon-button), .library-body[data-view="grid"] .shelf-item .shelf-menu .icon-button[aria-expanded="true"] { opacity: 1; }
-}
-/* No pointer to hover with: the status sits quietly under the author and progress, and the current book's ribbon
-   moves over so the menu button, always showing here, does not cover it. */
-@media (hover: none) {
-  .library[data-shelf] .library-body[data-view="grid"] .shelf-item[data-current] .shelf-link::after { right: 3.75rem; }
-  .library-body[data-view="grid"] .shelf-item > .shelf-status { grid-row: auto; align-self: auto; margin: 0.125rem 0 0; }
-  .library-body[data-view="grid"] .shelf-status select { width: auto; max-width: 100%; padding-left: 0; border-color: transparent; background-color: transparent; color: var(--ink-faint); box-shadow: none; }
-}
+/* The status right under it says the same. */
+.library-body[data-view="grid"] .shelf-item:is([data-state="finished"], [data-state="saved"]):not([data-improving]) .shelf-meta-lead { display: none; }
+.shelf-status-word { display: none; }
+.library-body[data-view="grid"] .shelf-status-word { display: inline-flex; align-items: center; gap: 0.25rem; min-height: 1.625rem; border-radius: 0.25rem; color: var(--ink-soft); font-size: 0.8125rem; white-space: nowrap; }
+.shelf-status-word i { font-style: normal; }
+.shelf-status-word svg { flex: none; }
+.library-body[data-view="grid"] .shelf-status:has(select:focus-visible) .shelf-status-word { outline: 2px solid var(--pen); outline-offset: 2px; }
+.library-body[data-view="grid"] .shelf-status:has(select:disabled) .shelf-status-word { opacity: 0.65; }
+@media (hover: hover) { .library-body[data-view="grid"] .shelf-status:hover .shelf-status-word { color: var(--ink); } }
+/* Two covers across a small phone leave the status less room than "Saved for later" takes. */
+@media (max-width: 23.999rem) { .shelf-status-word i { display: none; } }
+.library .shelf-menu-panel { overflow-y: auto; overscroll-behavior: contain; }
 
 /* The same books as rows: cover, name and place, status, menu. */
 .library[data-shelf] .library-body[data-view="list"] .shelf { grid-template-columns: minmax(0, 1fr); gap: 0; }
@@ -424,7 +443,7 @@
   .library[data-shelf] .library-views { margin-left: auto; padding: 0; border: 0; }
   .library[data-shelf] .library-body:not([data-view="list"]) .shelf { grid-template-columns: repeat(auto-fill, minmax(min(9.5rem, 45%), 1fr)); gap: 1.5rem 1rem; margin-top: 0.75rem; border: 0; }
   /* As wide as its words, not as the cover: each opens towards the middle of the screen. */
-  .library-body[data-view="grid"] .shelf-menu-panel { width: 13rem; right: auto; }
+  .library-body[data-view="grid"] .shelf-menu-panel { right: auto; left: 0; }
   .library-body[data-view="grid"] .shelf-item:nth-child(even) .shelf-menu-panel { right: 0; left: auto; }
   .library[data-shelf] .shelf-description { margin-top: 0.625rem; }
   .library[data-shelf] .shelf-description h3 { font-size: 0.9375rem; }
@@ -458,13 +477,7 @@
 
 /* iOS zooms the page when a menu under 16px is focused. */
 @media (pointer: coarse) {
-  .library .library-sort select, .library .shelf-status select, .library-body[data-view="grid"] .shelf-status select { font-size: 1rem; }
-}
-
-/* The menu button sits on the cover's corner: a smaller disc on the same press area covers less of the title. */
-@media (pointer: coarse) and (max-width: 40rem) {
-  .library-body[data-view="grid"] .shelf-menu .icon-button { position: relative; isolation: isolate; background: transparent; box-shadow: none; }
-  .library-body[data-view="grid"] .shelf-menu .icon-button::before { content: ""; position: absolute; z-index: -1; inset: 0.375rem; border-radius: 50%; background: var(--raised); box-shadow: 0 2px 8px rgb(0 0 0 / 0.35); }
+  .library .library-sort select, .library .shelf-status select { font-size: 1rem; }
 }
 
 /* A phone on its side: the name and the shelves share one line, so that books show without scrolling. */
@@ -482,7 +495,7 @@
   .library[data-shelf] .library-side .library-nav { gap: 0; }
   .library[data-shelf] .library-side .library-nav :is(button, a) { gap: 0.25rem; padding-inline: 0.5rem; }
   .library[data-shelf] .library-top:not([data-empty]) .drop .classics-button { width: auto; }
-  .library[data-shelf] .library-top:not([data-empty]) .drop { display: flex; gap: 0.5rem; }
+  .library[data-page="shelf"] .library-top:not([data-empty]) .drop { display: flex; gap: 0.5rem; }
 }
 
 /* The shorter landscape phones have no room for the name in words beside five shelves. */
@@ -493,4 +506,16 @@
 /* One row for search and adding, where it fits. */
 @media (max-height: 30rem) and (min-width: 46rem) and (max-width: 59.999rem) {
   .library[data-shelf] .library-top:not([data-empty]) { flex-wrap: nowrap; }
+}
+
+/* The smallest phones on their side: the mark, search, the appearance and the profile share one line. */
+@media (max-height: 30rem) and (min-width: 30rem) and (max-width: 39.999rem) {
+  .library[data-shelf] { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+  .library[data-shelf] .library-brand { margin-right: 0.5rem; font-size: 0; }
+  .library[data-shelf] .library-search-field { grid-area: 1 / 2; margin: 0 0.5rem 0 0; }
+  .library[data-shelf] .library-top .library-appearance { grid-area: 1 / 3; }
+  .library[data-shelf] .library-top > .profile-menu { grid-area: 1 / 4; }
+  /* One row up, into the one search has left: an empty row would draw the shelf's heading above them. */
+  .library[data-shelf] .library-top > .drop .drop-actions { grid-area: 2 / 1 / 3 / -1; }
+  .library[data-shelf] .library-side-foot { grid-row: 3; }
 }

@@ -4,12 +4,9 @@ import { api, NOT_REACHABLE } from "./api.ts";
 import { useFavicon } from "./favicon.ts";
 import { loadedReader, loadReader } from "./loadReader.ts";
 import { usePrefs } from "./prefs.ts";
-import { EditionPage } from "./library/EditionPage.tsx";
-import { COLLECTIONS_PATH } from "./library/collections/place.ts";
+import { ADMIN_PATH, framePage } from "./library/framePage.ts";
 import { ShortcutsSheet } from "./ShortcutsSheet.tsx";
 import { ownBookId } from "./reader/passageLink.ts";
-import { CONNECTIONS_PATH, WORDS_PATH } from "./library/KeptHead.tsx";
-import { SharingPage } from "./library/SharingPage.tsx";
 import { LibraryPage } from "./LibraryPage.tsx";
 import { ProfilesPage } from "./profiles/ProfilesPage.tsx";
 import { useSession } from "./profiles/session.tsx";
@@ -18,11 +15,12 @@ import { Startup } from "./profiles/Startup.tsx";
 // The library is the page most visits start on: its list is asked for now, beside the session question, not after it.
 // A visit that starts on a book asks for the reader's code instead, beside the same question.
 if (typeof location !== "undefined") {
-  if (location.pathname === "/" || location.pathname === COLLECTIONS_PATH || location.pathname === WORDS_PATH || location.pathname === CONNECTIONS_PATH) api.prefetchBooks();
-  else if (location.pathname.startsWith("/book/")) loadReader().catch(() => {});
+  if (location.pathname.startsWith("/book/")) loadReader().catch(() => {});
+  // Whoever opens /admin may have to sign in there first, and the list is then another reader's.
+  else if (framePage(location.pathname).page !== "admin") api.prefetchBooks();
 }
 
-// Only the admin opens it, so readers never download it: it is fetched the first time /admin is opened.
+// Only for the admin to sign in, so readers never download it: it is fetched the first time /admin is opened.
 const AdminPage = lazy(() => import("./admin/AdminPage.tsx").then((module) => ({ default: module.AdminPage })));
 
 export function App() {
@@ -30,12 +28,14 @@ export function App() {
   useFavicon(usePrefs().theme);
   return (
     <Switch>
-      {/* Always the admin page, signed in or not: it asks for the passkey itself. */}
-      <Route path="/admin">
-        <Suspense fallback={null}>
-          <AdminPage />
-        </Suspense>
-      </Route>
+      {/* Whoever is not the admin is asked for the passkey, signed in or not. The admin's own page is in the library's frame. */}
+      {!(info?.mode === "profiles" && info.session?.admin) && (
+        <Route path={ADMIN_PATH}>
+          <Suspense fallback={null}>
+            <AdminPage />
+          </Suspense>
+        </Route>
+      )}
       <Route>
         {info === null ? (
           <Startup error={error} onRetry={retry} />
@@ -55,13 +55,11 @@ function Shelf() {
     <>
       <ShortcutsSheet />
       <Switch>
-        <Route path="/sharing" component={SharingPage} />
-        <Route path="/edition/:bookId">{(params) => <EditionPage bookId={params.bookId} />}</Route>
         {/* One reader per book: its notes, chapters and position all belong to that book. */}
         <Route path="/book/:bookId/:chapterId?">
           {(params) => <BookRoute bookId={params.bookId} chapterId={params.chapterId ?? null} />}
         </Route>
-        {/* One route for the shelf and the Collections window over it, so opening the window leaves the shelf as it is. */}
+        {/* One route for the shelf and every page in its frame (framePage.ts), so going between them leaves the shelf as it is. */}
         <Route>
           <LibraryPage />
         </Route>

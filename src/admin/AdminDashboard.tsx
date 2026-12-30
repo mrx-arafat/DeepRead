@@ -20,14 +20,17 @@ import { ProfileRow } from "./ProfileRow.tsx";
 /** The one thing that is open: the form to add a profile or edit one, or a row asking to confirm its removal. */
 type Active = { kind: "add" } | { kind: "edit"; id: string } | { kind: "ai"; id: string } | { kind: "delete"; id: string; error: string | null };
 
-/** What `pending` holds while a profile is being added, or while the admin returns from reading as someone. */
+/** What `pending` holds while a profile is being added. */
 const ADDING = "adding";
-const RETURNING = "returning";
 /** What `pending` holds while a profile is being signed out everywhere: apart from its id, which an edit or a removal uses. */
 const signingOutKey = (id: string) => `sign-out:${id}`;
 
 /** The admin's page: every profile with what it holds, and the means to add, change, remove or read as one. */
-export function AdminDashboard({ session }: { session: Session }) {
+export function AdminDashboard({ session, onShelfChanged }: {
+  session: Session;
+  /** The shelf beside this page may have lost a book someone shared with this reader. */
+  onShelfChanged: () => void;
+}) {
   const [, navigate] = useLocation();
   const { setSession, retry } = useSession();
   const [profiles, setProfiles] = useState<AdminProfile[] | null>(null);
@@ -37,7 +40,7 @@ export function AdminDashboard({ session }: { session: Session }) {
   // Why a profile could not be signed out everywhere, shown on its own row.
   const [signOutError, setSignOutError] = useState<{ id: string; message: string } | null>(null);
   const [active, setActive] = useState<Active | null>(null);
-  // The id of the profile whose request is running, or ADDING, RETURNING or a signingOutKey. Everything else waits for it.
+  // The id of the profile whose request is running, or ADDING or a signingOutKey. Everything else waits for it.
   const [pending, setPending] = useState<string | null>(null);
   // Said aloud once a change is done, as the list changing under a screen reader's cursor says nothing by itself.
   const [announcement, setAnnouncement] = useState("");
@@ -175,6 +178,7 @@ export function AdminDashboard({ session }: { session: Session }) {
       // The row the admin was on is gone, and focus would fall to the page: hand it to the one button that is always here.
       setFocusAdd(true);
       refreshSessionIfShown(profile.id);
+      onShelfChanged();
     } catch (err) {
       setActive({ kind: "delete", id: profile.id, error: reason(err, `${profile.name} could not be deleted. Please try again.`) });
     } finally {
@@ -209,22 +213,10 @@ export function AdminDashboard({ session }: { session: Session }) {
     }
   }
 
-  async function stopReading(): Promise<void> {
-    setError(null);
-    setPending(RETURNING);
-    try {
-      setSession(await api.stopImpersonating());
-    } catch (err) {
-      setError(reason(err, "Could not switch back to the admin. Please try again."));
-    } finally {
-      setPending(null);
-    }
-  }
-
   const busy = pending !== null;
   const onlyAdmin = profiles !== null && profiles.every((profile) => profile.admin);
   return (
-    <main className="admin">
+    <div className="admin">
       <header className="admin-head">
         <div className="admin-title">
           <Link href="/" className="admin-home" aria-label="Back to the library" title="Back to the library">
@@ -236,17 +228,6 @@ export function AdminDashboard({ session }: { session: Session }) {
           <UserPlus size={18} aria-hidden /> Add a profile
         </button>
       </header>
-
-      {session.impersonatedBy && (
-        <div className="admin-viewing">
-          <p>
-            You are reading as <strong>{session.profile.name}</strong>. Anything you change in their library is changed for them.
-          </p>
-          <button type="button" className="quiet-button" disabled={busy} onClick={() => void stopReading()}>
-            {pending === RETURNING ? "Switching..." : `Back to ${session.impersonatedBy.name}`}
-          </button>
-        </div>
-      )}
 
       <p className="visually-hidden" role="status">
         {announcement}
@@ -313,7 +294,7 @@ export function AdminDashboard({ session }: { session: Session }) {
               reading?” page.
             </p>
           )}
-          {!onlyAdmin && <AdminShares changed={profiles} />}
+          {!onlyAdmin && <AdminShares changed={profiles} onStopped={(share) => share.recipient.id === session.profile.id && onShelfChanged()} />}
           <AdminApiModel
             profiles={profiles}
             view={apiView}
@@ -353,6 +334,6 @@ export function AdminDashboard({ session }: { session: Session }) {
           onClose={() => setActive(null)}
         />
       )}
-    </main>
+    </div>
   );
 }

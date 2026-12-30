@@ -1,10 +1,9 @@
 import { Link } from "wouter";
 import { useSession } from "../profiles/session.tsx";
 import { APP_NAME, useDocumentTitle } from "../pageTitle.ts";
-import { AdminDashboard } from "./AdminDashboard.tsx";
 import { AdminSignIn } from "./AdminSignIn.tsx";
 
-/** /admin: where the admin manages profiles. Anyone else who opens it is asked for the admin passkey. */
+/** /admin for whoever is not the admin, who is asked for the passkey. The admin sees AdminDashboard, in the library's frame. */
 export function AdminPage() {
   useDocumentTitle(`Admin - ${APP_NAME}`);
   const { info, error, retry, setSession } = useSession();
@@ -46,7 +45,5 @@ export function AdminPage() {
     );
   }
 
-  const { session } = info;
-  if (!session?.admin) return <AdminSignIn reading={session?.profile ?? null} onSignedIn={setSession} />;
-  return <AdminDashboard session={session} />;
+  return <AdminSignIn reading={info.session?.profile ?? null} onSignedIn={setSession} />;
 }
