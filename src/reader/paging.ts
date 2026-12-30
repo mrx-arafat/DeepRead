@@ -58,6 +58,17 @@ export function previousPageTop(lines: Box[], current: number, top: number, bott
   return lines.find((line) => line.top >= earliest - 0.5 && line.top < current)?.top ?? earliest;
 }
 
+/**
+ * A page the reader turned back to, `full` being where its last whole line ends and `cameFrom` where the page they left
+ * starts. Turning on again starts there (`next`), so on and back show the same pages, and the page is shown down to there
+ * (`shown`). But where a card or a picture did not fit above it, most of the page would be blank: then it runs on to its
+ * full length, and those lines come again on the next page.
+ */
+export function pageBack({ top, bottom }: Box, full: number, cameFrom: number): { shown: number; next: number } {
+  const next = Math.min(full, cameFrom);
+  return { shown: bottom - next > (bottom - top) / 4 ? full : next, next };
+}
+
 /** Whole pages after this one, up to `contentBottom`, for a page that ends at `end`. */
 export function pagesLeft(contentBottom: number, end: number, top: number, bottom: number): number {
   return contentBottom <= end + 0.5 ? 0 : Math.ceil((contentBottom - end) / (bottom - top));

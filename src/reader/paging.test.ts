@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { barAwayAfterPress, chaptersIn, hasNextPage, linesIn, mergeLines, pageEnd, pagesLeft, pointPiece, previousPageTop, showOnPage, snapShift } from "./paging.ts";
+import { type Box, barAwayAfterPress, chaptersIn, hasNextPage, linesIn, mergeLines, pageBack, pageEnd, pagesLeft, pointPiece, previousPageTop, showOnPage, snapShift } from "./paging.ts";
 
 /** Lines 20px tall every 30px from `first`, as text set with some leading would give. */
 const linesFrom = (first: number, count: number) =>
@@ -173,6 +173,27 @@ describe("snapShift", () => {
 
   it("should leave a page that starts on a line as it is", () => {
     expect(snapShift(linesFrom(40, 3), 40)).toBe(0);
+  });
+});
+
+describe("pageBack", () => {
+  const frame = { top: 40, bottom: 175 };
+  /** The page before the one starting at `current`: where it ends, and where turning on again starts. */
+  const back = (lines: Box[], current: number) => {
+    const scroll = previousPageTop(lines, current, frame.top, frame.bottom) - frame.top;
+    const inWindow = lines.map((line) => ({ top: line.top - scroll, bottom: line.bottom - scroll }));
+    const { shown, next } = pageBack(frame, pageEnd(inWindow, frame.top, frame.bottom), current - scroll);
+    return { start: scroll + frame.top, shown: shown + scroll, next: next + scroll };
+  };
+
+  it("should end an ordinary page where the one the reader came from starts", () => {
+    expect(back(linesFrom(0, 20), 300)).toEqual({ start: 180, shown: 300, next: 300 });
+  });
+
+  it("should fill a page that a card did not fit on, and still turn on to the page the reader came from", () => {
+    // A card of 100 px, then two lines, then the page the reader was on.
+    const lines = [...linesFrom(0, 5), { top: 150, bottom: 250 }, ...linesFrom(260, 10)];
+    expect(back(lines, 320)).toEqual({ start: 260, shown: 380, next: 320 });
   });
 });
 

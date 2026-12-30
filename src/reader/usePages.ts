@@ -4,6 +4,7 @@ import {
   chapterStarts,
   hasNextPage,
   linesIn,
+  pageBack,
   pageEnd,
   pageFrame,
   pagesLeft,
@@ -96,8 +97,8 @@ export function usePages(on: boolean, ready: boolean, paused: boolean): Pages {
   const [canPrevious, setCanPrevious] = useState(false);
   // The page before ends where the one the reader turned back from began, not wherever the lines would let it.
   const until = useRef<{ scroll: number; end: number } | null>(null);
-  // Where the page shown ends, as measured at that scroll position: the next page starts exactly there, even if the
-  // window has changed height since (a phone's toolbars come and go).
+  // Where the next page starts, as measured at that scroll position, even if the window has changed height since (a
+  // phone's toolbars come and go).
   const shownAt = useRef<{ scroll: number; end: number } | null>(null);
   // Each forward turn, from where to where, so turning back shows those very pages again. Only while the window is
   // still where that turn left it: a reflow, a chapter loading above or a jump moves it, and the turns no longer hold.
@@ -132,16 +133,17 @@ export function usePages(on: boolean, ready: boolean, paused: boolean): Pages {
       window.scrollBy({ top: at - frame.top, behavior: "instant" });
       return;
     }
+    let shown = at;
     const kept = until.current;
     if (kept && Math.abs(kept.scroll - window.scrollY) < 1) {
       const was = kept.end - window.scrollY;
       // A card opened on this page has moved the text since: the old end would cut a line, so it no longer holds.
-      if (snapShift(lines, was) === 0) at = Math.min(at, was);
+      if (snapShift(lines, was) === 0) ({ shown, next: at } = pageBack(frame, at, was));
       else until.current = null;
     }
     shownAt.current = { scroll: window.scrollY, end: at };
-    setEnd(at);
-    setShownEnd(at);
+    setEnd(shown);
+    setShownEnd(shown);
     const max = document.documentElement.scrollHeight - window.innerHeight;
     setCanPrevious(window.scrollY > 0.5);
     // Without the blank paper that keeps the last of the book clear of the page's foot.
