@@ -483,6 +483,9 @@ function OpenBook({ bookId, chapterId, onRetry }: Props & { onRetry: () => void 
     [removeNote],
   );
 
+  // Removed in the Notebook, where Undo is in the entry's own row: when the Notebook closes, the keyboard goes back to its button.
+  const closeEntry = useCallback((id: string) => closeNote(id, false), [closeNote]);
+
   // The reader's own questions: the kept ones and, in this page's memory only, the ones not answered yet.
   const askModels = useAiStatus()?.ask;
   const { asks, actions: askActions } = useAsks({ bookId, lang: prefs.lang, notes: allNotes, changeWith, book, onRemoveKept: closeNote, onOpenSource: visits.openSource, models: askModels });
@@ -912,7 +915,7 @@ function OpenBook({ bookId, chapterId, onRetry }: Props & { onRetry: () => void 
         removed={removed}
         syncState={syncState}
         connections={connections.notebook}
-        actions={{ saveReflection, remove: removeNote, restore: restoreNote, openSource: visits.openPassage, retry: retryNotes, discard: discardRejectedNotes }}
+        actions={{ saveReflection, remove: closeEntry, restore: restoreNote, openSource: visits.openPassage, retry: retryNotes, discard: discardRejectedNotes }}
         onClose={() => { setNotebookOpen(false); setNotebookDraft(null); notebookButton.current?.focus({ preventScroll: true }); }}
       />}
 
@@ -1049,10 +1052,11 @@ function OpenBook({ bookId, chapterId, onRetry }: Props & { onRetry: () => void 
         </>
       )}
 
-      {/* Always on the page, so a screen reader hears "Note removed" the moment it appears. */}
+      {/* Always on the page, so a screen reader hears "Note removed" the moment it appears. While the Notebook is over
+          the page it says what was removed itself, in the row or the note it went from: Undo is offered here once it is closed. */}
       <div role="status">
-        {connections.toast}
-        {!connections.toast && removed && (
+        {!notebookOpen && connections.toast}
+        {!notebookOpen && !connections.toast && removed && (
           <UndoToast
             key={removed.id}
             message={removed.mode === "highlight" ? "Highlight removed" : removed.mode === "bookmark" ? "Bookmark removed" : removed.mode === "ask" ? "Question removed" : "Note removed"}

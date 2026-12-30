@@ -19,7 +19,7 @@ const entries: Note[] = [
   { id: "q2", chapterId: "c1", blockId: "b4", quote: "Unsaved answer", lang: "bn", mode: "word" },
 ];
 
-const connections = { linksOf: () => [], connect: () => {}, parts: { bookId: "book", books: null, onOpen: () => {}, onRewrite: async () => true, onRemove: () => {} }, held: () => "", removed: null, undo: () => {}, said: "", failed: null };
+const connections = { linksOf: () => [], connect: () => {}, parts: { bookId: "book", books: null, onOpen: () => {}, onRewrite: async () => true, onRemove: () => {} }, held: () => "", removedOf: () => null, undo: () => {}, said: "", failed: null, clearFailed: () => {} };
 const actions = { saveReflection: () => {}, remove: () => {}, restore: () => {}, openSource: async () => true, retry: () => {}, discard: () => {} };
 
 describe("Notebook", () => {
@@ -64,16 +64,33 @@ describe("Notebook", () => {
     const end = (quote: string): ConnectedPassage => ({ bookId: "book", bookTitle: "B", chapterId: "c1", chapterTitle: "One", blockId: "b1", quote });
     const link = (id: string) => ({ connection: { id, ends: [end("Marked text"), end(id)], why: `why ${id}`, madeAt: "2026-12-31T00:00:00.000Z" } satisfies Connection, other: end(id) });
     const waits = "Kept in this browser until DeepRead can save.";
-    const held = { ...connections, linksOf: () => [link("sent"), link("held")], held: (id: string) => (id === "held" ? waits : ""), said: `Connected. ${waits}`, removed: `Connection removed. ${waits}` };
+    const held = { ...connections, linksOf: () => [link("sent"), link("held")], held: (id: string) => (id === "held" ? waits : ""), said: `Connected. ${waits}`, removedOf: () => `Connection removed. ${waits}` };
     const note = renderToStaticMarkup(createElement(NotebookNote, { note: entries[0]!, chapterTitle: "First chapter", connections: held,
       onBack: () => {}, onOpenSource: () => {}, onEdit: () => {}, onRemove: () => {} }));
     const [sent, waiting] = note.split("why held");
-    expect([sent!.includes(waits), waiting!.includes(waits)]).toEqual([false, true]);
+    expect([sent!.includes(waits), waiting!.split("Connection removed.")[0]!.includes(waits)]).toEqual([false, true]);
+    // One taken off can be put back from the note it was taken off in.
+    expect(note).toMatch(new RegExp(`Connection removed\\. ${waits}[^]*?Undo`));
 
     const html = renderToStaticMarkup(createElement(Notebook, { book, entries, initialDraft: null, removed: null,
       syncState: { phase: "saved", pending: 0, durable: true }, connections: held, actions, onClose: () => {} }));
     expect(html).toContain(`role="status">Connected. ${waits}</p>`);
-    expect(html).toContain(`Connection removed. ${waits}`);
+  });
+
+  it("keeps a removed entry in its own row with Undo, and puts no message over the list", () => {
+    const html = renderToStaticMarkup(createElement(Notebook, { book, entries: entries.slice(1), initialDraft: null, removed: entries[0]!,
+      syncState: { phase: "saved", pending: 0, durable: true }, connections: { ...connections, removedOf: () => "Connection removed.", failed: "Could not save." }, actions, onClose: () => {} }));
+    // Where it was, before the entries that come after it in the book, still saying which passage it was.
+    expect(html).toMatch(/data-entry="h1" data-removed=""[^]*?Removed[^]*?Undo[^]*?Marked text[^]*?data-entry="r1"/);
+    // Over the list a message would push every row down as it came, and let them back up as it went.
+    const overList = html.slice(0, html.indexOf("notebook__panes"));
+    expect(overList).not.toMatch(/removed|Could not save|Undo/i);
+    // "Notes saving" comes and goes with every change: under the list it takes room from the foot, and moves no row.
+    expect(overList).not.toContain("note-sync");
+    expect(html).toContain("Notes saved");
+    // It is no longer an entry: not counted, and not exported.
+    expect(html).toContain("2 entries");
+    expect(html).toContain("Export all");
   });
 
   it("lists a saved ask by its first question, and shows every question with its answer and the marked lines of the book on slips under it", () => {

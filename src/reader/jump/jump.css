@@ -90,11 +90,16 @@
 }
 
 /* Wide screens: notes, the player and the Undo bar stand in the margin, beside the text. The button has nothing to clear
-   there, and stays on the middle of the text as it moves over for them (--margin-start in styles.css). */
+   there, and stays on the middle of the text as it moves over for a note or the player (--margin-start in styles.css). */
 @media (min-width: 72rem) {
-  .reader:has(.note:not(.chapter-ask .note), .tip, .listen-bar, .toast) .chapter-jump {
+  .reader:has(.note:not(.chapter-ask .note), .tip, .listen-bar) .chapter-jump {
     bottom: calc(2.75rem + var(--foot));
     left: calc(var(--margin-start) - var(--gutter) - min(var(--column), 100% - 3rem - var(--gutter) - var(--margin-note)) / 2);
+    margin-bottom: 0;
+  }
+
+  /* The text does not move for the Undo bar, and neither does the button. */
+  .reader:has(.toast) .chapter-jump {
     margin-bottom: 0;
   }
 }

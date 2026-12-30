@@ -2238,12 +2238,11 @@ li:not(.toc-matter) + .toc-matter {
 .notebook__chapter { flex: 0 1 11rem; min-width: 0; }
 .notebook__chapter select { width: 100%; min-height: 2.75rem; border: 1px solid var(--rule); border-radius: var(--radius); padding: 0 2rem 0 0.625rem; background-color: var(--raised); color: var(--ink); font: inherit; text-overflow: ellipsis; }
 .notebook__export { min-height: 2.75rem; }
-.notebook__sync { padding: 0.35rem 1.25rem; border-bottom: 1px solid var(--rule); }
+/* At the foot: it grows and goes as changes are saved or held, and takes the room from the end of the list. */
+.notebook__sync { padding: 0.35rem 1.25rem; border-top: 1px solid var(--rule); }
 /* In the notebook the message is part of the page, not a box over it. */
 .reader .notebook__sync .note-sync { position: static; width: auto; padding: 0; border: 0; background: none; box-shadow: none; }
 .notebook__sync .note-sync:is(.note-sync--saved, .note-sync--saving) .note-sync__label { position: static; width: auto; height: auto; clip-path: none; overflow: visible; }
-.notebook__undo { display: flex; gap: 0.5rem; align-items: center; padding: 0.5rem 1.25rem; background: var(--wash); font-size: 0.875rem; }
-.notebook__undo .link-button { display: inline-flex; align-items: center; gap: 0.25rem; min-height: 2.75rem; }
 .notebook__error { margin: 0.5rem 1.25rem; }
 .notebook__editor { display: grid; gap: 0.5rem; padding: 0.75rem 1.25rem; border-bottom: 1px solid var(--rule); }
 .notebook__editor-head { justify-content: space-between; }
@@ -2262,7 +2261,8 @@ li:not(.toc-matter) + .toc-matter {
 .notebook__filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; padding: 0.625rem 1.25rem; border-bottom: 1px solid var(--rule); }
 .notebook__kinds { display: flex; flex-wrap: wrap; gap: 0.375rem; }
 .notebook__kinds button { min-height: 2.25rem; padding: 0.25rem 0.625rem; font-size: 0.875rem; white-space: nowrap; }
-.notebook__list-head { gap: 1rem; color: var(--ink-soft); font-size: 0.875rem; }
+/* As tall with nothing to select as with the Select button, so removing the last entry moves no row. */
+.notebook__list-head { gap: 1rem; min-height: 2.75rem; color: var(--ink-soft); font-size: 0.875rem; }
 .notebook__list-head .link-button { min-height: 2.75rem; }
 .notebook__empty { padding: 1.5rem 1.25rem; color: var(--ink-soft); }
 /* Each chapter's title stays in sight while its entries scroll under it. */
@@ -2278,6 +2278,16 @@ li:not(.toc-matter) + .toc-matter {
 .notebook__row:hover { background: var(--wash); }
 .notebook__row[aria-current="true"] { background: var(--pen-wash); }
 .notebook__row:focus-visible { outline: 2px solid var(--pen); outline-offset: -2px; }
+/* A removed entry keeps its row and its words, so the row is as tall as it was and every other row stays under the
+   pointer. Its words are crossed out, and Undo stands on the line that says what it was. */
+.notebook__entry[data-removed] .notebook__row { color: var(--ink-soft); cursor: default; }
+.notebook__entry[data-removed] .notebook__row:hover { background: transparent; }
+.notebook__entry[data-removed] :is(.notebook__quote, .notebook__preview) { text-decoration: line-through; }
+.notebook__entry[data-removed] .notebook-tag { color: inherit; }
+.notebook__gone { display: flex; align-items: center; gap: 0.5rem; font-size: 0.75rem; font-weight: 600; line-height: 1.3; }
+.notebook__put-back { position: relative; display: inline-flex; align-items: center; gap: 0.25rem; font: inherit; }
+/* No taller than its line, which keeps the row's height: the room a finger needs is around it, inside the row. */
+.notebook__put-back::before { content: ""; position: absolute; inset: -0.5rem -0.75rem -1.375rem; }
 .notebook__quote, .notebook__preview { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; }
 .notebook__quote { font-family: var(--font-book); line-height: 1.45; -webkit-line-clamp: 2; line-clamp: 2; }
 .notebook__preview { color: var(--ink-soft); font-size: 0.875rem; line-height: 1.45; -webkit-line-clamp: 1; line-clamp: 1; }
@@ -2300,6 +2310,9 @@ li:not(.toc-matter) + .toc-matter {
    of the book it stands on: each on its slip (.ask-slip, ask.css), one under the other in the order of their marks. */
 .notebook-note__asks { display: grid; gap: 1rem; }
 .notebook-note__lines { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; margin: 0.25rem 0 0; padding: 0; list-style: none; }
+/* "Connection removed. Undo", in the note it was taken off. */
+.notebook-note__unlinked { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.5rem; color: var(--ink-soft); font-size: 0.875rem; }
+.notebook-note__unlinked .link-button { display: inline-flex; align-items: center; gap: 0.25rem; min-height: 2.75rem; }
 .notebook-note__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding-top: 0.75rem; border-top: 1px solid var(--rule); }
 .notebook-note__actions .quiet-button, .notebook-note__actions .icon-button { min-height: 2.75rem; }
 .notebook-note__actions .icon-button { width: 2.75rem; margin-left: auto; margin-right: -0.75rem; }
@@ -2320,7 +2333,7 @@ li:not(.toc-matter) + .toc-matter {
   .notebook__chapter, .notebook__export { min-width: 0; width: 100%; }
   .notebook__export { justify-content: center; padding: 0 0.4rem; font-size: 0.875rem; }
   .notebook__head { padding-inline: 1rem 0.375rem; }
-  .notebook__tools, .notebook__filters, .notebook__group-title, .notebook__sync, .notebook__editor, .notebook__undo, .notebook__note { padding-inline: 1rem; }
+  .notebook__tools, .notebook__filters, .notebook__group-title, .notebook__sync, .notebook__editor, .notebook__note { padding-inline: 1rem; }
   .notebook__entries { padding-inline: 0.25rem; }
   /* One line that slides sideways, not two. */
   .notebook__kinds { flex: 1 1 100%; flex-wrap: nowrap; gap: 0.25rem; min-width: 0; margin-inline: -1rem; padding-inline: 1rem; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
@@ -3157,9 +3170,9 @@ h5[data-block] {
 }
 
 /* Wide screens: explanations move into the margin, level with their paragraph, like notes in a textbook.
-   The text is centred while the margin is empty. Once a note, the first-visit tip, the player or the Undo bar is in it,
-   the text moves left only as far as the margin needs, and on a very wide screen not at all. The column is never so
-   wide that the margin cannot fit. */
+   The text is centred while the margin is empty. Once a note, the first-visit tip or the player is in it, the text moves
+   left only as far as the margin needs, and on a very wide screen not at all. The column is never so wide that the
+   margin cannot fit. The Undo bar is there for a moment only: the text does not move for it. */
 @media (min-width: 72rem) {
   /* Where the margin starts, for what is fixed to the window there (the player, the Undo bar): a gutter right of the
      text column as it sits while the margin is in use. 100% is the window and 1.5rem the page's side padding. */
@@ -3188,7 +3201,7 @@ h5[data-block] {
   }
 
   /* A card in a chapter's Ask box is in the text, not the margin, so it asks for no room there. */
-  .reader:has(.note:not(.chapter-ask .note), .tip, .listen-bar, .toast) :is(.chapter, .flow-back, .flow-end, .reading-footer-line) {
+  .reader:has(.note:not(.chapter-ask .note), .tip, .listen-bar) :is(.chapter, .flow-back, .flow-end, .reading-footer-line) {
     margin-left: min((100% - var(--text-width)) / 2, 100% - var(--text-width) - var(--gutter) - var(--margin-note));
   }
 
@@ -4117,6 +4130,11 @@ h5[data-block] {
   bottom: calc(8.5rem + var(--foot));
 }
 
+/* Pages: the page buttons stand along the foot, so the message stands above them and covers neither. */
+.reader:not([data-compact]):has(.page-turn-dock):not(:has(.listen-bar)) .toast {
+  bottom: calc(5.625rem + var(--foot));
+}
+
 .toast-undo {
   min-height: 2.25rem;
   padding: 0 0.75rem;
@@ -4145,10 +4163,22 @@ h5[data-block] {
   }
 }
 
+/* Wide screens: in the margin, against its far edge, and no wider than it. The text stays where it is, so the line
+   being read does not slide away and back for a message that is gone in a moment; beside the text as it is centred
+   there is less room than the whole margin, and the far edge is the part of it that is always free. */
 @media (min-width: 72rem) {
-  .toast {
-    left: var(--margin-start);
+  .reader .toast {
+    left: auto;
+    right: calc(100% - var(--margin-start) - var(--margin-note));
+    /* Beside the text as it is centred, a gutter clear of it: a long message takes a second line and covers no word. */
+    max-width: min(var(--margin-note), 50% - min(var(--column), 100% - 3rem - var(--gutter) - var(--margin-note)) / 2 - 2.5rem);
+    white-space: normal;
     transform: none;
+  }
+
+  /* The text has moved over for a note, the tip or the player: the whole margin is free. */
+  .reader:has(.note:not(.chapter-ask .note), .tip, .listen-bar) .toast {
+    max-width: var(--margin-note);
   }
 }
 
@@ -5445,7 +5475,8 @@ h5[data-block] {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.25rem 0.25rem 0.25rem 0.375rem;
+  /* The cross is as tall as a finger needs, and the chip no taller than the cross. */
+  padding: 0 0 0 0.375rem;
   border: 1px solid var(--rule);
   border-radius: 999px;
   background: var(--raised);
@@ -5455,11 +5486,27 @@ h5[data-block] {
   border-radius: 50%;
 }
 
+/* Sharing with this person has just stopped. They keep their place while Undo is there, so nothing moves under the pointer. */
+.sharing-chip-stopped {
+  /* As tall as a chip with its cross, and as wide: the cross and the gap before it. */
+  min-height: calc(2.75rem + 2px);
+  padding-right: 3.25rem;
+  border-style: dashed;
+  background: none;
+  color: var(--ink-soft);
+  text-decoration: line-through;
+}
+
+.sharing-chip-stopped .avatar {
+  opacity: 0.5;
+}
+
 .sharing-stop {
   display: grid;
   place-items: center;
-  width: 2.25rem;
-  height: 2.25rem;
+  flex: none;
+  width: 2.75rem;
+  height: 2.75rem;
   border: 0;
   border-radius: 50%;
   background: none;
@@ -5477,6 +5524,28 @@ h5[data-block] {
   align-items: center;
   gap: 0.5rem;
   color: var(--ink-soft);
+}
+
+/* "Stopped sharing with ... Undo": on a narrow phone a long name takes a second line, whole, and Undo keeps its place. */
+.sharing-undo .toast {
+  width: max-content;
+  white-space: normal;
+}
+
+.sharing-undo .toast span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sharing-undo .toast-undo {
+  flex: none;
+}
+
+/* A phone: the tab bar stands along the foot, so the message stands above it, as on My words. */
+@media (max-width: 39.999rem) {
+  .library[data-shelf] .sharing-undo .toast {
+    bottom: calc(5rem + var(--safe-bottom, 0px));
+  }
 }
 
 .admin-share-list {

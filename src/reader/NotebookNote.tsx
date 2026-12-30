@@ -1,4 +1,4 @@
-import { ArrowLeft, Blend, Bookmark, Highlighter, Lightbulb, MapPin, MessagesSquare, Pencil, PencilLine, Trash2 } from "lucide-react";
+import { ArrowLeft, Blend, Bookmark, Highlighter, Lightbulb, MapPin, MessagesSquare, Pencil, PencilLine, Trash2, Undo2 } from "lucide-react";
 import { useId, type ReactNode } from "react";
 import type { AskSource, Note, ReflectionNote } from "../../shared/types.ts";
 import { connectedWith, LinkedPassages } from "../connections/ConnectionParts.tsx";
@@ -52,6 +52,7 @@ export function NotebookNote({ note, chapterTitle, onBack, onOpenSource, onOpenL
   const titleId = useId();
   const noun = entryNoun(note);
   const links = connections?.linksOf(note) ?? [];
+  const unlinked = connections?.removedOf(note) ?? null;
   return (
     <article className="notebook-note" aria-labelledby={titleId}>
       <button type="button" className="link-button notebook-note__back" onClick={onBack}>
@@ -101,10 +102,12 @@ export function NotebookNote({ note, chapterTitle, onBack, onOpenSource, onOpenL
       ) : note.mode !== "highlight" && note.mode !== "bookmark" && note.savedAnswer ? (
         <div className="notebook-note__words"><RichText text={note.savedAnswer} /></div>
       ) : null}
-      {connections && links.length > 0 && (
+      {connections && (links.length > 0 || unlinked) && (
         <section className="notebook-note__connected">
-          <h4><Blend size={18} aria-hidden /> {connectedWith(links.length)}</h4>
-          <LinkedPassages links={links} {...connections.parts} held={connections.held} />
+          {links.length > 0 && <h4><Blend size={18} aria-hidden /> {connectedWith(links.length)}</h4>}
+          {links.length > 0 && <LinkedPassages links={links} {...connections.parts} held={connections.held} />}
+          {/* Here, where it was taken off, and for as long as it can be put back: over the list it pushed every row down. */}
+          {unlinked && <p className="notebook-note__unlinked" role="status">{unlinked} <button type="button" className="link-button" onClick={connections.undo}><Undo2 size={16} aria-hidden /> Undo</button></p>}
         </section>
       )}
       {error}

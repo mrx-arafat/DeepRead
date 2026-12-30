@@ -44,13 +44,15 @@ export type NotebookConnections = {
   parts: Omit<LinksProps, "links">;
   /** Said under one DeepRead does not have yet. */
   held: (id: string) => string;
-  /** Said of one taken off a moment ago, while it can be put back. */
-  removed: string | null;
+  /** Said in the note one was taken off a moment ago, while it can be put back: under any other note it says nothing. */
+  removedOf: (note: Note) => string | null;
   undo: () => void;
   /** Said of one just made or rewritten from here: seen in the note itself, and told to a screen reader. */
   said: string;
-  /** Why the last change was not saved. The page's own message is behind the Notebook. */
+  /** Why the last change was not saved. The page says nothing while the Notebook is over it. */
   failed: string | null;
+  /** The reader has gone on to another note: what `failed` says was about the one they left. */
+  clearFailed: () => void;
 };
 
 export type ReaderConnections = {
@@ -251,10 +253,11 @@ export function useReaderConnections({ reader, book, chapters, notes, compact, o
       connect: connectNote,
       parts: { ...parts, onRewrite: rewriteNote },
       held: (id) => heldSaid(mine, id),
-      removed: removedSaid,
+      removedOf: (note) => (removed && bookId !== null && note.quote && linksOf([removed.connection], { ...note, bookId }).length > 0 ? removedSaid : null),
       undo: changes.undo,
       said: changed ? heldSaid(mine, changed.id, changed.made ? "Connected." : "") : "",
       failed: changes.failed,
+      clearFailed: changes.clearFailed,
     },
   };
 }

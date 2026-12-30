@@ -245,7 +245,9 @@ No book at hand? Click **Collections** next to **Add a book** (on a phone it sit
 It opens on 14 picked public-domain volumes, from short modern stories to the Apostolic Fathers, and **All shelves** lists the rest: every subject of Project Gutenberg's catalogue of more than 60,000 English books, its best known books, and the ones most downloaded from the Internet Archive.
 Type two letters or more to search Project Gutenberg, and three or more to search the Internet Archive too, by title, author or subject.
 Project Gutenberg's answers come first, because its list is kept on your server; a source that is slow or does not answer says so and never holds up the other.
-One book at a time fills the window in its own colours, with what it is about, its author, translator, licence and source.
+A search and every shelf show a grid of covers with title and author, and a mark on the books you have; more load as you go down.
+One press opens a book large, and **Back to results**, Escape or Back returns to the same place in the grid. The arrow keys, Home and End move through it, and Enter opens.
+A large book fills the window in its own colours, with what it is about, its author, translator, licence and source; **Picked for you** shows its books this way, one at a time.
 Turn to the next one with the arrows, the arrow keys or a swipe, or pick any cover from the strip below; Home and End go to its two ends.
 **Add to my books** puts the book on your shelf while the window stays open, so you can choose several: they are added one after another, also after you close the window, and the library tells you how they are getting on.
 A book you already have shows **Open book**.
@@ -267,6 +269,7 @@ Your books stand on a shelf with their own covers when the PDF has a cover on it
 Otherwise DeepRead makes a cloth cover from the title, and shows it too when a cover image is slow or broken.
 To use a picture of your own, open **...** then **Edit**, and choose **Choose a picture** (a PNG, JPEG or WebP up to 5 MB, saved at once; large photos are made smaller first). **Use the book's own cover** puts back the PDF's first page, or the made cover. A book shared with you keeps its owner's cover.
 The shelf has your books by status on one side (**All books**, **Reading**, **Saved for later**, **Finished**; a bar at the bottom of the screen on a phone), and a choice of a grid of covers or a list.
+The side panel, search and your profile stay on every page of the library.
 The book you read last waits under **Continue reading** (at the foot of the side panel, or at the top on a phone), with the chapter you stopped in and how much is left, and wears a ribbon on its cover.
 When you have books saved for later, the first one not in **Continue reading** appears under it as **Up next** on **All books** (compactly beneath it on a phone).
 Click either to open it right there.
@@ -277,7 +280,7 @@ At the beginning of a chapter there may be no preceding passage yet; if the save
 Under each cover and in the list, a thin line and label show how far you are, with the time left, or **New** and the time it takes to read for a book you have not opened.
 Under **All books**, a short line shows how many books are on your shelf and how many you have finished.
 
-Each book also has a **Reading status** menu (on its cover when you point at it, under its author on a phone, and in its row in the list): **Reading**, **Saved for later**, or **Finished**. New books start in Reading; you can change the status at any time, including for a book shared with you. It belongs to your profile and survives reloads. The progress line remains your last place, not a judgement that you finished; even reaching the end never changes the status for you. Choose a status at the side to see only those books. Moving a book out of Reading removes it from **Continue reading** until you put it back.
+Each book also has a **Reading status** menu (under its cover, and in its row in the list): **Reading**, **Saved for later**, or **Finished**. New books start in Reading; you can change the status at any time, including for a book shared with you. It belongs to your profile and survives reloads. The progress line remains your last place, not a judgement that you finished; even reaching the end never changes the status for you. Choose a status at the side to see only those books. Moving a book out of Reading removes it from **Continue reading** until you put it back.
 
 With more than one book, the **Search books and authors** box filters the shelf by title or author as you type, keeping the matching books in their existing order.
 Clear the search to show the whole shelf again.
@@ -290,7 +293,7 @@ Contents, notes and index pages do not count.
 Jumping ahead from the chapter list moves your place, and the percentage with it: it says where you are in the book, not how much you have read.
 
 **More actions.**
-The **...** button on a cover lets you pin the book to the top, edit its title and author or choose a different cover picture, share it with other profiles (see [Share a book](#13-share-a-book)), fix its text, or remove it.
+The **...** button under a cover lets you pin the book to the top, edit its title and author or choose a different cover picture, share it with other profiles (see [Share a book](#13-share-a-book)), fix its text, or remove it.
 **Pin to top** moves a book into a **Pinned** row above **Your books**, the one you pinned last first, and **Unpin** puts it back.
 Pins are yours alone, even on a book someone shared with you, and they follow you to any device that opens this DeepRead.
 A book someone shared with you shows their picture in a small circle at the top corner of its cover (point at it to see their name), and only lets you take it off your shelf.
@@ -424,6 +427,7 @@ They are listed by chapter, in the order they come in the book, each as one shor
 Show only **Highlights**, **Answers** or **Reflections**, search, or pick a chapter to narrow the list.
 Choose a row to read that entry in full: a saved answer is laid out as it was in the margin, beside the list on a wide screen and in its place on a phone.
 From there, **Open passage** returns to the exact passage without changing your saved reading place, and you can edit or remove a reflection and undo a removal.
+What you remove stays in its row, crossed out, with **Undo**, so the list never moves under your pointer.
 **Export all** downloads the notebook as Markdown, with the book, chapter, quotation, and source identified; choose **Select** first to export only some entries.
 A source that has changed or disappeared is shown as unavailable rather than taking you to a different passage.
 Older question notes remain readable; opening one does not silently regenerate or save an answer.
@@ -713,6 +717,7 @@ Turn the switch off, or press the cross beside their name on the **Sharing** pag
 What they kept of it waits out of sight, so sharing it again lets them carry on where they were.
 Their notebook is private too: unsharing hides it and revokes access immediately, while sharing the same book again restores their own entries. Removing the owner's book or deleting a profile ends the share and removes the recipient's retained copy, including notebook entries.
 The **Sharing** page, in the profile menu, lists the books you share and with whom, and the books shared with you.
+The cross beside a person stops sharing at once and offers **Undo** for a few seconds; a share that begins again within ten minutes keeps its date and its place on their shelf.
 
 <table><tr><td><img src="docs/images/sharing.webp" alt="The Sharing page: a book shared with Nadia, with a cross to stop sharing and a button to share with more people" width="900"></td></tr></table>
 

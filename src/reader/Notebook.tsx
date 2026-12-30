@@ -3,7 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type Mouse
 import { MAX_REFLECTION_CHARS, type BookDetail, type Note, type ReflectionNote } from "../../shared/types.ts";
 import { chapterName } from "./book.ts";
 import { exportNotebookMarkdown } from "./notebookExport.ts";
-import { entryKind, entryNoun, entryPreview, entryText, groupByChapter, keptEntries, type EntryKind } from "./notebookEntries.ts";
+import { entryKind, entryLabel, entryNoun, entryPreview, entryText, groupByChapter, keptEntries, type EntryKind } from "./notebookEntries.ts";
 import { EntryTag, NotebookNote } from "./NotebookNote.tsx";
 import { PASSAGE_GONE, type Passage } from "./notebookSource.ts";
 import { NoteSyncStatus } from "./NoteSyncStatus.tsx";
@@ -45,6 +45,13 @@ const SIDE_BY_SIDE = "(min-width: 52rem)";
 /** A new reflection, once saved, is opened when it shows up in the list: saving does not say which id it got. */
 type JustSaved = NotebookDraft & { text: string };
 
+/**
+ * Entries removed while the Notebook is open, which keep their rows so that no row moves under the pointer, and the
+ * order every entry stood in when the last one went: two entries on one passage have no other order to go back to.
+ */
+type Gone = { notes: Note[]; order: string[] };
+const NONE_GONE: Gone = { notes: [], order: [] };
+
 /** The reader's private, per-book collection of passages and words: a list by chapter, and one entry open in full. */
 export function Notebook({ book, entries, initialDraft, removed, syncState, connections, actions, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -66,8 +73,26 @@ export function Notebook({ book, entries, initialDraft, removed, syncState, conn
   const [text, setText] = useState("");
   const [justSaved, setJustSaved] = useState<JustSaved | null>(null);
   const [sourceError, setSourceError] = useState<string | null>(null);
+  const [gone, setGone] = useState(NONE_GONE);
+  // What was just removed or put back, for a screen reader: the row says it to the eye.
+  const [told, setTold] = useState("");
 
   const kept = useMemo(() => keptEntries(entries, book.chapters), [entries, book.chapters]);
+  // The one removed last can be put back, also when it was removed on the page a moment before the Notebook was opened.
+  const removedRows = useMemo(() => {
+    const here = new Set(entries.map((note) => note.id));
+    const earlier = gone.notes.filter((note) => !here.has(note.id) && note.id !== removed?.id);
+    return removed && !here.has(removed.id) ? [...earlier, removed] : earlier;
+  }, [gone.notes, removed, entries]);
+  const goneIds = useMemo(() => new Set(removedRows.map((note) => note.id)), [removedRows]);
+  // Every row, in the order the entries had before any was removed.
+  const everyNote = useMemo(() => {
+    if (removedRows.length === 0) return entries;
+    const place = new Map(gone.order.map((id, index) => [id, index]));
+    const at = (note: Note) => place.get(note.id) ?? gone.order.length;
+    return [...entries, ...removedRows].sort((a, b) => at(a) - at(b));
+  }, [entries, removedRows, gone.order]);
+  const rows = useMemo(() => (everyNote === entries ? kept : keptEntries(everyNote, book.chapters)), [everyNote, entries, kept, book.chapters]);
   const selectedIds = useMemo(() => {
     const valid = new Set(kept.map((note) => note.id));
     return selected === null ? valid : new Set([...selected].filter((id) => valid.has(id)));
@@ -75,17 +100,23 @@ export function Notebook({ book, entries, initialDraft, removed, syncState, conn
   // The chapter and the search narrow the list first, so each kind's count says how many it would show.
   const matching = useMemo(() => {
     const term = query.trim().toLocaleLowerCase();
-    return kept.filter((note) => (!chapterId || note.chapterId === chapterId) && (!term || `${note.quote} ${entryText(note)}`.toLocaleLowerCase().includes(term)));
-  }, [kept, chapterId, query]);
+    return rows.filter((note) => (!chapterId || note.chapterId === chapterId) && (!term || `${note.quote} ${entryText(note)}`.toLocaleLowerCase().includes(term)));
+  }, [rows, chapterId, query]);
+  // A removed entry has a row, and is no longer counted, selected or exported.
   const counts = useMemo(() => {
-    const byKind: Record<EntryKind | "all", number> = { all: matching.length, highlight: 0, answer: 0, reflection: 0, bookmark: 0 };
-    for (const note of matching) byKind[entryKind(note)] += 1;
+    const byKind: Record<EntryKind | "all", number> = { all: 0, highlight: 0, answer: 0, reflection: 0, bookmark: 0 };
+    for (const note of matching) {
+      if (goneIds.has(note.id)) continue;
+      byKind.all += 1;
+      byKind[entryKind(note)] += 1;
+    }
     return byKind;
-  }, [matching]);
-  const visible = useMemo(() => (kind === "all" ? matching : matching.filter((note) => entryKind(note) === kind)), [matching, kind]);
+  }, [matching, goneIds]);
+  const listed = useMemo(() => (kind === "all" ? matching : matching.filter((note) => entryKind(note) === kind)), [matching, kind]);
+  const visible = useMemo(() => listed.filter((note) => !goneIds.has(note.id)), [listed, goneIds]);
   // Here a chapter stands without the contents around it, so one called only "II." says which story it is in.
   const named = useMemo(() => book.chapters.map((chapter) => ({ ...chapter, title: chapterName(book, chapter.id) ?? chapter.title })), [book]);
-  const groups = useMemo(() => groupByChapter(visible, named), [visible, named]);
+  const groups = useMemo(() => groupByChapter(listed, named), [listed, named]);
   const allVisibleSelected = visible.every((note) => selectedIds.has(note.id));
   const chapters = useMemo(() => new Map(named.map((chapter) => [chapter.id, chapter.title])), [named]);
   const open = kept.find((note) => note.id === openId) ?? null;
@@ -162,9 +193,21 @@ export function Notebook({ book, entries, initialDraft, removed, syncState, conn
     setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 
+  const rowOf = (id: string, part: string) => listPane.current?.querySelector<HTMLElement>(`[data-entry="${CSS.escape(id)}"] ${part}`);
+
+  /** The list is drawn again at the reader's own word: the rows of what was removed earlier go, and the one that can still be put back stays. */
+  function redraw() {
+    setGone(({ order }) => ({ notes: [], order }));
+  }
+
+  function leaveNote() {
+    setSourceError(null);
+    connections.clearFailed();
+  }
+
   function openEntry(id: string) {
     setOpenId(id);
-    setSourceError(null);
+    leaveNote();
     // Side by side the list keeps focus, to go on choosing; one at a time, the note takes the list's place and focus.
     setFocusNote(!window.matchMedia(SIDE_BY_SIDE).matches);
   }
@@ -172,15 +215,26 @@ export function Notebook({ book, entries, initialDraft, removed, syncState, conn
   function backToList() {
     const id = openId;
     setOpenId(null);
-    setSourceError(null);
-    requestAnimationFrame(() => listPane.current?.querySelector<HTMLButtonElement>(`[data-entry="${CSS.escape(id ?? "")}"] .notebook__row`)?.focus());
+    leaveNote();
+    requestAnimationFrame(() => rowOf(id ?? "", ".notebook__row")?.focus());
   }
 
   function remove(note: Note) {
+    setGone({ notes: [...removedRows, note], order: everyNote.map(({ id }) => id) });
+    setTold(`${entryLabel(note)} removed.`);
     actions.remove(note.id);
     setOpenId(null);
-    setSourceError(null);
-    listPane.current?.focus();
+    leaveNote();
+    // The keyboard goes to Undo in the row that stays. Beside the open note the list is not scrolled to it: it was in
+    // sight, or the reader had scrolled away from it.
+    const still = window.matchMedia(SIDE_BY_SIDE).matches;
+    requestAnimationFrame(() => (rowOf(note.id, ".notebook__put-back") ?? listPane.current)?.focus({ preventScroll: still }));
+  }
+
+  function putBack(note: Note) {
+    actions.restore();
+    setTold(`${entryLabel(note)} put back.`);
+    requestAnimationFrame(() => rowOf(note.id, ".notebook__row")?.focus({ preventScroll: true }));
   }
 
   function startEdit(note: ReflectionNote) {
@@ -222,16 +276,14 @@ export function Notebook({ book, entries, initialDraft, removed, syncState, conn
         <button type="button" className="icon-button" aria-label="Close notebook" onClick={() => dialog.current?.close()}><X size={20} aria-hidden /></button>
       </header>
       {/* With nothing in it yet there is nothing to search, filter or export. */}
-      {kept.length > 0 && <div className="notebook__tools">
-        <label className="notebook__search"><Search size={18} aria-hidden /><span className="visually-hidden">Search notebook</span><input ref={search} type="search" placeholder="Search your notebook" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-        <label className="notebook__chapter"><span className="visually-hidden">Filter by chapter</span><select value={chapterId} onChange={(event) => setChapterId(event.target.value)}><option value="">All chapters</option>{named.map((chapter) => <option key={chapter.id} value={chapter.id}>{chapter.title}</option>)}</select></label>
+      {rows.length > 0 && <div className="notebook__tools">
+        <label className="notebook__search"><Search size={18} aria-hidden /><span className="visually-hidden">Search notebook</span><input ref={search} type="search" placeholder="Search your notebook" value={query} onChange={(event) => { setQuery(event.target.value); redraw(); }} /></label>
+        <label className="notebook__chapter"><span className="visually-hidden">Filter by chapter</span><select value={chapterId} onChange={(event) => { setChapterId(event.target.value); redraw(); }}><option value="">All chapters</option>{named.map((chapter) => <option key={chapter.id} value={chapter.id}>{chapter.title}</option>)}</select></label>
         <button type="button" className="quiet-button notebook__export" disabled={selectedIds.size === 0} onClick={exportSelected}><Download size={18} aria-hidden /> {selectedIds.size === kept.length ? "Export all" : `Export ${selectedIds.size} selected`}</button>
       </div>}
-      {(kept.length > 0 || syncState.phase !== "saved") && <div className="notebook__sync"><NoteSyncStatus state={syncState} onRetry={actions.retry} onDiscard={actions.discard} /></div>}
-      {removed && <div className="notebook__undo" role="status">Entry removed. <button type="button" className="link-button" onClick={actions.restore}><Undo2 size={16} aria-hidden /> Undo</button></div>}
-      {connections.removed && <div className="notebook__undo" role="status">{connections.removed} <button type="button" className="link-button" onClick={connections.undo}><Undo2 size={16} aria-hidden /> Undo</button></div>}
-      {connections.failed && <p className="inline-error notebook__error" role="alert">{connections.failed}</p>}
+      {/* Nothing is said in a line over the list: it would push every row down as it came, and let them back up as it went. */}
       <p className="visually-hidden" role="status">{connections.said}</p>
+      <p className="visually-hidden" role="status">{told}</p>
       {draft && <form className="notebook__editor" onSubmit={save}>
         <div className="notebook__editor-head"><h3>{editId ? "Edit reflection" : "New reflection"}</h3><button type="button" className="icon-button" aria-label="Cancel reflection" onClick={cancelDraft}><X size={18} aria-hidden /></button></div>
         {/* A thought about a chapter as a whole has no passage. */}
@@ -240,10 +292,10 @@ export function Notebook({ book, entries, initialDraft, removed, syncState, conn
         <textarea ref={editor} id="notebook-reflection" value={text} maxLength={MAX_REFLECTION_CHARS} rows={4} required onChange={(event) => setText(event.target.value)} />
         <div className="notebook__editor-actions"><span>{text.length} / {MAX_REFLECTION_CHARS}</span><button type="submit" className="button" disabled={!text.trim()}>{editId ? "Save changes" : "Save reflection"}</button></div>
       </form>}
-      {kept.length > 0 && <div className="notebook__filters">
+      {rows.length > 0 && <div className="notebook__filters">
         <div className="notebook__kinds" role="group" aria-label="Show">
           {KINDS.map(({ value, label }) => (
-            <button key={value} type="button" aria-pressed={kind === value} onClick={() => setKind(value)}>{label} <span>{counts[value]}</span></button>
+            <button key={value} type="button" aria-pressed={kind === value} onClick={() => { setKind(value); redraw(); }}>{label} <span>{counts[value]}</span></button>
           ))}
         </div>
         <div className="notebook__list-head">
@@ -258,22 +310,35 @@ export function Notebook({ book, entries, initialDraft, removed, syncState, conn
       </div>}
       <div className="notebook__panes">
         <section ref={listPane} className="notebook__list" aria-label="Notebook entries" tabIndex={-1}>
-          {kept.length === 0 ? <p className="notebook__empty">No notebook entries yet. Select a passage in the book to highlight or bookmark it, save an explanation, or add a reflection.</p>
-            : visible.length === 0 ? <p className="notebook__empty">No entries match these filters.</p>
+          {rows.length === 0 ? <p className="notebook__empty">No notebook entries yet. Select a passage in the book to highlight or bookmark it, save an explanation, or add a reflection.</p>
+            : listed.length === 0 ? <p className="notebook__empty">No entries match these filters.</p>
             : groups.map((group, index) => (
               <section key={group.chapterId} className="notebook__group" aria-labelledby={`${groupId}-${index}`}>
-                <h3 id={`${groupId}-${index}`} className="notebook__group-title"><span>{group.title}</span><span>{group.entries.length}</span></h3>
+                <h3 id={`${groupId}-${index}`} className="notebook__group-title"><span>{group.title}</span><span>{group.entries.filter((note) => !goneIds.has(note.id)).length}</span></h3>
                 <ol className="notebook__entries">
                   {group.entries.map((note) => {
                     const preview = entryPreview(note);
+                    // A question or a thought about a chapter as a whole has no passage.
+                    const words = <>{note.quote && <span className="notebook__quote">{note.quote}</span>}{preview && <span className="notebook__preview">{preview}</span>}</>;
+                    // A removed entry keeps its row and its words, so the row is as tall as it was and the others stay where they are.
+                    if (goneIds.has(note.id)) return (
+                      <li key={note.id} className="notebook__entry" data-entry={note.id} data-removed="">
+                        {choosing && <span className="notebook__select" aria-hidden />}
+                        <div className="notebook__row">
+                          <span className="notebook__gone">
+                            <EntryTag note={note} /><span>Removed</span>
+                            {note.id === removed?.id && <button type="button" className="link-button notebook__put-back" aria-label={`Undo: put this ${entryNoun(note)} back`} onClick={() => putBack(note)}><Undo2 size={14} aria-hidden /> Undo</button>}
+                          </span>
+                          {words}
+                        </div>
+                      </li>
+                    );
                     return (
                       <li key={note.id} className="notebook__entry" data-entry={note.id}>
                         {choosing && <label className="notebook__select"><input type="checkbox" checked={selectedIds.has(note.id)} onChange={() => toggle(note.id)} aria-label={`Select ${entryNoun(note)} from ${group.title}`} /></label>}
                         <button type="button" className="notebook__row" aria-current={note.id === openId ? "true" : undefined} onClick={() => openEntry(note.id)}>
                           <EntryTag note={note} />
-                          {/* A question or a thought about a chapter as a whole has no passage. */}
-                          {note.quote && <span className="notebook__quote">{note.quote}</span>}
-                          {preview && <span className="notebook__preview">{preview}</span>}
+                          {words}
                         </button>
                       </li>
                     );
@@ -294,16 +359,18 @@ export function Notebook({ book, entries, initialDraft, removed, syncState, conn
               onEdit={startEdit}
               onRemove={() => remove(open)}
               connections={connections}
-              error={sourceError && <p className="inline-error notebook__error" role="alert">{sourceError}</p>}
+              error={(sourceError ?? connections.failed) && <p className="inline-error notebook__error" role="alert">{sourceError ?? connections.failed}</p>}
             />
           ) : (
             <div className="notebook__placeholder">
               <BookOpenText size={28} aria-hidden />
-              <p>{kept.length === 0 ? "Your highlights, bookmarks, saved answers and reflections will be kept here." : "Choose a note to read it here."}</p>
+              <p>{rows.length === 0 ? "Your highlights, bookmarks, saved answers and reflections will be kept here." : "Choose a note to read it here."}</p>
             </div>
           )}
         </section>
       </div>
+      {/* Under the list and the note: "Notes saving" comes and goes with every change, and here it takes its room from the foot and moves no row. */}
+      {(rows.length > 0 || syncState.phase !== "saved") && <div className="notebook__sync"><NoteSyncStatus state={syncState} onRetry={actions.retry} onDiscard={actions.discard} /></div>}
     </dialog>
   );
 }
