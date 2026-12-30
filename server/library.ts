@@ -27,6 +27,7 @@ import { applyConnectionChange, MAX_CONNECTIONS } from "../shared/connections.ts
 import type { ConnectionChange } from "../shared/connections.ts";
 import { applyWordChange, MAX_KEPT_WORDS } from "../shared/words.ts";
 import type { WordChange } from "../shared/words.ts";
+import { lostPages, unreadPagesOf } from "../shared/unread-pages.ts";
 import type {
   BookDetail,
   BookSummary,
@@ -46,6 +47,7 @@ import type { CoverImage } from "./cover.ts";
 import type { RenderCover } from "./deps.ts";
 import { isRecord } from "./http.ts";
 import { placeMover } from "./move-places.ts";
+import { plainWeight } from "./parser/plain-weight.ts";
 import { describePosition } from "./progress.ts";
 import { countedStore, createLocalStore } from "./storage.ts";
 import type { ByteRange, ObjectStore, StoredObject } from "./storage.ts";
@@ -308,9 +310,10 @@ export type Library = {
   /**
    * Reads the book's own PDF again with `parse`, for a book added before the parser learned something, and moves what the
    * reader kept in it to the same words of the new text. Nothing changes unless all of it can: when `parse` throws, when
-   * there is no PDF, or while someone the book is shared with has a place or notes in it, which are not the owner's to move.
+   * there is no PDF, while someone the book is shared with has a place or notes in it, which are not the owner's to move, or
+   * when the new text would miss pages (`lost`) the old one has.
    */
-  readAgain(id: string, parse: (pdfPath: string) => Promise<ParsedBook & { diagnostics?: BookDiagnostics }>): Promise<"read" | "missing" | "no_pdf" | "shared">;
+  readAgain(id: string, parse: (pdfPath: string) => Promise<ParsedBook & { diagnostics?: BookDiagnostics }>): Promise<"read" | "missing" | "no_pdf" | "shared" | { lost: number[]; pageLabels: ParsedBook["pageLabels"] }>;
   /** The reader's own book that came from this free classic, if it is still on the shelf. */
   findByCatalogId(catalogId: string): Promise<string | null>;
   detail(id: string): Promise<BookDetail | null>;
@@ -781,6 +784,9 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
   }
 
   /** `passing`: read once on the way past (a search), so it does not push out the books being read. */
+  /** A book as it was stored. One stored before its plain weight was looked for is put right here. */
+  const storedBook = (data: Buffer): ParsedBook => plainWeight(JSON.parse(data.toString("utf8")) as ParsedBook);
+
   async function loadBook(meta: BookMeta, passing = false): Promise<ParsedBook | null> {
     const id = meta.id;
     const cached = parsedBooks.get(id);
@@ -795,10 +801,10 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
     const filename = textFileOf(meta);
     if (passing) {
       const data = await store.read(keyOf(id, filename));
-      return data && (JSON.parse(data.toString("utf8")) as ParsedBook);
+      return data && storedBook(data);
     }
     const run = store.read(keyOf(id, filename)).then((data) => {
-      const book = data && (JSON.parse(data.toString("utf8")) as ParsedBook);
+      const book = data && storedBook(data);
       // Removal invalidates this read, including when the same book was imported again meanwhile.
       if (loadingBooks.get(id) !== run) return null;
       if (book) remember(id, book, data.length);
@@ -1083,6 +1089,8 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
         if (!meta || !before || meta.sha256 !== had.sha256) return "missing";
         if (meta.moving) throw new Error(`the places in book ${id} are not back from the last reading yet`);
         if (await options.sharedReaderData?.(id)) return "shared";
+        const lost = lostPages(before.chapters, book.chapters, (await readJson(keyOf(id, "diagnostics.json"))) as BookDiagnostics | null);
+        if (lost.length > 0) return { lost, pageLabels: before.pageLabels ?? book.pageLabels };
 
         const textFile = `text/${Date.now()}.json`;
         const figureKeys = new Set([...figures.keys()].map((name) => keyOf(id, `figures/${name}`)));
@@ -1172,10 +1180,12 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
         endPage: chapter.endPage,
         wordCount: meta.chapterWordCounts[chapter.id] ?? chapterWords(chapter),
       }));
+      const unreadPages = unreadPagesOf(book.chapters);
       return {
         ...toSummary(withDetails(meta, book), (await shownPins()).get(id)),
         chapters,
         warnings: book.warnings,
+        ...(unreadPages.length === 0 ? {} : { unreadPages }),
         sourceFormat: sourceFormatOf(meta),
         ...(book.language === undefined ? {} : { language: book.language }),
         ...(book.edition === undefined ? {} : { edition: book.edition }),

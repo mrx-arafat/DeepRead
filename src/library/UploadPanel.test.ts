@@ -1,5 +1,25 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { titleFromFileName } from "./UploadPanel.tsx";
+import { Router } from "wouter";
+import { titleFromFileName, UploadPanel } from "./UploadPanel.tsx";
+
+describe("the finished upload card", () => {
+  const card = (unreadPages?: number[]) => renderToStaticMarkup(createElement(Router, { ssrPath: "/", children: createElement(UploadPanel, {
+    upload: { fileName: "walden.pdf", size: 1, sent: 1, phase: "ready", startedAt: 0, readyAt: 1, book: { id: "b", title: "Walden", author: null, hasCover: false, unreadPages, pageLabels: { 41: "29", 44: "32", 45: "33" } } },
+    onCancel: () => {}, onOpen: () => {}, onClose: () => {},
+  }) }));
+
+  it("should wait for the reader and name the pages that could not be read", () => {
+    const html = card([41, 44, 45]);
+    expect(html).toContain("On your shelf. Pages 29, 32 and 33 could not be read. The book has links to the original pages in their place.");
+    expect(html).not.toMatch(/Stay here|Opening in/);
+  });
+
+  it("should open the book by itself when every page was read", () => {
+    expect(card()).toMatch(/Stay here.*Opening in/s);
+  });
+});
 
 describe("titleFromFileName", () => {
   it("should read a file name as the title the book goes by", () => {

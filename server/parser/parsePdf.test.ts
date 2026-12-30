@@ -435,9 +435,9 @@ describe("parsePdf layout fidelity", () => {
 
   describe("a page that is not read the first time", () => {
     const pages = ["The first page ends here, before the page that is slow to read.", "The second page is slow, and its words belong between the others.", "The third page follows it, and it is read as quickly as the first."];
-    const slowBook = async (name: string, second = draw(pages[1]!, 60, 700)) => {
+    const slowBook = async (name: string, second = draw(pages[1]!, 60, 700), [first, third] = [pages[0]!, pages[2]!]) => {
       const path = join(dir, name);
-      await writeFile(path, layoutPdf(draw(pages[0]!, 60, 700), false, [second, draw(pages[2]!, 60, 700)]));
+      await writeFile(path, layoutPdf(draw(first, 60, 700), false, [second, draw(third, 60, 700)]));
       return path;
     };
     /** Page 2 does not give its text for the first `times` times it is asked. */
@@ -467,13 +467,20 @@ describe("parsePdf layout fidelity", () => {
       }
     });
 
-    it("should name the page when it cannot be read the second time either", async () => {
-      const path = await slowBook("slow-twice.pdf");
+    it("should keep the place of a page that cannot be read the second time either, and name it", async () => {
+      // Read as one, these two would be a sentence the author never wrote.
+      const around: [string, string] = ["The first page ends in the middle of a sentence that goes on to", "say something else on the third page, which starts with a small letter."];
+      const path = await slowBook("slow-twice.pdf", undefined, around);
       const slow = await stall(path, 2);
       try {
         const book = await parsePdf(path, { ...native, pageTimeoutMs: 100, retryTimeoutMs: 200 });
-        expect(said(book)).toBe(`${pages[0]} ${pages[2]}`);
-        expect(book.diagnostics?.pages[1]?.flags).toContain("page-failed");
+        const blocks = book.chapters.flatMap((chapter) => chapter.blocks);
+        expect(blocks.map(({ type, text, page, unread }) => ({ type, text, page, unread }))).toEqual([
+          { type: "paragraph", text: around[0], page: 1, unread: undefined },
+          { type: "image", text: "", page: 2, unread: true },
+          { type: "paragraph", text: around[1], page: 3, unread: undefined },
+        ]);
+        expect(book.diagnostics?.pages[1]?.flags).toEqual(["page-failed"]);
         expect(book.warnings).toContain("Text on page 2 could not be read. Check Original pages.");
       } finally {
         slow.mockRestore();
@@ -887,6 +894,18 @@ describe("parsePdf layout fidelity", () => {
     }
   });
 
+  it("takes the weight most of a book is set in as plain, and keeps its headings bold", async () => {
+    const { blocks } = await parse("heavy-body", [
+      draw("The Heavy Heading", 60, 740, "F3", 18),
+      draw("Every line of this book is set in a bold face, so the bold", 60, 700, "F3"),
+      draw("says nothing here, and it is the plain weight of the book.", 60, 684, "F3"),
+      draw("A few words in a light face", 60, 640),
+    ].join("\n"), native);
+    expect(blocks.map((b) => [b.type, b.style?.bold ?? false, (b.runs ?? []).some((run) => run.bold)])).toEqual([
+      ["heading", true, true], ["paragraph", false, false], ["paragraph", false, false],
+    ]);
+  });
+
   it("preserves inline bold/italic offsets, source font families, size ratios, and centered captions", async () => {
     const { blocks } = await parse("typography", [
       draw("This line has", 60, 730),
@@ -948,6 +967,7 @@ describe("parsePdf layout fidelity", () => {
     const { blocks } = await parse("styled-dehyphenation", [
       draw("A source word is extraordi-", 60, 700),
       draw("nary and important for the reader.", 60, 684, "F3"),
+      draw("The rest of the book is set in the plain weight.", 60, 640),
     ].join("\n"));
     const block = blocks[0]!;
     expect(block.text).toBe("A source word is extraordinary and important for the reader.");

@@ -23,6 +23,12 @@ describe("adding several books", () => {
     expect(batchSummary({ added: 0, already: 2, failures: [], unsure: [], unsent: 0 })).toBe("No new books were added. 2 were already in your library.");
   });
 
+  it("should name the pages of a book that could not be read", async () => {
+    await startBatch("single", files("a.pdf", "b.pdf"), async (file) =>
+      file.name === "a.pdf" ? { book: { id: "a", title: "Walden", unreadPages: [41] } as BookDetail, alreadyHad: false } : answer());
+    expect(readBatch()!.result).toMatchObject({ added: 2, failures: [], unread: ["In \u201CWalden\u201D, page 41 could not be read. The book has a link to the original page in its place."] });
+  });
+
   it("should count the book DeepRead is already reading when cancelled, and send no more", async () => {
     const sent: string[] = [];
     await startBatch("single", files("a.epub", "b.epub", "c.epub"), async (file, watch) => {

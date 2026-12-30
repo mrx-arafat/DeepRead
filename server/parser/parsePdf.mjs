@@ -13,6 +13,7 @@ import { basename, dirname } from "node:path";
 import { createRequire } from "node:module";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { alnum, collectDiagnostics, includeWord, pageFragment } from "./diagnostics.ts";
+import { plainWeight } from "./plain-weight.ts";
 import { separateMatter } from "./matter.mjs";
 import { EDGE_MARKS, PAGE_NUMBER, endsInClause, endsLikeProse, endsSentence, inCapitals, numberApart, opensAfresh, readsOn, startsLowerCase, takeOff } from "./runningHeads.ts";
 import { drawPageVisuals, ocrRunnerForOneParse } from "./pdfVisuals.mjs";
@@ -1851,6 +1852,12 @@ function insertFigures(blocks, pages) {
       });
       out.splice(insertion, 0, ...additions);
     }
+    // A page that could not be read keeps its place, so the reader sees that something is missing, and where. It has
+    // no height: a chapter that starts on the page starts before it.
+    if (pg.failed) {
+      const next = out.findIndex((b) => b.page > pg.num);
+      out.splice(next < 0 ? out.length : next, 0, { kind: "image", unread: true, text: "", page: pg.num, y: -Infinity });
+    }
   }
   for (const block of out) {
     if (!CAPTION_START.test(block.text)) continue;
@@ -1912,6 +1919,8 @@ function buildBlocks(pages, stats, starts, lex, warnings) {
     let lines = pg.lines;
     // An original scan belongs to this page, so its recovered text cannot straddle that figure.
     if (pg.figures?.some((f) => f.scanned) || pages[pi - 1]?.figures?.some((f) => f.scanned)) flush();
+    // The words around a page that could not be read are not one sentence.
+    if (pg.failed || pages[pi - 1]?.failed) flush();
     // A detached initial can belong to the opening word on the next page.
     const last = lines.at(-1);
     if (last && !last.headingLevel && /^\p{Lu}$/u.test(last.text) && last.size >= 1.8 * stats.bodySize && pages[pi + 1]) {
@@ -2300,7 +2309,7 @@ function toBook(chapters, meta, stats, emitted) {
         endPage: c.endPage,
         blocks: c.blocks
           .map((b) => {
-            if (b.kind === "image") return record({ id: `${id}-b${++bi}`, type: "image", text: "", page: b.page, image: b.image }, b);
+            if (b.kind === "image") return record({ id: `${id}-b${++bi}`, type: "image", text: "", page: b.page, ...(b.unread ? { unread: true } : { image: b.image }) }, b);
             const rows = b.kind === "table" ? b.lines.map((l) => l.cells.map((c) => c.text)) : undefined;
             const isCode = !b.noteCandidate && b.mono && (b.nLines > 1 || /[{};=]|^\s*(?:[$>] |# |\/\/)/.test(b.text));
             const text = rows ? rows.map((row) => row.join("\t")).join("\n") : isCode ? codeText(b) : finalText(b.text);
@@ -2405,7 +2414,7 @@ export async function parsePdf(filePath, options = {}) {
     basename(filePath).replace(/\.pdf$/i, "").replace(/[_]+/g, " ");
   const author = finalText(String(ex.info?.Author ?? "")) || null;
   const emitted = new Map();
-  const book = toBook(chapters, { title, author, pageCount: numPages, pageLabels: hf.pageLabels, warnings }, stats, emitted);
+  const book = plainWeight(toBook(chapters, { title, author, pageCount: numPages, pageLabels: hf.pageLabels, warnings }, stats, emitted));
   return { ...book, diagnostics: collectDiagnostics(pages, emitted, warnings) };
 }
 

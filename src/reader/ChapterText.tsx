@@ -1,6 +1,7 @@
 import { Fragment, memo, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { noteRefsIn } from "../../shared/footnotes.ts";
 import type { AskNote, Block, HighlightColor, HighlightNote, LangCode, QuestionNote } from "../../shared/types.ts";
+import { pageName } from "../../shared/unread-pages.ts";
 import { TIER_PARAMS, useDeviceTier } from "../deviceTier.ts";
 import { AskCard } from "./ask/AskCard.tsx";
 import { askHere, type AskActions } from "./ask/useAsks.ts";
@@ -16,6 +17,7 @@ import { blockOf, termSpan, wholeWords, wordRangeAtPoint } from "./textRanges.ts
 import { Alone, toggleOriginal } from "./tongue/Alone.tsx";
 import { openedOriginal } from "./tongue/covered.ts";
 import { paragraphsIn, pressedRange, washParagraphs, wholePassage, type Passage } from "./tongue/picked.ts";
+import { UnreadPage } from "./UnreadPage.tsx";
 import { useChunkWindow } from "./useChunkWindow.ts";
 import { useWordCursor } from "./useWordCursor.ts";
 import type { Lookup } from "./WordPopover.tsx";
@@ -46,6 +48,8 @@ const keepPress = (event: MouseEvent): void => event.stopPropagation();
 
 type Props = {
   hasSourcePages?: boolean;
+  /** How many pages the PDF has, for the window with its original pages. */
+  pageCount?: number;
   blocks: Block[];
   pageLabels?: Record<string, string>;
   /**
@@ -138,9 +142,10 @@ export function formattedText(block: Block, start = 0, end = block.text.length) 
  * A block's nested text nodes together equal block.text, so typography never changes source offsets. Its id is the
  * block's, and `charsBefore` is how much chapter text precedes it, so progress needs no walk over the whole chapter.
  */
-const BlockText = memo(function BlockText({ block, bookId, hasSourcePages, pageLabel, tag, tabbable, charsBefore }: { hasSourcePages: boolean; block: Block; bookId: string; pageLabel?: string; tag: ReturnType<typeof headingTags>[number]; tabbable: boolean; charsBefore: number }) {
+const BlockText = memo(function BlockText({ block, bookId, hasSourcePages, pageCount, pageLabels, tag, tabbable, charsBefore }: { hasSourcePages: boolean; pageCount: number; block: Block; bookId: string; pageLabels?: Record<string, string>; tag: ReturnType<typeof headingTags>[number]; tabbable: boolean; charsBefore: number }) {
   const tabIndex = tabbable ? 0 : -1;
   const style = typography(block.style);
+  if (block.unread) return <UnreadPage id={block.id} page={block.page} bookId={bookId} pageCount={pageCount} pageLabels={pageLabels} />;
   if (block.type === "image") {
     const image = block.image;
     // Figures are private book assets, never remote URLs or executable document content.
@@ -162,7 +167,7 @@ const BlockText = memo(function BlockText({ block, bookId, hasSourcePages, pageL
     let offset = 0;
     return (
       <div className="book-table" data-block={block.id} tabIndex={tabIndex} style={style} id={block.id} data-chars-before={charsBefore}>
-        <table aria-label={hasSourcePages ? `Table on page ${pageLabel ?? block.page}` : "Table"}><tbody>{block.rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, cellIndex) => {
+        <table aria-label={hasSourcePages ? `Table on page ${pageName(block.page, pageLabels)}` : "Table"}><tbody>{block.rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, cellIndex) => {
           const start = offset;
           offset += cell.length;
           const separator = cellIndex < row.length - 1 ? "\t" : rowIndex < block.rows!.length - 1 ? "\n" : "";
@@ -200,6 +205,7 @@ type AskRow = { actions: AskActions; inline: boolean; here: (note: AskNote) => n
 
 type ChunkProps = {
   hasSourcePages: boolean;
+  pageCount: number;
   chunk: Chunk;
   pageLabels?: Record<string, string>;
   /** The chapter's heading tags, by block index (chunk.start + row). */
@@ -234,7 +240,7 @@ type ChunkProps = {
 /** Props equal for the rows they draw: a note or a translation arriving in another chunk leaves this one alone. */
 function sameRows(previous: ChunkProps, next: ChunkProps): boolean {
   if (previous.hasSourcePages !== next.hasSourcePages || previous.chunk !== next.chunk || previous.tags !== next.tags || previous.charsBefore !== next.charsBefore) return false;
-  if (previous.pageLabels !== next.pageLabels) return false;
+  if (previous.pageLabels !== next.pageLabels || previous.pageCount !== next.pageCount) return false;
   if (previous.bookId !== next.bookId || previous.actions !== next.actions || previous.tabbable !== next.tabbable || previous.windowed !== next.windowed || previous.attach !== next.attach) return false;
   if (previous.notes.length !== next.notes.length || previous.notes.some((note, at) => note !== next.notes[at])) return false;
   if (previous.ask !== next.ask || previous.asks.length !== next.asks.length || previous.asks.some((note, at) => note !== next.asks[at])) return false;
@@ -247,14 +253,14 @@ function sameRows(previous: ChunkProps, next: ChunkProps): boolean {
 }
 
 /** The rows of one chunk: each block, the notes on it, and its translation under it or in its place. */
-const TextChunk = memo(function TextChunk({ chunk, hasSourcePages, pageLabels, tags, charsBefore, notes, latestNoteId, asks, ask, sent, under, beside, bookId, actions, translation, dabs, fresh, tabbable, windowed, attach }: ChunkProps) {
+const TextChunk = memo(function TextChunk({ chunk, hasSourcePages, pageCount, pageLabels, tags, charsBefore, notes, latestNoteId, asks, ask, sent, under, beside, bookId, actions, translation, dabs, fresh, tabbable, windowed, attach }: ChunkProps) {
   return (
     <div ref={attach} className="text-chunk" data-chunk={chunk.key} data-window={windowed ? "" : undefined}>
       {chunk.blocks.map((block, at) => {
         const translated = translation?.blocks[block.id];
         const tag = tags[chunk.start + at] ?? null;
         const alone = translation?.view === "only" && translated && readsAlone(block);
-        const own = <BlockText hasSourcePages={hasSourcePages} block={block} bookId={bookId} pageLabel={pageLabels?.[block.page]} tag={tag} tabbable={block.id === tabbable} charsBefore={charsBefore.get(block.id) ?? 0} />;
+        const own = <BlockText hasSourcePages={hasSourcePages} pageCount={pageCount} block={block} bookId={bookId} pageLabels={pageLabels} tag={tag} tabbable={block.id === tabbable} charsBefore={charsBefore.get(block.id) ?? 0} />;
         return (
           <div className="row" key={block.id}>
             {notes
@@ -334,7 +340,7 @@ const NONE_FRESH: ReadonlySet<string> = new Set();
  * On a phone only the chunks of rows near the reader are on the page; the rest hold their place as empty boxes of the
  * same height (useChunkWindow), so a chapter of thousands of paragraphs costs what is near the reader.
  */
-export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true, pageLabels, notes, asks = EMPTY_ASKS, askActions, bookId, chapterId, actions, translation, highlights = EMPTY_HIGHLIGHTS, openAt, ahead, sent = null, under = null, beside = null }: Props) {
+export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true, pageCount = 0, pageLabels, notes, asks = EMPTY_ASKS, askActions, bookId, chapterId, actions, translation, highlights = EMPTY_HIGHLIGHTS, openAt, ahead, sent = null, under = null, beside = null }: Props) {
   const { onWord, onSelect, onDismiss, onBlank } = actions;
   const container = useRef<HTMLDivElement>(null);
   const params = TIER_PARAMS[useDeviceTier()];
@@ -561,6 +567,7 @@ export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true,
         ) : (
           <TextChunk
             hasSourcePages={hasSourcePages}
+            pageCount={pageCount}
             key={chunk.key}
             chunk={chunk}
             pageLabels={pageLabels}

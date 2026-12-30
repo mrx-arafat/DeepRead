@@ -21,6 +21,8 @@ export type Block = {
   rows?: string[][];
   /** Figures use book-relative asset paths; the parser initially supplies a PNG data URL. */
   image?: { src: string; width: number; height: number; alt: string; ocrText?: string; layout?: "full" | "float-left" | "float-right" };
+  /** An image block with no image: `page` could not be read, and here the reader is told so and offered the original page. */
+  unread?: true;
   /** Headings only. */
   level?: 1 | 2 | 3;
   /** Clean text: de-hyphenated, no running headers, footers or page numbers. */
@@ -155,6 +157,8 @@ export type BookSummary = {
 export type BookDetail = BookSummary & {
   chapters: ChapterSummary[];
   warnings: string[];
+  /** The PDF's pages that could not be read, by physical page. Absent when every page was. */
+  unreadPages?: number[];
   language?: string;
   edition?: Edition;
   /** Printed labels by 1-based physical PDF page, for example "47" or "xii". */

@@ -52,6 +52,16 @@ describe("preserved book content", () => {
     expect(html).toContain("Back to reference");
   });
 
+  it("says where a page is missing, with a way to the original page, and keeps it out of the book's words", () => {
+    const html = renderToStaticMarkup(<ChapterText blocks={[
+      { id: "b1", type: "paragraph", text: "Before it.", page: 40 },
+      { id: "b2", type: "image", text: "", page: 41, unread: true },
+      { id: "b3", type: "paragraph", text: "After it.", page: 42 },
+    ]} pageCount={60} pageLabels={{ 41: "29" }} notes={[]} bookId="book" chapterId="c1" actions={actions} />);
+    expect(html).toMatch(/Before it\..*Page 29 could not be read\..*<button[^>]*>Open the original page<\/button>.*After it\./s);
+    expect(html.match(/data-block="[^"]*"/g)).toEqual(['data-block="b1"', 'data-block="b3"']);
+  });
+
   it("leaves broken or overlapping footnote markers as plain source text", () => {
     const html = render([
       { id: "body", type: "paragraph", text: "Claim123.", page: 1, noteRefs: [

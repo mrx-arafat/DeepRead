@@ -287,6 +287,17 @@ describe("DeepRead API", () => {
     });
   });
 
+  it("should show a book already on the shelf in plain weight when most of its text was stored as bold", async () => {
+    const line = (id: string, type: "heading" | "paragraph", said: string) =>
+      ({ id, type, text: said, page: 1, style: { bold: true, fontSize: 1 }, runs: [{ start: 0, end: said.length, bold: true }] });
+    const heavy: ParsedBook = { title: "Heavy", author: null, pageCount: 1, warnings: [],
+      chapters: [{ id: "c1", title: "One", startPage: 1, endPage: 1, blocks: [line("b1", "heading", "One"), line("b2", "paragraph", "The whole body is bold.")] }] };
+    const { id } = (await (await upload(heavy)).json()) as BookDetail;
+    restart();
+    const blocks = (await library.book(id))!.chapters[0]!.blocks;
+    expect(blocks.map((block) => [Boolean(block.style?.bold), Boolean(block.runs?.[0]?.bold)])).toEqual([[true, true], [false, false]]);
+  });
+
   describe("reading a stored book again", () => {
     const text = (...lines: string[]): ParsedBook => ({
       title: "Walks", author: null, pageCount: 1, warnings: [],
@@ -328,6 +339,31 @@ describe("DeepRead API", () => {
       // It is there after a restart, not only in memory.
       restart();
       expect((await library.book(id))?.chapters[0]?.blocks).toHaveLength(1);
+    });
+
+    it("should name a page the book has always missed, and still mend the rest", async () => {
+      const holed = (book: ParsedBook): ParsedBook => {
+        const copy = structuredClone(book);
+        copy.chapters[0]!.blocks.push({ id: "c1-b9", type: "image", text: "", page: 2, unread: true });
+        return copy;
+      };
+      id = "";
+      id = ((await (await upload(holed(cut))).json()) as BookDetail).id;
+      expect(await library.detail(id)).toMatchObject({ unreadPages: [2] });
+      mended = async () => holed(whole);
+      expect(await (await again()).json()).toMatchObject({ unreadPages: [2] });
+      restart();
+      expect((await library.book(id))?.chapters[0]?.blocks.map((block) => block.text)).toEqual([whole.chapters[0]!.blocks[0]!.text, ""]);
+    });
+
+    it("should keep the book as it is when a page that was there cannot be read this time", async () => {
+      const was = await kept();
+      mended = async () => ({ ...text(), pageLabels: { 1: "29" }, chapters: [{ ...text().chapters[0]!, blocks: [{ id: "c1-b1", type: "image", text: "", page: 1, unread: true }] }] });
+      const answer = await again();
+      expect(answer.status).toBe(409);
+      expect(await answer.json()).toMatchObject({ error: "page_unread", message: "Page 29 could not be read this time. Your book is as it was." });
+      expect(await kept()).toEqual(was);
+      expect((await library.book(id))?.chapters[0]?.blocks).toHaveLength(2);
     });
 
     it("should change nothing when the file cannot be read, the store fails, or someone it is shared with has a place in it", async () => {

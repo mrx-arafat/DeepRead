@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { Link } from "wouter";
 import { formatBytes } from "../../shared/bytes.ts";
-import type { BookSummary } from "../../shared/types.ts";
+import type { BookDetail } from "../../shared/types.ts";
+import { unreadSentence } from "../../shared/unread-pages.ts";
 import { BookTitle } from "./BookTitle.tsx";
 import { countdownLeft, holdCountdown, releaseCountdown, startCountdown } from "./countdown.ts";
 import type { Countdown } from "./countdown.ts";
@@ -23,7 +24,7 @@ export interface UploadState {
   /** When DeepRead answered with the finished book: the clock stops there. */
   readyAt: number | null;
   /** The book DeepRead made of the file, once it has answered. */
-  book: Pick<BookSummary, "id" | "title" | "author" | "hasCover"> | null;
+  book: Pick<BookDetail, "id" | "title" | "author" | "hasCover" | "unreadPages" | "pageLabels"> | null;
 }
 
 type StepState = "waiting" | "active" | "done";
@@ -52,8 +53,9 @@ function clock(ms: number): string {
 }
 
 /** A sentence for each phase only, so a screen reader hears the book move along, not every percent or second. */
-function phaseSentence(phase: UploadPhase, slow: boolean, stayed: boolean): string {
+function phaseSentence(phase: UploadPhase, slow: boolean, stayed: boolean, unread: string | null): string {
   if (phase === "sending") return "Uploading your book.";
+  if (phase === "ready" && unread) return `On your shelf. ${unread}`;
   if (phase === "ready") return stayed ? "On your shelf. Open it whenever you like." : `Added. Opening it in ${AUTO_OPEN_MS / 1000} seconds.`;
   return slow ? "Still reading. A long book can take a minute." : "Finding the chapters and cover.";
 }
@@ -81,7 +83,10 @@ export function UploadPanel({ upload, onCancel, onOpen, onClose, batch }: Upload
   // When DeepRead started reading: a slow upload is not a slow read, so "Still reading" counts from here.
   const [readingAt, setReadingAt] = useState<number | null>(null);
   const [countdown, setCountdown] = useState<Countdown | null>(null);
-  const [stayed, setStayed] = useState(false);
+  const [stays, setStays] = useState(false);
+  // News of a missing page is not to be taken away after four seconds: such a book waits to be opened.
+  const unread = book && unreadSentence(book);
+  const stayed = stays || Boolean(unread);
   const [pointed, setPointed] = useState(false);
   const [tabbedIn, setTabbedIn] = useState(false);
   const held = pointed || tabbedIn;
@@ -131,7 +136,7 @@ export function UploadPanel({ upload, onCancel, onOpen, onClose, batch }: Upload
   }, [due, book, onOpen]);
 
   function stay() {
-    setStayed(true);
+    setStays(true);
     // The Stay here button is about to go: focus stays in the card, on the one thing left to do.
     openLink.current?.focus();
   }
@@ -239,7 +244,7 @@ export function UploadPanel({ upload, onCancel, onOpen, onClose, batch }: Upload
 
         {/* While the countdown shows beside the buttons, the same news is only said, not shown twice. */}
         <p className={ready && !stayed ? "upload-status visually-hidden" : "upload-status"} role="status">
-          {batch ? counted : phaseSentence(phase, readingAt !== null && now - readingAt > SLOW_READ_MS, stayed)}
+          {batch ? counted : phaseSentence(phase, readingAt !== null && now - readingAt > SLOW_READ_MS, stayed, unread)}
         </p>
       </div>
 

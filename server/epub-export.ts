@@ -1,6 +1,7 @@
 import { promisify } from "node:util";
 import { crc32, deflateRaw } from "node:zlib";
 import type { Block, Chapter, ParsedBook } from "../shared/types.ts";
+import { pageName } from "../shared/unread-pages.ts";
 import type { CoverImage } from "./cover.ts";
 import type { Library } from "./library.ts";
 
@@ -185,6 +186,8 @@ function chapterDocument(book: EpubBook, number: number, index: Index): string {
     }
     if (i === 0 && repeated && block.text !== chapter.title) {
       parts.push(`<h1${attributes(block)}>${marker}${xml(chapter.title)}</h1>`);
+    } else if (block.unread) {
+      parts.push(`${marker}<p${attributes(block)} class="figure-text">Page ${xml(pageName(page, book.pageLabels))} could not be read.</p>`);
     } else if (block.type === "image" && block.image) {
       const img = block.image;
       const name = figurePath.exec(img.src)?.[1];

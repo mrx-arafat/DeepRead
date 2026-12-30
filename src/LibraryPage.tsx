@@ -4,7 +4,8 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, 
 import { Link, useLocation } from "wouter";
 import { formatBytes } from "../shared/bytes.ts";
 import type { BookSummary, BookUpdate, ReadingStatus } from "../shared/types.ts";
-import { api } from "./api.ts";
+import { unreadSentence } from "../shared/unread-pages.ts";
+import { api, ApiFailure } from "./api.ts";
 import { batchSummary, cancelBatch, dismissBatch, readBatch, startBatch, watchBatch } from "./library/batchUpload.ts";
 import { AddsNotice } from "./library/collections/AddsNotice.tsx";
 import { CollectionsDialog } from "./library/collections/CollectionsDialog.tsx";
@@ -118,7 +119,7 @@ export function LibraryPage() {
   const [already, setAlready] = useState<{ id: string; title: string } | null>(null);
   /** The books whose PDF is being read again, and the one that was read last. */
   const [rereading, setRereading] = useState<ReadonlySet<string>>(new Set());
-  const [mended, setMended] = useState<{ id: string; title: string } | null>(null);
+  const [mended, setMended] = useState<{ id: string; title: string; unread: string | null } | null>(null);
   const [upload, setUpload] = useState<UploadState | null>(null);
   const stopUpload = useRef<AbortController | null>(null);
   // Several books at once (batchUpload.ts). Another reader's batch is not shown here.
@@ -430,11 +431,14 @@ export function LibraryPage() {
     setMended(null);
     setRereading((ids) => new Set(ids).add(id));
     try {
-      const { progress, pageCount, chapterCount, wordCount, openingChapterId, textVersion } = await api.readBookAgain(id);
+      const read = await api.readBookAgain(id);
+      const { progress, pageCount, chapterCount, wordCount, openingChapterId, textVersion } = read;
       patchBook(reader, id, { progress, pageCount, chapterCount, wordCount, openingChapterId, textVersion, review: undefined });
-      setMended({ id, title: book.title });
+      setMended({ id, title: book.title, unread: unreadSentence(read) });
     } catch (err) {
-      setError(`“${shortTitle(book.title)}” is as it was. ${err instanceof Error ? err.message : "It could not be read again. Please try again."}`);
+      // This answer says itself that the book is as it was.
+      const said = err instanceof ApiFailure && err.code === "page_unread" ? ":" : " is as it was.";
+      setError(`“${shortTitle(book.title)}”${said} ${err instanceof Error ? err.message : "It could not be read again. Please try again."}`);
     } finally {
       setRereading((ids) => new Set([...ids].filter((other) => other !== id)));
     }
@@ -653,6 +657,7 @@ export function LibraryPage() {
                 ))}
               </ul>
             )}
+            {batch.result.unread?.map((sentence) => <p key={sentence}>{sentence}</p>)}
             <button type="button" className="quiet-button" onClick={() => { dismissBatch(reader); setFocusAfterRemoval(ADD_BUTTON); }}>Dismiss</button>
           </div>
         )}
@@ -674,7 +679,7 @@ export function LibraryPage() {
 
         {mended && (
           <p className="inline-notice" role="status">
-            The text of “{shortTitle(mended.title)}” is fixed. Your place and notes are where you left them.{" "}
+            The text of “{shortTitle(mended.title)}” {mended.unread ? `was read again. ${mended.unread}` : "is fixed."} Your place and notes are where you left them.{" "}
             <Link href={`/book/${mended.id}`}>Open it</Link>
           </p>
         )}

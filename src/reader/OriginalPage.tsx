@@ -12,7 +12,7 @@ export function originalPageTitle(page: number, pageCount: number, pageLabels?: 
 }
 
 /** The actual printed page is a fidelity reference, without leaving the reader or sharing its PDF. */
-export function OriginalPage({ bookId, startPage, pageCount, pageLabels }: { bookId: string; startPage: number; pageCount: number; pageLabels?: Record<string, string> }) {
+export function OriginalPage({ bookId, startPage, pageCount, pageLabels, label = "Original pages" }: { bookId: string; startPage: number; pageCount: number; pageLabels?: Record<string, string>; /** What the button says. */ label?: string }) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState(startPage);
   const [zoom, setZoom] = useState(false);
@@ -53,7 +53,7 @@ export function OriginalPage({ bookId, startPage, pageCount, pageLabels }: { boo
   return <>
     <button ref={trigger} type="button" className="link-button original-page-trigger" onClick={() => {
       setPage(startPage); setZoom(false); setStatus("loading"); setOpen(true);
-    }}>Original pages</button>
+    }}>{label}</button>
     {open && createPortal(
       <dialog ref={dialog} className="original-page-dialog" aria-labelledby="original-page-title" onClose={close}>
         <header className="original-page-controls">

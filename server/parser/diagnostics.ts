@@ -33,7 +33,7 @@ export function includeWord(fragment: Evidence, word: Word) {
 }
 
 type Line = { evidence: Evidence; carriedFrom?: Evidence; orphan?: boolean };
-type SourceBlock = { page: number; lines?: Line[]; noteLines?: Line[]; labelEvidence?: Evidence } & (
+type SourceBlock = { page: number; lines?: Line[]; noteLines?: Line[]; labelEvidence?: Evidence; /** Stands for a page that could not be read. */ unread?: true } & (
   | { kind: "image"; x: number; y: number; width: number; height: number }
   | { kind: "body" | "small" | "large" | "heading" | "table" | "orphan" }
 );
@@ -133,6 +133,10 @@ export function collectDiagnostics(pages: Page[], emitted: Map<string, SourceBlo
   const counts = pages.map(() => ({ kept: 0, recognized: false, lowConfidence: false, orphan: false }));
   const blocks: Record<string, BlockDiagnostic> = {};
   for (const [id, block] of emitted) {
+    if (block.unread) {
+      blocks[id] = { boxes: [], flags: [] };
+      continue;
+    }
     const boxes: BlockDiagnostic["boxes"] = [];
     const flags: string[] = [];
     let words = 0, sum = 0, min = Infinity;

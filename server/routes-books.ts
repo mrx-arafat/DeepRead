@@ -29,6 +29,7 @@ import {
 } from "../shared/types.ts";
 import type { ApiError, AskAnswerer, AskSource, AskTurn, BookUpdate, Chapter, Note, ParsedBook, ReadingProgress, ResumeContextResponse } from "../shared/types.ts";
 import { resumeText } from "../shared/resumeText.ts";
+import { lostSentence } from "../shared/unread-pages.ts";
 import type { AppEnv } from "./app-env.ts";
 import type { ParseEpub, ParsePdf, RenderCover } from "./deps.ts";
 import {
@@ -774,6 +775,7 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
         if (done === "missing") return bookNotFound(c);
         if (done === "no_pdf") return apiError(c, 409, "no_pdf", "Only a book added as a PDF can be read again.");
         if (done === "shared") return apiError(c, 409, "shared_place", "Someone you share this book with has a place or notes in it, so its text stays as it is.");
+        if (done !== "read") return apiError(c, 409, "page_unread", lostSentence(done.lost, done.pageLabels));
         return c.json(await library.detail(id), 200);
       } catch (error) {
         if (error instanceof ParseError) return apiError(c, 422, error.kind, error.message);

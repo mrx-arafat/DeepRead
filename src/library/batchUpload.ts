@@ -1,5 +1,6 @@
+import { unreadSentence } from "../../shared/unread-pages.ts";
 import { api, ApiFailure } from "../api.ts";
-import { addFailure } from "./bookText.ts";
+import { addFailure, shortTitle } from "./bookText.ts";
 import { addBook, currentReader } from "./shelfCache.ts";
 import type { UploadState } from "./UploadPanel.tsx";
 
@@ -14,6 +15,8 @@ export interface BatchResult {
   failures: string[];
   /** A sentence for each file that may be on the shelf or not: cut off while being sent, or contact lost while it was read. */
   unsure: string[];
+  /** A sentence for each book added with pages that could not be read, naming it and them. Absent when there is none. */
+  unread?: string[];
   /** Files never sent to DeepRead. */
   unsent: number;
   /** Why they were not: someone else reading now, or (absent) the reader cancelled. */
@@ -131,6 +134,8 @@ export async function startBatch(reader: string, files: File[], send = api.uploa
           else {
             result.added += 1;
             addBook(reader, book);
+            const unread = unreadSentence(book, shortTitle(book.title ?? ""));
+            if (unread) (result.unread ??= []).push(unread);
           }
           break;
         } catch (error) {

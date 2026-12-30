@@ -147,11 +147,15 @@ export function calibrate(samples: readonly HeightSample[], fallback: Calibratio
 /** The text of the blocks that count as text: a figure has none. */
 export const charsOf = (blocks: readonly Block[]): number => blocks.reduce((sum, block) => sum + (block.type === "image" ? 0 : block.text.length), 0);
 
+/** The line that says a page could not be read (unread-page.css): its button's 44 px, its padding and its margins. */
+const UNREAD_PAGE_HEIGHT = 104;
+
 /** How tall a chunk should be before it is measured; `width` is the column's, which a figure fills up to its own width. */
 export function estimateHeight(blocks: readonly Block[], calibration: Calibration, width: number): number {
   let height = 0;
   for (const block of blocks) {
-    if (block.type === "image") {
+    if (block.unread) height += UNREAD_PAGE_HEIGHT;
+    else if (block.type === "image") {
       const image = block.image;
       const sized = image && image.width > 0 && image.height > 0;
       // The figure's own margins (book-content.css) around its aspect ratio; an unsized legacy figure gets a middling guess.

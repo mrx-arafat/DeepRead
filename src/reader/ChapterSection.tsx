@@ -158,6 +158,7 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
       {onDismissTip && view !== "only" && <LookupTip onDismiss={onDismissTip} />}
       <ChapterText
         hasSourcePages={book.sourceFormat !== "epub"}
+        pageCount={book.pageCount}
         blocks={blocks}
         pageLabels={book.pageLabels}
         allBlocks={chapter.blocks}

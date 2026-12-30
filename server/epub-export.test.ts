@@ -190,6 +190,19 @@ describe("owner EPUB export", () => {
     expect(body.text.match(/River/g)).toHaveLength(1);
   });
 
+  it("says which page is missing where its words would stand", async () => {
+    const holed: EpubBook = { title: "Holed", author: null, warnings: [], pageCount: 9, pageLabels: { 2: "xii" }, chapters: [
+      { id: "c1", title: "One", startPage: 1, endPage: 3, blocks: [
+        { id: "a", type: "paragraph", text: "Before it.", page: 1 },
+        { id: "b", type: "image", text: "", page: 2, unread: true },
+        { id: "c", type: "paragraph", text: "After it.", page: 3 },
+      ] },
+    ] };
+    const { docs } = reopen(Buffer.from(await (await server(holed, null).get()).arrayBuffer()));
+    const paragraphs = Object.values(docs).flatMap((doc) => elements(doc, "p")).map((e) => e.text);
+    expect(paragraphs).toEqual(["Before it.", "Page xii could not be read.", "After it."]);
+  });
+
   it("exports older books with plain paragraphs, missing author and no cover", async () => {
     const old: EpubBook = { title: "Old", author: null, warnings: [], pageCount: 9, chapters: [
       { id: "c1", title: "序章", startPage: 9, endPage: 9, blocks: [
