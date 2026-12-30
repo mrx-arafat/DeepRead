@@ -20,6 +20,8 @@ const SHARES_KEY = "shares.json";
 // no id of the reader's own books can look like one.
 const SEPARATOR = "--";
 const STATE_FOLDER = /^profiles\/[^/]+\/shared\/([^/]+)\//;
+/** A share begun again this soon after it ended was ended by mistake: it is the same share, with the date it had. */
+const SAME_SHARE_MS = 10 * 60_000;
 
 /** The id a book shared with the reader goes by on their shelf, in every address of it. */
 export const sharedBookId = (ownerId: string, bookId: string): string => `${ownerId}${SEPARATOR}${bookId}`;
@@ -64,7 +66,10 @@ function createQueue(): <T>(work: () => Promise<T>) => Promise<T> {
 export type Shares = {
   list(): Promise<Share[]>;
   find(ownerId: string, bookId: string, recipientId: string): Promise<Share | null>;
-  /** Shares the book; sharing it again with the same reader keeps the first date. */
+  /**
+   * Shares the book; sharing it again with the same reader keeps the first date, and so does a share that ended in the
+   * last few minutes (Undo on the Sharing page), so the book stands where it stood on the reader's shelf.
+   */
   add(ownerId: string, bookId: string, recipientId: string): Promise<void>;
   /** False when it was not shared. The reader's place and notes stay, hidden, for a later share. */
   remove(ownerId: string, bookId: string, recipientId: string): Promise<boolean>;
@@ -78,6 +83,8 @@ export type Shares = {
 export function createShares(store: ObjectStore): Shares {
   let cached: Share[] | null = null;
   const changes = createQueue();
+  // The shares that ended a moment ago, and when. Only in memory: after a restart a share begun again is a new one.
+  let ended: Array<{ share: Share; at: number }> = [];
 
   async function read(): Promise<Share[]> {
     if (cached) return cached;
@@ -125,24 +132,34 @@ export function createShares(store: ObjectStore): Shares {
     },
 
     add(ownerId, bookId, recipientId) {
-      return change((current) =>
-        current.some((share) => sameShare(share, ownerId, bookId, recipientId))
-          ? current
-          : [...current, { ownerId, bookId, recipientId, sharedAt: new Date().toISOString() }],
-      );
+      return change((current) => {
+        if (current.some((share) => sameShare(share, ownerId, bookId, recipientId))) return current;
+        const now = Date.now();
+        const before = ended.find(({ share, at }) => sameShare(share, ownerId, bookId, recipientId) && now - at <= SAME_SHARE_MS)?.share;
+        if (!before) return [...current, { ownerId, bookId, recipientId, sharedAt: new Date(now).toISOString() }];
+        // Back where it stood: the list is in the order the shares began, and so are the people beside a book.
+        const later = current.findIndex((share) => share.sharedAt > before.sharedAt);
+        return later < 0 ? [...current, before] : [...current.slice(0, later), before, ...current.slice(later)];
+      });
     },
 
     async remove(ownerId, bookId, recipientId) {
       let removed = false;
       await change((current) => {
-        const next = current.filter((share) => !sameShare(share, ownerId, bookId, recipientId));
-        removed = next.length !== current.length;
-        return removed ? next : current;
+        const share = current.find((each) => sameShare(each, ownerId, bookId, recipientId));
+        removed = share !== undefined;
+        if (!share) return current;
+        const now = Date.now();
+        // The ones too long ago to come back go, so the list stays as short as the last few minutes.
+        ended = [...ended.filter(({ share: other, at }) => now - at <= SAME_SHARE_MS && !sameShare(other, ownerId, bookId, recipientId)), { share, at: now }];
+        return current.filter((each) => each !== share);
       });
       return removed;
     },
 
     async forgetBook(ownerId, bookId) {
+      // A book that is gone is not shared again as the one it was, nor is anything of a profile that is gone.
+      ended = ended.filter(({ share }) => share.ownerId !== ownerId || share.bookId !== bookId);
       await change((current) => {
         const next = current.filter((share) => share.ownerId !== ownerId || share.bookId !== bookId);
         return next.length === current.length ? current : next;
@@ -152,6 +169,7 @@ export function createShares(store: ObjectStore): Shares {
     },
 
     async forgetProfile(profileId) {
+      ended = ended.filter(({ share }) => share.ownerId !== profileId && share.recipientId !== profileId);
       await change((current) => {
         const next = current.filter((share) => share.ownerId !== profileId && share.recipientId !== profileId);
         return next.length === current.length ? current : next;

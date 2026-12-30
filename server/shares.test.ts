@@ -296,6 +296,34 @@ describe("shares and the readers' shelves", () => {
     expect(await restarted.find("bob", bookId, "alice")).toBeNull();
   });
 
+  it("should give a share its first date and place back when it ends and begins again within minutes, and a new date after that", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-03-01T10:00:00.000Z") });
+    try {
+      const bookId = await addBook("alice", "Dune");
+      await shares.add("alice", bookId, "bob");
+      vi.setSystemTime(new Date("2026-03-02T10:00:00.000Z"));
+      await shares.add("alice", bookId, "carol");
+
+      // A slip of the finger on Sharing, and its Undo a few seconds later.
+      vi.setSystemTime(new Date("2026-03-09T10:00:00.000Z"));
+      await shares.remove("alice", bookId, "bob");
+      vi.setSystemTime(new Date("2026-03-09T10:00:08.000Z"));
+      await shares.add("alice", bookId, "bob");
+      expect((await shares.find("alice", bookId, "bob"))?.sharedAt).toBe("2026-03-01T10:00:00.000Z");
+      // The shelf goes by the same date, so the book stays where it stood on it.
+      expect((await shelves.bob!.list()).map((book) => book.addedAt)).toEqual(["2026-03-01T10:00:00.000Z"]);
+      // And the owner sees the two in the order the book was shared with them, as before.
+      expect((await shares.list()).map((share) => share.recipientId)).toEqual(["bob", "carol"]);
+
+      await shares.remove("alice", bookId, "bob");
+      vi.setSystemTime(new Date("2026-03-09T11:00:00.000Z"));
+      await shares.add("alice", bookId, "bob");
+      expect((await shares.find("alice", bookId, "bob"))?.sharedAt).toBe("2026-03-09T11:00:00.000Z");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("should end every share from or to a removed profile, and clear what others kept of its books", async () => {
     const dune = await addBook("alice", "Dune");
     const emma = await addBook("carol", "Emma");

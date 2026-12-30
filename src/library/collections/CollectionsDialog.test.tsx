@@ -4,8 +4,8 @@ import { Router } from "wouter";
 import type { CollectionsSource } from "../../../shared/collections.ts";
 import { classicArt } from "../classicArt.ts";
 import { PICKED } from "./books.ts";
-import { CollectionsDialog, questionsOf, statusOf } from "./CollectionsDialog.tsx";
-import { addressOf, placeFrom, START } from "./place.ts";
+import { CollectionsDialog, foundOf, questionsOf, statusOf } from "./CollectionsDialog.tsx";
+import { addressOf, placeFrom, START, stepsOver } from "./place.ts";
 
 const draw = (owned: ReadonlyMap<string, string> = new Map()): string =>
   renderToStaticMarkup(
@@ -50,6 +50,25 @@ describe("the Collections window", () => {
     const say = (state: "loading" | "failed") => statusOf(1, [gutenberg, { source: "archive", state, books: [], total: null }], '"dickens"', (name) => name, 2);
     expect(say("loading")).toBe('"dickens": book 2 of 173 in gutenberg. archive is still looking');
     expect(say("failed")).toBe('"dickens": book 2 of 173 in gutenberg. archive did not answer');
+  });
+
+  it("should say how many books a search found, and where, while they are looked over as a grid", () => {
+    const books = picked.slice(0, 2);
+    const gutenberg = { source: "gutenberg", state: "ready" as const, books, total: 120, cursor: "2" };
+    const archive = { source: "archive", state: "ready" as const, books, total: 13, cursor: null };
+    expect(foundOf([gutenberg, archive], '"dickens"', (name) => name)).toBe('"dickens": 133 books. 120 books in gutenberg. 13 books in archive');
+    expect(foundOf([gutenberg], '"dickens"', (name) => name)).toBe('"dickens": 120 books');
+    expect(foundOf([gutenberg, { ...archive, state: "loading", books: [], total: null }], '"dickens"', (name) => name)).toBe('"dickens": 120 books. 120 books in gutenberg. archive is still looking');
+    // A source that gives no total and has more to give: what has come is not the whole of it.
+    expect(foundOf([gutenberg, { ...archive, total: null, cursor: "2" }], '"dickens"', (name) => name)).toBe('"dickens": at least 122 books. 120 books in gutenberg. 2 books so far in archive');
+  });
+
+  it("should count the steps a book opened from a grid has added, so closing the window goes back past them", () => {
+    expect(stepsOver(null)).toBe(0);
+    expect(stepsOver({ collections: "opened here" })).toBe(0);
+    expect(stepsOver({ collections: "opened here", over: 2 })).toBe(2);
+    expect(stepsOver({ over: "2" })).toBe(0);
+    expect(stepsOver({ over: -1 })).toBe(0);
   });
 
   it("should keep the reader's place in the address", () => {

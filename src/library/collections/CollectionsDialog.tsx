@@ -1,4 +1,4 @@
-import { LayoutGrid, Search, X } from "lucide-react";
+import { ArrowLeft, LayoutGrid, Search, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, KeyboardEvent, TouchEvent } from "react";
 import type { CollectionsSource, SourceShelf } from "../../../shared/collections.ts";
@@ -8,8 +8,10 @@ import "./collections.css";
 import { addToShelf, forgetAdded, readAdds, watchAdds } from "./adds.ts";
 import { catalogIdOf, PICKED } from "./books.ts";
 import type { ShelfBook } from "./books.ts";
-import { addressOf, placeFrom, START } from "./place.ts";
+import { addressOf, COLLECTIONS_PATH, placeFrom, START, stepsOver } from "./place.ts";
 import type { Place } from "./place.ts";
+import { ResultsGrid } from "./ResultsGrid.tsx";
+import type { Mark } from "./ResultsGrid.tsx";
 import { ShelfPanel } from "./ShelfPanel.tsx";
 import { listKey, longEnough, plainWords, Shelves, WORDS_AT_LEAST } from "./shelves.ts";
 import type { List, Question, Shown } from "./shelves.ts";
@@ -62,12 +64,29 @@ export function statusOf(at: number, lists: Pick<List, "source" | "state" | "boo
   return parts.join(". ");
 }
 
+/**
+ * What a source's answers hold while they are looked over as a grid: how many books, and which source is slow or silent.
+ * A source that does not say how many it has, and has more to give, is counted by what has come from it so far.
+ */
+export function foundOf(lists: Pick<List, "source" | "state" | "books" | "total" | "cursor">[], label: string, nameOf: (source: string) => string): string {
+  const open = ({ total, cursor }: Pick<List, "total" | "cursor">) => total === null && cursor !== null;
+  const parts = lists.flatMap((list) => {
+    const { source, state, books: own, total } = list;
+    return state === "loading" ? [`${nameOf(source)} is still looking`]
+      : state === "failed" ? [`${nameOf(source)} did not answer`]
+      : lists.length === 1 ? []
+      : [`${books(total ?? own.length)}${open(list) ? " so far" : ""} in ${nameOf(source)}`];
+  });
+  const held = lists.reduce((sum, { books: own, total }) => sum + (total ?? own.length), 0);
+  return [`${label}: ${lists.some(open) ? "at least " : ""}${books(held)}`, ...parts].join(". ");
+}
+
 function stretchesOf(lists: List[], nameOf: (source: string) => string, label: string, retry: () => void): Stretch[] {
   if (lists.length === 0) return PICKED.map(({ name, books: own }) => ({ key: name, name, books: own, tail: { kind: "none" } }));
   return lists.flatMap((list, index): Stretch[] => {
     const name = nameOf(list.source);
     const count = list.total === null ? "" : `, ${books(list.total)}`;
-    const heading = list.shelf === null ? `${name}${count}` : `${label}${count}`;
+    const heading = list.shelf === null ? `${name}${count}` : `${label}${count}, ${name}`;
     const left = list.total === null ? null : list.total - list.books.length;
     const more = () => shelvesStore.more(list.key);
     const tail: Stretch["tail"] =
@@ -92,14 +111,20 @@ interface Props {
 }
 
 /**
- * The Collections window: one book at a time fills it, and the strip below holds the rest of the choice, which is the
- * picked books, one shelf of a source, or what every source answered to the words typed.
+ * The Collections window. The picked books fill it one at a time, with the rest of them in the strip below. A shelf of a
+ * source, and what every source answered to the words typed, are a grid of covers to look over first: the one opened
+ * from it fills the window in the same way, and Back comes back to the grid where it stood.
  */
 export function CollectionsDialog({ reader, owned, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const strip = useRef<{ focus: () => void }>(null);
+  const grid = useRef<{ focus: () => void }>(null);
+  /** How far down the grid stood when it last left the window, and which lists it showed then. */
+  const stood = useRef({ asked: "", top: 0 });
+  /** The book looked at large: the card the grid comes back to. */
+  const back = useRef<string | null>(null);
   const chips = useRef<HTMLDivElement>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
   const headingId = useId();
@@ -142,6 +167,10 @@ export function CollectionsDialog({ reader, owned, onClose }: Props) {
   const lists = useMemo(() => asked.split("\n").flatMap((key) => shown.lists.get(key) ?? []), [asked, shown.lists]);
   // Between a new question and the window's first look at it, it is as good as on its way.
   const picked = !searching && !place.shelf;
+  // What a source answers is looked over as a grid, until the reader opens one book of it.
+  const listing = !picked && place.book === null;
+  const opened = !picked && place.book !== null;
+  if (opened) back.current = place.book;
   const stretches = useMemo(() => (picked || lists.length > 0 ? stretchesOf(lists, nameOf, label, want) : []), [picked, lists, label, sources]);
   const all = useMemo(() => stretches.flatMap((stretch) => stretch.books), [stretches]);
 
@@ -154,7 +183,7 @@ export function CollectionsDialog({ reader, owned, onClose }: Props) {
   // A book named by the address may be further along its shelf than has been fetched.
   const lone = place.book && found === -1 ? shown.details.get(place.book) : undefined;
   const at = lone ? -1 : Math.max(0, found);
-  const bare = lone ?? all[at];
+  const bare = listing ? undefined : (lone ?? all[at]);
   const summary = bare && !bare.summary ? shown.details.get(bare.key) : undefined;
   // Only the sources with shelves of their own say little about a book until they are asked.
   const askable = Boolean(bare && !bare.summary && sourceOf(bare.source)?.browses);
@@ -172,7 +201,7 @@ export function CollectionsDialog({ reader, owned, onClose }: Props) {
   const instead = opening
     ? searching ? `Looking for ${label}...` : "Opening the shelf..."
     : (failed?.message ?? shown.failed) ?? (questions.length === 0 ? `Type one more letter to look in ${place.only ? nameOf(place.only) : "every source"}.` : `No book matches ${label}`);
-  const status = !book ? instead : at >= 0 ? statusOf(at, lists, label, nameOf, all.length) : book.title;
+  const status = listing && all.length > 0 ? foundOf(lists, label, nameOf) : !book ? instead : at >= 0 ? statusOf(at, lists, label, nameOf, all.length) : book.title;
 
   useEffect(() => {
     if (!place.book || found !== -1 || all.length === 0) return;
@@ -211,9 +240,25 @@ export function CollectionsDialog({ reader, owned, onClose }: Props) {
   };
   const more = last?.cursor && last.more !== "failed";
   useEffect(() => {
-    if (at >= all.length - NEAR_END) onEnd();
+    // The grid asks for more as its own end comes near.
+    if (!listing && at >= all.length - NEAR_END) onEnd();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [at, all.length, last?.cursor]);
+  }, [listing, at, all.length, last?.cursor]);
+
+  // Back and Forward go between the grid and the book opened from it.
+  useEffect(() => {
+    const onPop = () => location.pathname === COLLECTIONS_PATH && setPlace(placeFrom(location.search));
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+  // The card that was pressed is gone, and the focus with it: the window takes it, where the arrow keys turn the books.
+  useLayoutEffect(() => {
+    if (opened && !dialog.current?.contains(document.activeElement)) dialog.current?.focus();
+  }, [opened]);
+  // The grid has come back to its card once: closing the list of shelves over it must not send the focus there again.
+  useEffect(() => {
+    if (listing) back.current = null;
+  }, [listing]);
 
   const pick = (index: number) => {
     const next = all[index];
@@ -231,13 +276,35 @@ export function CollectionsDialog({ reader, owned, onClose }: Props) {
     // From the keyboard the reader sees the strip move: focus on it goes along.
     setTurn(way);
   };
+  /** A book of the grid, large. One step on in the page's history, so that Back comes back to the grid. */
+  const open = (index: number) => {
+    const next = all[index];
+    if (!next) return;
+    const here = addressOf(place);
+    if (location.pathname + location.search !== here) history.replaceState(history.state, "", here);
+    history.pushState({ ...(history.state as object | null), over: stepsOver(history.state) + 1 }, "", addressOf({ ...place, book: next.key }));
+    setTurn("next");
+    setPlace((now) => ({ ...now, book: next.key }));
+  };
+  /** From the book to the grid it was opened from. A book the address named has no step to go back over. */
+  const toList = () => {
+    if (stepsOver(history.state) > 0) history.back();
+    else setPlace((now) => ({ ...now, book: null }));
+  };
+  const markOf = (each: ShelfBook): Mark => {
+    if (isOwned(each)) return "have";
+    const add = adds.get(each.key);
+    if (add?.reader !== reader) return null;
+    return add.bookId ? "have" : add.state === "waiting" || add.state === "adding" ? "coming" : null;
+  };
   const choose = (next: Partial<Place>) => {
+    back.current = null;
     setAllShelves(false);
     setPlace((now) => ({ ...now, book: null, ...next }));
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (allShelves || event.target instanceof HTMLInputElement || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (allShelves || listing || event.target instanceof HTMLInputElement || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
     event.preventDefault();
     step(event.key === "ArrowRight" ? "next" : "previous");
@@ -292,9 +359,11 @@ export function CollectionsDialog({ reader, owned, onClose }: Props) {
       aria-describedby={statusId}
       onClose={onClose}
       onCancel={(event) => {
-        if (!allShelves) return;
+        // Escape goes back one step at a time: from the list of shelves, then from a book to its grid, then out.
+        if (!allShelves && !opened) return;
         event.preventDefault();
-        setAllShelves(false);
+        if (allShelves) setAllShelves(false);
+        else toList();
       }}
       onKeyDown={onKeyDown}
     >
@@ -320,8 +389,13 @@ export function CollectionsDialog({ reader, owned, onClose }: Props) {
             onChange={(event) => choose({ typed: event.target.value })}
             placeholder="Search books"
             enterKeyHint="search"
-            // The answers are under the keyboard on a phone: the search key puts it away.
-            onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
+            onKeyDown={(event) => {
+              // The answers are under the keyboard on a phone: the search key puts it away.
+              if (event.key === "Enter") event.currentTarget.blur();
+              if (event.key !== "ArrowDown" || !listing) return;
+              event.preventDefault();
+              grid.current?.focus();
+            }}
             autoComplete="off"
           />
           {place.typed && (
@@ -335,30 +409,51 @@ export function CollectionsDialog({ reader, owned, onClose }: Props) {
         </button>
       </header>
 
-      <div ref={chips} className="spot-chips" role="group" aria-label={searching ? "Where to look" : "Shelves"}>
-        {searching ? (
-          <>
-            {chip("everywhere", place.only === null, "Everywhere", () => choose({ only: null }))}
-            {(sources ?? []).map(({ name, note }) => chip(name, place.only === name, foundIn(name), () => choose({ only: name }), note))}
-          </>
-        ) : (
-          <>
-            {every.length > 0 && (
-              <button type="button" className="spot-chip spot-chip-all" aria-expanded={allShelves} onClick={() => setAllShelves(!allShelves)}>
-                <LayoutGrid size={15} aria-hidden="true" />
-                All shelves
-              </button>
-            )}
-            {chip("picked", place.shelf === null, "Picked for you", () => choose({ shelf: null }))}
-            {front.map(({ source, shelf: each }) =>
-              chip(`${source}/${each.name}`, isShelf(source, each.name), each.label, () => choose({ shelf: { source, name: each.name } }), `${books(each.count)}, ${nameOf(source)}`),
-            )}
-          </>
+      <div className="spot-ways">
+        {opened && (
+          <button type="button" className="spot-chip spot-back" onClick={toList}>
+            <ArrowLeft size={15} aria-hidden="true" />
+            {searching ? "Back to results" : "Back to the shelf"}
+          </button>
         )}
+        <div ref={chips} className="spot-chips" role="group" aria-label={searching ? "Where to look" : "Shelves"}>
+          {searching ? (
+            <>
+              {chip("everywhere", place.only === null, "Everywhere", () => choose({ only: null }))}
+              {(sources ?? []).map(({ name, note }) => chip(name, place.only === name, foundIn(name), () => choose({ only: name }), note))}
+            </>
+          ) : (
+            <>
+              {every.length > 0 && (
+                <button type="button" className="spot-chip spot-chip-all" aria-expanded={allShelves} onClick={() => setAllShelves(!allShelves)}>
+                  <LayoutGrid size={15} aria-hidden="true" />
+                  All shelves
+                </button>
+              )}
+              {chip("picked", place.shelf === null, "Picked for you", () => choose({ shelf: null }))}
+              {front.map(({ source, shelf: each }) =>
+                chip(`${source}/${each.name}`, isShelf(source, each.name), each.label, () => choose({ shelf: { source, name: each.name } }), `${books(each.count)}, ${nameOf(source)}`),
+              )}
+            </>
+          )}
+        </div>
       </div>
 
       {allShelves ? (
         <ShelfPanel all={every} chosen={place.shelf} onPick={(source, name) => choose({ shelf: { source, name } })} />
+      ) : listing && all.length > 0 ? (
+        <ResultsGrid
+          // A new question starts at its top; the same one finds the grid where it stood.
+          key={asked}
+          ref={grid}
+          stretches={stretches}
+          markOf={markOf}
+          top={stood.current.asked === asked ? stood.current.top : 0}
+          back={back.current}
+          onOpen={open}
+          onEnd={onEnd}
+          onLeave={(top) => (stood.current = { asked, top })}
+        />
       ) : book ? (
         <div ref={stage} className="spot-stage" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
           <Spotlight
@@ -392,7 +487,7 @@ export function CollectionsDialog({ reader, owned, onClose }: Props) {
         </div>
       )}
 
-      {!allShelves && (all.length > 0 || opening) && <Strip ref={strip} stretches={stretches} at={at} isOwned={isOwned} onPick={pick} onEnd={onEnd} />}
+      {!allShelves && !listing && (all.length > 0 || opening) && <Strip ref={strip} stretches={stretches} at={at} isOwned={isOwned} onPick={pick} onEnd={onEnd} />}
     </dialog>
   );
 }
