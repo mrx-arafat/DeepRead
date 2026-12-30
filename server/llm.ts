@@ -13,7 +13,7 @@ import { parseStreamLine } from "./claude-stream.ts";
 import type { StreamEvent } from "./claude-stream.ts";
 import { parseCodexLine } from "./codex-stream.ts";
 
-export type LlmTask = "word" | "explain" | "preview" | "recap" | "quiz" | "closing" | "ask" | "search" | "translate" | "style";
+export type LlmTask = "word" | "explain" | "preview" | "recap" | "quiz" | "closing" | "reminder" | "ask" | "search" | "translate" | "style";
 
 /**
  * The one place that decides which Claude model answers what, how hard it thinks, and how long any tool gets.
@@ -37,6 +37,8 @@ export type LlmTask = "word" | "explain" | "preview" | "recap" | "quiz" | "closi
  *   for its answer key.
  * - closing: one or two sentences that arrive whole, after the chapter is read. It is not measured yet: it takes
  *   medium like recap, which also reads the whole chapter and writes a few careful lines.
+ * - reminder: two or three sentences on the last pages read, which arrive whole because each is checked against the book.
+ *   Not measured either, and medium for the same reason.
  * - translate: a few paragraphs of a chapter in the reader's language, which arrive whole because they are checked before
  *   they are kept. It takes high, because which of আপনি, তুমি and তুই fits who speaks to whom is a judgement. Measured on 15
  *   passages of public-domain novels and philosophy, scored 1-5 by Sonnet as a judge against a rubric: Microsoft 2.69; Sonnet
@@ -58,6 +60,7 @@ export const TASK_PROFILES: Record<
   recap: { model: "sonnet", effort: "medium", timeoutMs: 300_000 },
   quiz: { model: "sonnet", effort: "high", timeoutMs: 300_000 },
   closing: { model: "sonnet", effort: "medium", timeoutMs: 120_000 },
+  reminder: { model: "sonnet", effort: "medium", timeoutMs: 120_000 },
   translate: { model: "sonnet", effort: "high", timeoutMs: 180_000 },
   style: { model: "sonnet", effort: "high", timeoutMs: 180_000 },
 };

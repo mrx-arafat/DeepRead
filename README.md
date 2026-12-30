@@ -274,7 +274,16 @@ The book you read last waits under **Continue reading** (at the foot of the side
 When you have books saved for later, the first one not in **Continue reading** appears under it as **Up next** on **All books** (compactly beneath it on a phone).
 Click either to open it right there.
 **Where I left off** opens an optional dialog over the shelf with a short passage before your saved position and the nearest saved highlight before that position in the same chapter, when one exists.
-It uses the book's own text and makes no AI request. Close it to stay on the shelf, or press **Continue** to read without a detour.
+That passage is the book's own text, and opening the shelf or a book never asks the AI.
+After two days or more away, pressing **Where I left off** also asks your AI helper for **Last time you read**: two or three sentences, over that passage, on what you read last.
+One row says that it is being written, and then **Read it** opens it, so the passage does not move while you read it; a recap you already have is there at once.
+They are written from only the text before your saved position (the last 12,000 characters or so), so nothing ahead of you is given away, and a sentence that no line of the book bears out is left out.
+The small mark after each sentence shows its line, and pressing the line takes you to it, with **Back to my page** to return.
+The recap is in English, or in your own language when **Read in** has the book in both or in your language only.
+It costs one request, counts toward your daily limit and is kept for the paragraph you stopped in, on every screen, so looking again asks nothing; **Write it again** asks once more.
+Without an AI helper, or when you have read fewer than 500 words before that position, the dialog shows the book's own passage only.
+Close it to stay on the shelf, or press **Continue** to read without a detour.
+Open a book after two days or more away and one line at its foot says how long it has been. **Remind me** there opens the same dialog over the page, and the line goes when you close it or read on.
 When it shows a highlight, **View highlight in book** opens that exact passage. **Back to my page** brings back your saved line, even after changing screen size or reading layout. DeepRead holds your saved progress during the visit; **Read from here** deliberately adopts the new location instead.
 At the beginning of a chapter there may be no preceding passage yet; if the saved passage is missing, DeepRead says so.
 Under each cover and in the list, a thin line and label show how far you are, with the time left, or **New** and the time it takes to read for a book you have not opened.
@@ -1462,6 +1471,10 @@ The prompt gets the chapter, the next chapter's title and opening words, and one
 The questions after a run of speed reading are the same route with `kind: "check"` and two places, `from` and `to`, each a block id and an offset in its text.
 The server cuts the text between them out of the chapter itself, refuses fewer than 100 words, and answers with exactly three questions, checked and cached like the chapter quiz and counted as one request.
 
+"Last time you read" is the same route with `kind: "reminder"` and one place, `at`, the reader's saved one.
+[`server/reminder.ts`](server/reminder.ts) cuts the text there, checks each sentence's line as an answer's is and keeps only the sentences that have one.
+It is cached under the text to the end of that paragraph (never sent), the model and the language, because the same place is another letter on another screen; two requests at once share one call, a reader who closes the dialog early still gets it the next time, and with `keptOnly` the route gives a kept one, or says that one can be written for this reader (`writable`), and never asks the AI.
+
 A reader's own question is `POST /api/ai/ask`, answered by [`server/ask.ts`](server/ask.ts), and nothing in it is trusted because the model said so.
 The server cuts the book at the end of the asked passage before anything is sent, so while the rest of the book is shut the model never sees what comes after it.
 Text of up to 120,000 characters is sent whole.
@@ -1537,6 +1550,7 @@ Each sentence is made while the one before it is read, the silence the voice lea
 - The natural voice, if you choose it, downloads its code from jsDelivr and its model from Hugging Face once.
   The book text is never sent to either.
 - A chapter's summary sends the helper that chapter (a very long one as its first and last 200,000 characters) and up to about 40,000 characters of the chapters before it, once for each language it is asked in.
+- **Where I left off**, pressed after two days or more away, sends the helper up to about 12,000 characters of the text before your saved position, and nothing after it, once for each paragraph you stop in and each language.
 - A question of your own ([Ask the book](#6-ask-the-book)) sends the helper more of the book than an explanation does: up to about 120,000 characters of it for each question, with your question and the earlier ones in that card.
   Until you press **Open the rest**, that is only text you have already passed.
 - The text you ask about goes to Anthropic (Claude Code) or OpenAI (Codex) through the sign-in of whoever runs DeepRead, the same as any session they start themselves.
@@ -1590,6 +1604,7 @@ To work against the data folder instead, put `DEEPREAD_STORAGE=local` in front, 
 | `src/reader/highlights.ts`, `HighlightGroup.tsx`, `useHighlightChoice.ts` | Highlights: deciding whether a selection lies inside one, the colour row shared by the selection bar and the word card, and the choice and last colour behind it |
 | `server/ask.ts`, `src/reader/ask/` | Ask the book: which text is sent, checking the quoted lines and the reply as it streams; and the card, the chapter's box, the thread and its drafts; `answers.ts` and `AskModels.tsx` are the answers of several models to one question, their names and the list to pick a model from |
 | `server/recap.ts`, `src/reader/recap/` | The summary after a chapter: which text is sent, with its lines checked as in Ask the book; and its parts, the lines under its points, and the way to them and back |
+| `server/reminder.ts`, `src/library/lastTime.ts`, `LastTime.tsx`, `src/reader/LastRead.tsx` | "Last time you read": which text before the reader's place is sent, and dropping a sentence no line bears out; when it is asked for and how it is shown in **Where I left off**; and the line at the foot of a book opened again after some days |
 | `src/reader/ChapterClosing.tsx`, `closingPresets.ts` | The note after a chapter: asked for near the end, shown only once the reader gets there and never swapped after, and the note built from the book's shape and the reader's marks when no AI writes one |
 | `src/reader/pause/`, `src/reader/QuizAnswer.tsx` | The pause after a chapter: the words kept in it, one thought for the notebook, a question, and the way to the next chapter; and the options and the reason under a question, shared with the card after a run of speed reading |
 | `shared/bytes.ts` | Sizes as text, such as `1.2 GB`, the same in server messages and on the library page |

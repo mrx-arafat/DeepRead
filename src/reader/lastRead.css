@@ -1,0 +1,24 @@
+/* "Last read 12 days ago" at the foot of a book opened again (LastRead.tsx): a toast that waits for the reader. */
+.toast.last-read {
+  gap: 0.25rem;
+  /* A toast is as wide as half the window lets it be; this one has two buttons. On the narrowest phone its words take two lines. */
+  width: max-content;
+  white-space: normal;
+}
+
+.last-read > span {
+  min-width: 0;
+  padding-right: 0.5rem;
+}
+
+.last-read .toast-undo,
+.last-read .icon-button {
+  flex: none;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+}
+
+/* Another message has the same place for a moment, and says something newer. */
+.reader:has(.toast:not(.last-read)) .last-read {
+  visibility: hidden;
+}

@@ -4,6 +4,8 @@ import { api, ApiFailure } from "../api.ts";
 import type { StartedBook } from "./bookText.ts";
 import { loadResumeContext } from "./ResumeContext.tsx";
 
+vi.mock("../prefs.ts", () => ({ usePrefs: () => ({}), useReadingLayout: () => "scroll" }));
+
 const book: StartedBook = {
   id: "book", title: "Book", author: null, pageCount: 1, chapterCount: 1, wordCount: 10, hasCover: false, readingStatus: "reading",
   addedAt: "2026-10-07T00:00:00Z",

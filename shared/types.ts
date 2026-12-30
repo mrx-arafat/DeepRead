@@ -710,8 +710,11 @@ export type ExplainRequest = {
   lang: LangCode;
 };
 
-/** "check": the questions after a run of speed reading, on only the text of that run. */
-export type ChapterAidKind = "preview" | "recap" | "quiz" | "closing" | "check";
+/**
+ * "check": the questions after a run of speed reading, on only the text of that run. "reminder": "Last time you read", two or
+ * three sentences on what the reader read last, from only the text before their place.
+ */
+export type ChapterAidKind = "preview" | "recap" | "quiz" | "closing" | "check" | "reminder";
 
 /** A place in a chapter's text: a block the reader's app shows, and how far into its text. */
 export type TextPlace = { blockId: string; start: number };
@@ -719,6 +722,10 @@ export type TextPlace = { blockId: string; start: number };
 /** A check asks this many questions, and is not made on less text than this many words. */
 export const CHECK_QUESTIONS = 3;
 export const MIN_CHECK_WORDS = 100;
+
+/** A reminder is worth asking for after this many days away, and is not written when fewer words than this were read. */
+export const REMINDER_AWAY_DAYS = 2;
+export const MIN_REMINDER_WORDS = 500;
 
 export type QuizQuestion = {
   question: string;
@@ -736,7 +743,12 @@ export type ChapterAid =
   /** Exactly CHECK_QUESTIONS of them. */
   | { kind: "check"; questions: QuizQuestion[] }
   /** The quiet line at the end of a main chapter: plain text, one or two sentences, always English. */
-  | { kind: "closing"; text: string };
+  | { kind: "closing"; text: string }
+  /**
+   * Plain text, "[[1]]" in it where source 1 stands. Empty when there is none: too little was read, or only a kept one
+   * was wanted and none is kept or the reader has no helper. `writable`: none is kept, and one can be asked for.
+   */
+  | { kind: "reminder"; text: string; sources: AskSource[]; writable?: true };
 
 /** `chapterId`, `blockId`, `quote` and `offset` are the note's: with the scope "read" they are where the text sent ends. */
 export type AskRequest = {
@@ -772,9 +784,14 @@ export type ChapterAidRequest = {
   lang: LangCode;
   /** Ignore the cached answer and generate a fresh one. */
   refresh?: boolean;
-  /** Of a recap: write it in `lang`, the language the reader has the page in, and not in English. */
+  /** Of a recap or a reminder: write it in `lang`, the language the reader has the page in, and not in English. */
   own?: boolean;
-} & ({ kind: Exclude<ChapterAidKind, "check"> } | ({ kind: "check" } & Pick<SpeedCheckRequest, "from" | "to">));
+} & (
+  | { kind: Exclude<ChapterAidKind, "check" | "reminder"> }
+  | ({ kind: "check" } & Pick<SpeedCheckRequest, "from" | "to">)
+  /** `at`: the reader's saved place, where the text a reminder is written from ends. `keptOnly`: never ask the AI, only give one that is kept. */
+  | { kind: "reminder"; at: TextPlace; keptOnly?: boolean }
+);
 
 export type SpeechBoundary = {
   /** Milliseconds from the start of the audio. */

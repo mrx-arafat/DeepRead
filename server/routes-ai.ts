@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
-import { AI_PROVIDERS, CHECK_QUESTIONS, LANGUAGES, MAX_ASK_ANSWER_CHARS, MAX_ASK_MODEL_ID_CHARS, MAX_ASK_QUESTION_CHARS, MAX_ASK_TURNS, MIN_CHECK_WORDS } from "../shared/types.ts";
+import { AI_PROVIDERS, CHECK_QUESTIONS, LANGUAGES, MAX_ASK_ANSWER_CHARS, MAX_ASK_MODEL_ID_CHARS, MAX_ASK_QUESTION_CHARS, MAX_ASK_TURNS, MIN_CHECK_WORDS, MIN_REMINDER_WORDS } from "../shared/types.ts";
 import type {
   AskAnswerer,
   AskRequest,
@@ -19,8 +19,9 @@ import { countWords } from "../src/reader/speed/pace.ts";
 import { buildChapterText, buildPassage, cacheKey } from "./ai-inputs.ts";
 import type { AppEnv } from "./app-env.ts";
 import { answerQuestion, askPassage } from "./ask.ts";
-import type { AskEvent } from "./ask.ts";
+import type { AskEvent, AskParagraph } from "./ask.ts";
 import { keptRecap, recapEvents, recapPassage, writeRecap } from "./recap.ts";
+import { keptReminder, readSoFar, readToParagraphEnd, wordsIn, writeReminder, type KeptReminder } from "./reminder.ts";
 import {
   apiError,
   blockNotFound,
@@ -44,7 +45,7 @@ import type { Accounts } from "./deps.ts";
 import type { StoredProfile } from "./profiles.ts";
 import { completeText, LlmError } from "./llm.ts";
 import type { Llm } from "./llm.ts";
-import { chapterAidPrompt, checkClosing, closingPrompt, explainPrompt, recapPrompt, speedCheckPrompt } from "./prompts.ts";
+import { chapterAidPrompt, checkClosing, closingPrompt, explainPrompt, recapPrompt, reminderPrompt, speedCheckPrompt } from "./prompts.ts";
 import type { Prompt } from "./prompts.ts";
 import { parseQuiz, validateQuiz } from "./quiz.ts";
 import { bookHome } from "./routes-translation.ts";
@@ -63,7 +64,7 @@ const OPENING_WORDS = 120;
 const MAX_CHECK_CHARS = 60_000;
 
 // A Record type makes this list exhaustive: adding a kind to the contract fails to compile until handled here.
-const AID_KINDS: Record<ChapterAidKind, true> = { preview: true, recap: true, quiz: true, closing: true, check: true };
+const AID_KINDS: Record<ChapterAidKind, true> = { preview: true, recap: true, quiz: true, closing: true, check: true, reminder: true };
 
 const isAidKind = (value: unknown): value is ChapterAidKind =>
   typeof value === "string" && Object.hasOwn(AID_KINDS, value);
@@ -399,6 +400,59 @@ async function checkAid(
   return quizAid(c, library, helper, bookId, { kind: "check", key, prompt, refresh: ask.refresh, count: CHECK_QUESTIONS });
 }
 
+/** The reminders being written now, by reader, book and cache key. */
+type RemindersUnderWay = Map<string, Promise<KeptReminder>>;
+
+/**
+ * "Last time you read", on only the text before the reader's place. It is sent whole, because a sentence no line of the
+ * book bears out is left out. The same place is asked for once: the answer is kept, also one none of which stood, it is
+ * finished when the reader closes the dialog early, and a second request meanwhile waits for the first.
+ */
+async function reminderAid(
+  c: Context<AppEnv>,
+  helper: Llm,
+  bookId: string,
+  { book, chapter }: Located,
+  ask: { at: TextPlace; lang: LangCode; own: boolean; keptOnly: boolean; refresh: boolean },
+  underWay: RemindersUnderWay,
+): Promise<Response> {
+  const { library, session } = c.var;
+  const send = ({ text, sources }: KeptReminder): Response => {
+    if (text || ask.keptOnly) return c.json({ kind: "reminder", text, sources } satisfies ChapterAid);
+    return apiError(c, 502, "reminder_invalid", "Your AI helper wrote nothing this time that the book's own words bear out.");
+  };
+  const read = readSoFar(book, chapter, ask.at);
+  if (!read) return apiError(c, 400, "passage_not_found", "Your saved place was not found in this chapter.");
+  if (wordsIn(read) < MIN_REMINDER_WORDS) return c.json({ kind: "reminder", text: "", sources: [] } satisfies ChapterAid);
+
+  const lang = ask.own ? ask.lang : "en";
+  const promptOn = (text: AskParagraph[]): Prompt =>
+    reminderPrompt({ bookTitle: book.title, chapterTitle: chapter.title, read: text, language: ask.own ? LANGUAGES[ask.lang] : "English" });
+  const key = cacheKey({ task: "reminder", lang, chapterId: chapter.id, model: helper.model("reminder"), prompt: promptOn(readToParagraphEnd(book, chapter, ask.at)) });
+  const kept = ask.refresh ? null : keptReminder(await library.readCache(bookId, key));
+  if (kept) return send(kept);
+  if (ask.keptOnly) return c.json({ kind: "reminder", text: "", sources: [], writable: true } satisfies ChapterAid);
+
+  const turn = JSON.stringify([session?.profile.id ?? null, bookId, key]);
+  let writing = underWay.get(turn);
+  if (!writing) {
+    writing = writeReminder(read, promptOn(read), helper)
+      .then(async (written) => {
+        await library.writeCache(bookId, key, written);
+        return written;
+      })
+      .finally(() => underWay.delete(turn));
+    underWay.set(turn, writing);
+  }
+  try {
+    return send(await writing);
+  } catch (error) {
+    if (!(error instanceof LlmError)) throw error;
+    // Told apart from other failures, because asking again today cannot help.
+    return error.kind === "limit" ? apiError(c, 429, "ai_limit", error.message) : modelFailure(c, error);
+  }
+}
+
 /**
  * The answers are cached with the book, in c.var.library: the books of whoever is reading.
  * With profiles, each reader's questions are answered by a helper the admin gave them, and by no other: this is the one place
@@ -406,6 +460,7 @@ async function checkAid(
  */
 export function aiRoutes(deps: { llm: Ai; accounts?: Accounts; styles?: StyleKeeper }): Hono<AppEnv> {
   const { llm, accounts, styles = bookStyles } = deps;
+  const reminders: RemindersUnderWay = new Map();
   const routes = new Hono<AppEnv>();
 
   /** The admin's name, so a reader is told whose helper they are using. */
@@ -519,6 +574,21 @@ export function aiRoutes(deps: { llm: Ai; accounts?: Accounts; styles?: StyleKee
       if (!from || !to) return invalidBody(c, "a check needs from and to, each {blockId, start} with start a whole number, 0 or more.");
       const read = await locate(c, library, bookId, chapterId);
       return read instanceof Response ? read : checkAid(c, library, helper, bookId, read, { from, to, lang, refresh });
+    }
+
+    if (kind === "reminder") {
+      const at = readPlace(body.at);
+      if (!at) return invalidBody(c, "a reminder needs at, {blockId, start} with start a whole number, 0 or more.");
+      const { session } = c.var;
+      const keptOnly = body.keptOnly === true;
+      // Without a helper the reader is shown nothing of it, a kept one neither: the page asks this first, and need not ask who helps them.
+      if (keptOnly) {
+        await llm.ensureStatus();
+        if (!llm.answerer(session ? accessOf(session.profile) : undefined)) return c.json({ kind: "reminder", text: "", sources: [] } satisfies ChapterAid);
+      }
+      const place = await locate(c, library, bookId, chapterId);
+      const ask = { at, lang, own: body.own === true, keptOnly, refresh };
+      return place instanceof Response ? place : reminderAid(c, helper, bookId, place, ask, reminders);
     }
 
     const found = await locate(c, library, bookId, chapterId);

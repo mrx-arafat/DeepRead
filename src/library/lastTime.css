@@ -1,0 +1,53 @@
+/* "Last time you read" in the reminder "Where I left off" (LastTime.tsx), over the book's own words. */
+
+/* One height for all it can say, so the book's words under it never move while they are being read. */
+.last-time-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+  margin-top: 0.5rem;
+  color: var(--ink-soft);
+}
+
+.last-time {
+  margin-top: 1.25rem;
+}
+
+.last-time h3 {
+  font-size: 1rem;
+}
+
+/* It takes the keyboard when the recap opens, and is nothing to press. */
+.last-time h3:focus {
+  outline: none;
+}
+
+.last-time-words {
+  margin-top: 0.5rem;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.last-time .ask-slip {
+  margin-top: 0.625rem;
+}
+
+.last-time-by {
+  margin-top: 0.5rem;
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+/* A finger's room round the words, which keep the height of the line they stand in. */
+.last-time-press {
+  position: relative;
+  white-space: nowrap;
+}
+
+.last-time-press::after {
+  content: "";
+  position: absolute;
+  inset: -0.75rem -0.5rem;
+}

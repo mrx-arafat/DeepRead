@@ -65,7 +65,7 @@ const OTHER_KEY_SHAPE = /^[\x21-\x7e]{1,400}$/;
 const KEY_IN_TEXT = /sk-or-[A-Za-z0-9_-]{8,}/g;
 
 /** The longest each kind of answer may run to: a word card is short, a quiz is the longest. It also caps what a runaway model can cost. */
-const MAX_TOKENS: Record<LlmTask, number> = { word: 900, explain: 1800, ask: 1800, search: 120, preview: 2600, recap: 7000, quiz: 3400, closing: 300, translate: 8000, style: 3000 };
+const MAX_TOKENS: Record<LlmTask, number> = { word: 900, explain: 1800, ask: 1800, search: 120, preview: 2600, recap: 7000, quiz: 3400, closing: 300, reminder: 900, translate: 8000, style: 3000 };
 
 /** Claude's thinking counts against max_tokens, so an answer gets this much more room; at low effort it is rarely used up. */
 const ANTHROPIC_THINKING_ROOM = 2_000;

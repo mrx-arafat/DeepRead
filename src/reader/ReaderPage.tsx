@@ -29,6 +29,7 @@ import { ChapterJump } from "./jump/ChapterJump.tsx";
 import { ListenBar } from "./ListenBar.tsx";
 import { ReaderDock } from "./ReaderDock.tsx";
 import { NoteSyncStatus } from "./NoteSyncStatus.tsx";
+import { LastRead } from "./LastRead.tsx";
 import { NoticeToast } from "./NoticeToast.tsx";
 import { Notebook, type NotebookDraft } from "./Notebook.tsx";
 import { PASSAGE_GONE, type NotebookSource } from "./notebookSource.ts";
@@ -895,6 +896,8 @@ function OpenBook({ bookId, chapterId, onRetry }: Props & { onRetry: () => void 
           )}
         </div>
       )}
+
+      {book && flow.start && <LastRead book={book} start={flow.start} visiting={visiting} quiet={footTaken || noteNeedsAttention || Boolean(speed.bar || word || selection)} onOpen={(passage) => visits.visitPassage(passage, PASSAGE_GONE)} />}
 
       {/* Right after the top bar in the page order, so a keyboard reader reaches it in a Tab or two. It is fixed to the window, so it looks the same. */}
       {listen.active && <ListenBar listen={listen} rate={prefs.rate} playRef={playButton} onListenHere={listenHere} onStop={stopListening} />}

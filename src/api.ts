@@ -695,6 +695,19 @@ export const api = {
     }
     return aid.text.trim();
   },
+  /**
+   * "Last time you read", on the text before a saved place, which the server cuts itself. Sent whole like the closing
+   * line. An empty text: there is none for this place, and with `writable` one can be asked for. Rejects with a sentence to show; code "ai_limit" when the
+   * reader's requests are used up for today.
+   */
+  reminder: async (place: Omit<Extract<ChapterAidRequest, { kind: "reminder" }>, "kind">, signal?: AbortSignal): Promise<RecapText & { writable?: true }> => {
+    const body: ChapterAidRequest = { ...place, kind: "reminder" };
+    const aid = await request<ChapterAid | undefined>("/api/ai/chapter", mine({ ...json("POST", body), signal }));
+    if (aid?.kind !== "reminder" || typeof aid.text !== "string" || !Array.isArray(aid.sources)) {
+      throw new ApiFailure("reminder_invalid", "The recap did not come back as text.", 502);
+    }
+    return { text: aid.text, sources: aid.sources, ...(aid.writable && { writable: true }) };
+  },
   /** Questions on a whole chapter, sent whole like the closing line and kept by the server for the next time. */
   chapterQuiz: async (bookId: string, chapterId: string, lang: LangCode, signal?: AbortSignal): Promise<QuizQuestion[]> => {
     const body: ChapterAidRequest = { bookId, chapterId, kind: "quiz", lang };
