@@ -150,7 +150,7 @@ function Own({ reader }: { reader: string }): ReactElement {
               <h2 id="reading-weeks">{counted.length === WEEKS ? `Last ${WEEKS} weeks` : "Week by week"}</h2>
               <Rows
                 label="Each week, the newest first"
-                rows={counted.toReversed().map((week) => ({ ...week, key: week.start, when: `${shortDate.format(dateOf(week.start))} to ${shortDate.format(dateOf(week.days.at(-1)!.day))}` }))}
+                rows={[...counted].reverse().map((week) => ({ ...week, key: week.start, when: `${shortDate.format(dateOf(week.start))} to ${shortDate.format(dateOf(week.days.at(-1)!.day))}` }))}
               />
             </section>
           )}
