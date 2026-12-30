@@ -344,7 +344,7 @@ export function readerShelf(own: Library, readerId: string, deps: ShelfDeps): Li
     async sourcePage(id, page, imageOnly, signal) {
       if (isBookId(id)) return own.sourcePage(id, page, imageOnly, signal);
       const from = await source(id);
-      return from ? from.library.sourcePage(from.bookId, page) : null;
+      return from ? from.library.sourcePage(from.bookId, page, imageOnly, signal) : null;
     },
 
     async figure(id, name) {

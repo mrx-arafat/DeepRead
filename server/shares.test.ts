@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ParsedBook, PublicProfile } from "../shared/types.ts";
 import { createLibrary } from "./library.ts";
 import type { Library } from "./library.ts";
@@ -120,6 +120,15 @@ describe("shares and the readers' shelves", () => {
     expect((await shelves.alice!.detail(bookId))?.title).toBe("Dune");
     // The owner's own shelf shows the book as theirs, with nobody as its sharer.
     expect((await shelves.alice!.detail(bookId))?.sharedBy).toBeUndefined();
+  });
+
+  it("should ask the owner's library for a shared book's page just as it was asked for", async () => {
+    const bookId = await addBook("alice", "Dune");
+    await shares.add("alice", bookId, "bob");
+    const drawn = vi.spyOn(libraries.alice!, "sourcePage").mockResolvedValue(null);
+    const { signal } = new AbortController();
+    await shelves.bob!.sourcePage(sharedBookId("alice", bookId), 1, true, signal);
+    expect(drawn).toHaveBeenCalledExactlyOnceWith(bookId, 1, true, signal);
   });
 
   it("should keep the recipient's place in the new text once the owner's book is read again", async () => {
