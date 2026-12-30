@@ -433,6 +433,77 @@ describe("parsePdf layout fidelity", () => {
     `BT /F1 12 Tf 60 ${y} Td (${prefix}) Tj /F1 7 Tf ${rise} Ts (${marker}) Tj /F1 12 Tf 0 Ts (${suffix}) Tj ET`;
   const native = { images: false, ocr: false };
 
+  describe("the chapters of a book without bookmarks", () => {
+    const WORDS = "the river ran slowly past the old mill and nobody in the village could say when it had last been turned by water".split(" ");
+    /** `count` pages of prose, in paragraphs of seven lines that run on over the pages. `tops`: what stands above the text of a page. */
+    const prose = (count: number, tops: Record<number, string> = {}, short: number[] = []) => Array.from({ length: count }, (_, at) => {
+      const page = at + 1;
+      const lines = Array.from({ length: short.includes(page) ? 9 : 26 }, (_, i) => {
+        const line = at * 26 + i;
+        const words = `${line % 7 === 0 ? `Then p${page}l${i}` : `p${page}l${i}`} ${WORDS.slice(line % 9, (line % 9) + 11).join(" ")}`;
+        return draw(words + (line % 7 === 6 ? "." : ""), line % 7 === 0 ? 90 : 72, 660 - i * 22);
+      });
+      return [tops[page] ?? "", ...lines].join("\n");
+    });
+    const titles = (book: ParsedBook) => book.chapters.map((chapter) => [chapter.title, chapter.startPage]);
+    const contents = (rows: string[], numbers: (number | "")[]) =>
+      [draw("Contents", 72, 720), ...rows.flatMap((row, i) => [draw(row, 72, 680 - i * 24), draw(String(numbers[i]), 500, 680 - i * 24)])].join("\n");
+
+    it("should take two headings with the same word and a number as chapters", async () => {
+      const { book } = await parse("two-chapters", prose(8, { 1: draw("Chapter One", 72, 720, "F3", 20), 5: draw("Chapter Two", 72, 720, "F3", 20) }), native);
+      expect(titles(book)).toEqual([["Chapter One", 1], ["Chapter Two", 5]]);
+    });
+
+    it("should take them from the printed contents page when their titles stand where it says", async () => {
+      const names = ["The Mill", "A Visit to the Town", "What the Miller Said"];
+      const pages = prose(16, { 4: draw(names[0]!, 72, 720), 8: draw(names[1]!, 72, 720), 13: draw(names[2]!, 72, 720) });
+      pages[1] = contents(names.map((name, i) => `${i + 1}. ${name}`), [1, 5, 10]);
+      const { book, blocks } = await parse("contents-page", pages, native);
+      expect(titles(book)).toEqual([["Front Matter", 1], [`1. ${names[0]}`, 4], [`2. ${names[1]}`, 8], [`3. ${names[2]}`, 13]]);
+      expect(blocks.filter((block) => block.type === "heading").map((block) => block.text)).toEqual(names);
+    });
+
+    it("should keep the chapters its large headings show when the contents page lists only some", async () => {
+      const names = ["The Mill", "The Town", "The Hills", "The Sea"];
+      const pages = prose(24, Object.fromEntries(names.map((name, i) => [4 + i * 5, draw(name, 72, 720, "F3", 20)])));
+      pages[1] = contents(names.slice(0, 3), [2, 7, 12]);
+      const { book } = await parse("contents-page-short", pages, native);
+      expect(titles(book)).toEqual([["Front Matter", 1], ["The Mill", 4], ["The Town", 9], ["The Hills", 14], ["The Sea", 19]]);
+    });
+
+    it("should follow the links of a contents page that has no page numbers", async () => {
+      const names = ["The Mill", "A Visit to the Town", "What the Miller Said"];
+      const targets = [3, 8, 12];
+      const pages = prose(15);
+      pages[0] = contents(names, ["", "", ""]);
+      // The PDF's objects: page 1 is 3, and each page after it has two, from 10 on.
+      const links = targets.map((page, i) => `<< /Type /Annot /Subtype /Link /Rect [70 ${676 - i * 24} 300 ${692 - i * 24}] /Dest [${10 + (page - 2) * 2} 0 R /XYZ 0 792 0] >>`);
+      const path = join(dir, "contents-links.pdf");
+      await writeFile(path, layoutPdf(pages[0]!, false, pages.slice(1), `/Annots [${links.join(" ")}]`));
+      expect(titles(await parsePdf(path, native))).toEqual([["Front Matter", 1], [names[0], 3], [names[1], 8], [names[2], 12]]);
+    });
+
+    it("should take short centred lines that open a new page, and no other short lines", async () => {
+      const centred = (text: string, y = 720) => draw(text, 306 - text.length * 3, y);
+      const pages = prose(18, { 1: centred("The Mill"), 6: centred("A Visit to the Town"), 9: draw("a line that only runs on", 72, 682), 12: centred("What the Miller Said") }, [5, 11]);
+      expect(titles((await parse("page-tops", pages, native)).book)).toEqual([["The Mill", 1], ["A Visit to the Town", 6], ["What the Miller Said", 12]]);
+    });
+
+    it("should start the parts it makes itself at a paragraph", async () => {
+      const { book } = await parse("no-chapters", prose(24), native);
+      expect(book.madeParts).toBe(true);
+      expect(titles(book)).toEqual([["Part 1", 1], ["Part 2", 11], ["Part 3", 21]]);
+      for (const chapter of book.chapters) expect(chapter.blocks[0]!.text).toMatch(/^Then .*\.$/);
+    });
+
+    it("should make parts between two sentences when the book shows no paragraphs", async () => {
+      const lines = (page: number) => Array.from({ length: 26 }, (_, i) => draw(`p${page}l${i} ${WORDS.slice(0, 11).join(" ")}${i % 7 === 6 ? "." : ""}`, 72, 660 - i * 22)).join("\n");
+      const { book } = await parse("no-paragraphs", Array.from({ length: 30 }, (_, at) => lines(at + 1)), native);
+      expect(titles(book)).toEqual([["Part 1", 1], ["Part 2", 11], ["Part 3", 21]]);
+      for (const chapter of book.chapters.slice(0, -1)) expect(chapter.blocks.at(-1)!.text).toMatch(/\.$/);
+    });
+  });
+
   describe("a page that is not read the first time", () => {
     const pages = ["The first page ends here, before the page that is slow to read.", "The second page is slow, and its words belong between the others.", "The third page follows it, and it is read as quickly as the first."];
     const slowBook = async (name: string, second = draw(pages[1]!, 60, 700), [first, third] = [pages[0]!, pages[2]!]) => {

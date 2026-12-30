@@ -1339,7 +1339,8 @@ flowchart LR
 
 PDFs store positioned glyphs, not paragraphs, so the parser rebuilds the book:
 
-- Chapters come from the PDF outline when there is one, and from heading detection when there is not.
+- Chapters come from the PDF outline when there is one. Without one they come from the headings on the pages, or from the book's own contents page.
+  Where nothing names them, the book is split into parts of about ten pages that start at a paragraph, and the chapter list says so.
 - Front matter (title page, copyright, contents) and back matter (notes, index, appendices, Project Gutenberg's header and licence) are marked as such, so the reader can skip them.
 - Running headers, footers and page numbers are removed.
 - Lines are joined into paragraphs, hyphenated line breaks are healed, and paragraphs that continue across a page break are stitched back together.

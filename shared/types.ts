@@ -66,6 +66,8 @@ export type ParsedBook = {
   pageCount: number;
   /** Printed labels keyed by the 1-based PDF page. Pages without a reliable label are absent. */
   pageLabels?: Record<string, string>;
+  /** No chapters were found in the file, so DeepRead split it into parts ("Part 1"). */
+  madeParts?: true;
   chapters: Chapter[];
   /** Human-readable notes about parsing compromises, shown to the reader. */
   warnings: string[];
@@ -82,6 +84,8 @@ export type ChapterSummary = {
   startPage: number;
   endPage: number;
   wordCount: number;
+  /** The first words of a part DeepRead made itself, since "Part 2" alone says nothing about it. */
+  opening?: string;
 };
 
 export type ReadingProgress = {
@@ -163,6 +167,8 @@ export type BookDetail = BookSummary & {
   edition?: Edition;
   /** Printed labels by 1-based physical PDF page, for example "47" or "xii". */
   pageLabels?: Record<string, string>;
+  /** The file named no chapters, so DeepRead split the book into parts. */
+  madeParts?: true;
 };
 
 /** What the reader can correct about a book. A missing field stays as it is; an empty or null author clears it. */

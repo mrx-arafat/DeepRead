@@ -65,12 +65,12 @@ describe("concurrent parsed book loading", () => {
     expect(state.reads()).toBe(1);
   });
 
-  it("serves stored printed page labels when a book opens again", async () => {
+  it("serves stored printed page labels, and what each part it made opens with, when a book opens again", async () => {
     const pageLabels = { "1": "xii" };
-    const state = await setup({ ...fixture(), pageLabels });
+    const state = await setup({ ...fixture("The river ran slowly past the old mill and nobody said why."), pageLabels, madeParts: true });
     const opening = state.library.detail(state.id);
     state.release.resolve(await state.started.promise);
-    expect(await opening).toHaveProperty("pageLabels", pageLabels);
+    expect(await opening).toMatchObject({ pageLabels, madeParts: true, chapters: [{ opening: "The river ran slowly past the old mill..." }] });
     expect(await state.library.book(state.id)).toHaveProperty("pageLabels", pageLabels);
     expect((await state.library.list())[0]).not.toHaveProperty("pageLabels");
   });

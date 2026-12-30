@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, type MouseEvent } from "react";
 import { Link } from "wouter";
 import type { BookDetail, BookmarkNote } from "../../shared/types.ts";
 import { chapterName, kindOf, minutes } from "./book.ts";
+import "./chapter-list.css";
 
 type Props = {
   book: BookDetail;
@@ -75,6 +76,7 @@ export function ChapterList({ book, currentId, onClose, bookmarks, canRestore, o
         <p className="toc-undo" role="status">Bookmark removed. <button type="button" className="link-button" autoFocus onClick={onRestore}><Undo2 size={16} aria-hidden /> Undo</button></p>
       )}
       {bookmarksMissing && <p className="toc-undo" role="status">Saved bookmarks may be missing. {bookmarksMissing}</p>}
+      {book.madeParts && <p className="toc-made">This book came without chapter names, so DeepRead split it into parts.</p>}
       <ol ref={list}>
         {book.chapters.map((item) => (
           // Front and back matter stay one tap away, but quieter and without a reading time.
@@ -85,7 +87,7 @@ export function ChapterList({ book, currentId, onClose, bookmarks, canRestore, o
               aria-current={item.id === currentId ? "page" : undefined}
               onClick={(event) => pick(event, item.id)}
             >
-              <span>{item.title}</span>
+              <span>{item.opening ? `${item.title}: ${item.opening}` : item.title}</span>
               {kindOf(item) === "body" && <span className="toc-time">{minutes(item.wordCount)} min</span>}
             </Link>
             {bookmarks.filter((mark) => mark.chapterId === item.id).map((mark) => (

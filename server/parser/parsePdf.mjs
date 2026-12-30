@@ -13,6 +13,7 @@ import { basename, dirname } from "node:path";
 import { createRequire } from "node:module";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { alnum, collectDiagnostics, includeWord, pageFragment } from "./diagnostics.ts";
+import { chaptersFromContentsPage, chaptersFromLinks, chaptersFromPageTops, frontPages, NUMBERED, numberedAlike } from "./findChapters.ts";
 import { plainWeight } from "./plain-weight.ts";
 import { separateMatter } from "./matter.mjs";
 import { EDGE_MARKS, PAGE_NUMBER, endsInClause, endsLikeProse, endsSentence, inCapitals, numberApart, opensAfresh, readsOn, startsLowerCase, takeOff } from "./runningHeads.ts";
@@ -401,7 +402,8 @@ async function extract(filePath, o, warnings) {
       if (warningCount++ < 20) warnings.push(count > 1 ? `${message} (${count} pages or figures)` : message);
     }
     if (visualWarnings.size > 20) warnings.push(`${visualWarnings.size - 20} additional figure/OCR warnings were omitted.`);
-    return { numPages, info, outline, pages };
+    const links = outline.length < 2 ? await readFrontLinks(doc, o, deadline).catch(() => []) : [];
+    return { numPages, info, outline, links, pages };
   } finally {
     await closePdf(task);
   }
@@ -436,12 +438,26 @@ async function readTextAhead(doc, from, textPages, o, deadline, readEarly) {
   return tooFewTextPages(textPages, doc.numPages) ? read : null;
 }
 
-/** Flatten the outline and resolve every destination to a 1-based page + y. */
-async function readOutline(doc, o) {
-  const raw = (await withTimeout(doc.getOutline(), o.stepTimeoutMs, "getOutline")) ?? [];
+/** The links on the first pages that lead to other places in the book: a contents page without bookmarks may have them. */
+async function readFrontLinks(doc, o, deadline) {
+  const resolveDest = destinations(doc, o);
+  const links = [];
+  for (let p = 1; p <= frontPages(doc.numPages) && Date.now() < deadline; p++) {
+    const page = await withTimeout(doc.getPage(p), o.stepTimeoutMs, `Loading page ${p}`);
+    if (page.rotate) continue;
+    for (const { subtype, dest, rect } of await withTimeout(page.getAnnotations(), o.stepTimeoutMs, `Reading links of page ${p}`)) {
+      if (subtype !== "Link" || !dest) continue;
+      const { page: to, top } = await resolveDest(dest).catch(() => ({ page: null, top: null }));
+      if (to) links.push({ page: p, rect, to, top });
+    }
+  }
+  return links;
+}
+
+/** Finds the 1-based page + y a destination of the file stands for. */
+function destinations(doc, o) {
   const refCache = new Map();
-  const out = [];
-  const resolveDest = async (dest) => {
+  return async (dest) => {
     if (typeof dest === "string") dest = await withTimeout(doc.getDestination(dest), o.stepTimeoutMs, "getDestination");
     if (!Array.isArray(dest) || dest.length === 0) return { page: null, top: null };
     const ref = dest[0];
@@ -465,6 +481,13 @@ async function readOutline(doc, o) {
       left: ["XYZ", "FitR", "FitV", "FitBV"].includes(kind) && Number.isFinite(dest[2]) ? dest[2] : null,
     };
   };
+}
+
+/** Flatten the outline and resolve every destination to a 1-based page + y. */
+async function readOutline(doc, o) {
+  const raw = (await withTimeout(doc.getOutline(), o.stepTimeoutMs, "getOutline")) ?? [];
+  const out = [];
+  const resolveDest = destinations(doc, o);
   const walk = async (items, depth, parent) => {
     for (const it of items ?? []) {
       const title = finalText(String(it.title ?? ""));
@@ -1611,7 +1634,7 @@ function structureFromOutline(outline, pages, stats, numPages, warnings) {
 }
 
 /** No (usable) outline: chapters from "Chapter N" lines or the dominant top-of-page heading size. */
-function structureFromText(pages, stats, numPages, warnings) {
+function structureFromText(pages, stats, numPages, warnings, { links, pageLabels }) {
   const isLarge = (l) => l.size >= 1.1 * stats.bodySize;
   const sameSize = (a, b) => Math.abs(a.size - b.size) <= 0.06 * Math.max(a.size, b.size);
   const isLabelLine = (t) => CHAPTER_RE.test(t) || PART_RE.test(t) || /^(?:chapter|part)$/i.test(t);
@@ -1657,7 +1680,7 @@ function structureFromText(pages, stats, numPages, warnings) {
   // a part title repeated later (summary pages) is not a new part
   const seenParts = new Set();
   const uniqueParts = partHits.filter((h) => !seenParts.has(normKey(h.title)) && seenParts.add(normKey(h.title)));
-  if (chapterHits.length >= 3) {
+  const fromHeadings = () => {
     // front/back matter set in the same style as the chapter headings ("PREFACE", "BIBLIOGRAPHICAL NOTE")
     const tier = median(chapterHits.map((h) => h.size));
     const extra = [];
@@ -1670,8 +1693,13 @@ function structureFromText(pages, stats, numPages, warnings) {
     const starts = [...chapterHits, ...uniqueParts, ...extra].sort((x, y) => x.page - y.page || y.y - x.y);
     warnings.push(`No usable outline; ${chapterHits.length} chapters detected from "Chapter N" headings.`);
     return { chapters: starts, marks: starts.map((c) => ({ ...c, level: 1 })), source: "pattern" };
-  }
+  };
+  if (chapterHits.length >= 3) return fromHeadings();
 
+  const found = (chapters, how) => {
+    warnings.push(`No usable outline; ${chapters.length} chapters detected from ${how}.`);
+    return { chapters, marks: chapters.map((c) => ({ ...c, level: 1 })), source: "found" };
+  };
   // b) title pages: pages whose only content is one to three display lines; consecutive ones
   //    ("THE FIRST PRACTICE" / "It's All Invented") open the same chapter
   // (a display quotation on a page of its own is not a title)
@@ -1717,12 +1745,34 @@ function structureFromText(pages, stats, numPages, warnings) {
     };
   }
 
-  // d) last resort: fixed page ranges
+  // d) the contents page, then two headings with the same word and a number, then short lines that open new pages in the
+  //    size of the text. After the ways above, so a book they serve well keeps its chapters when it is read again.
+  const listed = chaptersFromLinks(pages, links, stats) ?? chaptersFromContentsPage(pages, stats, pageLabels);
+  if (listed) return found(listed, "the contents page");
+  if (numberedAlike(chapterHits)) return fromHeadings();
+  if (numberedAlike(uniqueParts)) return found([...uniqueParts, ...chapterHits].sort((x, y) => x.page - y.page || y.y - x.y), '"Part N" headings');
+  const alike = sorted.map(([, gs]) => gs.map((g) => ({ title: g.text, page: g.page, y: g.y + g.size }))).find((heads) => heads.length <= Math.max(2, numPages / 4) && numberedAlike(heads));
+  if (alike) return found(alike, "numbered headings");
+  const tops = chaptersFromPageTops(pages, stats);
+  if (tops) return found(tops, "short lines at the top of new pages");
+
+  // e) last resort: parts of about the same length, which the blocks divide (see madeParts)
   const span = numPages <= 60 ? 10 : 20;
-  const chapters = [];
-  for (let p = 1; p <= numPages; p += span) chapters.push({ title: `Pages ${p}\u2013${Math.min(numPages, p + span - 1)}`, page: p, y: null });
-  warnings.push(`No outline and no recognisable chapter headings; split into fixed ${span}-page sections.`);
-  return { chapters, marks: [], source: "ranges" };
+  warnings.push(`No outline and no recognisable chapter headings; split into parts of about ${span} pages.`);
+  return { chapters: [{ title: "", page: 1, y: null }], marks: [], source: "parts", span };
+}
+
+/** The starts of the parts of a book that came without chapters: each opens with a paragraph. A last few pages stay with the part before. */
+function madeParts(blocks, span, numPages) {
+  const starts = [{ title: "", first: blocks[0], page: 1, y: null }];
+  let next = span + 1;
+  for (const block of blocks) {
+    if (block.page < next || !["body", "large", "heading"].includes(block.kind) || block.format || block.noteCandidate) continue;
+    if (numPages - block.page < span / 4) break;
+    starts.push({ title: "", first: block, page: block.page, y: null });
+    next = (Math.floor((block.page - 1) / span) + 1) * span + 1;
+  }
+  return starts;
 }
 
 /** Mark lines that are outline headings, so the block builder emits them as headings. */
@@ -1733,7 +1783,9 @@ function applyMarks(marks, pages, stats) {
     for (const p of [m.page, m.page + 1]) {
       const pg = pages[p - 1];
       if (!pg) continue;
-      const hit = findTitle(pg, m.title.replace(/^\d+\.\s/, ""), stats, { strict: true, nearTop: m.y }) ?? findTitle(pg, m.title, stats, { strict: false, nearTop: m.y });
+      const hit = findTitle(pg, m.title.replace(/^\d+\.\s/, ""), stats, { strict: true, nearTop: m.y }) ??
+        findTitle(pg, m.title, stats, { strict: false, nearTop: m.y }) ??
+        findTitle(pg, m.title.replace(NUMBERED, ""), stats, { strict: false, nearTop: m.y });
       if (hit) {
         const id = `m${n++}`;
         for (const l of hit.lines) if (!l.headingLevel || l.headingLevel > m.level) Object.assign(l, { headingLevel: m.level, headingId: id });
@@ -1897,7 +1949,7 @@ function trailingNotes(pg, stats) {
   return null;
 }
 
-function buildBlocks(pages, stats, starts, lex, warnings) {
+function buildBlocks(pages, stats, starts, lex, warnings, span) {
   // headings without an outline match: level from size relative to body text
   const tierLevel = (size) => (size >= 1.6 * stats.bodySize ? 1 : size >= 1.12 * stats.bodySize ? 2 : 3);
   const isLabel = (t) => /^(?:(?:chapter|part|book|section)\s*(?:\d+|[ivxlc]+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)?|\d{1,3}|[ivxlc]{1,6})\.?$/i.test(t.trim());
@@ -1943,6 +1995,8 @@ function buildBlocks(pages, stats, starts, lex, warnings) {
         startIdx++;
         forced = true;
       }
+      // A paragraph as long as a part is none: where its paragraphs cannot be told, a book is cut between two sentences.
+      if (span && cur && pg.num - cur.page >= span && (endsSentence(cur.lastLine.text) || pg.num - cur.page >= span + 3)) forced = true;
       if (forced) {
         flush();
         blocks.push(...deferred);
@@ -2137,11 +2191,12 @@ function continuesAcrossPage(cur, l, pg, stats) {
 // Stage 8: assemble chapters
 
 function assemble(blocks, starts, numPages) {
-  const chapters = starts.map((s) => ({ title: s.title, startPage: s.page, y: s.y, isPart: !!s.isPart, blocks: [] }));
+  const chapters = starts.map((s) => ({ title: s.title, startPage: s.page, y: s.y, isPart: !!s.isPart, first: s.first, blocks: [] }));
+  const reached = (c, b) => (c.first ? c.first === b : c.startPage < b.page || (c.startPage === b.page && (c.y == null || b.y <= c.y + 1)));
   let ci = -1;
   const pre = { title: "Front Matter", untitled: true, startPage: 1, y: null, blocks: [] };
   for (const b of blocks) {
-    while (ci + 1 < chapters.length && (chapters[ci + 1].startPage < b.page || (chapters[ci + 1].startPage === b.page && (chapters[ci + 1].y == null || b.y <= chapters[ci + 1].y + 1)))) ci++;
+    while (ci + 1 < chapters.length && reached(chapters[ci + 1], b)) ci++;
     (ci < 0 ? pre : chapters[ci]).blocks.push(b);
   }
   const list = separateMatter(pre.blocks.length ? [pre, ...chapters] : chapters);
@@ -2292,6 +2347,7 @@ function toBook(chapters, meta, stats, emitted) {
     author: meta.author,
     pageCount: meta.pageCount,
     ...(meta.pageLabels && { pageLabels: meta.pageLabels }),
+    ...(meta.madeParts && { madeParts: true }),
     chapters: chapters.map((c, ci) => {
       const id = `c${ci + 1}`;
       let bi = 0;
@@ -2388,7 +2444,7 @@ export async function parsePdf(filePath, options = {}) {
 
   let structure = o.useOutline && ex.outline.length ? structureFromOutline(ex.outline, pages, stats, numPages, warnings) : null;
   if (o.useOutline && !ex.outline.length) warnings.push("The PDF has no outline (bookmarks).");
-  if (!structure) structure = structureFromText(pages, stats, numPages, warnings);
+  if (!structure) structure = structureFromText(pages, stats, numPages, warnings, { links: ex.links, pageLabels: hf.pageLabels });
 
   applyMarks(structure.marks, pages, stats);
   // chapter start positions: prefer the matched title line over the raw destination y
@@ -2403,8 +2459,10 @@ export async function parsePdf(filePath, options = {}) {
   markContentsRows(pages, starts, stats);
 
   prepareFigureBreaks(pages, stats);
-  const blocks = insertFigures(buildBlocks(pages, stats, starts, lex, warnings), pages);
-  const chapters = assemble(blocks, starts, numPages);
+  const blocks = insertFigures(buildBlocks(pages, stats, starts, lex, warnings, structure.span), pages);
+  const chapters = assemble(blocks, structure.span && blocks.length ? madeParts(blocks, structure.span, numPages) : starts, numPages);
+  const parts = chapters.filter((c) => c.first);
+  for (const [i, part] of parts.entries()) part.title = parts.length > 1 ? `Part ${i + 1}` : "Full text";
 
   const title =
     finalText(String(ex.info?.Title ?? ""))
@@ -2414,7 +2472,7 @@ export async function parsePdf(filePath, options = {}) {
     basename(filePath).replace(/\.pdf$/i, "").replace(/[_]+/g, " ");
   const author = finalText(String(ex.info?.Author ?? "")) || null;
   const emitted = new Map();
-  const book = plainWeight(toBook(chapters, { title, author, pageCount: numPages, pageLabels: hf.pageLabels, warnings }, stats, emitted));
+  const book = plainWeight(toBook(chapters, { title, author, pageCount: numPages, pageLabels: hf.pageLabels, madeParts: parts.length > 1, warnings }, stats, emitted));
   return { ...book, diagnostics: collectDiagnostics(pages, emitted, warnings) };
 }
 

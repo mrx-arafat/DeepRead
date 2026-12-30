@@ -29,6 +29,7 @@ import { applyWordChange, MAX_KEPT_WORDS } from "../shared/words.ts";
 import type { WordChange } from "../shared/words.ts";
 import type { ReadingChange, ReadingRecord } from "../shared/readingDays.ts";
 import { createReadingRecord } from "./reading-record.ts";
+import { openingWords } from "../shared/openingWords.ts";
 import { lostPages, unreadPagesOf } from "../shared/unread-pages.ts";
 import type {
   BookDetail,
@@ -1186,6 +1187,7 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
         startPage: chapter.startPage,
         endPage: chapter.endPage,
         wordCount: meta.chapterWordCounts[chapter.id] ?? chapterWords(chapter),
+        ...(book.madeParts && (chapter.kind ?? "body") === "body" ? { opening: openingWords(chapter.blocks) } : {}),
       }));
       const unreadPages = unreadPagesOf(book.chapters);
       return {
@@ -1197,6 +1199,7 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
         ...(book.language === undefined ? {} : { language: book.language }),
         ...(book.edition === undefined ? {} : { edition: book.edition }),
         ...(book.pageLabels === undefined ? {} : { pageLabels: book.pageLabels }),
+        ...(book.madeParts && { madeParts: true }),
       };
     },
 
