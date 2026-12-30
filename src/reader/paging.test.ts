@@ -104,6 +104,30 @@ describe("figure paging", () => {
   });
 });
 
+describe("a card at the edge of the screen", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("should be no part of the page, with nothing in it, though it stands in the chapter", () => {
+    const box = (names: string[]) => Object.assign(new (globalThis as unknown as { Element: new () => object }).Element(), {
+      matches: (selector: string) => names.some((name) => selector.includes(name)),
+      getBoundingClientRect: () => ({ top: 300, bottom: 600, left: 0, right: 390, width: 390, height: 300 }),
+    });
+    vi.stubGlobal("Element", class {});
+    vi.stubGlobal("NodeFilter", { SHOW_ELEMENT: 1, SHOW_TEXT: 4, FILTER_REJECT: 2, FILTER_SKIP: 3 });
+    const chapter = box([]);
+    const card = box([".note:not(", "[data-dock]"]);
+    let answer = 0;
+    vi.stubGlobal("document", {
+      documentElement: { dataset: { layout: "pages" } },
+      querySelector: () => ({ querySelectorAll: () => [chapter] }),
+      createRange: () => ({}),
+      createTreeWalker: (_root: unknown, _what: number, filter: { acceptNode(node: unknown): number }) => ({ nextNode: () => { answer = filter.acceptNode(card); return null; } }),
+    });
+    expect(linesIn(50, 650)).toEqual([]);
+    expect(answer).toBe(2);
+  });
+});
+
 describe("pointPiece", () => {
   it("keeps a point of a summary whole, the first of a part with its name, and lets one taller than a page run on", () => {
     const at = (top: number, bottom: number, first: unknown = null) => ({ getBoundingClientRect: () => ({ top, bottom }), querySelector: () => first });

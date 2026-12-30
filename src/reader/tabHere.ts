@@ -2,6 +2,7 @@
 // the browser's own Tab, which follows the whole page, went to the first chapter's or the next summary's and took the
 // text along. Here it stops only at what is on the screen. The page's order is not touched, so a screen reader reads it
 // as before, and what is further on is reached by reading on to it.
+import { showStart } from "./cardPlace.ts";
 import { chaptersIn, clearBottom, footTop, inPages, pageFrame } from "./paging.ts";
 import { topbarBottom } from "./readerViewport.ts";
 
@@ -93,7 +94,8 @@ function stopsNow(main: Element, eyeLine: number): Stop<HTMLElement>[] {
   const active = document.activeElement;
   const stops: Stop<HTMLElement>[] = [];
   for (const element of document.querySelectorAll<HTMLElement>(STOPS)) {
-    const inBook = main.contains(element);
+    // A card at the edge of the screen (cardDock.ts) is always in sight, like the page's own bars.
+    const inBook = main.contains(element) && !element.closest("[data-dock]");
     if (inBook && element.matches(TEXT)) {
       const chosen = texts.get(element.closest("[data-chapter]")!) === element;
       if (!chosen && element !== active) continue;
@@ -136,9 +138,14 @@ export function followTab(eyeLine: () => number): () => void {
     if (!next.inBook && at >= 0 && !stops[at]!.inBook && stops[at + step] === next) return;
     event.preventDefault();
     next.element.focus({ preventScroll: true });
-    // The rest of a card that runs off the screen comes by the least that shows it. A paragraph stays where it is.
+    // The rest of a card that runs off the screen comes by the least that shows it, a paragraph in it by its first line.
+    // One on the screen stays where it is. In a card at the edge of the screen only the card itself scrolls.
     const inside = next.card !== null && stops[at]?.card === next.card;
-    if ((inside || !next.element.matches(TEXT)) && !inSight(next.element, null, readingArea())) next.element.scrollIntoView({ block: "nearest", behavior: "instant" });
+    const area = readingArea();
+    const { top, bottom } = next.element.getBoundingClientRect();
+    if (next.element.closest("[data-dock]")) next.element.scrollIntoView({ block: "nearest", behavior: "instant" });
+    else if (inside && next.element.matches("[data-block]")) (top >= area.top || bottom <= area.top) && showStart(next.element, 1, "instant");
+    else if ((inside || !next.element.matches(TEXT)) && !inSight(next.element, null, area)) next.element.scrollIntoView({ block: "nearest", behavior: "instant" });
   };
   window.addEventListener("keydown", onKeyDown);
   return () => window.removeEventListener("keydown", onKeyDown);

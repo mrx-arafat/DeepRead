@@ -1013,6 +1013,30 @@
   mask-image: none;
 }
 
+/* At the edge of the screen the whole card scrolls (phone.css, .note[data-dock]), with the box always at its foot. */
+.reader .note.ask[data-dock] {
+  scroll-padding-block: 3rem 4.5rem;
+}
+
+.reader .note.ask[data-dock] > .ask-thread {
+  max-height: none;
+}
+
+.reader .note.ask[data-dock] > .ask-foot {
+  position: sticky;
+  z-index: 2;
+  bottom: 0;
+  margin-top: 0;
+  padding-block: 0.5rem calc(0.5rem + var(--safe-bottom));
+  background: var(--raised);
+}
+
+.reader .note.ask[data-dock] > .ask-starters {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
 /* In a chapter's own box (ChapterAsk) the box is the frame and its line is the name, so the card is flat: no wash, no
    room of its own, no "Ask". A thread starts with its question, with the fold button at the end of that line. */
 .note.ask[data-boxed] {

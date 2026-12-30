@@ -312,6 +312,82 @@
   animation-name: sheet-down;
 }
 
+/* A card the reader has just asked for, where there is no margin, stands there too (cardDock.ts), at every width without
+   one. It has half the window at most, so it scrolls as one, with its name and Close always at the top. */
+.reader .note[data-dock] {
+  position: fixed;
+  z-index: 30;
+  right: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 0 max(1.25rem, var(--safe-right)) 0 max(1.25rem, var(--safe-left));
+  border: 0 solid var(--rule);
+  background: var(--raised);
+  box-shadow: 0 0 1.5rem rgb(0 0 0 / 0.14);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  animation: sheet-up 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.reader .note[data-dock="bottom"] {
+  bottom: 0;
+  border-top-width: 1px;
+  border-radius: 1.125rem 1.125rem 0 0;
+}
+
+.reader .note[data-dock="top"] {
+  top: 0;
+  border-bottom-width: 1px;
+  border-radius: 0 0 1.125rem 1.125rem;
+  animation-name: sheet-down;
+}
+
+/* A word's card or the bar over a selection takes its place while it is open. */
+.reader:has(.popover[data-dock]) .note[data-dock] {
+  visibility: hidden;
+}
+
+/* A page that slides as it is turned would take the card along: a moving box holds what is fixed inside it. */
+.reader .page:has(.note[data-dock]):is(.turn-next, .turn-previous) {
+  animation: none;
+}
+
+.reader .note[data-dock] > * {
+  flex: none;
+}
+
+.reader .note[data-dock] > .note-head {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  padding-top: 0.25rem;
+  background: var(--raised);
+}
+
+.reader .note[data-dock="top"] > .note-head {
+  padding-top: calc(0.25rem + var(--safe-top));
+}
+
+/* The lines it is about are on the screen, and marked. */
+.reader .note[data-dock] > .note-quote {
+  display: none;
+}
+
+.reader .note[data-dock] > .note-body {
+  margin: 0;
+  padding: 0 0 1rem;
+  overflow: visible;
+  mask-image: none;
+}
+
+.reader .note[data-dock] > :is(.note-foot, .ask-last) {
+  padding-bottom: calc(0.5rem + var(--safe-bottom));
+}
+
 @keyframes sheet-up {
   from {
     opacity: 0;
@@ -327,6 +403,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .reader .note[data-dock],
   .reader[data-compact] .popover[data-dock] {
     animation: none;
   }

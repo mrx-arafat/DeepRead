@@ -5,6 +5,7 @@ import { MAX_ASK_ANSWERS, MAX_ASK_QUESTION_CHARS, MAX_ASK_TURNS, type AskModels,
 import { useDeviceTier } from "../../deviceTier.ts";
 import { scrollBehavior } from "../../motion.ts";
 import { AIR, bringIn } from "../bringIn.ts";
+import { useCardDock } from "../cardDock.ts";
 import { placeCard } from "../cardPlace.ts";
 import { takeFreshNote } from "../freshNote.ts";
 import { clearBottom, inPages, showOnPage } from "../paging.ts";
@@ -66,9 +67,14 @@ const waiting = (scope: AskScope) => (scope === "book" ? "Leafing through the wh
  * The reader's own questions about a passage, each with its answer from the book, the book's page edge with the place
  * of each line the answer stands on, and a box for the next question.
  */
-export function AskCard({ note, bookId, inline, chapterTitle, pages, here, models, onTurns, onSave, onRemove, onOpenSource, onBusy }: AskCardProps) {
+export function AskCard({ note, bookId, inline: inText, chapterTitle, pages, here, models, onTurns, onSave, onRemove, onOpenSource, onBusy }: AskCardProps) {
   const { turns, kept, newest, pending, returned, next, ask, stop } = useAsk(note, bookId, onTurns, onBusy);
   const busy = pending !== null;
+  const panelRef = useRef<HTMLElement>(null);
+  // Just opened, and with no margin to stand in, it is at the edge of the screen first (cardDock.ts), and its thread
+  // scrolls inside it as beside the text. Escape takes an empty draft away from there, as it does from the box.
+  const { fresh, docked, side, style, close } = useCardDock(panelRef, note, () => (turns.length === 0 && !busy && !words.get(note.id)?.trim() ? remove() : close()));
+  const inline = inText && !docked;
   // No answer has finished yet: still a draft in the page's memory.
   const draft = turns.length === 0;
   const full = askGroups(turns).length >= MAX_ASK_TURNS;
@@ -112,7 +118,7 @@ export function AskCard({ note, bookId, inline, chapterTitle, pages, here, model
     folds.set(note.id, value);
     setUnfoldedNow(value);
   };
-  const open = draft || (unfolded ?? true);
+  const open = draft || docked || (unfolded ?? true);
 
   const [text, setTextNow] = useState(() => words.get(note.id) ?? "");
   const setText = (value: string) => {
@@ -178,7 +184,6 @@ export function AskCard({ note, bookId, inline, chapterTitle, pages, here, model
       ? returned.message === null ? (returned.way ? "Stopped." : "Stopped. Your question is back in the box.") : ""
       : kept.length > told && newest !== null && shown[newest] ? `${shown[newest].by && models ? `${shown[newest].by.name} answers` : "Answer"}: ${plainAnswer(shown[newest].answer)}` : "";
 
-  const panelRef = useRef<HTMLElement>(null);
   const threadRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const boxId = useId();
@@ -187,9 +192,9 @@ export function AskCard({ note, bookId, inline, chapterTitle, pages, here, model
   // Beside the text the card is no taller than the window leaves it, and the thread scrolls inside it (panelMax.ts).
   useLayoutEffect(() => {
     const panel = panelRef.current;
-    if (!panel || inline || !open) return;
+    if (!panel || inline || docked || !open) return;
     return trackPanel(panel, tier !== "low", MOST_REM);
-  }, [inline, open, tier]);
+  }, [inline, docked, open, tier]);
 
   const behavior = () => (tier === "low" || inPages() ? "auto" : scrollBehavior());
 
@@ -197,13 +202,15 @@ export function AskCard({ note, bookId, inline, chapterTitle, pages, here, model
   // screen the card itself, as the screen's keyboard would cover the book and the one-tap questions. One that comes back
   // to the page with its part of the book does not take it again.
   useLayoutEffect(() => {
+    if (fresh) (window.matchMedia("(pointer: coarse)").matches ? panelRef.current : boxRef.current)?.focus({ preventScroll: true });
+  }, [fresh]);
+  // Where it is not at the edge of the screen, the line it asks about stays where it is, and the card has the room of one
+  // that has grown (cardPlace.ts).
+  useLayoutEffect(() => {
     const panel = panelRef.current;
-    if (!panel || !takeFreshNote(note.id)) return;
-    (window.matchMedia("(pointer: coarse)").matches ? panel : boxRef.current)?.focus({ preventScroll: true });
-    // The line it asks about stays where it is, and the card has the room of one that has grown (cardPlace.ts).
-    placeCard(panel, note, { need: GROWN_REM, least: GROWN_REM, whole: true, behavior: behavior() });
+    if (panel && !docked && takeFreshNote(note.id)) placeCard(panel, note, { need: GROWN_REM, least: GROWN_REM, whole: true, behavior: behavior() });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as the card opens
-  }, [note.id]);
+  }, [note.id, docked]);
 
   // The box grows with what is typed, from one line to four (the stylesheet holds the most), then scrolls. Measured
   // again when the reader comes to it: a card in a chapter's closed box has no size to measure.
@@ -219,8 +226,16 @@ export function AskCard({ note, bookId, inline, chapterTitle, pages, here, model
   // the page is the reader's to scroll.
   // Where this card last put the thread: with question number `turn` at its top edge, or as near as it could be.
   const putAt = useRef<{ turn: number; top: number } | null>(null);
+  /** What scrolls: the thread, or at the edge of the screen, where there is little room for it, the whole card (ask.css). */
+  const roll = () => (docked ? panelRef.current : threadRef.current);
+  /** How far that is scrolled with `turn` at its top: at the edge of the screen the card's head stays over it. */
+  function topOf(turn: HTMLElement): number {
+    if (!docked) return turn.offsetTop;
+    return turn.offsetTop + (threadRef.current?.offsetTop ?? 0) - (panelRef.current?.querySelector<HTMLElement>(".note-head")?.offsetHeight ?? 0);
+  }
   function put(thread: HTMLElement, turn: number): void {
-    const top = thread.querySelectorAll<HTMLElement>(".ask-turn")[turn]?.offsetTop;
+    const one = thread.querySelectorAll<HTMLElement>(".ask-turn")[turn];
+    const top = one && topOf(one);
     if (top !== undefined) thread.scrollTop = top;
     putAt.current = top === undefined ? null : { turn, top: thread.scrollTop };
   }
@@ -234,7 +249,7 @@ export function AskCard({ note, bookId, inline, chapterTitle, pages, here, model
 
   // A card that comes to the page, or is unfolded, stands at the answer whose line is on the slip.
   useLayoutEffect(() => {
-    const thread = threadRef.current;
+    const thread = roll();
     if (thread && !inline && viewed > 0) put(thread, viewed);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- as the thread comes, not each time another line is picked
   }, [note.id, open]);
@@ -242,7 +257,7 @@ export function AskCard({ note, bookId, inline, chapterTitle, pages, here, model
   // The slip, the player and the window's height all take their room from the thread, and what stood at its foot would
   // be out of view: the same question is put at its top again.
   useEffect(() => {
-    const thread = threadRef.current;
+    const thread = roll();
     if (!thread || inline) return;
     const watch = new ResizeObserver(() => {
       const at = held(thread);
@@ -250,14 +265,15 @@ export function AskCard({ note, bookId, inline, chapterTitle, pages, here, model
     });
     watch.observe(thread);
     return () => watch.disconnect();
-  }, [note.id, open, inline]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- watched again as another part of the card scrolls
+  }, [note.id, open, inline, docked]);
 
   // A new question is brought up to the thread's top edge as its answer grows, and from there the answer grows
   // downwards, so the lines being read hold still. Up to it as well as down: "Try again" for an earlier question stands
   // at the thread's foot, far under that question. A failure is brought into view: the last line above the box.
   const coming = pending?.answer.length;
   useLayoutEffect(() => {
-    const thread = threadRef.current;
+    const thread = roll();
     if (!thread || inline) return;
     if (!busy) {
       const at = held(thread);
@@ -268,7 +284,8 @@ export function AskCard({ note, bookId, inline, chapterTitle, pages, here, model
     } else if (coming === 0 || held(thread)) {
       put(thread, [...thread.querySelectorAll(".ask-turn")].findIndex((one) => one.hasAttribute("data-coming")));
     }
-  }, [inline, busy, returned, coming]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- as the answer grows, and as another part of the card scrolls
+  }, [inline, docked, busy, returned, coming]);
 
   // In the text the box is under the thread, so a question that was just sent can stand above the window, or at its foot
   // with no room for its answer: it is brought to the top. One in the upper part of the window stays where it is.
@@ -289,8 +306,9 @@ export function AskCard({ note, bookId, inline, chapterTitle, pages, here, model
   useLayoutEffect(() => {
     if (!pressed.current) return;
     pressed.current = false;
-    const slip = inline && panelRef.current?.querySelector(".ask-slip");
-    if (slip) bringIn(slip, behavior());
+    const slip = panelRef.current?.querySelector(".ask-slip");
+    if (slip && inline) bringIn(slip, behavior());
+    else if (slip && docked) slip.scrollIntoView({ block: "nearest", behavior: behavior() });
   });
 
   // Turning to another answer from the page edge: its question is brought back into the thread's view, with its names.
@@ -301,10 +319,10 @@ export function AskCard({ note, bookId, inline, chapterTitle, pages, here, model
     if (!from) return;
     flipped.current = null;
     if (from === "tab") panelRef.current?.querySelector<HTMLElement>('.ask-tab[aria-pressed="true"]')?.focus({ preventScroll: true });
-    const thread = threadRef.current;
+    const thread = roll();
     const turn = thread?.querySelectorAll<HTMLElement>(".ask-turn")[viewed];
     if (!thread || !turn || inline) return;
-    if (turn.offsetTop < thread.scrollTop || turn.offsetTop > thread.scrollTop + thread.clientHeight * 0.6) put(thread, viewed);
+    if (topOf(turn) < thread.scrollTop || topOf(turn) > thread.scrollTop + thread.clientHeight * 0.6) put(thread, viewed);
   });
 
   /** Turns question number `question` to its answer number `at`, at its line `n` or its first one. */
@@ -407,6 +425,8 @@ export function AskCard({ note, bookId, inline, chapterTitle, pages, here, model
       data-inline={inline || undefined}
       data-boxed={boxed || undefined}
       data-folded={open ? undefined : ""}
+      data-dock={side}
+      style={style}
       // While an answer comes, pointing at a mark picks nothing: the text moves under a mouse that is still.
       data-still={busy || undefined}
       // What stands under the thread, for the room the thread may take (ask.css).
@@ -424,15 +444,20 @@ export function AskCard({ note, bookId, inline, chapterTitle, pages, here, model
           {!boxed && <span className="note-label">Ask</span>}
           <div className="note-head-actions">
             {/* Beside the text the thread is kept from the head. In the text, from the card's last line. */}
-            {!inline && !draft && save("Save")}
-            {!draft && (
+            {!inline && !docked && !draft && save("Save")}
+            {!draft && docked && (
+              <button type="button" className="icon-button" key="close" aria-label="Close" title="Close" onClick={close}>
+                <X size={16} aria-hidden />
+              </button>
+            )}
+            {!draft && !docked && (
               <button type="button" className="icon-button note-collapse" aria-expanded={open} aria-label={open ? "Collapse answers" : "Expand answers"} onClick={() => setUnfolded(!open)}>
                 <ChevronDown size={18} aria-hidden />
               </button>
             )}
             {/* A draft closes from its head, as a box that just opened. A kept thread in the text is removed from its
                 last line, well away from the fold button a thumb aims at. */}
-            {(draft || !inline) && (
+            {(draft || (!inline && !docked)) && (
               <button type="button" className="icon-button" aria-label={draft ? "Close" : "Remove note"} title={draft ? "Close" : "Remove note"} onClick={remove}>
                 <X size={16} aria-hidden />
               </button>
@@ -625,7 +650,7 @@ export function AskCard({ note, bookId, inline, chapterTitle, pages, here, model
         </footer>
       )}
       {/* In the text the card's last line keeps the thread or takes it away, under everything a thumb aims at. */}
-      {open && inline && !draft && (
+      {open && (inline || docked) && !draft && (
         <div className="ask-last">
           {save("Save to notebook")}
           <button type="button" className="icon-button note-remove" aria-label="Remove note" title="Remove note" onClick={remove}>

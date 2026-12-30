@@ -693,7 +693,8 @@ On a phone, the reading tools sit at the foot of the screen, where your thumb is
 They step aside as you scroll on, so the page has the whole screen; scroll up a little, or tap bare paper, to bring them back.
 The text never moves when they come and go.
 A word card, or the bar for a selected passage, opens on the side of the screen away from your word, so it never covers the word you tapped.
-An answer from the tutor opens in the page itself, under its paragraph, and scrolls with the text.
+An answer from the tutor opens at the edge of the screen, away from the lines you asked about, and the text stays where it is.
+Close it or read on, and it stands under its paragraph and scrolls with the text.
 In Chrome on Android, Back closes an open card or the search first, and leaves the book only when nothing is open.
 With no connection, one small line above the tools says that your new notes are waiting; the notebook says the rest.
 

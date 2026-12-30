@@ -4,6 +4,7 @@ import { LANGUAGES, MAX_SAVED_ANSWER_CHARS, type ExplainMode, type ExplainReques
 import { useDeviceTier } from "../deviceTier.ts";
 import { scrollBehavior } from "../motion.ts";
 import { useReadingLayout } from "../prefs.ts";
+import { useCardDock } from "./cardDock.ts";
 import { placeCard } from "./cardPlace.ts";
 import { blockText } from "./domText.ts";
 import { takeFreshNote } from "./freshNote.ts";
@@ -60,8 +61,11 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
   const { lang } = note;
   const layout = useReadingLayout();
   const compact = useCompactReader();
+  const panelRef = useRef<HTMLElement>(null);
+  // Just asked for, and with no margin to stand in, it is at the edge of the screen first (cardDock.ts).
+  const { docked, side, style, close } = useCardDock(panelRef, note);
   // On a phone the answer is part of the page: it scrolls with the text, or runs on over the next pages.
-  const inline = compact;
+  const inline = compact && !docked;
   // Folded unless it is the newest card, until the reader opens or folds it themselves. A saved card goes off the page
   // with its chunk when the reader is far away (the chunk window), so the choice is remembered by note, not by card.
   const [unfolded, setUnfoldedNow] = useState<boolean | null>(() => folds.get(note.id) ?? null);
@@ -69,7 +73,7 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
     folds.set(note.id, value);
     setUnfoldedNow(value);
   };
-  const open = unfolded ?? (inline || latest);
+  const open = docked || (unfolded ?? (inline || latest));
   const request: ExplainRequest = {
     bookId,
     chapterId: note.chapterId,
@@ -96,7 +100,6 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
     keeping.current = true;
     onKeepAnswer(note, answer.text);
   }, [kept, answer.status, answer.text, note, onKeepAnswer]);
-  const panelRef = useRef<HTMLElement>(null);
   // Once the answer is in (or failed): the ways on from here, to DeepRead's Deep dive or to an outside chat.
   const finished = saved || answer.status !== "loading";
   const deeper = finished && note.mode === "simple";
@@ -118,12 +121,12 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
     const panel = panelRef.current;
     if (!panel) return;
     // Every open card shares one scroll listener and one pass per frame (panelMax.ts). The light tier follows the window size alone.
-    const stop = inline || !open ? undefined : trackPanel(panel, tier !== "low");
+    const stop = inline || docked || !open ? undefined : trackPanel(panel, tier !== "low");
     // A card the reader just asked for comes to the line they selected, which stays where it is (cardPlace.ts).
-    if ((inline || open) && takeFreshNote(note.id)) placeCard(panel, note, { need: 20, least: 16, behavior: tier === "low" ? "auto" : scrollBehavior() });
+    if (!docked && (inline || open) && takeFreshNote(note.id)) placeCard(panel, note, { need: 20, least: 16, behavior: tier === "low" ? "auto" : scrollBehavior() });
     return stop;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- placed once, as it is asked for; the room is measured again as the layout changes
-  }, [inline, layout, open, tier, note.id]);
+  }, [inline, docked, layout, open, tier, note.id]);
 
   function returnToPassage() {
     const source = panelRef.current?.closest(".row")?.querySelector<HTMLElement>("[data-block]");
@@ -140,7 +143,7 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
   // At the end of the card on a phone, well away from the fold button a thumb aims at.
   const remove = (
     <button type="button" className="icon-button note-remove" aria-label="Remove note" title="Remove note" onClick={(event) => actions.onCloseNote(note.id, event.detail === 0)}>
-      {inline ? <Trash2 size={18} aria-hidden /> : <X size={16} aria-hidden />}
+      {inline || docked ? <Trash2 size={18} aria-hidden /> : <X size={16} aria-hidden />}
     </button>
   );
 
@@ -151,6 +154,8 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
       data-note={note.id}
       data-inline={inline || undefined}
       data-folded={open ? undefined : ""}
+      data-dock={side}
+      style={style}
       aria-label={`${label(note.mode, lang)}: ${note.quote.slice(0, 60)}`}
     >
       <header className="note-head">
@@ -161,7 +166,13 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
               <ChevronDown size={18} aria-hidden />
             </button>
           )}
-          {!inline && remove}
+          {docked ? (
+            <button type="button" className="icon-button" key="close" aria-label="Close" title="Close" onClick={close}>
+              <X size={16} aria-hidden />
+            </button>
+          ) : (
+            !inline && remove
+          )}
         </div>
       </header>
       <blockquote className="note-quote">{note.quote}</blockquote>
@@ -191,7 +202,7 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
           </button>
         </p>
       )}
-      {(inline || saved || canSave || more || deeper || handoff) && (
+      {(inline || docked || saved || canSave || more || deeper || handoff) && (
         // Below the answer, never over it: the answer scrolls on its own and fades out above this line.
         <footer className="note-foot">
           {saved ? (
@@ -229,7 +240,7 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
               <ArrowUp size={16} aria-hidden /> Back to passage
             </button>
           )}
-          {inline && remove}
+          {(inline || docked) && remove}
         </footer>
       )}
       {sentTo && (

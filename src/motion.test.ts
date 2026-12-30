@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { takeFreshNote, markFreshNote } from "./reader/freshNote.ts";
+import { isFreshNote, takeFreshNote, markFreshNote } from "./reader/freshNote.ts";
 import { scrollBehavior } from "./motion.ts";
 
 function stubReducedMotion(reduce: boolean): void {
@@ -23,7 +23,10 @@ describe("scrollBehavior", () => {
 describe("takeFreshNote", () => {
   it("should be true once for a marked note and false for an unmarked one", () => {
     markFreshNote("n1");
+    // A look does not use the mark up.
+    expect(isFreshNote("n1")).toBe(true);
     expect(takeFreshNote("n1")).toBe(true);
+    expect(isFreshNote("n1")).toBe(false);
     expect(takeFreshNote("n1")).toBe(false);
     expect(takeFreshNote("loaded")).toBe(false);
   });

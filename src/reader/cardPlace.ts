@@ -1,11 +1,12 @@
 // Where a card the reader has just asked for opens. The line they selected stays where it is: beside the text the card
 // comes to the line, and in the text, under its paragraph, the page moves only as far as the card needs to be seen.
 import { AIR } from "./bringIn.ts";
-import { blockText } from "./domText.ts";
+import { blockText, rangeWithin } from "./domText.ts";
 import { blockElement } from "./mountRegistry.ts";
-import { clearBottom, footTop, inPages, showOnPage } from "./paging.ts";
+import { type Box, clearBottom, footTop, inPages, mergeLines, pageFrame, showOnPage } from "./paging.ts";
 import { updatePanels } from "./panelMax.ts";
 import { topbarBottom } from "./readerViewport.ts";
+import { coverOf } from "./tongue/covered.ts";
 import { lineTop } from "./useReadingPosition.ts";
 
 /** The gap between two cards in the margin, in px: the stylesheet's margin under a card. */
@@ -49,10 +50,23 @@ export function underPassage({ top, bottom, line, own, show }: { top: number; bo
   return kept < wanted && kept >= own - (bottom - HEAD) ? kept : wanted;
 }
 
+/**
+ * How far the page moves (up the book: below zero) to show `lines`, the first ones of a text that was opened or gone to:
+ * by the least that shows them all, or as many as leave the line at `stay` on the screen, or not at all.
+ */
+export function startShift(lines: Box[], stay: number, view: Box): number {
+  if (lines[0]!.top < view.top) return lines[0]!.top - view.top;
+  for (const { bottom } of [...lines].reverse()) {
+    const by = Math.max(0, bottom - view.bottom);
+    if (stay - by >= view.top) return by;
+  }
+  return 0;
+}
+
 /** The one card that stands away from its own place. The next card asked for sends it back, so shifts never add up. */
 let shifted: { card: HTMLElement; watch: ResizeObserver } | null = null;
 
-const inMargin = (card: HTMLElement): boolean => getComputedStyle(card).float === "right";
+export const inMargin = (card: HTMLElement): boolean => getComputedStyle(card).float === "right";
 
 /** Where the room starts under the cards that come before this one in the margin. */
 function roomAfter(card: HTMLElement): number {
@@ -98,7 +112,54 @@ function passageTop({ blockId, quote, offset }: Passage): number | null {
   return lineTop(block, offset ?? Math.max(0, blockText(block).indexOf(firstLine)));
 }
 
-type Passage = { blockId: string; quote: string; offset?: number };
+export type Passage = { blockId: string; quote: string; offset?: number };
+
+/** The lines from one character of a paragraph to another, in the book's words or, by their share of it, in the translation over them. */
+function linesOf(block: HTMLElement, start: number, end: number): Box[] {
+  const cover = coverOf(block);
+  // Copied by hand: the numbers of the browser's own boxes do not come along in a copy.
+  if (!cover) return [...(rangeWithin(block, start, end)?.getClientRects() ?? [])].map(({ top, bottom }) => ({ top, bottom }));
+  const box = cover.getBoundingClientRect();
+  const at = (offset: number) => box.top + (box.height * offset) / Math.max(1, blockText(block).length);
+  const step = parseFloat(getComputedStyle(cover).lineHeight) || box.height;
+  const lines: Box[] = [];
+  for (let top = at(start); top < at(end); top += step) lines.push({ top, bottom: Math.min(top + step, box.bottom) });
+  return lines;
+}
+
+/** The lines of a card's passage where they are on the page now, first to last. It may run over several paragraphs. */
+export function passageLines({ blockId, quote, offset }: Passage): Box[] {
+  const first = quote ? blockElement(blockId) : null;
+  if (!first) return [];
+  const parts = quote.split(/\s*\n\s*/);
+  const blocks = parts.length > 1 ? [...(first.closest("[data-chapter]")?.querySelectorAll<HTMLElement>("[data-block]") ?? [])] : [first];
+  const from = blocks.indexOf(first);
+  return mergeLines(
+    parts.flatMap((part, at) => {
+      const block = blocks[from + at];
+      const start = !block ? -1 : at === 0 ? (offset ?? Math.max(0, blockText(block).indexOf(part))) : blockText(block).indexOf(part);
+      return start < 0 ? [] : linesOf(block!, start, start + part.length);
+    }),
+  );
+}
+
+/**
+ * Shows the first `count` lines of a paragraph that was opened or gone to, and no more of it, so the page moves as little
+ * as it can. `stay`: what the reader is looking at above it, the line that must not leave the screen, and the top of its
+ * paragraph, where a page of a book in pages starts if it holds both.
+ */
+export function showStart(text: Element, count: number, behavior: ScrollBehavior, stay?: { line: number; top: number }): void {
+  const { top, bottom } = text.getBoundingClientRect();
+  const step = parseFloat(getComputedStyle(text).lineHeight) || bottom - top;
+  const lines = Array.from({ length: count }, (_, at) => ({ top: top + at * step, bottom: Math.min(top + (at + 1) * step, bottom) }));
+  const view = { top: topbarBottom() + AIR, bottom: Math.min(clearBottom(), footTop(true)) - AIR };
+  const by = startShift(lines, stay?.line ?? top, view);
+  if (Math.abs(by) < 1) return;
+  if (!inPages()) return window.scrollBy({ top: by, behavior });
+  const end = by > 0 ? view.bottom + by : lines[0]!.bottom;
+  const { top: start, bottom: foot } = pageFrame();
+  showOnPage({ top: stay && end - stay.top > foot - start ? stay.line : (stay?.top ?? top), bottom: end });
+}
 
 const READER_INPUT = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
 
