@@ -8,11 +8,14 @@ import { headingTags } from "./book.ts";
 import { ChapterFootnotes, FootnoteBacklinks, FootnoteMarker } from "./Footnotes.tsx";
 import { type Chunk, chunksOf, pinnedForNotes } from "./chunkWindow.ts";
 import { HandoffCard, type SentPassage } from "./HandoffCard.tsx";
+import { marksAlone } from "./highlights.ts";
 import { NoteCard, type CardActions } from "./NoteCard.tsx";
 import { bumpMounts } from "./mountRegistry.ts";
 import { useCompactReader } from "./readerViewport.ts";
 import { blockOf, termSpan, wordRangeAtPoint } from "./textRanges.ts";
 import { Alone, toggleOriginal } from "./tongue/Alone.tsx";
+import { openedOriginal } from "./tongue/covered.ts";
+import { paragraphsIn, pressedRange, washParagraphs, wholePassage, type Passage } from "./tongue/picked.ts";
 import { useChunkWindow } from "./useChunkWindow.ts";
 import { useWordCursor } from "./useWordCursor.ts";
 import type { Lookup } from "./WordPopover.tsx";
@@ -62,7 +65,10 @@ type Props = {
   actions: TextActions;
   /** The chapter in the reader's language, by block id, while translation is on and has arrived. */
   translation?: { lang: LangCode; blocks: Record<string, string>; /** Under each paragraph of the book, or in its place. */ view: "both" | "only" };
-  /** The reader's highlights in the book: with the translation alone, a paragraph that has one shows a dab of it. */
+  /**
+   * The reader's highlights in the book. With the translation alone, a paragraph highlighted whole is painted like the
+   * book's own words and a press on it brings its highlight; one with some of its words highlighted shows a dab.
+   */
   highlights?: HighlightNote[];
   /** The block the chapter opens at (the reader's saved place), so its text is on the page before the rest. */
   openAt?: string;
@@ -214,7 +220,7 @@ type ChunkProps = {
   bookId: string;
   actions: TextActions;
   translation: Translation | undefined;
-  /** The colour of the reader's highlight in a block, by block id. */
+  /** The colour of the reader's highlight in a block that its translation cannot be painted with, by block id. */
   dabs: ReadonlyMap<string, HighlightColor>;
   /** The blocks translated since the chapter was last drawn in the same way: they are written in. */
   fresh: ReadonlySet<string>;
@@ -383,7 +389,9 @@ export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true,
     return keys;
   }, [notesByChunk, sentChunk, underChunk, besideChunk, asksByChunk]);
   const chunkWindow = useChunkWindow({ container, bookId, chapterId, chunks, noteChunks, params, openAt, ahead, tongue: translation ? `${translation.view}:${translation.lang}` : "" });
-  const dabs = useMemo(() => new Map(highlights.filter((mark) => mark.chapterId === chapterId).map((mark) => [mark.blockId, mark.color])), [highlights, chapterId]);
+  const marks = useMemo(() => marksAlone(blocks, highlights.filter((mark) => mark.chapterId === chapterId)), [blocks, highlights, chapterId]);
+  // A browser that cannot paint words (Safari before 17.2) shows every highlight as a dab.
+  const dabs = useMemo(() => (typeof CSS !== "undefined" && "highlights" in CSS ? marks.part : new Map([...marks.whole, ...marks.part])), [marks]);
   // What the last drawing had, to tell a paragraph that has just been translated from a page that has just been turned.
   const drawn = useRef(translation);
   const fresh = useMemo(() => {
@@ -399,9 +407,26 @@ export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true,
   }, [translation]);
   const latestNoteId = notes.at(-1)?.id;
 
+  /**
+   * The book's paragraphs that words selected in a translation of this chapter stand for, whole: no word of a
+   * translation is tied to a word of the book, only a paragraph to its paragraph. Null for the book's own words.
+   */
+  function pickedIn(range: Range): Passage | null {
+    return container.current?.contains(range.startContainer) ? wholePassage(paragraphsIn(range), blocks) : null;
+  }
+
+  /** The bar opens about whole paragraphs of the book, picked in their translation: `range` is the translated words. */
+  function pick(range: Range, passage: Passage, via: "mouse" | "keyboard" | "touch") {
+    onSelect({ range, text: passage.text, chapterId, blockId: passage.ids[0]!, via, paragraphs: passage.ids });
+  }
+
   /** Ask about the selected text if there is any, else about `word`; with neither, close what is open. */
   function ask(word: Range | null, via: "mouse" | "keyboard" | "touch") {
     const selection = window.getSelection();
+    // Translated words always get the bar, however few: a word of them is no word of the book to look up or keep.
+    const translated = selection && !selection.isCollapsed ? selection.getRangeAt(0).cloneRange() : null;
+    const passage = translated && pickedIn(translated);
+    if (translated && passage) return pick(translated, passage, via);
     const selected = selection ? bookText(selection).trim() : "";
     if (selection && !selection.isCollapsed && selected) {
       const range = selection.getRangeAt(0).cloneRange();
@@ -429,8 +454,20 @@ export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true,
     else onDismiss();
   }
 
+  /**
+   * A press on a paragraph in the reader's language alone opens the book's own words, or closes them. One highlighted
+   * whole brings its highlight as well, as a press on highlighted words of the book does: the bar, about that paragraph.
+   */
+  function press(blockId: string, x: number, y: number) {
+    toggleOriginal(blockId);
+    if (openedOriginal() !== blockId || !marks.whole.has(blockId)) return;
+    const range = pressedRange(blockId, x, y);
+    const passage = wholePassage([blockId], blocks);
+    if (range && passage) pick(range, passage, "mouse");
+  }
+
   function handleMouseUp(event: MouseEvent<HTMLDivElement>) {
-    // A selection dragged from the book text may end on a translation. One made in a translation alone asks nothing.
+    // A selection dragged from the book text may end on a translation. One made in a translation is about its paragraphs.
     const target = event.target instanceof Element ? event.target : null;
     if (event.button !== 0 || !target?.closest("[data-block], [data-translation-of]")) return;
     const alone = target.closest<HTMLElement>(".translated")?.dataset.translationOf;
@@ -438,12 +475,8 @@ export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true,
     const { clientX, clientY } = event;
     // Wait a tick: a plain click only clears an old selection after mouseup.
     setTimeout(() => {
-      // In the reader's language alone a press opens the book's own words. Text selected there is only to be copied.
-      if (alone) {
-        const selection = window.getSelection();
-        if (!selection || selection.isCollapsed) return toggleOriginal(alone);
-        if (!bookText(selection).trim()) return;
-      }
+      // In the reader's language alone a press opens the book's own words.
+      if (alone && window.getSelection()?.isCollapsed !== false) return press(alone, clientX, clientY);
       const word = wordRangeAtPoint(clientX, clientY);
       if (word) cursor.placeAt(word);
       ask(word, "mouse");
@@ -454,6 +487,11 @@ export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true,
   // follow the selection itself: hide the bar while the handles move, and offer it again once they rest.
   // Mouse selections stay with mouseup, and keyboard ones with Enter, so neither pops the bar mid-selection.
   const askByTouch = useEffectEvent(() => ask(null, "touch"));
+  // The paragraphs that translated words stand for are washed from the first word selected, by mouse or by touch, so
+  // the reader sees what the bar will be about before it opens.
+  const washPicked = useEffectEvent((selection: Selection | null) => {
+    washParagraphs(container, selection && !selection.isCollapsed ? (pickedIn(selection.getRangeAt(0))?.ids ?? null) : null);
+  });
   useEffect(() => {
     let touch = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -468,6 +506,7 @@ export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true,
     const onSelectionChange = () => {
       clearTimeout(timer);
       const selection = window.getSelection();
+      washPicked(selection);
       // A collapsed selection is a tap, which mouseup already handles.
       if (!touch || !selection || selection.isCollapsed || !container.current?.contains(selection.anchorNode)) return;
       onDismiss();
@@ -483,6 +522,7 @@ export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true,
       document.removeEventListener("keydown", onOtherInput, true);
       document.removeEventListener("mouseup", onOtherInput, true);
       document.removeEventListener("selectionchange", onSelectionChange);
+      washParagraphs(container, null);
     };
   }, [onDismiss]);
 

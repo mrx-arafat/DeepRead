@@ -14,6 +14,7 @@ import { checkServerVoice, enableNatural, NATURAL_DOWNLOAD_MB, useNaturalState }
 import { SpeedSettings } from "./speed/SpeedSettings.tsx";
 import type { SpeedPanel } from "./speed/useSpeedReading.ts";
 import { TONGUES } from "./tongue/pageView.ts";
+import { saysReadIn, saysWhose, usualWay } from "./tongue/bookTongue.ts";
 import type { ReadIn } from "./tongue/usePageTongue.ts";
 import { keepingPlace } from "./useChapterTranslation.ts";
 import { keepingLine } from "./useReadingPosition.ts";
@@ -386,9 +387,10 @@ function watchNetwork(onChange: () => void): () => void {
 }
 
 /**
- * The language the book is read in: its own, the reader's under each paragraph, or the reader's alone. The admin may turn
- * translation off for readers, and then a reader sees the choice greyed out, with why. The page turns with the paragraph
- * the reader is on held still on screen.
+ * The language the open book is read in: its own, the reader's under each paragraph, or the reader's alone. A choice here
+ * is kept for this book, and the books the reader has not chosen for follow it. The admin may turn translation off for
+ * readers, and then a reader sees the choice greyed out, with why. The page turns with the paragraph the reader is on held
+ * still on screen.
  */
 function ReadInChoice({ prefs, readIn, blocked }: { prefs: Prefs; readIn: ReadIn; blocked: boolean }) {
   // Watched, not just read: the network can drop while the panel stays as it was drawn.
@@ -401,11 +403,11 @@ function ReadInChoice({ prefs, readIn, blocked }: { prefs: Prefs; readIn: ReadIn
     { value: "both", label: "Both", content: <span className="read-in-sample" aria-hidden>En {own}</span> },
     { value: "only", label: `${name} only`, content: <span className="read-in-sample" aria-hidden>{own}</span> },
   ];
-  const says = {
+  const says = `${{
     book: "The book as it was written.",
     both: `Each paragraph in ${name} under the English.`,
     only: `The whole page in ${name}. Press a paragraph to see its English.`,
-  }[value];
+  }[value]} ${saysWhose(value, usualWay(prefs), name)}`;
   return (
     <Choice name="read-in" legend="Read in" value={value} options={options} onChange={readIn.choose} showLabel className="settings-illustrated" disabled={blocked}
       // Said here too: the message at the chapter's head is out of sight for a reader part-way down.
@@ -429,6 +431,8 @@ export const ReadingSettings = memo(function ReadingSettings({ label, bookId, pr
   const translationBlocked = readersTranslate === false;
   const handoffBlocked = readersHandoff === false;
   const handoffName = HANDOFF_TARGETS[prefs.handoff].name;
+  // What the open book is read in, as Read in shows it: English too for a reader the admin does not translate for.
+  const bookIn = readIn.value;
   return (
     <>
       <button type="button" className={label ? "settings-button" : "icon-button settings-button"} popoverTarget={PANEL} aria-label="Reading settings" title="Reading settings">
@@ -591,9 +595,11 @@ export const ReadingSettings = memo(function ReadingSettings({ label, bookId, pr
               </option>
             ))}
           </select>
-          {/* Says what the choice changes, and changes with it, so the reader sees it took effect. */}
+          {/* Says what the choice changes, and changes with it, so the reader sees it took effect. The book has its own
+              choice, Read in, and this says what that is now. */}
           <p id={`${PANEL}-lang-hint`} className="settings-hint">
-            Word meanings, explanations and translations come in {LANGUAGES[prefs.lang]}. The book itself stays in English.
+            Word meanings, explanations and translations come in {LANGUAGES[prefs.lang]}. {saysReadIn(bookIn, LANGUAGES[prefs.lang])}
+            {bookIn === "book" && !translationBlocked && " Read in, under Appearance, changes that."}
           </p>
         </div>
 

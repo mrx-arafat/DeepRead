@@ -244,13 +244,19 @@ export function quoteSpans(blocks: Block[], blockId: string, quote: string, offs
   return spans;
 }
 
+/** Whether `span` holds every word of `text`, whatever space stands around them: a block marked whole. */
+export function wholeText(text: string, span: Span): boolean {
+  return text.slice(0, span.start).trim() === "" && text.slice(span.end).trim() === "";
+}
+
 /** The book block element that contains `node`, if any. */
 export function blockOf(node: Node | null): HTMLElement | null {
   const element = node instanceof Element ? node : (node?.parentElement ?? null);
   return element?.closest<HTMLElement>("[data-block]") ?? null;
 }
 
-function caretAt(x: number, y: number): { node: Text; offset: number } | null {
+/** The place in a text of the page that is nearest a point of the window. */
+export function caretAt(x: number, y: number): { node: Text; offset: number } | null {
   const doc = document as Document & {
     caretRangeFromPoint?: (x: number, y: number) => Range | null;
   };
@@ -288,12 +294,19 @@ export function rangeInBlock(blockId: string, span: Span): Range | null {
   return element ? rangeWithin(element, span.start, span.end) : null;
 }
 
+/** A range over all the words of an element on the page, from its first text to its last. */
+export function rangeOver(element: HTMLElement): Range | null {
+  return rangeWithin(element, 0, blockText(element).length);
+}
+
 // Where marks overlap, a later one here is painted over an earlier one: a word looked up inside the sentence
 // being read keeps its own mark, passages with notes lie under everything passing, and the reader's own
 // highlights lie under those, so the sentence and word being read aloud still show on a highlighted passage.
 // The text Skim softens lies under even the highlights: they bring the full ink back, as soft ink is too faint to
-// read on their colours. The mark of the pacer gives way only to a word looked up and the word cursor.
-const LAYERS = ["dr-soft", ...HIGHLIGHT_COLORS.map(highlightMark), "dr-kept", "dr-connected", "dr-note", "dr-note-active", "dr-search", "dr-found", "dr-sentence", "dr-spoken", "dr-found-now", "dr-pace", "dr-word", "dr-cursor"];
+// read on their colours. The mark of the pacer gives way only to a word looked up and the word cursor. The wash of a
+// paragraph picked in its translation (tongue/picked.ts) lies under the highlights as well: one that is highlighted
+// keeps its colour while the reader chooses.
+const LAYERS = ["dr-soft", "dr-picked", ...HIGHLIGHT_COLORS.map(highlightMark), "dr-kept", "dr-connected", "dr-note", "dr-note-active", "dr-search", "dr-found", "dr-sentence", "dr-spoken", "dr-found-now", "dr-pace", "dr-word", "dr-cursor"];
 
 /** The named mark a highlight colour is painted with, styled by its own `::highlight(dr-hl-<colour>)` rule. */
 export function highlightMark(color: HighlightColor): string {

@@ -20,7 +20,7 @@ steps:
         const b = sel.getBoundingClientRect(); const l = label.getBoundingClientRect();
         return JSON.stringify({ selected: sel.options[sel.selectedIndex].text, options: Array.from(sel.options).map((o) => o.text), label: label.textContent, labelVisible: l.width > 1 && l.height > 1, hint: hint && hint.textContent, visibleTextNearby: document.querySelector('#reader-preferences').innerText, rect: { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height) }, stored: localStorage.getItem('deepread.prefs') });
   - assertVisually:
-      that: An open Reader preferences panel shows a visible "Explain in" label over a language picker set to Bangla, and a sentence under it saying word meanings and explanations come in Bangla while the book stays in English
+      that: An open Reader preferences panel shows a visible "Explain in" label over a language picker set to Bangla, and a sentence under it saying word meanings and explanations come in Bangla, and in which language this book is read
       timeout: 20000
   - javascript: |-
       const ui = JSON.parse(env.LANGUI);

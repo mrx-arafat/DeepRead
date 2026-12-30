@@ -34,6 +34,11 @@ export function coverOf(block: Element): HTMLElement | null {
   return sheet?.parentElement?.querySelector<HTMLElement>(".translated") ?? null;
 }
 
+/** The translation standing in a block's place on a page in the reader's language alone, its own words open or not. */
+export function translationOver(block: Element): HTMLElement | null {
+  return block.closest(".original")?.parentElement?.querySelector<HTMLElement>(".translated") ?? null;
+}
+
 /** Whether the opened English of a paragraph stands in the margin, where the window has room, and not in the text. */
 export function inMargin(block: Element | null): boolean {
   const sheet = block?.closest?.(".original");

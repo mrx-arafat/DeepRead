@@ -9,9 +9,13 @@ import { offsetInBlock } from "./domText.ts";
 import type { Notes } from "./useNotes.ts";
 import type { Lookup } from "./WordPopover.tsx";
 
-/** How far into its paragraph's text a range starts. Selected from the paragraph's very edge, it starts at the element. */
-function startInBlock(range: Range): number {
-  return offsetInBlock(blockOf(range.startContainer), range.startContainer, range.startOffset);
+/**
+ * How far into its paragraph's text a lookup's words start. Selected from the paragraph's very edge, they start at the
+ * element. Picked in a translation, they are the whole paragraph, from its first word: its range is in translated
+ * words, where no place is a place in the book.
+ */
+export function lookupStart({ range, paragraphs }: Lookup): number {
+  return paragraphs ? 0 : offsetInBlock(blockOf(range.startContainer), range.startContainer, range.startOffset);
 }
 
 /**
@@ -31,7 +35,7 @@ export function useHighlightChoice(
   const target = useMemo(() => {
     const chapter = lookup && chapters.find((item) => item.id === lookup.chapterId);
     if (!lookup || !chapter) return null;
-    return highlightTarget(readableBlocks(chapter), highlights, { blockId: lookup.blockId, quote: lookup.text, from: startInBlock(lookup.range) });
+    return highlightTarget(readableBlocks(chapter), highlights, { blockId: lookup.blockId, quote: lookup.text, from: lookupStart(lookup) });
   }, [lookup, chapters, highlights]);
 
   if (!lookup || !target) return undefined;

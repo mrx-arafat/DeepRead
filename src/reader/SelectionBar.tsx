@@ -163,7 +163,10 @@ export function SelectionBar({ range, compact, lang, autoFocus, touch, onExplain
     return () => {
       if (asked.current || !bar?.contains(document.activeElement)) return;
       // React ignores focus events while it commits, so the paragraph takes focus once the bar is gone.
-      const block = blockOf(range.startContainer);
+      // Words picked in a translation are no block of the book: the keyboard's place there is the button that shows
+      // the paragraph's English, or the English itself where it stands above its translation.
+      const start = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
+      const block = blockOf(range.startContainer) ?? start?.closest(".row")?.querySelector<HTMLElement>(".see-original, [data-block]");
       queueMicrotask(() => block?.focus({ preventScroll: true }));
     };
   }, [refs, range, autoFocus]);

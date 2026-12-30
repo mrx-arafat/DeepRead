@@ -4,25 +4,33 @@ import { setPrefs, type Prefs } from "../../prefs.ts";
 import { inPages } from "../paging.ts";
 import { useCompactReader } from "../readerViewport.ts";
 import { onFirstAlone } from "./Alone.tsx";
+import { keepBookTongue, noteOf, readBookTongue, readingOf, turned, useChapterTongue, type SwitchNote, type BookTongue } from "./bookTongue.ts";
 import { openedOriginal, openOriginal } from "./covered.ts";
 import { calm, pageView, turnPage, type PageView } from "./pageView.ts";
 
 const HOLD_MS = 230;
 const TOLD = "deepread.aloneTold";
 
-/** What the Aa panel shows and changes: the way the book is read, and how to choose another. */
+/** What the Aa panel shows and changes: the way the open book is read, and how to choose another. */
 export type ReadIn = { value: PageView; choose: (value: PageView) => void };
 
 type PageTongue = {
   view: PageView;
+  /** This book is read in the reader's language too: its chapters are made in it. */
+  on: boolean;
   /** The page is only turned to the book's language for now: a chapter not translated yet can wait. */
   resting: boolean;
-  /** For the switch in the top bar; null while the reader has no translation on. */
-  control: { view: PageView; onDown: () => void; onUp: () => boolean; onPress: () => void } | null;
+  /** For the switch in the top bar; null while the reader has not asked for their language in this book. */
+  control: { choice: PageView; way: "both" | "only"; note: SwitchNote | null; onDown: () => void; onUp: () => boolean; onChoose: (side: "book" | "own") => void } | null;
   readIn: ReadIn;
 };
 
 type Options = {
+  /** The open book and who reads it: the choice made for it is kept for the two together, on this device. */
+  bookId: string;
+  reader: string;
+  /** The chapter being read: the switch says so when it is not in the reader's language. */
+  chapterId: string | undefined;
   prefs: Prefs;
   /** The admin lets this reader translate, as far as is known. */
   allowed: boolean;
@@ -35,14 +43,21 @@ type Options = {
 };
 
 /** Which language the reader's page is in, and everything that changes it: the switch, its key T, and the Aa panel. */
-export function usePageTongue({ prefs, allowed, following, onTurn, onTell }: Options): PageTongue {
+export function usePageTongue({ bookId, reader, chapterId, prefs, allowed, following, onTurn, onTell }: Options): PageTongue {
   const compact = useCompactReader();
-  const [asBook, setAsBook] = useState(false);
+  // The reader's own choice for this book, which the switch and Aa make; until there is one the book follows Aa.
+  const [kept, setKept] = useState(() => readBookTongue(reader, bookId));
   const [glance, setGlance] = useState(false);
   // As drawn: the page changes over for the voice with the reader's place held, so a moment after the voice starts.
   const [followed, setFollowed] = useState(following);
-  const on = prefs.translation && allowed;
-  const view = pageView({ on, saved: prefs.translationView, asBook, glance, following: followed });
+  const reading = readingOf(kept, prefs, allowed);
+  const { on, way, rests } = reading;
+  const view = pageView({ on, saved: way, asBook: rests, glance, following: followed });
+  const note = noteOf(reading, useChapterTongue(chapterId));
+  const keep = useCallback((choice: BookTongue) => {
+    setKept(choice);
+    keepBookTongue(reader, bookId, choice);
+  }, [reader, bookId]);
 
   function turn(change: () => void, quick = false) {
     onTurn();
@@ -50,7 +65,7 @@ export function usePageTongue({ prefs, allowed, following, onTurn, onTell }: Opt
   }
 
   const follow = useEffectEvent(() => {
-    if (on && prefs.translationView === "only" && !asBook) turn(() => setFollowed(following), true);
+    if (on && way === "only" && !rests) turn(() => setFollowed(following), true);
     else setFollowed(following);
   });
   useEffect(() => {
@@ -60,10 +75,10 @@ export function usePageTongue({ prefs, allowed, following, onTurn, onTell }: Opt
     return () => clearTimeout(timer);
   }, [followed, following]);
 
-  function press() {
-    if (asBook) turn(() => setAsBook(false));
-    else if (view === "both" && prefs.translationView === "both") turn(() => setPrefs({ translationView: "only" }));
-    else turn(() => setAsBook(true));
+  /** A button of the switch: the lit one changes nothing. The choice is this book's, and Aa's stays as it is. */
+  function choose(side: "book" | "own") {
+    const next = turned(reading, side);
+    if (next) turn(() => keep(next));
   }
 
   const holding = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -87,7 +102,7 @@ export function usePageTongue({ prefs, allowed, following, onTurn, onTell }: Opt
   }
   const keyDown = useEffectEvent(() => down());
   const keyUp = useEffectEvent((change: boolean) => {
-    if (!up() && change) press();
+    if (!up() && change) choose(rests ? "own" : "book");
   });
 
   useEffect(() => {
@@ -140,15 +155,17 @@ export function usePageTongue({ prefs, allowed, following, onTurn, onTell }: Opt
 
   useEffect(() => () => openOriginal(null), []);
 
-  const value: PageView = !prefs.translation || asBook ? "book" : prefs.translationView;
-  const choose = useCallback((next: PageView) => {
+  // Chosen in Aa: for this book, and for every book the reader has not chosen for.
+  const value = reading.choice;
+  const readInAa = useCallback((next: PageView) => {
     turnPage(() => {
-      setAsBook(false);
+      keep({ way: next, rests: false });
       setPrefs(next === "book" ? { translation: false } : { translation: true, translationView: next });
     });
-  }, []);
-  const readIn = useMemo(() => ({ value, choose }), [value, choose]);
-  return { view, resting: asBook, control: on ? { view, onDown: down, onUp: up, onPress: press } : null, readIn };
+  }, [keep]);
+  const readIn = useMemo(() => ({ value, choose: readInAa }), [value, readInAa]);
+  const control = on || reading.off ? { choice: value, way, note, onDown: down, onUp: up, onChoose: choose } : null;
+  return { view, on, resting: rests, control, readIn };
 }
 
 /** The first paragraph on the screen opens by itself for a moment, so the reader sees where the English is. */

@@ -357,7 +357,8 @@ Search finds a word, its meaning, its line or its book.
 
 A kept word stays when its book is removed or no longer shared with you.
 Each profile has its own list, of up to 2,000 words.
-The list can be read offline; keeping or removing a word needs DeepRead to be reachable.
+The list can be read offline.
+A word kept or removed without a connection shows at once, waits in this browser, and is saved when DeepRead can be reached again.
 
 ### 5. Explain a passage
 
@@ -402,7 +403,7 @@ A book you already have open picks up notes made on another device when you come
 On a slower phone with **Light reading** on, it checks when you come back to the book instead of on a timer.
 Notes that were saved in a browser before are moved up automatically the next time you open that book.
 The reader shows whether notes are saving, saved or waiting for a connection.
-When DeepRead cannot be reached, it holds changes in this browser when browser storage is available; other devices do not have them until DeepRead saves them.
+When DeepRead cannot be reached, or someone else is signed in by now, it holds changes in this browser when browser storage is available; other devices do not have them until DeepRead saves them.
 **Retry save** sends held changes again. If DeepRead refuses a change, it stays available for retry; **Discard refused changes** removes only those refused changes.
 If recovery is unavailable, follow the message and keep the page open while unsaved changes are present. Clearing browser storage can remove changes DeepRead has not saved yet.
 Your reading settings under **Aa** are different: they stay in each browser, so a phone has its own.
@@ -445,7 +446,9 @@ It lists your thoughts, the newest first, each with the two lines and the way to
 A connection keeps its own copy of both lines, so it stays when you remove a highlight, or when a book is removed or no longer shared with you.
 Connecting a line does not highlight it.
 Each profile has its own list, of up to 1,000 connections.
-The list can be read offline; making, changing or removing a connection needs DeepRead to be reachable.
+The list can be read offline.
+A connection made, changed or removed without a connection to DeepRead waits in this browser too, and is saved later.
+If you had rewritten it on another device meanwhile, that version stays and your unsent words are shown for you to copy.
 
 <table><tr><td><img src="docs/images/notebook.webp" alt="The Notebook: filters for All, Highlights, Answers and Reflections, entries grouped by chapter as short rows, and a saved explanation open in full beside the list" width="900"></td></tr></table>
 
@@ -639,14 +642,18 @@ Explanation languages: Bangla (the default), Hindi, Urdu, Arabic, Spanish, Frenc
 - **Both** puts each paragraph's translation right under it, like a bilingual edition.
 - **Bangla only** (named after your language) is the whole page in your language, the chapter's title too.
   Press a paragraph to see its English: it opens under the paragraph, or in the margin on a wide screen, and there you can tap a word, highlight or make a note as usual.
+  Select words in the translation and you get the same bar: highlight, Explain, Ask, bookmark and the rest.
+  They work on the whole paragraph, which is shaded as you select, because DeepRead knows which paragraphs belong together but not which words.
   Tables, code and figures keep the book's own words, and so does a paragraph that has no translation yet.
-  A paragraph with a highlight of yours ends with a dab of the same colour.
+  A paragraph you highlighted whole has its colour here too, and a press on it lets you change or remove the highlight; one with only some words highlighted ends with a dab of the colour.
   Find, a note's passage and a link to a passage open the English they point at.
   While you listen or read with Pacer, Flash or Skim, the English shows as well, since that is what is being read.
 
-With translation on, a small switch in the top bar turns the page into the other language and back without losing your line.
-Hold it, or the `T` key, to glance at the English for as long as you hold.
-While the switch rests on English, a chapter that is not translated yet is not sent to the AI.
+With translation on, two small buttons in the top bar, **En** and your language, choose the language of this book without losing your line; the one that is lit does nothing.
+Each book keeps your choice on this device, and a book you have not chosen for follows **Aa**.
+The `T` key changes over as well; hold it, or a button, to glance at the English for as long as you hold.
+Where a chapter has no translation yet, the place of the buttons says so: "Not translated yet", or "Translating..." while it is being made.
+While a book is on English, a chapter that is not translated yet is not sent to the AI.
 
 Under **Automatic** (the default), an AI makes it: with profiles on, for the readers the admin allows AI translation.
 The AI reads the book around each paragraph (up to 20 paragraphs before each batch, with the Bangla it has already written for them) and follows the book's translator's notes, so it knows who is speaking to whom and what a word means at that point.
@@ -736,9 +743,12 @@ The rules behind sharing are under [Sharing a book](#sharing-a-book).
 DeepRead can be installed as an app: **Install** in the address bar or menu of Chrome, or **Share → Add to Home Screen** on an iPhone. It then opens without the browser's bars, and the **Continue reading** shortcut opens the book you read last.
 
 - A chapter you have opened opens again with no network, with its pictures, and your place is sent when the network returns. Chapters you have not opened, explanations, word cards and translation need a connection.
-- **My words** and **My connections** can be read offline, as they were when DeepRead was last reachable.
+- **My words** and **My connections** can be read offline, as they were when DeepRead was last reachable, with your own changes since.
 - Offline, **Find in this book** searches the chapters you have opened. Searching all books and showing saved bookmarks need a connection.
+- The shelf keeps up to 200 covers for reading offline.
 - The offline copies belong to whoever is reading. Signing out or switching profile deletes them from that device.
+  Notes, places, words and connections that DeepRead has not saved yet stay in the browser for their own reader, and are saved when that reader is back.
+- A chapter you have not opened before cannot be read offline: the page says so, and lists the chapters that can.
 - After an update, DeepRead shows **Reload** and changes nothing until you tap it.
 
 Installing and offline reading need the production server (`pnpm build`, then `pnpm start`) on `127.0.0.1` or an `https` address. The development server does neither.
@@ -1092,6 +1102,7 @@ To read as someone else, open the profile menu at the top of the library and cho
 Your own profile, marked with a green check, opens without a code; anyone else's asks for theirs.
 **Sign out** in the same menu ends your sign-in on that browser.
 Coming back to your own profile after reading as someone else asks for your code again.
+If you switch profile in another tab, this one follows when you come back to it; a book that is open stays until you leave it, and what you do in it is kept for you, never saved for the other reader.
 
 <table><tr><td><img src="docs/images/whos-reading.webp" alt="The Who's reading page: a picture and name for each profile, with the badges Admin, Editor and Kid" width="900"></td></tr></table>
 
@@ -1488,7 +1499,8 @@ Explanations sit in the margin beside their paragraph on wide screens and direct
 
 Where the reader is comes from the line at the top of the window.
 `PUT /api/books/:id/progress` takes its chapter, block and character offset, and the server turns that into a percentage with `textFraction` ([`src/reader/book.ts`](src/reader/book.ts)): the characters above the line over the characters of the chapter, then the words of the earlier chapters plus that share of this one, over the words of the book's own text.
-It also takes the `textVersion` of the book as the page shows it, and answers 409 `text_changed` when the book has been read again since, because the same paragraph id can name another paragraph in the new text.
+The page names its reader in `x-deepread-reader` on every request, and DeepRead answers 409 `reader_changed`, before anything is read or saved, when someone else is signed in by now.
+The place also takes the `textVersion` of the book as the page shows it, and answers 409 `text_changed` when the book has been read again since, because the same paragraph id can name another paragraph in the new text.
 The top bar and the library use the same functions, so they agree.
 The place is saved a second after the reader stops scrolling, and again as they leave the book or hide the tab, and the library waits for a save on its way before it lists the books.
 It is kept on the device first ([`src/reader/placeStore.ts`](src/reader/placeStore.ts)), before any request, and marked as not on the server until the server answers; a save that fails (a phone losing its network as the reader leaves) is sent again when the page comes back, when the network does, on a timer that waits longer each time, and by the library whenever it lists the books (so the shelf is right even if that book is never opened again), one request per book at a time.

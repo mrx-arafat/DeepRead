@@ -15,6 +15,7 @@ import { OriginalPage } from "./OriginalPage.tsx";
 import { ChapterPause, NextChapter, type SaveThought } from "./pause/ChapterPause.tsx";
 import { resumeAt } from "./placeStore.ts";
 import { Recap } from "./recap/Recap.tsx";
+import { useTellChapterTongue } from "./tongue/bookTongue.ts";
 import { TONGUES, type PageView } from "./tongue/pageView.ts";
 import { useChapterTranslation } from "./useChapterTranslation.ts";
 import { useChapterTranslationEligibility } from "./useChapterTranslationEligibility.ts";
@@ -70,6 +71,8 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
   const blocks = useMemo(() => readableBlocks(chapter), [chapter]);
   const translationEligibility = useChapterTranslationEligibility(book.id, chapter.id, lang, translate, translateNow, resting);
   const translation = useChapterTranslation(book.id, chapter.id, lang, translationEligibility.eligible && blocks.length > 0, onTranslationRefused);
+  // The top bar's switch speaks for the chapter being read: it has to know what this one has.
+  useTellChapterTongue(chapter.id, translation);
   const translated = translation.status === "ready" ? translation.blocks : null;
   // Only the visible heading removed as a duplicate chapter title supplies the title translation and its footnote markers.
   const titleBlock = repeatedChapterTitle(chapter);

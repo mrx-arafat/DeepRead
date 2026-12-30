@@ -10,6 +10,7 @@ vi.mock("./textRanges.ts", async (original) => ({
     const element = dom.elements.get(blockId) as FakeElement | undefined;
     return element ? { startContainer: element.text, endContainer: element.text } : null;
   }),
+  rangeOver: vi.fn((element: FakeElement) => ({ startContainer: element.text, endContainer: element.text })),
   setHighlight: vi.fn(),
 }));
 
@@ -17,11 +18,16 @@ import { createRangeCache, paintMark, placementsOf, rangesOfNote } from "./markR
 import { rangeInBlock, setHighlight } from "./textRanges.ts";
 
 type FakeText = { nodeType: number };
-type FakeElement = { isConnected: boolean; text: FakeText; contains: (node: FakeText) => boolean };
+type FakeElement = { isConnected: boolean; text: FakeText; contains: (node: FakeText) => boolean; closest: () => { parentElement: { querySelector: () => FakeElement } } | null };
 
 const textNode = (): FakeText => ({ nodeType: 3 });
+function fake(): FakeElement {
+  // Not under a translation, unless a test stands one in its place.
+  const element: FakeElement = { isConnected: true, text: textNode(), contains: (node) => node === element.text, closest: () => null };
+  return element;
+}
 function block(id: string): FakeElement {
-  const element: FakeElement = { isConnected: true, text: textNode(), contains: (node) => node === element.text };
+  const element = fake();
   dom.elements.set(id, element);
   return element;
 }
@@ -89,6 +95,21 @@ describe("markRanges", () => {
 
     dom.elements.delete("c1-b1");
     expect(rangesOfNote(note, [chapter], cache)).toEqual([]);
+  });
+
+  it("should paint a highlight over a whole paragraph on the translation standing in its place too, and one over part of it on the book's words alone", () => {
+    const translation = fake();
+    block("c1-b1").closest = () => ({ parentElement: { querySelector: () => translation } });
+    const whole = { ...note, id: "n2", quote: "Mistah Kurtz, he dead.", offset: 0 };
+    expect(placementsOf(whole, [chapter])).toEqual([{ blockId: "c1-b1", span: { start: 0, end: 22 }, whole: true }]);
+    const cache = createRangeCache();
+    const painted = rangesOfNote(whole, [chapter], cache);
+    expect(painted).toHaveLength(2);
+    expect(painted[1]!.startContainer).toBe(translation.text);
+    cache.sweep();
+    // The same range while the translation is the same words on the page: the mark is not painted again.
+    expect(rangesOfNote(whole, [chapter], cache)[1]).toBe(painted[1]);
+    expect(rangesOfNote(note, [chapter], cache)).toHaveLength(1);
   });
 
   it("should paint a mark only when the ranges it covers changed", () => {

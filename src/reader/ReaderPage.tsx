@@ -6,6 +6,7 @@ import { api, NOT_REACHABLE, OFFLINE, unreachable } from "../api.ts";
 import { refreshDeviceTier } from "../deviceTier.ts";
 import { APP_NAME, readerTitle, useDocumentTitle } from "../pageTitle.ts";
 import { setPrefs, usePrefs } from "../prefs.ts";
+import { bookStore } from "../offline/bookStore.ts";
 import { chapterName, readableBlocks } from "./book.ts";
 import { useAiStatus } from "./aiStatusStore.ts";
 import { FindBar, VisitActions } from "./find/FindBar.tsx";
@@ -17,7 +18,7 @@ import { openShortcuts } from "../ShortcutsSheet.tsx";
 import { keptEntries } from "./notebookEntries.ts";
 import { reviewPending } from "../../shared/pdf-review.ts";
 import { ReviewWait } from "./ReviewWait.tsx";
-import { forgetBookChapters, loadChapter } from "./chapterCache.ts";
+import { chapterCache, chapterKey, forgetBookChapters, loadChapter } from "./chapterCache.ts";
 import { HANDOFF_TARGETS, handoffLink, type HandoffLink, type HandoffTarget } from "./handoff.ts";
 import type { SentPassage } from "./HandoffCard.tsx";
 import { quoteStart } from "./highlights.ts";
@@ -43,13 +44,14 @@ import { SelectionBar } from "./SelectionBar.tsx";
 import { SpeedBars, SpeedStage } from "./speed/SpeedReading.tsx";
 import { useSpeedReading } from "./speed/useSpeedReading.ts";
 import { openedOriginal, openOriginal, uncover } from "./tongue/covered.ts";
+import { usePickedWash } from "./tongue/picked.ts";
 import { TongueSwitch } from "./tongue/TongueSwitch.tsx";
 import { usePageTongue } from "./tongue/usePageTongue.ts";
 import { blockOf, rangeInBlock, setHighlight } from "./textRanges.ts";
 import { offsetInBlock } from "./domText.ts";
 import { UndoToast } from "./UndoToast.tsx";
 import { useChapterFlow } from "./useChapterFlow.ts";
-import { useHighlightChoice } from "./useHighlightChoice.ts";
+import { lookupStart, useHighlightChoice } from "./useHighlightChoice.ts";
 import { useListen } from "./useListen.ts";
 import { useCanListen, useNaturalVoice } from "./useNaturalVoice.ts";
 import { useNoteMarks } from "./useNoteMarks.ts";
@@ -93,11 +95,73 @@ function pagesLeftText(pages: number): string {
   return pages === 1 ? "1 page left" : `About ${pages} pages left`;
 }
 
-/** The page's heading, and its tab title, when the book or a chapter could not be opened (the message says why). */
-const BOOK_ERROR_HEADING = "This book can't be opened";
+/** `away`: what DeepRead has to be reached for, so that trying again can help; null when it did answer. */
+type Problem = { heading: string; message: string; away: "book" | "chapter" | null };
+
+/** What the page says, and its tab is called, when the book or the chapter it opens at could not be shown. */
+export function pageProblem(bookError: string | null, chapterError: string | null): Problem | null {
+  const message = bookError ?? chapterError;
+  if (message === null) return null;
+  const away = message !== OFFLINE && message !== NOT_REACHABLE ? null : bookError === null ? "chapter" : "book";
+  return { heading: away === "chapter" ? "This chapter is not on this device" : "This book can't be opened", message, away };
+}
+
+/** The chapters that open without DeepRead: read on this page, or kept on this device since they were opened. */
+export async function chaptersHere(book: Pick<BookDetail, "id" | "chapters">, reader: string, read = bookStore.read): Promise<BookDetail["chapters"]> {
+  const here = await Promise.all(
+    book.chapters.map(async ({ id }) => chapterCache.has(chapterKey(book.id, id)) || (await read(reader, `/api/books/${book.id}/chapters/${id}`)) !== undefined),
+  );
+  return book.chapters.filter((_, at) => here[at]);
+}
+
+type NotOpenedProps = { problem: Problem; book: BookDetail | null; reader: string; onBackToPassage: (() => void) | null; onRetry: () => void };
+
+/** The page in place of the text. With only this chapter out of reach, the ones that can be read are a tap away. */
+function NotOpened({ problem, book, reader, onBackToPassage, onRetry }: NotOpenedProps) {
+  const [here, setHere] = useState<BookDetail["chapters"]>([]);
+  const [listOpen, setListOpen] = useState(false);
+  const chapterAway = problem.away === "chapter";
+  useEffect(() => {
+    if (!chapterAway || !book) return;
+    let current = true;
+    void chaptersHere(book, reader).then((found) => current && setHere(found));
+    return () => {
+      current = false;
+    };
+  }, [chapterAway, book, reader]);
+  const nothing = () => {};
+  return (
+    <>
+      <main className="page-message">
+        <h1>{problem.heading}</h1>
+        <p role="alert">{problem.message}</p>
+        {onBackToPassage && (
+          <button type="button" className="button" onClick={onBackToPassage}>Back to passage</button>
+        )}
+        {problem.away && (
+          <button type="button" className="button" onClick={onRetry}>Try again</button>
+        )}
+        {here.length > 0 && (
+          <button type="button" className="quiet-button" aria-haspopup="dialog" onClick={() => setListOpen(true)}>Chapters on this device</button>
+        )}
+        <Link href="/" className={problem.away ? "quiet-button" : "button"}>
+          Back to your books
+        </Link>
+      </main>
+      {listOpen && book && <ChapterList book={{ ...book, chapters: here }} currentId={null} onClose={() => setListOpen(false)}
+        bookmarks={[]} bookmarksMissing={null} canRestore={false} onOpenBookmark={nothing} onRemoveBookmark={nothing} onRestore={nothing} />}
+    </>
+  );
+}
+
+/** Trying again after a failure opens the book from the start: its details may be what is missing by now, not only the chapter. */
+export function ReaderPage(props: Props) {
+  const [tries, setTries] = useState(0);
+  return <OpenBook key={tries} {...props} onRetry={() => setTries((n) => n + 1)} />;
+}
 
 /** The book read start to finish as one flow: chapters follow each other as the reader scrolls. */
-export function ReaderPage({ bookId, chapterId }: Props) {
+function OpenBook({ bookId, chapterId, onRetry }: Props & { onRetry: () => void }) {
   useEffect(() => { if (new URLSearchParams(location.search).get("perf") !== "1") return; let dispose: (() => void) | undefined; let closed = false; void import("./perf-report.ts").then(({ startPerfReport }) => { if (!closed) dispose = startPerfReport(); }); return () => { closed = true; dispose?.(); }; }, []);
   const prefs = usePrefs();
   const compact = useCompactReader();
@@ -147,6 +211,11 @@ export function ReaderPage({ bookId, chapterId }: Props) {
   const [sent, setSent] = useState<SentPassage | null>(null);
   // A line at the foot of the window about what just happened ("Prompt copied...").
   const [notice, setNotice] = useState<string | null>(null);
+  // Someone else was signed in from another tab: this book stays open, and its reader is told once.
+  const { bookNotice } = useSession();
+  useEffect(() => {
+    if (bookNotice) setNotice(bookNotice);
+  }, [bookNotice]);
 
   // Resolved again as the reader page opens: coming here from the library is when long frames are measured.
   useEffect(() => {
@@ -246,6 +315,8 @@ export function ReaderPage({ bookId, chapterId }: Props) {
     setHighlight("dr-word", word?.range ?? null);
     return () => setHighlight("dr-word", null);
   }, [word]);
+  // The bar opened on translated words is about their whole paragraphs: those stay washed for as long as it is open.
+  usePickedWash(selection?.paragraphs);
 
   // Visits to a kept passage or to a line under an answer. A line already on screen is marked where it stands, with no visit.
   const visits = useSourceVisits({ bookId, position, mark: sourceTarget, onMark: setSourceTarget, onNotice: setNotice });
@@ -292,7 +363,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
     onHighlight: ({ chapterId, blockId, quote, offset = 0 }) => addHighlight({ chapterId, blockId, quote, offset, color: prefs.highlight }),
   });
   const speed = useSpeedReading({ prefs, bookId, chapters: flow.chapters, blocks, nextChapter, listen, busy: cardOpen || tocOpen || notebookOpen || connections.busy, finding });
-  const tongue = usePageTongue({ prefs, allowed: readersTranslate !== false, following: listen.active || Boolean(speed.bar), onTurn: dismiss, onTell: setNotice });
+  const tongue = usePageTongue({ bookId, reader, chapterId: position.chapterId ?? flow.start?.id, prefs, allowed: readersTranslate !== false, following: listen.active || Boolean(speed.bar), onTurn: dismiss, onTell: setNotice });
 
   // Painted again as chunks of text come and go on the page (the chunk window), straight from the signal: no render.
   useEffect(() => {
@@ -530,8 +601,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
     if (!selection) return null;
     const chapter = flow.chapters.find((item) => item.id === selection.chapterId);
     if (!chapter) return null;
-    const from = offsetInBlock(blockOf(selection.range.startContainer), selection.range.startContainer, selection.range.startOffset);
-    const source = quoteStart(readableBlocks(chapter), selection.blockId, selection.text, from);
+    const source = quoteStart(readableBlocks(chapter), selection.blockId, selection.text, lookupStart(selection));
     return source ? { chapterId: chapter.id, blockId: source.blockId, quote: selection.text, offset: source.offset } : null;
   }, [selection, flow.chapters]);
 
@@ -617,7 +687,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
 
   function listenFrom(lookup: Lookup) {
     rememberKeyboardStart();
-    listen.startAt(lookup.blockId, offsetInBlock(blockOf(lookup.range.startContainer), lookup.range.startContainer, lookup.range.startOffset));
+    listen.startAt(lookup.blockId, lookupStart(lookup));
     window.getSelection()?.removeAllRanges();
     dismiss();
   }
@@ -686,15 +756,15 @@ export function ReaderPage({ bookId, chapterId }: Props) {
     else listenFromView();
   }
 
-  const pageError = error ?? flow.error;
+  const problem = pageProblem(error, flow.error);
   // The player and the search stand where the footer and the page's own buttons are.
   const footTaken = listen.active || finding;
   const currentTitle = book && position.chapterId ? chapterName(book, position.chapterId) : undefined;
   // The tab and the history menu name the book and the chapter being read, so several tabs do not look alike.
   // Memoized: it segments both titles into letters, and the reader re-renders as the reading position moves.
   const documentTitle = useMemo(
-    () => (pageError ? `${BOOK_ERROR_HEADING} - ${APP_NAME}` : readerTitle(book?.title, currentTitle)),
-    [pageError, book?.title, currentTitle],
+    () => (problem ? `${problem.heading} - ${APP_NAME}` : readerTitle(book?.title, currentTitle)),
+    [problem?.heading, book?.title, currentTitle],
   );
   useDocumentTitle(documentTitle);
 
@@ -702,19 +772,9 @@ export function ReaderPage({ bookId, chapterId }: Props) {
     return <ReviewWait book={detail} review={waiting} shared={Boolean(detail.sharedBy)} onReady={(found) => void arrive(found, opening.current.signal).catch((err: Error) => !opening.current.signal.aborted && setError(err.message))} />;
   }
 
-  if (pageError) {
-    return (
-      <main className="page-message">
-        <h1>{BOOK_ERROR_HEADING}</h1>
-        <p role="alert">{pageError}</p>
-        {flow.error && position.detour?.returning && (
-          <button type="button" className="button" onClick={position.cancelReturn}>Back to passage</button>
-        )}
-        <Link href="/" className="button">
-          Back to your books
-        </Link>
-      </main>
-    );
+  if (problem) {
+    return <NotOpened problem={problem} book={book} reader={reader} onRetry={onRetry}
+      onBackToPassage={flow.error && position.detour?.returning ? position.cancelReturn : null} />;
   }
 
   // At the thumb's corner of a phone; on a computer with the other things to do with the page, beside Listen.
@@ -891,7 +951,7 @@ export function ReaderPage({ bookId, chapterId }: Props) {
                 asks={asks}
                 askActions={askActions}
                 onDismissTip={chapter === flow.start && tipOpen ? closeTip : undefined}
-                translate={prefs.translation && readersTranslate !== false}
+                translate={tongue.on}
                 view={tongue.view}
                 resting={tongue.resting}
                 translateNow={chapter.id === (position.chapterId ?? flow.start?.id)}

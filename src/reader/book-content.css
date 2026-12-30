@@ -166,3 +166,13 @@
   .footnote-marker::after { content: ""; position: absolute; inset: -0.75rem -0.625rem; }
   .footnote-backlinks a, .footnote-popover a { display: inline-block; padding-block: 0.625rem; }
 }
+
+/* Words selected in a translation stand for their whole paragraph (tongue/picked.ts): it is washed, in both languages,
+   from the first word selected until the reader has chosen what to do with it, so what is picked is seen to be the
+   paragraph. A tone between the paper and selected text: it is seen on the paper, and the words selected, which are
+   what Copy takes, are seen on it. Under the highlights, so a paragraph already highlighted keeps its colour. Ink on
+   the wash: 14:1 light, 9.7:1 sepia, 9.2:1 dark. */
+::highlight(dr-picked) {
+  background-color: color-mix(in srgb, var(--select) 40%, var(--pen-wash));
+  color: var(--ink);
+}

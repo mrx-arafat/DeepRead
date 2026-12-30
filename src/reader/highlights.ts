@@ -1,8 +1,8 @@
 // Where a selection sits among the reader's highlights: whether highlighting it makes a new highlight or changes the
 // one it lies in. Both sides are found in the text the same way (quoteSpans), so what is painted is what is decided on.
 import { HIGHLIGHT_COLORS } from "../../shared/types.ts";
-import type { Block, HighlightNote } from "../../shared/types.ts";
-import { quoteSpans } from "./textRanges.ts";
+import type { Block, HighlightColor, HighlightNote } from "../../shared/types.ts";
+import { quoteSpans, wholeText } from "./textRanges.ts";
 
 /** Where some selected words start: in which block, and how many characters into its text. */
 export type QuoteAt = { blockId: string; offset: number };
@@ -57,4 +57,25 @@ export function highlightAround(highlights: HighlightNote[], blocks: Block[], se
     if (holds && (!top || layer(highlight) >= layer(top))) top = highlight;
   }
   return top;
+}
+
+/** The colour of the reader's highlight in a paragraph, by block: of one over all its words, and of one over some of them. */
+export type AloneMarks = { whole: Map<string, HighlightColor>; part: Map<string, HighlightColor> };
+
+/**
+ * How a chapter's highlights show where a paragraph is read in the reader's language alone. One over a whole paragraph
+ * marks the paragraph, so its translation is painted like the book's own words (markRanges.ts). One over some of its
+ * words cannot be found in a translation, so the paragraph ends with a dab of its colour. Either way in every paragraph
+ * the highlight covers, and the later highlight's colour where two are alike.
+ */
+export function marksAlone(blocks: Block[], highlights: HighlightNote[]): AloneMarks {
+  const texts = new Map(blocks.map((block) => [block.id, block.text]));
+  const marks: AloneMarks = { whole: new Map(), part: new Map() };
+  for (const highlight of highlights) {
+    const placed = quoteSpans(blocks, highlight.blockId, highlight.quote, highlight.offset);
+    // Words the text no longer has are still a highlight the reader made in that paragraph.
+    if (placed.length === 0) marks.part.set(highlight.blockId, highlight.color);
+    for (const { blockId, span } of placed) (wholeText(texts.get(blockId) ?? "", span) ? marks.whole : marks.part).set(blockId, highlight.color);
+  }
+  return marks;
 }

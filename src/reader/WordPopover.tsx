@@ -2,9 +2,10 @@ import { autoUpdate, flip, offset, shift, useFloating } from "@floating-ui/react
 import { Headphones, Volume2, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
-import { LANGUAGES, type ExplainRequest, type LangCode } from "../../shared/types.ts";
+import type { ExplainRequest, LangCode } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { KeepButton, KeepNote, useKeepWord } from "../words/KeepWord.tsx";
+import { answerParts } from "../words/wordAnswer.ts";
 import { HighlightGroup, type HighlightChoice } from "./HighlightGroup.tsx";
 import { inline } from "./RichText.tsx";
 import { BOTTOM_EDGE, clearSpan, TOP_EDGE } from "./sentenceView.ts";
@@ -24,6 +25,11 @@ export type Lookup = {
   blockId: string;
   /** How the reader asked: from the keyboard the bar that opens takes focus; by touch it opens below the text. */
   via?: "mouse" | "keyboard" | "touch";
+  /**
+   * The words were picked in a translation (tongue/picked.ts): they stand for these paragraphs of the book, from
+   * `blockId` on. `text` is those paragraphs' own words, whole, and `range` the translated words on the page.
+   */
+  paragraphs?: readonly string[];
 };
 
 type Props = {
@@ -39,16 +45,6 @@ type Props = {
   highlight?: HighlightChoice;
 };
 
-/** Pull "Label: value" lines out of the tutor's word answer, tolerating a half-streamed reply. */
-function labelled(text: string): Map<string, string> {
-  const lines = new Map<string, string>();
-  for (const line of text.split("\n")) {
-    const match = /^\**([^:*]{2,20})\**:\**\s*(.+)$/.exec(line.trim());
-    if (match?.[1] && match[2]) lines.set(match[1].trim().toLowerCase(), match[2].trim());
-  }
-  return lines;
-}
-
 type AnswerProps = {
   text: string;
   status: AiStream["status"];
@@ -58,12 +54,6 @@ type AnswerProps = {
   /** Beside the word in the reader's language: Keep. */
   action?: ReactNode;
 };
-
-/** What the answer has said so far: the word in the reader's language, what it means, and an example. */
-export function answerParts(text: string, lang: LangCode): { said?: string; meaning?: string; example?: string } {
-  const lines = labelled(text);
-  return { said: lines.get(LANGUAGES[lang].toLowerCase()), meaning: lines.get("meaning"), example: lines.get("example") };
-}
 
 /** The word in the reader's language, then what it means here and an example, filling in as the answer streams. */
 export function WordAnswer({ text, status, lang, fallback, action }: AnswerProps) {
@@ -205,10 +195,10 @@ export function WordPopover({ lookup, bookId, bookTitle, chapterTitle, lang, onL
   };
   const answer = useAiStream("/api/ai/explain", request);
 
-  // Kept once the whole answer is in, never half of it; without the tutor, the dictionary's word can still be kept.
+  // Kept once the whole answer is in, never half of it; without the tutor, with the dictionary's word, or with none yet.
   const settled = answer.status === "done" || answer.status === "error";
   const parts = answerParts(answer.text, lang);
-  const keeping = useKeepWord({ lookup, bookId, bookTitle, chapterTitle, lang, native: settled ? (parts.said ?? quick) : null, meaning: settled ? (parts.meaning ?? null) : null });
+  const keeping = useKeepWord({ lookup, bookId, bookTitle, chapterTitle, lang, native: settled ? (parts.said ?? quick ?? "") : null, meaning: settled ? (parts.meaning ?? null) : null });
 
   return (
     <div

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Block, HighlightColor, HighlightNote } from "../../shared/types.ts";
-import { highlightAround, highlightTarget, quoteStart } from "./highlights.ts";
+import { highlightAround, highlightTarget, marksAlone, quoteStart } from "./highlights.ts";
 import { termSpan } from "./textRanges.ts";
+import { wholePassage } from "./tongue/picked.ts";
 
 const block = (id: string, text: string): Block => ({ id, type: "paragraph", text, page: 1 });
 const blocks = [
@@ -96,5 +97,28 @@ describe("quoteStart", () => {
   it("should give no place for words that are not where the selection is", () => {
     expect(quoteStart(blocks, "b1", "Not in the book", 0)).toBeNull();
     expect(quoteStart(blocks, "gone", "The table", 0)).toBeNull();
+  });
+});
+
+describe("a page in the reader's language alone", () => {
+  const whole = highlight("w", "b2", textOf("b2"), 0, "green");
+  const part = highlight("p", "b1", "any knowledge in the world");
+
+  it("should show a highlight over a whole paragraph as that paragraph painted, and one over part of it as a dab, in every paragraph it covers", () => {
+    expect(marksAlone(blocks, [part, whole])).toEqual({ whole: new Map([["b2", "green"]]), part: new Map([["b1", "yellow"]]) });
+    const across = highlight("x", "b1", `This question is hard.\n${textOf("b2")}\nIn daily life`, 0, "pink");
+    expect(marksAlone(blocks, [across])).toEqual({ whole: new Map([["b2", "pink"]]), part: new Map([["b1", "pink"], ["b3", "pink"]]) });
+  });
+
+  it("should reach, from a paragraph picked in its translation, the same highlight as its words do in the book", () => {
+    const picked = { blockId: "b2", quote: wholePassage(["b2"], blocks)!.text, from: 0 };
+    expect(highlightTarget(blocks, [part, whole], picked)?.around).toBe(whole);
+    // So does each paragraph of a highlight made over several of them.
+    const two = highlight("2", "b2", wholePassage(["b2", "b3"], blocks)!.text, 0, "blue");
+    for (const blockId of ["b2", "b3"]) {
+      expect(highlightTarget(blocks, [two], { blockId, quote: wholePassage([blockId], blocks)!.text, from: 0 })?.around).toBe(two);
+    }
+    // One over some of its words only is not the paragraph's: highlighting the paragraph makes a new one.
+    expect(highlightTarget(blocks, [highlight("t", "b2", "the table is hard", 10)], picked)).toMatchObject({ blockId: "b2", offset: 0, around: null });
   });
 });

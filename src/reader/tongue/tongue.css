@@ -226,48 +226,63 @@ h4.translated { font-size: 1.15em; }
 
 /* ----- The switch in the top bar ----- */
 
-/* Cut like the Listen button it stands beside: the same height, border and corners. */
+/* Cut like the Listen button it stands beside: the same height, border and corners. Two buttons in one frame, and the lit
+   one is what the page is read in. */
 .tongue {
   position: relative;
   flex: none;
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  align-items: center;
-  width: 5rem;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(2.75rem, auto);
   height: 2.25rem;
   margin: 0 0.25rem;
-  padding: 0;
+  padding: 2px;
   border: 1px solid var(--rule);
   border-radius: var(--radius);
-  background: transparent;
   color: var(--ink-soft);
   font-size: 1rem;
   line-height: 1;
-  cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
-  -webkit-touch-callout: none;
-  touch-action: manipulation;
 }
 
 /* In line with the text under it. */
 .reader[data-compact="true"] .tongue { margin: 0 0.25rem 0 0; }
 
+.tongue button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3125rem;
+  padding: 0 0.5rem;
+  border: 0;
+  border-radius: calc(var(--radius) - 2px);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+  transition: background-color 180ms, color 180ms;
+}
+
 /* A finger gets the bar's whole height. */
-.tongue::after {
+.tongue button::after {
   content: "";
   position: absolute;
-  inset: -0.3125rem -0.25rem;
+  inset: -0.4375rem 0;
+}
+
+.tongue button[aria-pressed="true"] {
+  background: var(--pen-wash);
+  color: var(--pen);
+  cursor: default;
 }
 
 .tongue b {
-  position: relative;
-  z-index: 1;
   font-family: var(--own, var(--font-book));
   font-size: 0.9375rem;
   font-weight: 600;
-  text-align: center;
-  transition: color 180ms;
 }
 
 .tongue b:is(:lang(bn), :lang(hi), :lang(ar), :lang(ur)) { font-size: 0.875rem; }
@@ -275,26 +290,29 @@ h4.translated { font-size: 1.15em; }
 /* Nastaliq needs a tall line, so in a small place Urdu wears the level Naskh letters. */
 :is(.tongue b, .read-in-own):lang(ur) { --own: "Noto Naskh Arabic Variable", var(--book-face); }
 
-.tongue i {
-  position: absolute;
-  top: 3px;
-  bottom: 3px;
-  left: 3px;
-  width: calc(50% - 3px);
-  border-radius: calc(var(--radius) - 2px);
-  background: var(--pen-wash);
-  transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-.tongue[data-view="only"] i { transform: translateX(100%); }
-.tongue[data-view="both"] i { width: calc(100% - 6px); }
-.tongue[data-view="book"] b:first-of-type,
-.tongue[data-view="only"] b[lang],
-.tongue[data-view="both"] b { color: var(--pen); }
-
 @media (hover: hover) {
-  .tongue:hover { border-color: var(--pen); }
+  .tongue button[aria-pressed="false"]:hover { color: var(--ink); }
 }
+
+/* While the chapter being read is not in the reader's language, a few words stand in the switch's place and say so. The
+   buttons keep its box, out of sight and out of reach, so nothing in the bar moves. */
+.tongue-note {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.15;
+  text-align: center;
+  text-wrap: balance;
+  /* Empty most of the time, and still there for a screen reader to hear it fill: presses go through to the buttons. */
+  pointer-events: none;
+}
+
+.tongue[data-note] { border-color: transparent; }
+.tongue[data-note] button { visibility: hidden; }
 
 /* ----- "Read in", in the Aa panel ----- */
 
@@ -345,8 +363,7 @@ h4.translated { font-size: 1.15em; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tongue i,
-  .tongue b,
+  .tongue button,
   .translated { transition: none; }
 
   .translated[data-written] {
