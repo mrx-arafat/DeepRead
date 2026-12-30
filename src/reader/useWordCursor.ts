@@ -5,6 +5,8 @@ import { blockText, offsetInBlock, rangeWithin } from "./domText.ts";
 import { bringIn } from "./bringIn.ts";
 import { ensureMounted } from "./mountRegistry.ts";
 import { coverOf } from "./tongue/covered.ts";
+import { indexAtLine } from "./book.ts";
+import { topbarBottom } from "./readerViewport.ts";
 
 export type WordCursor = {
   /** The one block in this chapter that Tab stops on: the text is a single stop, the arrows move inside it. */
@@ -26,11 +28,31 @@ function rangeOf(block: HTMLElement, span: Span): Range {
   return rangeWithin(block, span.start, span.end)!;
 }
 
+/** Where the page's text starts to be clear of the top bar. */
+const textTop = (): number => parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+
+/**
+ * The word the cursor starts at: the paragraph's first, or in one that begins above the window the first of the first
+ * line on the screen, so that the arrow keys go on from what the reader sees.
+ */
+function firstInView(block: HTMLElement, text: string): Span | null {
+  const first = stepWord(text, null, 1);
+  if (!first || rangeOf(block, first).getBoundingClientRect().top >= topbarBottom()) return first;
+  const top = textTop();
+  // A space where a line wraps may have no box of its own: the letter after it stands for it.
+  const letter = (at: number) => {
+    while (at < text.length - 1 && /\s/.test(text.charAt(at))) at++;
+    return rangeOf(block, { start: at, end: at + 1 }).getBoundingClientRect();
+  };
+  const at = indexAtLine(text.length, (index) => letter(index).top, top - 0.5);
+  return (at < text.length && stepWord(text, { start: at, end: at }, 1)) || first;
+}
+
 /** Scroll just enough to show `range` clear of the sticky top bar and the bottom edge; in pages, turn to its page. */
 function reveal(range: Range) {
   const rect = range.getBoundingClientRect();
   if (inPages()) return showOnPage(rect);
-  const top = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+  const top = textTop();
   if (rect.top < top) window.scrollBy(0, rect.top - top);
   else {
     const footer = document.querySelector(".reading-footer");
@@ -115,7 +137,7 @@ export function useWordCursor(
     setEntry(block.dataset.block);
     if (at.current?.block !== block) {
       anchor.current = null;
-      const first = stepWord(text, null, 1);
+      const first = firstInView(block, text);
       at.current = first ? { block, word: first } : null;
     }
     // Only a keyboard reader needs to see where the cursor is.

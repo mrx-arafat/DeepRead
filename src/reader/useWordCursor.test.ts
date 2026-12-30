@@ -10,7 +10,10 @@ vi.mock("./paging.ts", () => ({ footTop: () => 720, inPages: () => false, showOn
 vi.mock("./mountRegistry.ts", () => ({ ensureMounted: vi.fn() }));
 vi.mock("./textRanges.ts", () => ({
   setHighlight: vi.fn(),
-  stepWord: () => ({ start: 0, end: 4 }),
+  stepWord: (text: string, from: { end: number } | null) => {
+    const start = Math.min(Math.ceil((from?.end ?? 0) / 5) * 5, text.length - 4);
+    return { start, end: start + 4 };
+  },
 }));
 
 describe("useWordCursor", () => {
@@ -79,5 +82,22 @@ describe("useWordCursor", () => {
       expect(ensureMounted).toHaveBeenLastCalledWith("c1", expected.dataset.block);
       expect(expected.focus).toHaveBeenCalledOnce();
     }
+  });
+
+  it("should start at the first line on the screen in a paragraph that begins above it", () => {
+    class FakeText { data = "word ".repeat(40); }
+    vi.stubGlobal("Text", FakeText);
+    // Lines of 20 characters, 30 px apart: the paragraph begins 100 px above the window, and the text shows from 52 px.
+    let from = 0;
+    const range = { setStart: (_node: unknown, at: number) => { from = at; }, setEnd: vi.fn(), getBoundingClientRect: () => { const top = -100 + Math.floor(from / 20) * 30; return { top, bottom: top + 30 }; } };
+    vi.stubGlobal("document", { createRange: () => range, documentElement: {}, querySelector: () => ({ getBoundingClientRect: () => ({ bottom: 50 }) }) });
+    vi.stubGlobal("getComputedStyle", () => ({ scrollPaddingTop: "52px" }));
+    const block = { dataset: { block: "c2-b3" }, firstChild: new FakeText(), matches: () => true } as unknown as HTMLElement;
+    const ask = vi.fn();
+    const cursor = useWordCursor("c2-b3", ask);
+    cursor.onFocus({ target: block } as unknown as Parameters<typeof cursor.onFocus>[0]);
+    cursor.onKeyDown({ target: block, key: "Enter", preventDefault: vi.fn() } as unknown as Parameters<typeof cursor.onKeyDown>[0]);
+    expect(ask).toHaveBeenCalledOnce();
+    expect(from).toBe(120);
   });
 });

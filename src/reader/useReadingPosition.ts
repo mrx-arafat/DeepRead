@@ -12,6 +12,7 @@ import { blockElement, ensureMounted } from "./mountRegistry.ts";
 import { coverOf, uncover } from "./tongue/covered.ts";
 import { BOOK_START } from "./passageLink.ts";
 import { forgetPlace, resumeAt, retryPlace, savePlace } from "./placeStore.ts";
+import { followTab } from "./tabHere.ts";
 
 type Position = {
   /** The chapter at the top of the window. */
@@ -181,7 +182,7 @@ function offsetNearLine(block: HTMLElement, line: number): number {
 }
 
 /** The line holding a logical character offset, even when inline styles split its text nodes. */
-function lineTop(block: HTMLElement, offset: number): number {
+export function lineTop(block: HTMLElement, offset: number): number {
   const cover = coverOf(block)?.getBoundingClientRect();
   if (cover) return cover.top + (cover.height * offset) / Math.max(1, blockText(block).length);
   return blockText(block).length > 0 ? charRange(block, offset).getBoundingClientRect().top : block.getBoundingClientRect().top;
@@ -418,6 +419,7 @@ export function useReadingPosition(
   // layout effect's cleanup runs while the text is still on the page, so that is where the reader is read one last time.
   const unmounting = useRef<(() => void) | null>(null);
   useLayoutEffect(() => () => unmounting.current?.(), []);
+  useEffect(() => followTab(eyeLine), []);
   useEffect(
     () => () => {
       awaiting.current = false;
@@ -756,6 +758,21 @@ export function useReadingPosition(
       if (anchor && restorePlace(anchor.place, landedIn(history.state) ? visitLead() : 0)) anchor.scrollY = window.scrollY;
       measure(true);
     };
+    // Back or Forward to a chapter that is still on the page: nothing opens it again (useChapterFlow), so the page would
+    // stay where it is, with that chapter in the address and another in the top bar, until the next scroll. The reader
+    // goes to the place kept with that page of history instead. A visit and a passage's link see to themselves.
+    const wentBack = () => {
+      const state = history.state;
+      const [, , bookInUrl, id] = location.pathname.split("/").map(decodeURIComponent);
+      if (bookInUrl !== bookId || !id || location.hash || state?.linkHold || detourIn(state, bookId)) return;
+      if (!document.querySelector(`[data-chapter="${CSS.escape(id)}"]`)) return;
+      const kept = [undefined, textVersion ?? ""].includes(state?.placeText) ? placeIn(state) : null;
+      const place = kept?.chapterId === id ? kept : null;
+      if (!place && spotAtEyeLine()?.chapter.dataset.chapter === id) return;
+      inUrl.current = id;
+      if (restorePlace(place ?? { chapterId: id, blockId: BOOK_START, offset: 0 }) && place) restored.current = { place, scrollY: window.scrollY };
+      measure(true);
+    };
     // Capturing: a key that opens a passage is counted before that opening starts, not as moving away from it.
     const act = () => {
       acted.current = true;
@@ -763,6 +780,7 @@ export function useReadingPosition(
     for (const input of READER_INPUT) window.addEventListener(input, act, { passive: true, capture: true });
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", resized);
+    window.addEventListener("popstate", wentBack);
     window.addEventListener("pagehide", leave);
     window.addEventListener("online", online);
     document.addEventListener("visibilitychange", hidden);
@@ -777,6 +795,7 @@ export function useReadingPosition(
       for (const input of READER_INPUT) window.removeEventListener(input, act, { capture: true });
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", resized);
+      window.removeEventListener("popstate", wentBack);
       window.removeEventListener("pagehide", leave);
       window.removeEventListener("online", online);
       document.removeEventListener("visibilitychange", hidden);

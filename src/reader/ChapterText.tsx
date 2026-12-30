@@ -12,7 +12,7 @@ import { marksAlone } from "./highlights.ts";
 import { NoteCard, type CardActions } from "./NoteCard.tsx";
 import { bumpMounts } from "./mountRegistry.ts";
 import { useCompactReader } from "./readerViewport.ts";
-import { blockOf, termSpan, wordRangeAtPoint } from "./textRanges.ts";
+import { blockOf, termSpan, wholeWords, wordRangeAtPoint } from "./textRanges.ts";
 import { Alone, toggleOriginal } from "./tongue/Alone.tsx";
 import { openedOriginal } from "./tongue/covered.ts";
 import { paragraphsIn, pressedRange, washParagraphs, wholePassage, type Passage } from "./tongue/picked.ts";
@@ -20,7 +20,7 @@ import { useChunkWindow } from "./useChunkWindow.ts";
 import { useWordCursor } from "./useWordCursor.ts";
 import type { Lookup } from "./WordPopover.tsx";
 import "./book-content.css";
-import { offsetInBlock, rangeWithin } from "./domText.ts";
+import { blockText, offsetInBlock, rangeWithin, textPosition } from "./domText.ts";
 
 /** What the reader can do with the text and its cards. Shared by every chapter on the page, so keep the functions stable. */
 export type TextActions = CardActions & {
@@ -296,16 +296,32 @@ const TextChunk = memo(function TextChunk({ chunk, hasSourcePages, pageLabels, t
  * The book's own words in a selection, a line per block. A translation or a note card the selection ran over is left
  * out, so what is explained, highlighted or quoted is always the book's text.
  */
-function bookText(selection: Selection): string {
+function bookText(ranges: Range[]): string {
   const lines: string[] = [];
-  for (let index = 0; index < selection.rangeCount; index++) {
-    const part = selection.getRangeAt(index).cloneContents();
+  for (const range of ranges) {
+    const part = range.cloneContents();
     const blocks = part.querySelectorAll("[data-block]");
     // Within one block the copy is a piece of its text alone, with no element around it.
     if (blocks.length === 0) lines.push(part.textContent ?? "");
     else lines.push(...Array.from(blocks, (block) => block.textContent ?? ""));
   }
   return lines.join("\n");
+}
+
+/** The words a selection cuts in two are taken whole, in a copy: what the reader has marked, and a phone's handles, stay where they are. */
+function inWholeWords(selected: Range): Range {
+  const range = selected.cloneRange();
+  const first = blockOf(range.startContainer);
+  const last = blockOf(range.endContainer);
+  const start = first ? offsetInBlock(first, range.startContainer, range.startOffset) : -1;
+  const end = last ? offsetInBlock(last, range.endContainer, range.endOffset) : Infinity;
+  const from = first && wholeWords(blockText(first), start, first === last ? end : Infinity).start;
+  const to = last && wholeWords(blockText(last), first === last ? start : -1, end).end;
+  const startAt = first && from !== null && from !== start ? textPosition(first, from) : null;
+  const endAt = last && to !== null && to !== end ? textPosition(last, to) : null;
+  if (startAt) range.setStart(startAt.node, startAt.offset);
+  if (endAt) range.setEnd(endAt.node, endAt.offset);
+  return range;
 }
 
 const EMPTY_NOTES: QuestionNote[] = [];
@@ -427,9 +443,10 @@ export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true,
     const translated = selection && !selection.isCollapsed ? selection.getRangeAt(0).cloneRange() : null;
     const passage = translated && pickedIn(translated);
     if (translated && passage) return pick(translated, passage, via);
-    const selected = selection ? bookText(selection).trim() : "";
+    const ranges = selection ? Array.from({ length: selection.rangeCount }, (_, index) => inWholeWords(selection.getRangeAt(index))) : [];
+    const selected = bookText(ranges).trim();
     if (selection && !selection.isCollapsed && selected) {
-      const range = selection.getRangeAt(0).cloneRange();
+      const range = ranges[0]!;
       const block = blockOf(range.startContainer);
       // A selection that starts in another chapter belongs to that chapter, not this one.
       if (!block?.dataset.block || !container.current?.contains(block)) return;

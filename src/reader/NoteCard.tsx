@@ -4,14 +4,14 @@ import { LANGUAGES, MAX_SAVED_ANSWER_CHARS, type ExplainMode, type ExplainReques
 import { useDeviceTier } from "../deviceTier.ts";
 import { scrollBehavior } from "../motion.ts";
 import { useReadingLayout } from "../prefs.ts";
+import { placeCard } from "./cardPlace.ts";
 import { blockText } from "./domText.ts";
 import { takeFreshNote } from "./freshNote.ts";
 import type { HandoffLink as Link, HandoffTarget } from "./handoff.ts";
 import { HandoffControl } from "./HandoffControl.tsx";
 import { pin } from "./mountRegistry.ts";
 import { uncover } from "./tongue/covered.ts";
-import { footTop } from "./paging.ts";
-import { trackPanel, updatePanels } from "./panelMax.ts";
+import { trackPanel } from "./panelMax.ts";
 import { PasteAnswer } from "./PasteAnswer.tsx";
 import { topbarBottom, useCompactReader } from "./readerViewport.ts";
 import { parseSections, RichText } from "./RichText.tsx";
@@ -117,28 +117,12 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
   useLayoutEffect(() => {
     const panel = panelRef.current;
     if (!panel) return;
-    if (inline) {
-      if (!takeFreshNote(note.id)) return;
-      const top = topbarBottom();
-      const bottom = footTop();
-      const panelTop = panel.getBoundingClientRect().top;
-      // Leave the passage in view when there is already room to start reading the answer.
-      if (panelTop < top || panelTop > bottom - 144) {
-        panel.scrollIntoView({ block: "start", behavior: tier === "low" || layout === "pages" ? "auto" : scrollBehavior() });
-      }
-      return;
-    }
-    if (!open) return;
     // Every open card shares one scroll listener and one pass per frame (panelMax.ts). The light tier follows the window size alone.
-    const stop = trackPanel(panel, tier !== "low");
-    // A card the reader just asked for may be below the fold or behind the footer: bring it to the middle of the window.
-    // The panel's height follows from where it ends up, so it is measured again at once (the scroll listener does that
-    // while a smooth scroll runs; the light tier does not listen, and moves at once).
-    if (takeFreshNote(note.id)) {
-      panel.scrollIntoView({ block: "center", behavior: tier === "low" ? "auto" : scrollBehavior() });
-      updatePanels();
-    }
+    const stop = inline || !open ? undefined : trackPanel(panel, tier !== "low");
+    // A card the reader just asked for comes to the line they selected, which stays where it is (cardPlace.ts).
+    if ((inline || open) && takeFreshNote(note.id)) placeCard(panel, note, { need: 20, least: 16, behavior: tier === "low" ? "auto" : scrollBehavior() });
     return stop;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- placed once, as it is asked for; the room is measured again as the layout changes
   }, [inline, layout, open, tier, note.id]);
 
   function returnToPassage() {

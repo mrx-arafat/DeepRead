@@ -359,10 +359,12 @@ A kept word stays when its book is removed or no longer shared with you.
 Each profile has its own list, of up to 2,000 words.
 The list can be read offline.
 A word kept or removed without a connection shows at once, waits in this browser, and is saved when DeepRead can be reached again.
+A word kept without its translation is looked up then, which counts as one of your AI requests for the day.
 
 ### 5. Explain a passage
 
 Select a sentence or a paragraph, then choose what you want.
+A selection that starts or ends inside a word takes the whole word.
 A short row holds what is used most, and **More** opens the rest:
 
 | Button | You get |
@@ -720,7 +722,7 @@ The rules behind sharing are under [Sharing a book](#sharing-a-book).
 
 | Key | Does |
 | --- | --- |
-| `Tab` | Moves into the book text |
+| `Tab` | Moves to the first button or paragraph where you are reading; the page stays where it is |
 | `↑` `↓` | Moves between paragraphs |
 | `←` `→` | Moves word by word |
 | `Enter` | Looks up the word, or opens the Explain bar for the selection |
@@ -744,6 +746,7 @@ DeepRead can be installed as an app: **Install** in the address bar or menu of C
 
 - A chapter you have opened opens again with no network, with its pictures, and your place is sent when the network returns. Chapters you have not opened, explanations, word cards and translation need a connection.
 - **My words** and **My connections** can be read offline, as they were when DeepRead was last reachable, with your own changes since.
+  If a list was never loaded on this device, only your own waiting changes are shown, and the page says so.
 - Offline, **Find in this book** searches the chapters you have opened. Searching all books and showing saved bookmarks need a connection.
 - The shelf keeps up to 200 covers for reading offline.
 - The offline copies belong to whoever is reading. Signing out or switching profile deletes them from that device.

@@ -5,9 +5,10 @@ import { MAX_ASK_ANSWERS, MAX_ASK_QUESTION_CHARS, MAX_ASK_TURNS, type AskModels,
 import { useDeviceTier } from "../../deviceTier.ts";
 import { scrollBehavior } from "../../motion.ts";
 import { AIR, bringIn } from "../bringIn.ts";
+import { placeCard } from "../cardPlace.ts";
 import { takeFreshNote } from "../freshNote.ts";
 import { clearBottom, inPages, showOnPage } from "../paging.ts";
-import { trackPanel, updatePanels } from "../panelMax.ts";
+import { trackPanel } from "../panelMax.ts";
 import { topbarBottom } from "../readerViewport.ts";
 import { answerNames, askGroups, briefName, sameLine, withAnswer } from "./answers.ts";
 import { AskAnswer } from "./AskAnswer.tsx";
@@ -57,8 +58,8 @@ const NEAR_LIMIT = 50;
 const SAID_MS = 2000;
 /** The most room a card beside the text takes, in rem: as in ask.css. */
 const MOST_REM = 42;
-/** The gap a card beside the text keeps above the foot of the window, in px: as in panelMax.ts. */
-const FOOT_AIR = 12;
+/** How tall it may grow in any window, in rem: as in ask.css. It opens with that much room under it. */
+const GROWN_REM = 30;
 const waiting = (scope: AskScope) => (scope === "book" ? "Leafing through the whole book" : "Leafing through the pages you have read");
 
 /**
@@ -199,15 +200,8 @@ export function AskCard({ note, bookId, inline, chapterTitle, pages, here, model
     const panel = panelRef.current;
     if (!panel || !takeFreshNote(note.id)) return;
     (window.matchMedia("(pointer: coarse)").matches ? panel : boxRef.current)?.focus({ preventScroll: true });
-    if (inline || inPages()) return bringIn(panel, behavior());
-    // Beside the text: as high as a card that has grown to its most needs, and no higher, so the answer has its room
-    // and the passage stays in view.
-    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-    const { top } = panel.getBoundingClientRect();
-    const highest = topbarBottom() + AIR;
-    const lowest = Math.max(highest, clearBottom() - FOOT_AIR - MOST_REM * rem);
-    if (top < highest || top > lowest) window.scrollBy({ top: top - (top < highest ? highest : lowest), behavior: behavior() });
-    updatePanels();
+    // The line it asks about stays where it is, and the card has the room of one that has grown (cardPlace.ts).
+    placeCard(panel, note, { need: GROWN_REM, least: GROWN_REM, whole: true, behavior: behavior() });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as the card opens
   }, [note.id]);
 

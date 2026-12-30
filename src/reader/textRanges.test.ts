@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { Block } from "../../shared/types.ts";
 import { parseGlossaryEntry, parseSections, RichText } from "./RichText.tsx";
-import { quoteSpans, sentencesOf, sentenceSpans, setHighlight, stepWord, termSpan, wordAt } from "./textRanges.ts";
+import { quoteSpans, sentencesOf, sentenceSpans, setHighlight, stepWord, termSpan, wholeWords, wordAt } from "./textRanges.ts";
 
 const cut = (text: string, span: { start: number; end: number } | null) => span && text.slice(span.start, span.end);
 
@@ -47,6 +47,28 @@ describe("wordAt", () => {
     const dashes = "colour--oblong and sense-data\u2014brown";
     expect(cut(dashes, wordAt(dashes, 1))).toBe("colour");
     expect(cut(dashes, wordAt(dashes, dashes.indexOf("brown") + 1))).toBe("brown");
+  });
+});
+
+describe("wholeWords", () => {
+  const whole = (text: string, half: string) => cut(text, wholeWords(text, text.indexOf(half), text.indexOf(half) + half.length));
+
+  it("should take the words a selection starts and ends in whole, in any script, with hyphens and apostrophes", () => {
+    expect(whole("Give the orders and he was heavily curtained.", "e orders and he was heavily curt")).toBe("the orders and he was heavily curtained");
+    expect(whole("He didn't see the well-known man.", "n't see the well")).toBe("didn't see the well-known");
+    expect(whole("বই পড়ার সময় জায়গা ঠিক থাকে।", "ড়ার সময় জায়")).toBe("পড়ার সময় জায়গা");
+  });
+
+  it("should leave a selection at the edges of its words, and one inside a single word, as it is", () => {
+    expect(whole("knowledge a priori, he says", "priori, he")).toBe("priori, he");
+    expect(whole("one two three", " two ")).toBe(" two ");
+    expect(whole("heavily curtained", "tain")).toBe("tain");
+    expect(whole("heavily curtained", "curt")).toBe("curt");
+  });
+
+  it("should take a word whole at either end of a selection over two paragraphs", () => {
+    expect(wholeWords("He was heavily", 9, Infinity)).toEqual({ start: 7, end: Infinity });
+    expect(wholeWords("curtained rooms", -1, 4)).toEqual({ start: -1, end: 9 });
   });
 });
 

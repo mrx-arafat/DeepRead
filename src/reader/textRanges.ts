@@ -60,11 +60,8 @@ const PHRASES = new RegExp(
   "giu",
 );
 
-/**
- * The word touching `offset`, or null when the offset sits in spaces or punctuation.
- * A hyphenated term ("sense-data") or a borrowed phrase ("a priori") counts as one word.
- */
-export function wordAt(text: string, offset: number): Span | null {
+/** The word touching `offset`, a hyphenated term as one, or null when the offset sits in spaces or punctuation. */
+function plainWordAt(text: string, offset: number): Span | null {
   const parts = [...words.segment(text)];
   const hit = parts.findIndex(
     (part) => part.isWordLike && offset >= part.index && offset <= part.index + part.segment.length,
@@ -77,7 +74,30 @@ export function wordAt(text: string, offset: number): Span | null {
   let last = hit;
   while (joins(last + 1)) last += 2;
   const end = parts[last]!;
-  const word = { start: parts[first]!.index, end: end.index + end.segment.length };
+  return { start: parts[first]!.index, end: end.index + end.segment.length };
+}
+
+/**
+ * A selection with each word it cuts in two taken whole. One that lies inside a single word stays as the reader made it.
+ * Where it runs on into another paragraph, `end` is Infinity here, and `start` is -1 in the paragraph it ends in.
+ */
+export function wholeWords(text: string, start: number, end: number): Span {
+  const first = plainWordAt(text, start);
+  const last = plainWordAt(text, end);
+  if ((first && first.start <= start && end <= first.end) || (last && last.start <= start && end <= last.end)) return { start, end };
+  return {
+    start: first && first.start < start && start < first.end ? first.start : start,
+    end: last && last.start < end && end < last.end ? last.end : end,
+  };
+}
+
+/**
+ * The word touching `offset`, or null when the offset sits in spaces or punctuation.
+ * A hyphenated term ("sense-data") or a borrowed phrase ("a priori") counts as one word.
+ */
+export function wordAt(text: string, offset: number): Span | null {
+  const word = plainWordAt(text, offset);
+  if (!word) return null;
   for (const match of text.matchAll(PHRASES)) {
     const phrase = { start: match.index + match[1]!.length, end: match.index + match[0].length };
     if (phrase.start <= word.start && word.end <= phrase.end) return phrase;

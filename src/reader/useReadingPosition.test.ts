@@ -187,6 +187,12 @@ function reader(initialState: unknown = detourState()) {
     clearChapters: () => { blocks = []; chapters = []; },
     clearText: () => { blocks = []; },
     wheel: () => windowEvents.dispatchEvent(new Event("wheel")),
+    /** The browser's Back: its page of history is in place before anything on this page hears of it. */
+    back: (state: unknown, pathname: string) => {
+      historyMock.state = state;
+      vi.stubGlobal("location", { pathname, hash: "" });
+      windowEvents.dispatchEvent(new Event("popstate"));
+    },
     lineOnScreen: (block: FakeBlock, offset: number) => block.top + Math.floor(offset / columns) * 20 - scrollY,
     currentOffset: () => Math.max(0, Math.floor((scrollY + (hooks.pages ? 52 : 96) - returnBlock.top) / 20) * columns),
   };
@@ -804,6 +810,22 @@ describe("useReadingPosition detours", () => {
     expect(page.lineOnScreen(page.sourceBlock, mine.offset)).toBe(96);
     expect(placeIn(history.state)).toEqual(mine);
     expect(api.saveProgress).not.toHaveBeenCalled();
+  });
+
+  it("should go back to the place in a chapter that is still on the page, with the header and the address on it at once", () => {
+    const page = reader({ place: source });
+    page.returnBlock.chapterId = "c2";
+    page.showBothChapters();
+    // Chapter one ends before chapter two's text.
+    const sections = document.querySelectorAll<HTMLElement>("[data-chapter]");
+    Object.assign(sections[0]!, { lastElementChild: { getBoundingClientRect: () => ({ bottom: 1700 - window.scrollY }) } });
+    page.render();
+    page.scroll(2050);
+    vi.advanceTimersByTime(400);
+    expect(page.render(page.chapter, "c2").chapterId).toBe("c2");
+    page.back({ place: source }, "/book/book/c1");
+    expect(page.render(page.chapter, "c1").chapterId).toBe("c1");
+    expect(page.lineOnScreen(page.sourceBlock, source.offset)).toBe(96);
   });
 
   it.each([100, 2000])("should not take a passage in another chapter for the reader's page while Back is still opening theirs (%s ms)", (opening) => {

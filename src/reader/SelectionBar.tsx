@@ -41,6 +41,11 @@ type Props = {
 
 // The end handle hangs about 24px below the last selected line on Android and iOS.
 const TOUCH_HANDLE_CLEARANCE = 32;
+/** Room for the line next to the selection, which the reader may want to take in too, and a little air. */
+const lineClearance = (range: Range): number => {
+  const block = blockOf(range.startContainer);
+  return (block ? parseFloat(getComputedStyle(block).lineHeight) || 0 : 0) + 8;
+};
 // A phone's bar while it shows only its first row, with a little air.
 const BAR_ROOM = 88;
 
@@ -80,11 +85,12 @@ export function SelectionBar({ range, compact, lang, autoFocus, touch, onExplain
     setExpanded(false);
   }
   const actionsId = useId();
+  const clearance = useRef(0);
   const { refs, floatingStyles, placement } = useFloating({
     placement: touch ? "bottom" : "top",
     middleware: [
       inline(),
-      offset(touch ? TOUCH_HANDLE_CLEARANCE : 8),
+      offset(() => clearance.current),
       flip({ padding: 64, crossAxis: false }),
       shift({ crossAxis: compact, padding: compact ? { top: 60, bottom: 12, left: 12, right: 12 } : 12 }),
     ],
@@ -148,11 +154,12 @@ export function SelectionBar({ range, compact, lang, autoFocus, touch, onExplain
   }
 
   useLayoutEffect(() => {
+    clearance.current = Math.max(touch ? TOUCH_HANDLE_CLEARANCE : 0, lineClearance(range));
     refs.setPositionReference({
       getBoundingClientRect: () => range.getBoundingClientRect(),
       getClientRects: () => range.getClientRects(),
     });
-  }, [refs, range]);
+  }, [refs, range, touch]);
 
   // Ask opens a card with a box to write in, and the keyboard goes there, not back to the paragraph.
   const asked = useRef(false);
