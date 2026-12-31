@@ -78,6 +78,16 @@ describe("reading detour history", () => {
     expect(detourIn({ readingDetour: { bookId: "book", returnTo: { ...returnTo, offset: Infinity } } }, "book")).toBeNull();
     expect(detourIn({ readingDetour: { bookId: "book", returnTo: { ...returnTo, blockId: "" } } }, "book")).toBeNull();
   });
+
+  it("should keep how the page stood when it was left, and nothing that is not a sound measure of it", () => {
+    const stand = { above: 12, width: 1000, size: "20px" };
+    expect(detourIn({ readingDetour: { bookId: "book", returnTo, stand } }, "book")).toEqual({ bookId: "book", returnTo, stand });
+    // Under the eye line too: the first line of a paragraph, with the gap over it at the reader's eyes.
+    expect(detourIn({ readingDetour: { bookId: "book", returnTo, stand: { ...stand, above: -24 } } }, "book")?.stand?.above).toBe(-24);
+    for (const bad of [{ ...stand, above: 4000 }, { ...stand, above: Infinity }, { ...stand, width: "wide" }, { above: 12 }, "12"]) {
+      expect(detourIn({ readingDetour: { bookId: "book", returnTo, stand: bad } }, "book")).toEqual({ bookId: "book", returnTo });
+    }
+  });
 });
 
 function reader(initialState: unknown = detourState()) {
@@ -86,6 +96,9 @@ function reader(initialState: unknown = detourState()) {
   let columns = 20;
   // Where scrollIntoView leaves a block: the page's scroll-padding-top (on a phone, a line below the eye line).
   let scrollPadding = 96;
+  // The window's width and the size the book's text is set in.
+  let width = 1000;
+  let textSize = "20px";
   // The closing heading of the book, when it is on the page.
   let bookEnd: { getBoundingClientRect: () => { bottom: number } } | null = null;
   const windowEvents = new EventTarget();
@@ -128,12 +141,13 @@ function reader(initialState: unknown = detourState()) {
   vi.stubGlobal("Text", FakeText);
   vi.stubGlobal("CSS", { escape: (text: string) => text });
   vi.stubGlobal("window", {
-    get scrollY() { return scrollY; }, innerHeight: 800,
+    get scrollY() { return scrollY; }, innerHeight: 800, get innerWidth() { return width; },
     scrollBy: (left: number | { top: number }, top?: number) => { scrollY += typeof left === "number" ? top ?? 0 : left.top; },
     scrollTo: ({ top }: { top: number }) => { scrollY = top; },
     setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout,
     addEventListener: windowEvents.addEventListener.bind(windowEvents), removeEventListener: windowEvents.removeEventListener.bind(windowEvents),
   });
+  vi.stubGlobal("getComputedStyle", () => ({ fontSize: textSize }));
   let visibilityState = "visible";
   vi.stubGlobal("document", {
     get visibilityState() { return visibilityState; },
@@ -168,6 +182,7 @@ function reader(initialState: unknown = detourState()) {
       return chunks;
     },
     resize: (width: number) => { columns = width; windowEvents.dispatchEvent(new Event("resize")); },
+    layout: (wide: number, size: string) => { width = wide; textSize = size; },
     scroll: (to: number) => { scrollY = to; windowEvents.dispatchEvent(new Event("scroll")); },
     storage,
     online: () => windowEvents.dispatchEvent(new Event("online")),
@@ -634,7 +649,8 @@ describe("useReadingPosition detours", () => {
     expect(hooks.navigate).toHaveBeenCalledWith("/book/book/c1", expect.objectContaining({
       state: expect.objectContaining({
         place: returnTo,
-        readingDetour: { bookId: "book", returnTo: { chapterId: "c1", blockId: "source", offset: 60 } },
+        // The line the reader was on began 16 px above the eye line: that is kept with the way back, not in the place.
+        readingDetour: { bookId: "book", returnTo: { chapterId: "c1", blockId: "source", offset: 60 }, stand: { above: 16, width: 1000, size: "20px" } },
       }),
     }));
     expect(page.returnBlock.focus).toHaveBeenCalledWith({ preventScroll: true });
@@ -642,6 +658,32 @@ describe("useReadingPosition detours", () => {
     vi.advanceTimersByTime(2000);
     page.hide(); page.leave(); page.unmount();
     expect(api.saveProgress).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["exactly where it stood", 1000, "20px", 84],
+    ["at the start of the line in a window of another width", 700, "20px", 96],
+    ["at the start of the line with text of another size", 1000, "24px", 96],
+  ])("should come back from a visit to another chapter %s", (_how, wide, size, top) => {
+    const elsewhere = { ...returnTo, chapterId: "c2" };
+    const page = reader({ place: source, readingDetour: { bookId: "book", returnTo: elsewhere, stand: { above: 12, width: 1000, size: "20px" } } });
+    page.returnBlock.chapterId = "c2";
+    page.missingReturn();
+    page.layout(wide, size);
+    page.render();
+    page.render().returnToPlace();
+    page.showReturnChapter();
+    const back = { ...page.chapter, id: "c2" };
+    page.render(back, "c2");
+    page.render(back, "c2");
+    expect(page.lineOnScreen(page.returnBlock, 80)).toBe(top);
+    // A window that only grows taller, as a phone's bar slides away, leaves the page as it stands.
+    page.resize(20);
+    expect(page.lineOnScreen(page.returnBlock, 80)).toBe(top);
+    // The place that is saved is still where that line begins.
+    expect(placeIn(history.state)).toEqual(elsewhere);
+    vi.advanceTimersByTime(2000);
+    expect(page.currentOffset()).toBe(80);
   });
 
   it("should open a search result in another chapter and retain the original return place across further visits", () => {
