@@ -369,6 +369,20 @@ describe("createChapterTranslator", () => {
       expect(questions).toHaveLength(2);
     });
 
+    it("should stop asking the AI for a text the book no longer has, and keep nothing of it", async () => {
+      const { help, questions } = helper(async (asked, nth) => {
+        // The book's PDF is read again while the first of the chapter's two batches is being made.
+        if (nth === 1) await library.readAgain(bookId, async () => book("Problems", ["A new text."]));
+        return faithful(asked);
+      });
+      const translator = createChapterTranslator({ fetchImpl: services().fetchImpl });
+      const parsed = chapter(LONG);
+      await translator.chapter({ library, bookId }, parsed, "bn", "auto", help);
+      await vi.waitFor(async () => expect((await translator.chapter({ library, bookId }, chapter(["A new text."]), "bn", "microsoft")).blocks).toEqual({ "c1-b0": "ms:A new text." }));
+      expect(questions).toHaveLength(1);
+      expect(Object.keys(((await library.readTranslation(bookId, "bn", "c1")) as { blocks: object }).blocks)).toEqual(["c1-b0"]);
+    });
+
     it("should make again with the AI what a service made, but only for a reader who has a helper", async () => {
       const { fetchImpl, calls } = services();
       const { help, questions } = helper(faithful);

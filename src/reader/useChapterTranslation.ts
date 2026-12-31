@@ -22,9 +22,10 @@ export type ChapterTranslationState =
 // How long after a part of a chapter arrived the rest is asked for, while an AI helper is still making it.
 const PARTS_EVERY_MS = 3_000;
 
-// Translations already fetched on this page, by book, chapter and language. A whole chapter does not change on the server
-// until a reader with an AI helper has it made again, which a page already showing it need not wait for. Keep only recent
-// chapters so opening many books cannot fill a phone's memory.
+// Translations already fetched on this page, by book, chapter, language and which text of the book they are of: when its
+// PDF is read again, other paragraphs have the same ids. Otherwise a whole chapter does not change on the server until a
+// reader with an AI helper has it made again, which a page already showing it need not wait for. Keep only recent chapters
+// so opening many books cannot fill a phone's memory.
 const fetched = new TranslationCache();
 
 // What the reader may be looking at, top to bottom: each box of a chapter (its title, a preview, the text's rows, the
@@ -123,8 +124,12 @@ export function useChapterTranslation(
   lang: LangCode,
   on: boolean,
   onRefused: () => void,
+  /** That of the book as this page shows it (`BookDetail.textVersion`). */
+  textVersion?: string,
 ): ChapterTranslationState {
-  const key = JSON.stringify([bookId, chapterId, lang]);
+  const key = JSON.stringify([bookId, chapterId, lang, textVersion]);
+  // The name useChapterTranslationEligibility.ts gives the chapter's turn in the queue, whatever its text.
+  const turn = JSON.stringify([bookId, chapterId, lang]);
   // Retaining an answer avoids another fetch; publishing it must still pass through anchor-preserving commits.
   const retained = useRef<{ key: string; blocks: Record<string, string> } | null>(null);
   const activation = useRef<{ key: string } | null>(null);
@@ -139,8 +144,8 @@ export function useChapterTranslation(
   // place would otherwise go to a neighbour while the rest of this one waits behind it.
   const whole = published?.complete !== false;
   useEffect(() => {
-    if (on && blocks && whole) translationApplied(key);
-  }, [on, key, blocks, whole]);
+    if (on && blocks && whole) translationApplied(turn);
+  }, [on, turn, blocks, whole]);
 
   // Each time translation is turned on it starts afresh: off forgets a failure, and on forgets a refusal.
   if (!on && failure) setFailure(null);
@@ -170,7 +175,7 @@ export function useChapterTranslation(
     }
     let nextPart: ReturnType<typeof setTimeout> | undefined;
     let shown = -1;
-    const ask = () => queueTranslationRequest(key, JSON.stringify([bookId, lang]), controller.signal, () => api.chapterTranslation(bookId, chapterId, lang, controller.signal).then(
+    const ask = () => queueTranslationRequest(turn, JSON.stringify([bookId, lang]), controller.signal, () => api.chapterTranslation(bookId, chapterId, lang, controller.signal).then(
       (translation) => {
         if (controller.signal.aborted) return;
         const complete = translation.complete !== false;
@@ -197,7 +202,7 @@ export function useChapterTranslation(
     ));
     ask();
     return () => { controller.abort(); cancelCommit?.(); clearTimeout(nextPart); };
-  }, [on, key, attempt, bookId, chapterId, lang]);
+  }, [on, key, turn, attempt, bookId, chapterId, lang]);
 
   if (!on) return refused === key ? { status: "refused" } : { status: "off" };
   if (failure?.key === key) {

@@ -393,8 +393,13 @@ export type Library = {
   writeCache(id: string, key: string, value: unknown): Promise<void>;
   /** What chapter-translation.ts kept of the chapter in `lang`. Null when nothing is kept, or it cannot be read. */
   readTranslation(id: string, lang: LangCode, chapterId: string): Promise<unknown>;
-  /** Keeps it with the book, so it goes when the book goes. Never rejects: one not kept is made again next time. */
-  writeTranslation(id: string, lang: LangCode, chapterId: string, value: unknown): Promise<void>;
+  /**
+   * Keeps it with the book, so it goes when the book goes. Never rejects: one not kept is made again next time.
+   * `textVersion`: that of the text it was made from. When the book has another by now, what is kept for that one stays.
+   */
+  writeTranslation(id: string, lang: LangCode, chapterId: string, value: unknown, textVersion?: string | null): Promise<void | "text_changed">;
+  /** Which text the book has now: null for its first one, another each time its PDF is read again. */
+  textVersion(id: string): Promise<string | null>;
   /** The translator's notes translation-style.ts kept for the book in `lang`. Null when none are kept, or they cannot be read. */
   readStyle(id: string, lang: LangCode): Promise<unknown>;
   /** Keeps them with the book, so they go when the book goes. Never rejects: notes not kept are made again next time. */
@@ -1555,11 +1560,19 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
       }
     },
 
-    async writeTranslation(id, lang, chapterId, value) {
+    async textVersion(id) {
+      const meta = await readMeta(id);
+      return (meta && textVersionOf(meta)) ?? null;
+    },
+
+    async writeTranslation(id, lang, chapterId, value, textVersion) {
       try {
-        await serialized(id, async () => {
+        return await serialized(id, async () => {
           // If the book was removed while its chapter was translating, the translation must not bring part of it back.
           if (!(await exists(id))) return;
+          // Asked in the same turn as the write, so no reading of the PDF can come between.
+          const meta = await readMeta(id);
+          if (meta && textVersion !== undefined && (textVersionOf(meta) ?? null) !== textVersion) return "text_changed";
           const key = translationOf(id, lang, chapterId);
           const json = JSON.stringify(value);
           // Translations count as the book's space, like its clips: a reader a book is shared with must not take its

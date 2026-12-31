@@ -2,7 +2,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Chapter, ChapterTranslation, ParsedBook } from "../shared/types.ts";
 import { createChapterTranslator } from "./chapter-translation.ts";
 import { createLibrary } from "./library.ts";
@@ -72,6 +72,31 @@ describe("a book's translations when its PDF is read again", () => {
       { "c2-b1": "old:Night fell." },
       { "c3-b1": "old:A second walk.", "c3-b2": "new:The path was steep." },
     ]);
+  });
+
+  it("should give a chapter opened after it its own translation while the old text is still being translated, and keep nothing of that late one", async () => {
+    await add(book(["It seemed as power", "ful as the hills.", "Night fell."]));
+    let release = (): void => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let calls = 0;
+    const translator = createChapterTranslator({
+      fetchImpl: async (_url, init) => {
+        const said = ++calls === 1 ? "old" : "new";
+        if (said === "old") await held;
+        return Response.json((JSON.parse(String(init?.body)) as string[]).map((text) => ({ translations: [{ text: `${said}:${text}`, to: "bn" }] })));
+      },
+    });
+    const open = async (): Promise<ChapterTranslation> => translator.chapter({ library, bookId }, (await library.book(bookId))!.chapters[0]!, "bn", "microsoft");
+
+    const before = open();
+    await vi.waitFor(() => expect(calls).toBe(1));
+    await library.readAgain(bookId, async () => book(["It seemed as powerful as the hills.", "Night fell."]));
+    const after = open();
+    release();
+    const blocks = { "c1-b1": "new:It seemed as powerful as the hills.", "c1-b2": "new:Night fell." };
+    expect((await after).blocks).toEqual(blocks);
+    await before;
+    expect(await openAll("later")).toEqual({ sent: [], shown: [blocks] });
   });
 });
 

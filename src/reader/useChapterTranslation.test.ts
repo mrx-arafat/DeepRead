@@ -64,10 +64,10 @@ vi.mock("../api.ts", () => {
 const fetchTranslation = vi.mocked(api.chapterTranslation);
 const arrived: ChapterTranslation = { lang: "bn", blocks: { b1: "প্রথম অনুচ্ছেদ।" }, engine: "microsoft" };
 
-function render(chapterId: string, on: boolean, onRefused = () => {}, lang: "bn" | "fr" = "bn", bookId = "book"): ChapterTranslationState {
+function render(chapterId: string, on: boolean, onRefused = () => {}, lang: "bn" | "fr" = "bn", bookId = "book", textVersion?: string): ChapterTranslationState {
   react.state.slot = 0;
   react.state.effect = 0;
-  return useChapterTranslation(bookId, chapterId, lang, on, onRefused);
+  return useChapterTranslation(bookId, chapterId, lang, on, onRefused, textVersion);
 }
 
 describe("useChapterTranslation", () => {
@@ -100,6 +100,18 @@ describe("useChapterTranslation", () => {
     expect(render("c1", true)).toEqual({ status: "loading" });
     expect(render("c1", true)).toEqual({ status: "ready", blocks: arrived.blocks });
     expect(fetchTranslation).toHaveBeenCalledTimes(1);
+  });
+
+  it("should ask again for a chapter of a book whose text was read again since, and not show the old text's translation in it", async () => {
+    fetchTranslation.mockResolvedValue(arrived);
+    const at = (textVersion?: string) => render("c-mended", true, undefined, "bn", "book", textVersion);
+    at();
+    await vi.waitFor(() => expect(at()).toEqual({ status: "ready", blocks: arrived.blocks }));
+
+    const mended = { ...arrived, blocks: { b1: "নতুন অনুচ্ছেদ।" } };
+    fetchTranslation.mockResolvedValue(mended);
+    expect(at("2")).toEqual({ status: "loading" });
+    await vi.waitFor(() => expect(at("2")).toEqual({ status: "ready", blocks: mended.blocks }));
   });
 
   it("should stop asking when translation is turned off before it arrives", () => {

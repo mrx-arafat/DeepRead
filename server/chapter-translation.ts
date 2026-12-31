@@ -274,7 +274,7 @@ export async function translateTexts(texts: string[], lang: LangCode, engine: Se
 }
 
 /** Where a book's translations are kept: with the book in its owner's library, so everyone who reads it shares them. */
-export type TranslationHome = { library: Pick<Library, "readTranslation" | "writeTranslation">; bookId: string };
+export type TranslationHome = { library: Pick<Library, "readTranslation" | "writeTranslation" | "textVersion">; bookId: string };
 
 /** A block's translation as it is kept: `source` is the fingerprint of the text it was made from. */
 type Kept = {
@@ -290,6 +290,10 @@ type Kept = {
 
 /** Whether an AI helper has been asked for this text often enough. */
 const aiSpent = (had: Kept | undefined): boolean => had?.aiTried === true || (had?.aiFails ?? 0) >= AI_TRIES;
+
+/** Whether both are the same paragraphs, so that what is made for one is the other's too. */
+const sameText = (a: Chapter, b: Chapter): boolean =>
+  a === b || (a.blocks.length === b.blocks.length && a.blocks.every((block, at) => block.id === b.blocks[at]?.id && block.text === b.blocks[at]?.text));
 
 const MAKERS: readonly TranslationMaker[] = ["ai", "microsoft", "google"];
 
@@ -333,6 +337,12 @@ export type ChapterTranslator = {
 
 /** One going-over of a chapter's missing blocks, which every request for the chapter joins while it lasts. */
 type Run = {
+  /** The chapter as it was when the run began: its text can be another by the time the run is over. */
+  chapter: Chapter;
+  /** Which text of the book that was (library.ts textVersion). */
+  textVersion: string | null;
+  /** The book has another text by now, so the run stops where it is and keeps no more of what it makes. */
+  over: boolean;
   /** Whether an AI helper translates (and so the answer is given in parts), or the services alone. */
   mode: "ai" | "plain";
   /** Whose helper the run uses; null for the services alone. */
@@ -427,10 +437,11 @@ export function createChapterTranslator(options: EngineOptions = {}): ChapterTra
         // The chapter's blocks as they are now: a block the book no longer has goes.
         const value = { blocks: Object.fromEntries(readable(chapter).map((block) => [block.id, fresh.get(block.id)])) };
         answers.get(chapter)?.delete(lang);
-        await home.library.writeTranslation(home.bookId, lang, chapter.id, value);
+        if (!run.over && (await home.library.writeTranslation(home.bookId, lang, chapter.id, value, run.textVersion)) === "text_changed") run.over = true;
+        run.kept = fresh;
+        if (run.over) return;
         counts.set(key, written + 1);
         run.syncedAt = written + 1;
-        run.kept = fresh;
       });
     }
     for (const id of resolved) run.pending.delete(id);
@@ -497,10 +508,11 @@ export function createChapterTranslator(options: EngineOptions = {}): ChapterTra
         restFailure = error;
       }
     }
-    if (prose.length > 0) await ai.prepare?.();
+    if (prose.length > 0 && !run.over) await ai.prepare?.();
     let failures = 0;
     let down = false;
     for (const batch of planBatches(prose)) {
+      if (run.over) return;
       const entries: Array<[string, Kept]> = [];
       const refused = new Map<string, string>();
       let missing: Block[] = batch;
@@ -575,6 +587,7 @@ export function createChapterTranslator(options: EngineOptions = {}): ChapterTra
   }
 
   async function work(run: Run, home: TranslationHome, chapter: Chapter, lang: LangCode, engine: TranslationEngine, ai: AiHelp | undefined): Promise<void> {
+    run.textVersion = await home.library.textVersion(home.bookId);
     run.syncedAt = writes.get(home.library)?.get(`${home.bookId}\n${lang}\n${chapter.id}`) ?? 0;
     run.kept = readKept(await home.library.readTranslation(home.bookId, lang, chapter.id));
     const blocks = readable(chapter);
@@ -600,7 +613,7 @@ export function createChapterTranslator(options: EngineOptions = {}): ChapterTra
 
   /** Starts the run for a chapter and puts it where every request for the chapter will find it. */
   function begin(inLibrary: Map<string, Run>, key: string, home: TranslationHome, chapter: Chapter, lang: LangCode, engine: TranslationEngine, ai: AiHelp | undefined, mode: Run["mode"]): Run {
-    const run: Run = { mode, who: mode === "ai" ? (ai?.who ?? null) : null, pending: new Set(), kept: new Map(), syncedAt: 0, clean: false, ready: false, settled: false, error: null, waiters: [], done: Promise.resolve() };
+    const run: Run = { chapter, textVersion: null, over: false, mode, who: mode === "ai" ? (ai?.who ?? null) : null, pending: new Set(), kept: new Map(), syncedAt: 0, clean: false, ready: false, settled: false, error: null, waiters: [], done: Promise.resolve() };
     inLibrary.set(key, run);
     run.done = work(run, home, chapter, lang, engine, ai)
       .catch((error: unknown) => {
@@ -618,7 +631,7 @@ export function createChapterTranslator(options: EngineOptions = {}): ChapterTra
   function answerOf(run: Run, home: TranslationHome, chapter: Chapter, lang: LangCode, engine: TranslationEngine): ChapterTranslation {
     const sent = readable(chapter)
       .filter((block) => !run.pending.has(block.id))
-      .map((block) => [block.id, run.kept.get(block.id)] as const)
+      .map((block) => [block.id, keptFor(run, block)] as const)
       .filter((pair): pair is readonly [string, Kept] => pair[1] !== undefined && pair[1].text !== "");
     // The last batch is kept before the run is over: with nothing left to make, the chapter is whole.
     const complete = run.settled || run.pending.size === 0;
@@ -649,6 +662,11 @@ export function createChapterTranslator(options: EngineOptions = {}): ChapterTra
         running.set(home.library, inLibrary);
         const key = `${home.bookId}\n${lang}\n${chapter.id}`;
         let run = inLibrary.get(key);
+        // One that began before the chapter's text changed: it makes what nobody will read, and this chapter has its own.
+        if (run && !sameText(run.chapter, chapter)) {
+          run.over = true;
+          run = undefined;
+        }
         // A run by the services is over in a moment. A reader who has an AI helper waits for it, and then has the chapter
         // made again by their helper, which makes what the services made better.
         if (run?.mode === "plain" && mode === "ai") {

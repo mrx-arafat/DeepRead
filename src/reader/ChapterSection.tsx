@@ -72,7 +72,7 @@ const ASK_MIN_WORDS = 50;
 export const ChapterSection = memo(function ChapterSection({ chapter, book, notes, highlights, reflections, onSaveThought, lang, actions, asks, latestNoteId, askActions, onDismissTip, translate, view = "both", resting = false, translateNow = false, onTranslationRefused, ahead, sent = null, under = null, beside = null }: Props) {
   const blocks = useMemo(() => readableBlocks(chapter), [chapter]);
   const translationEligibility = useChapterTranslationEligibility(book.id, chapter.id, lang, translate, translateNow, resting);
-  const translation = useChapterTranslation(book.id, chapter.id, lang, translationEligibility.eligible && blocks.length > 0, onTranslationRefused);
+  const translation = useChapterTranslation(book.id, chapter.id, lang, translationEligibility.eligible && blocks.length > 0, onTranslationRefused, book.textVersion);
   // The top bar's switch speaks for the chapter being read: it has to know what this one has.
   useTellChapterTongue(chapter.id, translation);
   const translated = translation.status === "ready" ? translation.blocks : null;
