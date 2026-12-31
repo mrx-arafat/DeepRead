@@ -1693,14 +1693,14 @@ select {
   font-weight: 600;
 }
 
-.topbar:has(.settings:popover-open) .settings-button {
+.topbar:has(.settings:is(:popover-open, [data-panel-open])) .settings-button {
   background: var(--wash);
   color: var(--ink);
 }
 
 .settings {
   /* A control edge clears 3:1 in both themes; the hairline --rule is only for dividers. */
-  --frame: color-mix(in srgb, var(--ink) 45%, transparent);
+  --frame: var(--ink-faint);
 
   position: fixed;
   inset: calc(var(--topbar) + 0.5rem) 0.75rem auto auto;
@@ -1713,6 +1713,12 @@ select {
   overflow-y: auto;
   overscroll-behavior: contain;
   color: var(--ink);
+}
+
+@supports (color: color-mix(in srgb, red, blue)) {
+  .settings {
+    --frame: color-mix(in srgb, var(--ink) 45%, transparent);
+  }
 }
 
 .settings-group {
@@ -2463,7 +2469,7 @@ li:not(.toc-matter) + .toc-matter {
   inset: 0 var(--safe-right) auto var(--safe-left);
 }
 
-:root[data-layout="pages"] .topbar-away:not(:has(:focus-visible, :popover-open)) {
+:root[data-layout="pages"] .topbar-away:not(:has(:is(:focus-visible, :popover-open, [data-panel-open]))) {
   transform: translateY(calc(-100% - 3px));
 }
 
@@ -2474,7 +2480,7 @@ li:not(.toc-matter) + .toc-matter {
     transition: opacity 0.2s ease-out;
   }
 
-  :root[data-layout="pages"] .reader:not([data-compact]) .topbar-away:not(:has(:focus-visible, :popover-open)) {
+  :root[data-layout="pages"] .reader:not([data-compact]) .topbar-away:not(:has(:is(:focus-visible, :popover-open, [data-panel-open]))) {
     opacity: 0;
     transition:
       transform 0.2s ease-out,
@@ -7043,7 +7049,7 @@ p[data-block] + .block-translation:lang(ar) {
 }
 
 /* Only while open: a display set on the element itself would also show it closed, over the browser's own hiding rule. */
-.handoff-menu:popover-open {
+.handoff-menu:is(:popover-open, [data-panel-open]) {
   display: grid;
 }
 
@@ -7314,10 +7320,20 @@ select,
   animation: none;
 }
 
-/* Safari before iOS 17 has no popovers: without this every closed panel would sit on top of the book for good. */
+/* Safari before iOS 17 has no popovers: without this every closed panel would sit on top of the book for good.
+   Nor is there a layer over the page: the bar an open one stands in is lifted over the player and the notices, and the
+   selection's menu does not cut off the list of chats (reader/panel.ts). */
 @supports not selector(:popover-open) {
-  [popover]:not(.footnote-popover) {
+  [popover]:not(.footnote-popover, [data-panel-open]) {
     display: none !important;
+  }
+
+  :is(.topbar, .reader-dock):has([data-panel-open]) {
+    z-index: 41;
+  }
+
+  .selection-menu:has([data-panel-open]) {
+    overflow: visible;
   }
 }
 

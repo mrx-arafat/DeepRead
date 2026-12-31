@@ -11,6 +11,7 @@ import { HANDOFF_TARGET_IDS, HANDOFF_TARGETS, type HandoffTarget } from "./hando
 import { helperRows } from "./helperState.ts";
 import type { Viewer } from "./helperState.ts";
 import { checkServerVoice, enableNatural, NATURAL_DOWNLOAD_MB, useNaturalState } from "./natural.ts";
+import { aPanel, panelButton, panelOpen } from "./panel.ts";
 import { SpeedSettings } from "./speed/SpeedSettings.tsx";
 import type { SpeedPanel } from "./speed/useSpeedReading.ts";
 import { TONGUES } from "./tongue/pageView.ts";
@@ -416,7 +417,7 @@ function ReadInChoice({ prefs, readIn, blocked }: { prefs: Prefs; readIn: ReadIn
 }
 
 /**
- * Appearance, reader preferences and voice setup use separate native popovers.
+ * Appearance, reader preferences and voice setup use separate popovers (panel.ts).
  * The same saved preferences and reflow path apply whichever panel holds a control.
  * `readersTranslate` is whether the admin lets this reader show translations of this book, null until known.
  * Memoized: the reader re-renders as the reading position moves, and these panels change only with their props.
@@ -435,11 +436,12 @@ export const ReadingSettings = memo(function ReadingSettings({ label, bookId, pr
   const bookIn = readIn.value;
   return (
     <>
-      <button type="button" className={label ? "settings-button" : "icon-button settings-button"} popoverTarget={PANEL} aria-label="Reading settings" title="Reading settings">
+      <button type="button" className={label ? "settings-button" : "icon-button settings-button"} {...panelButton(PANEL)} aria-label="Reading settings" title="Reading settings">
         <span aria-hidden>Aa</span>
         {label && <span>{label}</span>}
       </button>
       <section
+        ref={aPanel}
         id={PANEL}
         popover="auto"
         className="popover settings"
@@ -541,6 +543,7 @@ export const ReadingSettings = memo(function ReadingSettings({ label, bookId, pr
       </section>
 
       <section
+        ref={aPanel}
         id="reader-preferences"
         popover="auto"
         className="popover settings"
@@ -639,7 +642,7 @@ export const ReadingSettings = memo(function ReadingSettings({ label, bookId, pr
         <AiHelper open={open} viewer={viewer} />
       </section>
 
-      <section id="reading-voice" popover="auto" className="popover settings voice-settings" aria-label="Voice settings" onBlur={closeWhenTabbedAway} onToggle={returnFocus}>
+      <section ref={aPanel} id="reading-voice" popover="auto" className="popover settings voice-settings" aria-label="Voice settings" onBlur={closeWhenTabbedAway} onToggle={returnFocus}>
         <PanelHeading title="Voice settings" back="reader-preferences" />
         <VoiceChoice voice={prefs.voice} />
       </section>
@@ -659,7 +662,8 @@ function switchPanel(from: string, to: string): void {
 function returnFocus(event: ToggleEvent<HTMLElement>): void {
   if (event.newState !== "closed") return;
   const focus = document.activeElement;
-  if (focus === document.body || (focus instanceof Element && focus.closest("[popover]") && !focus.closest(":popover-open"))) {
+  const panel = focus?.closest("[popover]");
+  if (focus === document.body || (panel && !panelOpen(panel))) {
     document.querySelector<HTMLButtonElement>(".settings-button")?.focus({ preventScroll: true });
   }
 }

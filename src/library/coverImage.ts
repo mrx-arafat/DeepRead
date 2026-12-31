@@ -22,6 +22,20 @@ export function maybePicture(file: Pick<File, "type">): boolean {
   return file.type === "" || TYPES.has(file.type);
 }
 
+/** The same picture by way of an image, which Safari before iOS 16 turns the way it was taken; `createImageBitmap` cannot there. */
+async function fromImage(file: File): Promise<{ source: HTMLImageElement; width: number; height: number; done: () => void }> {
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    return { source: image, width: image.naturalWidth, height: image.naturalHeight, done: () => URL.revokeObjectURL(url) };
+  } catch {
+    URL.revokeObjectURL(url);
+    throw new Error(NOT_A_PICTURE);
+  }
+}
+
 /**
  * The picture as a JPEG no longer than MAX_SIDE on a side, turned the way it was taken, on a white ground (a transparent
  * PNG would otherwise go black). Rejects with a sentence for the reader when it is not a picture or still too big.
@@ -33,14 +47,12 @@ export async function prepareCover(file: File): Promise<Blob> {
     if (file.size > MAX_BYTES) throw new Error("That picture is larger than 5 MB. Choose a smaller one.");
     return file;
   }
-  let bitmap: ImageBitmap;
+  const picture = await createImageBitmap(file, { imageOrientation: "from-image" }).then(
+    (bitmap) => ({ source: bitmap, width: bitmap.width, height: bitmap.height, done: () => bitmap.close() }),
+    () => fromImage(file),
+  );
   try {
-    bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
-  } catch {
-    throw new Error(NOT_A_PICTURE);
-  }
-  try {
-    const { width, height } = fitWithin(bitmap.width, bitmap.height, MAX_SIDE);
+    const { width, height } = fitWithin(picture.width, picture.height, MAX_SIDE);
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
@@ -49,12 +61,12 @@ export async function prepareCover(file: File): Promise<Blob> {
     context.fillStyle = "#ffffff";
     context.fillRect(0, 0, width, height);
     context.imageSmoothingQuality = "high";
-    context.drawImage(bitmap, 0, 0, width, height);
+    context.drawImage(picture.source, 0, 0, width, height);
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
     if (!blob) throw new Error(NOT_A_PICTURE);
     if (blob.size > MAX_BYTES) throw new Error("That picture is larger than 5 MB. Choose a smaller one.");
     return blob;
   } finally {
-    bitmap.close();
+    picture.done();
   }
 }

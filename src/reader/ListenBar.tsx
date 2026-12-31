@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, AudioWaveform, Pause, Play, SkipBack, SkipForward, Timer, X } from "lucide-react";
 import type { Ref } from "react";
 import { RATES, setPrefs } from "../prefs.ts";
+import { panelButton } from "./panel.ts";
 import type { Listen } from "./useListen.ts";
 
 /** How long to go on for, in minutes, when the reader wants the voice to stop by itself. */
@@ -102,7 +103,7 @@ export function ListenBar({
           </select>
         </label>
         <StopAtChoice listen={listen} />
-        <button type="button" className="icon-button listen-voice" aria-label="Voice settings" title="Voice settings" popoverTarget="reading-voice">
+        <button type="button" className="icon-button listen-voice" aria-label="Voice settings" title="Voice settings" {...panelButton("reading-voice")}>
           <AudioWaveform size={18} aria-hidden />
         </button>
         <button type="button" className="icon-button" aria-label="Stop listening" title="Stop listening" onClick={onStop}>

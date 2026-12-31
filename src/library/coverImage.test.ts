@@ -31,6 +31,20 @@ describe("prepareCover", () => {
     await expect(prepareCover(new File(["not really"], "cover.png", { type: "image/png" }))).rejects.toThrow(NOT_A_PICTURE);
   });
 
+  it("should draw the picture on Safari before iOS 16, which does not know how to turn it by itself", async () => {
+    vi.stubGlobal("createImageBitmap", () => Promise.reject(new TypeError("Type error")));
+    vi.stubGlobal("URL", { createObjectURL: () => "blob:photo", revokeObjectURL: vi.fn() });
+    // Already turned the way it was taken: a photo held upright is 3000 by 4000.
+    vi.stubGlobal("Image", class { src = ""; naturalWidth = 3000; naturalHeight = 4000; decode = () => Promise.resolve(); });
+    const drawn = vi.fn();
+    const canvas = { width: 0, height: 0, getContext: () => ({ fillRect: vi.fn(), drawImage: drawn }), toBlob: (done: (blob: Blob) => void) => done(new Blob(["jpeg"], { type: "image/jpeg" })) };
+    vi.stubGlobal("document", { createElement: () => canvas });
+    const blob = await prepareCover(new File(["photo"], "cover.jpg", { type: "image/jpeg" }));
+    expect(blob.type).toBe("image/jpeg");
+    expect(drawn).toHaveBeenCalledWith(expect.objectContaining({ src: "blob:photo" }), 0, 0, 1050, 1400);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:photo");
+  });
+
   it("should send a file as it is where the browser cannot draw it again, unless it is too big", async () => {
     vi.stubGlobal("createImageBitmap", undefined);
     const small = new File(["x"], "cover.png", { type: "image/png" });

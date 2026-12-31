@@ -17,7 +17,7 @@
   --player: 3.75rem;
 }
 
-.reader[data-compact] .topbar-away:not(:has(:focus-visible, :popover-open)) {
+.reader[data-compact] .topbar-away:not(:has(:is(:focus-visible, :popover-open, [data-panel-open]))) {
   transform: translateY(calc(-100% - 3px));
 }
 
@@ -62,7 +62,7 @@
   padding-bottom: 0;
 }
 
-.reader-dock-away:not(:has(:focus-visible, :popover-open)) {
+.reader-dock-away:not(:has(:is(:focus-visible, :popover-open, [data-panel-open]))) {
   transform: translateY(100%);
 }
 
@@ -73,7 +73,7 @@
     transition: opacity 220ms ease-out;
   }
 
-  .reader[data-compact] :is(.topbar-away, .reader-dock-away):not(:has(:focus-visible, :popover-open)) {
+  .reader[data-compact] :is(.topbar-away, .reader-dock-away):not(:has(:is(:focus-visible, :popover-open, [data-panel-open]))) {
     opacity: 0;
     transition:
       transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
@@ -101,7 +101,7 @@
 
 .reader-dock > button:active,
 .reader-dock > button[aria-pressed="true"],
-.reader-dock:has(.settings:popover-open) > .settings-button {
+.reader-dock:has(.settings:is(:popover-open, [data-panel-open])) > .settings-button {
   color: var(--pen);
 }
 

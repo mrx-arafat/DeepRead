@@ -4,6 +4,7 @@ import { menuOpensAbove } from "../library/BookMenu.tsx";
 import { HANDOFF_TARGET_IDS, HANDOFF_TARGETS, type HandoffLink as Link, type HandoffTarget } from "./handoff.ts";
 import { HandoffLink } from "./HandoffLink.tsx";
 import { HandoffMark } from "./HandoffMark.tsx";
+import { aPanel, panelOpen } from "./panel.ts";
 
 type Props = {
   link: Link;
@@ -18,7 +19,7 @@ const ITEM = '[role="menuitemradio"]';
 
 /**
  * Open in ChatGPT as one split control: the main part hands the passage to the chat the reader chose last and opens it at
- * once; the chevron lists every chat, the chosen one marked. The menu is a native popover, so it lies over the page in
+ * once; the chevron lists every chat, the chosen one marked. The menu is a popover (panel.ts), so it lies over the page in
  * the top layer, clear of the card's own clipping, under the control or above it near the foot of the window, like the
  * shelf menu. Arrow keys move through it, Escape closes it, and a press elsewhere closes it too.
  */
@@ -31,6 +32,7 @@ export function HandoffControl({ link, where, onChoose, onSent }: Props) {
   const { name } = HANDOFF_TARGETS[link.target];
   const copyOnly = link.target === "copy";
 
+  useLayoutEffect(() => aPanel(menu.current), []);
   useLayoutEffect(() => {
     if (!open) return;
     const panel = menu.current;
@@ -44,7 +46,13 @@ export function HandoffControl({ link, where, onChoose, onSent }: Props) {
       const room = above ? at.top : window.innerHeight - at.bottom;
       panel.style.maxHeight = `${Math.max(0, room - 12)}px`;
       panel.style.left = `${left}px`;
-      panel.style.top = `${above ? at.top - panel.offsetHeight - 4 : at.bottom + 4}px`;
+      const top = above ? at.top - panel.offsetHeight - 4 : at.bottom + 4;
+      panel.style.top = `${top}px`;
+      // Without a top layer (panel.ts) a box that was moved into its place holds what is fixed inside it: by as much as
+      // the menu came out wrong, it is put right.
+      const is = panel.getBoundingClientRect();
+      if (Math.abs(is.left - left) > 1) panel.style.left = `${2 * left - is.left}px`;
+      if (Math.abs(is.top - top) > 1) panel.style.top = `${2 * top - is.top}px`;
     };
     place();
     window.addEventListener("resize", place);
@@ -56,7 +64,7 @@ export function HandoffControl({ link, where, onChoose, onSent }: Props) {
   }, [open]);
 
   const items = () => [...(menu.current?.querySelectorAll<HTMLButtonElement>(ITEM) ?? [])];
-  const showing = () => menu.current?.matches(":popover-open") ?? false;
+  const showing = () => menu.current !== null && panelOpen(menu.current);
   const show = () => {
     if (!showing()) menu.current?.showPopover();
   };
