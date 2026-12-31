@@ -17,6 +17,7 @@ import { resumeAt } from "./placeStore.ts";
 import { Recap } from "./recap/Recap.tsx";
 import { useTellChapterTongue } from "./tongue/bookTongue.ts";
 import { TONGUES, type PageView } from "./tongue/pageView.ts";
+import { inPairs } from "./tongue/sideBySide.ts";
 import { useChapterTranslation } from "./useChapterTranslation.ts";
 import { useChapterTranslationEligibility } from "./useChapterTranslationEligibility.ts";
 
@@ -43,6 +44,8 @@ type Props = {
   translate: boolean;
   /** How the page is drawn now, once translated: as the book has it, with both languages, or in the reader's alone. */
   view?: PageView;
+  /** With both languages: side by side, in two columns (tongue/sideBySide.ts). */
+  side?: boolean;
   /** The page is in the book's language for now: a chapter not asked for yet waits. */
   resting?: boolean;
   /** Start the chapter currently being read immediately; nearby chapters wait until approached. */
@@ -69,7 +72,7 @@ const ASK_MIN_WORDS = 50;
  * One chapter as the book flows past: where it sits, its title, a preview, the text, a recap, a pause and a closing line.
  * Memoized: scrolling and popovers re-render the reader, and a long book must not re-render every chapter with it.
  */
-export const ChapterSection = memo(function ChapterSection({ chapter, book, notes, highlights, reflections, onSaveThought, lang, actions, asks, latestNoteId, askActions, onDismissTip, translate, view = "both", resting = false, translateNow = false, onTranslationRefused, ahead, sent = null, under = null, beside = null }: Props) {
+export const ChapterSection = memo(function ChapterSection({ chapter, book, notes, highlights, reflections, onSaveThought, lang, actions, asks, latestNoteId, askActions, onDismissTip, translate, view = "both", side = false, resting = false, translateNow = false, onTranslationRefused, ahead, sent = null, under = null, beside = null }: Props) {
   const blocks = useMemo(() => readableBlocks(chapter), [chapter]);
   const translationEligibility = useChapterTranslationEligibility(book.id, chapter.id, lang, translate, translateNow, resting);
   const translation = useChapterTranslation(book.id, chapter.id, lang, translationEligibility.eligible && blocks.length > 0, onTranslationRefused, book.textVersion);
@@ -80,6 +83,9 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
   const titleBlock = repeatedChapterTitle(chapter);
   const titleTranslation = translated && titleBlock && view !== "book" ? translated[titleBlock.id] : undefined;
   const shown = useMemo(() => (translated && view !== "book" ? { lang, blocks: translated, view } : undefined), [translated, lang, view]);
+  // Two columns from the start, the second one empty until its words come, so the English never moves for them. A
+  // chapter that will not get any (it failed, or the admin turned translation off) keeps to one column, with why.
+  const paired = side && view === "both" && inPairs(translation.status, blocks.length);
   const summary = book.chapters.find((item) => item.id === chapter.id);
   const kind = kindOf(summary ?? chapter);
   const position = chapterPosition(book.chapters, chapter.id);
@@ -104,7 +110,7 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
   });
 
   return (
-    <article ref={translationEligibility.ref} className="chapter" data-chapter={chapter.id} data-chars={text.chars} data-last-block={text.last} aria-labelledby={headingId}>
+    <article ref={translationEligibility.ref} className="chapter" data-side={paired ? lang : undefined} data-chapter={chapter.id} data-chars={text.chars} data-last-block={text.last} aria-labelledby={headingId}>
       <header className="chapter-head">
         <p className="chapter-meta">
           {kind === "front"
@@ -172,6 +178,7 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
         chapterId={chapter.id}
         actions={actions}
         translation={shown}
+        side={paired}
         highlights={highlights}
         openAt={openAt}
         ahead={ahead}

@@ -701,6 +701,11 @@ Explanation languages: Bangla (the default), Hindi, Urdu, Arabic, Spanish, Frenc
 
 - **English** is the book as it was written.
 - **Both** puts each paragraph's translation right under it, like a bilingual edition.
+- **Side by side** puts it beside the paragraph instead, as a printed book in two languages does: English on the left, your language on the right, and the next pair starts under the longer of the two.
+  It is offered where the window has room for two columns of reading width, so never on a phone.
+  In a window too narrow for it the page is in Both, and it goes back to two columns when you widen the window.
+  Press **Both** there to keep the translation under the English in every window.
+  Notes and explanations open under their paragraph there, because the second column has taken the margin.
 - **Bangla only** (named after your language) is the whole page in your language, the chapter's title too.
   Press a paragraph to see its English: it opens under the paragraph, or in the margin on a wide screen, and there you can tap a word, highlight or make a note as usual.
   Select words in the translation and you get the same bar: highlight, Explain, Ask, bookmark and the rest.
@@ -1635,7 +1640,7 @@ Each sentence is made while the one before it is read, the silence the voice lea
   The first **In Bangla** answer in a book also sends the helper about 30,000 characters of the book's text, from up to 12 chapters, once, to make the book's translator's notes.
   A chapter that brings characters the notes have not seen sends the helper up to 10,000 characters of that chapter, once, to add them.
 - A fallback word translation uses an unofficial Google endpoint, or Microsoft's when Google refuses, and only if the AI answer fails or there is no AI helper.
-- **Translation**, only while **Read in** is Both or your language only, sends the chapter's text, with the book's title and author, to the AI the admin chose for it (the companies above) when the reader may use AI translation, and otherwise to Microsoft Translator or Google Translate through their free public services, with no account; nothing goes while it is off.
+- **Translation**, only while **Read in** is Both, Side by side or your language only, sends the chapter's text, with the book's title and author, to the AI the admin chose for it (the companies above) when the reader may use AI translation, and otherwise to Microsoft Translator or Google Translate through their free public services, with no account; nothing goes while it is off.
   The free services get only the paragraphs, a paragraph at a time, and they get code, tables and text with no words in it whichever engine the admin chose.
   Each paragraph is sent once, since the translation is kept with the book.
   The first chapter translated in a book also sends the helper the same sample of the book as the first **In Bangla** answer, once, to make the book's translator's notes.

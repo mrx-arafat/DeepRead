@@ -19,6 +19,7 @@ import { Alone, toggleOriginal } from "./tongue/Alone.tsx";
 import { openedOriginal } from "./tongue/covered.ts";
 import { paragraphsIn, pressedRange, washParagraphs, wholePassage, type Passage } from "./tongue/picked.ts";
 import { UnreadPage } from "./UnreadPage.tsx";
+import { pickColumn } from "./tongue/sideBySide.ts";
 import { useChunkWindow } from "./useChunkWindow.ts";
 import { useWordCursor } from "./useWordCursor.ts";
 import type { Lookup } from "./WordPopover.tsx";
@@ -87,6 +88,8 @@ type Props = {
   under?: UnderBlock | null;
   /** The card the page puts beside one block, as a note's: what a connected line is connected with. */
   beside?: UnderBlock | null;
+  /** Both languages side by side: each row is a pair in two columns (tongue/sideBySide.ts). */
+  side?: boolean;
 };
 
 // How long a touch selection must rest before the bar offers explanations: the handles may still be moving.
@@ -104,6 +107,15 @@ function typography(style: Block["style"]): CSSProperties | undefined {
     fontWeight: style.bold ? 700 : undefined,
     fontStyle: style.italic ? "italic" : undefined,
   };
+}
+
+/**
+ * A paragraph the book sets larger or smaller says so on its row: in two columns a row's two sides share one line height,
+ * which has to grow or shrink with it (tongue/side.css).
+ */
+function rowScale(style: Block["style"]): CSSProperties | undefined {
+  const size = style?.fontSize;
+  return typeof size === "number" && Number.isFinite(size) && size !== 1 ? ({ "--row-scale": Math.min(2, Math.max(0.65, size)) } as CSSProperties) : undefined;
 }
 
 /** Only text and typed styles are rendered; every segment retains its offsets into the original text. */
@@ -272,7 +284,7 @@ const TextChunk = memo(function TextChunk({ chunk, hasSourcePages, pageCount, pa
         const alone = translation?.view === "only" && translated && readsAlone(block);
         const own = <BlockText hasSourcePages={hasSourcePages} pageCount={pageCount} block={block} bookId={bookId} pageLabels={pageLabels} tag={tag} tabbable={block.id === tabbable} charsBefore={charsBefore.get(block.id) ?? 0} />;
         return (
-          <div className="row" key={block.id}>
+          <div className="row" key={block.id} style={rowScale(block.style)}>
             {notes
               .filter((note) => note.blockId === block.id)
               .map((note) => (
@@ -350,7 +362,7 @@ const NONE_FRESH: ReadonlySet<string> = new Set();
  * On a phone only the chunks of rows near the reader are on the page; the rest hold their place as empty boxes of the
  * same height (useChunkWindow), so a chapter of thousands of paragraphs costs what is near the reader.
  */
-export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true, pageCount = 0, pageLabels, notes, asks = EMPTY_ASKS, latestNoteId, askActions, bookId, chapterId, actions, translation, highlights = EMPTY_HIGHLIGHTS, openAt, ahead, sent = null, under = null, beside = null }: Props) {
+export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true, pageCount = 0, pageLabels, notes, asks = EMPTY_ASKS, latestNoteId, askActions, bookId, chapterId, actions, translation, highlights = EMPTY_HIGHLIGHTS, openAt, ahead, sent = null, under = null, beside = null, side = false }: Props) {
   const { onWord, onSelect, onDismiss, onBlank } = actions;
   const container = useRef<HTMLDivElement>(null);
   const params = TIER_PARAMS[useDeviceTier()];
@@ -420,7 +432,7 @@ export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true,
     for (const [key, list] of asksByChunk) if (list.some((note) => note.turns.length === 0)) keys.add(key);
     return keys;
   }, [notesByChunk, sentChunk, underChunk, besideChunk, asksByChunk]);
-  const chunkWindow = useChunkWindow({ container, bookId, chapterId, chunks, noteChunks, params, openAt, ahead, tongue: translation ? `${translation.view}:${translation.lang}` : "" });
+  const chunkWindow = useChunkWindow({ container, bookId, chapterId, chunks, noteChunks, params, openAt, ahead, tongue: translation ? `${translation.view}${side ? "-side" : ""}:${translation.lang}` : side ? "both-side" : "" });
   const marks = useMemo(() => marksAlone(blocks, highlights.filter((mark) => mark.chapterId === chapterId)), [blocks, highlights, chapterId]);
   // A browser that cannot paint words (Safari before 17.2) shows every highlight as a dab.
   const dabs = useMemo(() => (typeof CSS !== "undefined" && "highlights" in CSS ? marks.part : new Map([...marks.whole, ...marks.part])), [marks]);
@@ -564,9 +576,15 @@ export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true,
     <div
       ref={container}
       className="chapter-text"
+      // In two columns a selection keeps to the column the press began in (tongue/sideBySide.ts).
+      onPointerDown={pickColumn}
       onMouseUp={handleMouseUp}
       onKeyDown={cursor.onKeyDown}
-      onFocus={cursor.onFocus}
+      // The keyboard selects from the paragraph it is on, which Tab reaches with no press before it.
+      onFocus={(event) => {
+        pickColumn(event);
+        cursor.onFocus(event);
+      }}
       onBlur={cursor.onBlur}
     >
       {chunks.map((chunk) =>

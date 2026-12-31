@@ -7,7 +7,7 @@ import { deviceTier } from "../../deviceTier.ts";
 import { keepingPlace } from "../useChapterTranslation.ts";
 import { blockElement } from "../mountRegistry.ts";
 import type { Box } from "../paging.ts";
-import { blockAtTop, eyeLine } from "../useReadingPosition.ts";
+import { blockAtTop, eyeLine, lineTop, offsetAtLine } from "../useReadingPosition.ts";
 import { coverOf, openOriginal } from "./covered.ts";
 
 export type PageView = "book" | "both" | "only";
@@ -47,19 +47,44 @@ export function shareAbove(parts: Box[], line: number): number | null {
   return at ? Math.max(0, line - at.top) / (at.bottom - at.top) : 1;
 }
 
-function partsOf(block: HTMLElement): Box[] {
-  const shown = coverOf(block) ? [coverOf(block)] : [block, block.closest(".row")?.querySelector(".translated")];
-  return shown.filter((part) => part != null).map((part) => part.getBoundingClientRect()).sort((a, b) => a.top - b.top);
+/**
+ * The part of a paragraph the line at `line` goes through: the first that has not ended above it, or else the last.
+ * Under each other that is the one the line is in; beside each other, where both start level, the book's words as far
+ * as they run and then the longer of the two.
+ */
+export function partAt<P extends Box>(parts: P[], line: number): P | undefined {
+  return parts.find((part) => part.bottom > line) ?? parts[parts.length - 1];
+}
+
+/** `own`: the reader's language, not the book's words. */
+type Part = Box & { own: boolean };
+
+/** A paragraph's words as the page shows them, top to bottom: the book's, the reader's language under or beside them, or that alone. */
+function partsOf(block: HTMLElement): Part[] {
+  const part = (words: Element, own: boolean): Part => {
+    const { top, bottom } = words.getBoundingClientRect();
+    return { top, bottom, own };
+  };
+  const cover = coverOf(block);
+  if (cover) return [part(cover, true)];
+  const own = block.closest(".row")?.querySelector(".translated, .block-translation");
+  // Top to bottom; beside each other (their tops a few px apart, as the two scripts sit on one baseline) the book's first.
+  return [part(block, false), ...(own ? [part(own, true)] : [])].sort((a, b) => (a.bottom <= b.top ? -1 : b.bottom <= a.top ? 1 : Number(a.own) - Number(b.own)));
 }
 
 // The line the last turn held. Until the reader goes on by more than a line, the next turn holds that same one: taking it
-// anew from where the lines fell each time would creep through the text as the page is turned to and fro.
-let held: { blockId: string; share: number } | null = null;
+// anew from where the lines fell each time would creep through the text as the page is turned to and fro. `at` is that
+// line by its first letter in the book's own words and where it stood on the screen, where a turn could keep it so.
+let held: { blockId: string; share: number; own: boolean; at: { offset: number; top: number } | null } | null = null;
 const A_LINE = 40;
 
 /**
- * Runs `change`, which puts other words in the paragraph being read, and keeps the reader as far into it as they were.
+ * Runs `change`, which puts other words in the paragraph being read, and keeps the reader where they were in it.
  * Holding its top on the screen would not do: with one language in the place of two it may already have ended above.
+ * A reader in the book's own words, where the page shows them before and after, keeps the very line: it stays where it
+ * was on the screen, however the column's width changed the wrapping. Otherwise as far into the language they were
+ * reading as before, where the page still has it afterwards: under the English it comes after it, beside the English it
+ * starts level with it, and a reader in either is in the same sentence after the change.
  */
 function keepingShare(change: () => void): void {
   const line = eyeLine();
@@ -67,16 +92,27 @@ function keepingShare(change: () => void): void {
   const blockId = block?.dataset.block;
   const parts = block ? partsOf(block) : [];
   const last = held?.blockId === blockId ? held : null;
-  const again = last && parts.some(({ top, bottom }) => Math.abs(top + (bottom - top) * last.share - line) < A_LINE);
+  const shown = block && !coverOf(block) ? block : null;
+  const again =
+    last && (last.at && shown ? Math.abs(lineTop(shown, last.at.offset) - last.at.top) < A_LINE : parts.some(({ top, bottom }) => Math.abs(top + (bottom - top) * last.share - line) < A_LINE));
   const share = again ? last.share : shareAbove(parts, line);
+  const own = again ? last.own : (partAt(parts, line)?.own ?? false);
+  const offset = !shown || own || share === null ? null : again && last.at ? last.at.offset : offsetAtLine(shown, line);
+  const stood = shown && offset !== null ? lineTop(shown, offset) : 0;
   keepingPlace(change);
   held = null;
   // The paragraph is drawn anew in another language: found again by its name.
   const now = blockId && share !== null ? blockElement(blockId) : null;
   if (!blockId || share === null || !now) return;
-  const { top, bottom } = partsOf(now)[0]!;
+  if (offset !== null && !coverOf(now)) {
+    window.scrollBy({ top: lineTop(now, offset) - stood, behavior: "instant" });
+    held = { blockId, share, own, at: { offset, top: lineTop(now, offset) } };
+    return;
+  }
+  const after = partsOf(now);
+  const { top, bottom } = after.find((part) => part.own === own) ?? after[0]!;
   window.scrollBy({ top: top + (bottom - top) * share - line, behavior: "instant" });
-  held = { blockId, share };
+  held = { blockId, share, own, at: null };
 }
 
 let running: ViewTransition | null = null;

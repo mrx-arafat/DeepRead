@@ -1,0 +1,273 @@
+/* ===== Reader: both languages side by side (sideBySide.ts) =====
+   Both, laid out as a bilingual book is: each paragraph of the book on the left and its translation on the right, the
+   next pair starting under the longer of the two. `.reader[data-side]` is the page in two columns; `.chapter[data-side]`
+   is a chapter in pairs, and names the reader's language. A chapter that gets no translation keeps to one column. */
+
+/* ----- The page ----- */
+
+/* The paper either side is the same at every width and for every margin choice, which is what the room for two columns
+   is worked out with (sideBySide.ts). The margin choice still sets how wide a column may grow. */
+.reader[data-side] .page,
+.reader[data-side] .reading-footer:not(.page-turn-dock) {
+  padding-inline: 1.5rem;
+}
+
+/* There is no margin beside two columns: the text stands in the middle of the window and never moves over. */
+.reader[data-side] :is(.chapter, .flow-back, .flow-end) {
+  max-width: var(--column);
+  margin-inline: auto;
+  transition: none;
+}
+
+.reader[data-side] .chapter[data-side],
+.reader[data-side] .reading-footer-line {
+  max-width: calc(2 * var(--column) + var(--gutter));
+  margin-inline: auto;
+  transition: none;
+}
+
+/* What is not the text itself keeps to one column in the middle: the title, the preview, the summary, the pause.
+   Written to weigh less than any class, so a part with a narrower measure of its own (the chapter's closing) keeps it. */
+article:where(.chapter[data-side]) > :where(:not(.chapter-text)) {
+  max-width: var(--column);
+  margin-inline: auto;
+}
+
+/* ----- The lines ----- */
+
+/* A row's two sides share one line height, in px, so their lines stand level from the first to the last, and a page
+   (usePages.ts) is cut between lines of both at once. It is the taller of the two scripts' own: Latin letters and the
+   book's face need the reader's line spacing, Bangla and Hindi more. Arabic and Urdu need so much more that English
+   set to it reads loose: they share it only in pages, where a level line matters, and keep their own in a scroll. */
+.chapter[data-side] {
+  --pair: var(--leading);
+  --head-line: 1.3;
+}
+
+.chapter:is([data-side="bn"], [data-side="hi"]) {
+  --pair: max(var(--leading), 1.85);
+  --head-line: 1.48;
+}
+
+/* A heading's letters are taller than its usual line: in pages its lines get the room both scripts need, so none
+   is cut by the next. */
+:root[data-layout="pages"] .chapter[data-side] {
+  --head-line: 1.5;
+}
+
+:root[data-layout="pages"] .chapter:is([data-side="bn"], [data-side="hi"]) {
+  --head-line: 1.85;
+}
+
+:root[data-layout="pages"] .chapter[data-side="ar"] {
+  --pair: max(var(--leading), 2);
+  --head-line: 1.85;
+}
+
+:root[data-layout="pages"] .chapter[data-side="ur"] {
+  --pair: max(var(--leading), 2.5);
+  --head-line: 2.5;
+}
+
+/* ----- A row: the book's paragraph and its translation ----- */
+
+/* Twelve rows for what stands under the paragraph, and one that takes what a longer translation still needs: so a card
+   opens right under its paragraph, however long the other side is. */
+.chapter[data-side] .row {
+  --line: calc(var(--book-size) * var(--row-scale, 1) * var(--pair));
+
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(12, auto) 1fr;
+  column-gap: var(--gutter);
+  align-items: baseline;
+}
+
+/* Everything of the row is in the English column, in the order it is written: the paragraph, where its footnotes are
+   cited, its cards, and last what the page puts under it. */
+.chapter[data-side] .row > * {
+  grid-column: 1;
+  order: 0;
+  min-width: 0;
+}
+
+.chapter[data-side] .row > [data-block] {
+  grid-row: 1;
+}
+
+.chapter[data-side] .row > .footnote-backlinks {
+  order: -1;
+}
+
+.chapter[data-side] .row > .row-under {
+  order: 1;
+}
+
+.chapter[data-side] .row > p[data-block] {
+  margin-bottom: 1.15em;
+  line-height: var(--line);
+}
+
+.chapter[data-side] .row > p.book-list-item {
+  margin-bottom: 0.5rem;
+}
+
+/* The translation is the book in another language here, not a gloss under it: the page's ink, its script's own face
+   (tongue.css) and the size of the English beside it. */
+.chapter[data-side] .row > .block-translation {
+  grid-column: 2;
+  grid-row: 1 / -1;
+  margin: 0 0 calc(var(--book-size) * 1.15);
+  color: var(--ink);
+  font-family: var(--own, inherit);
+  font-size: calc(var(--own-size, 1) * var(--row-scale, 1) * 1em);
+  line-height: var(--line);
+}
+
+.chapter[data-side] .row > p.book-list-item + .block-translation {
+  margin-bottom: 0.5rem;
+  padding-inline-start: 1.25em;
+  text-indent: -1.25em;
+}
+
+.chapter[data-side] .row > p.book-caption + .block-translation {
+  font-size: calc(var(--own-size, 1) * 0.9em);
+  text-align: center;
+}
+
+:root:not([data-layout="pages"]) .chapter:is([data-side="ar"], [data-side="ur"]) .row > .block-translation {
+  line-height: max(var(--leading), var(--own-line, 1.7));
+}
+
+/* A heading and its translation: the same size and weight, on a line both scripts fit. */
+.chapter[data-side] .row > h3[data-block],
+.chapter[data-side] .row > h3[data-block] + .block-translation {
+  --head: 1.35;
+}
+
+.chapter[data-side] .row > h4[data-block],
+.chapter[data-side] .row > h4[data-block] + .block-translation {
+  --head: 1.15;
+}
+
+.chapter[data-side] .row > h5[data-block],
+.chapter[data-side] .row > h5[data-block] + .block-translation {
+  --head: 1;
+}
+
+.chapter[data-side] .row > :is(h3, h4, h5)[data-block] {
+  margin-bottom: 0.6em;
+  line-height: calc(var(--book-size) * var(--row-scale, 1) * var(--head) * var(--head-line));
+}
+
+.chapter[data-side] .row > :is(h3, h4, h5)[data-block] + .block-translation {
+  margin: calc(var(--book-size) * var(--head) * 2) 0 calc(var(--book-size) * var(--head) * 0.6);
+  font-size: calc(var(--head) * var(--row-scale, 1) * 1em);
+  font-weight: 650;
+  line-height: calc(var(--book-size) * var(--row-scale, 1) * var(--head) * var(--head-line));
+}
+
+:root:not([data-layout="pages"]) .chapter:is([data-side="ar"], [data-side="ur"]) .row > :is(h3, h4, h5)[data-block] + .block-translation {
+  line-height: calc(var(--own-line, 1.7) * 0.8);
+}
+
+/* A picture and code stand in the middle, across both columns, and a table has the width of both. Each keeps the
+   book's own words; should one come with a translation, it stands under it. */
+.chapter[data-side] .row > :is(.book-figure, .book-code, .book-table) {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+
+.chapter[data-side] .chapter-text .row > .book-figure,
+.chapter[data-side] .row > .book-code {
+  justify-self: center;
+  width: min(100%, var(--column));
+}
+
+.chapter[data-side] .chapter-text .row > .book-figure {
+  float: none;
+  max-width: none;
+  margin: 1.5rem 0;
+}
+
+.chapter[data-side] .row > :is(.book-figure, .book-code, .book-table) ~ .block-translation {
+  grid-column: 1 / -1;
+  grid-row: auto;
+  justify-self: center;
+  width: min(100%, var(--column));
+}
+
+/* A selection keeps to the column the press began in (pickColumn), as on a printed page of two languages. */
+.chapter[data-side] .chapter-text[data-picking="book"] .row > .block-translation,
+.chapter[data-side] .chapter-text[data-picking="own"] .row > [data-block] {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* ----- No margin: what a wide window stands beside the text is in its place for a narrower one ----- */
+
+@media (min-width: 72rem) {
+  /* A chapter in one column: its cards under their paragraph, as its rows are below this width. */
+  .reader[data-side] .row {
+    display: flex;
+  }
+
+  .reader[data-side] .chapter[data-side] .row {
+    display: grid;
+  }
+
+  /* Not a card at the edge of the screen (phone.css), nor one in a chapter's Ask box: those have their own place. */
+  .reader[data-side] .note:not([data-dock], .chapter-ask .note) {
+    float: none;
+    width: auto;
+    margin: 0 0 1.5rem;
+    shape-outside: none;
+  }
+
+  /* Under its paragraph a card is always whole: nothing folds (see .note-more in styles.css). */
+  .reader[data-side] :is(.note-line, .note-more) {
+    display: none;
+  }
+
+  .reader[data-side] .note-foot:has(> .note-more:only-child) {
+    display: none;
+  }
+
+  .reader[data-side] .chapter > .tip {
+    float: none;
+    clear: none;
+    width: auto;
+    margin: 1.5rem auto 0;
+  }
+
+  .reader[data-side] .tip + .chapter-text {
+    margin-top: 1.5rem;
+  }
+
+  .reader[data-side] .chapter-text .book-figure[data-figure-layout^="float-"] {
+    float: none;
+    width: auto;
+    max-width: 100%;
+    margin: 1.5rem 0;
+  }
+
+  /* The player and a passing message are in the middle of the window's foot. */
+  .reader[data-side] .listen-bar {
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  .reader[data-side] .listen-bar .listen-status {
+    left: 50%;
+    max-width: min(24rem, calc(100vw - 2rem));
+    transform: translateX(-50%);
+  }
+
+  .reader[data-side] .toast {
+    right: auto;
+    left: 50%;
+    max-width: calc(100vw - 2rem);
+    white-space: nowrap;
+    transform: translateX(-50%);
+  }
+}

@@ -10,7 +10,8 @@ function subscribe(onChange: () => void): () => void {
   return () => query.removeEventListener("change", onChange);
 }
 
-function isCompact(): boolean {
+/** A phone, held either way, as the window is now. */
+export function isCompact(): boolean {
   return window.matchMedia(COMPACT_READER).matches;
 }
 

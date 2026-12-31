@@ -1,5 +1,6 @@
 import { AlignJustify, AlignLeft, ArrowLeft, AudioWaveform, BookOpen, ChevronRight, Monitor, ScrollText, Settings, X } from "lucide-react";
 import { memo, useEffect, useState, type FocusEvent, type ReactNode, type ToggleEvent, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import { LANGUAGES, type AiProviderId, type AiStatus, type LangCode } from "../../shared/types.ts";
 import { api, OFFLINE } from "../api.ts";
 import { refreshDeviceTier, useDeviceTier } from "../deviceTier.ts";
@@ -15,7 +16,7 @@ import { aPanel, panelButton, panelOpen } from "./panel.ts";
 import { SpeedSettings } from "./speed/SpeedSettings.tsx";
 import type { SpeedPanel } from "./speed/useSpeedReading.ts";
 import { TONGUES } from "./tongue/pageView.ts";
-import { saysReadIn, saysWhose, usualWay } from "./tongue/bookTongue.ts";
+import { saysReadIn, saysWhose, shownChoice, usualChoice } from "./tongue/bookTongue.ts";
 import type { ReadIn } from "./tongue/usePageTongue.ts";
 import { keepingPlace } from "./useChapterTranslation.ts";
 import { keepingLine } from "./useReadingPosition.ts";
@@ -31,6 +32,8 @@ function Choice<T extends string>(props: {
   value: T;
   options: Option<T>[];
   onChange: (value: T) => void;
+  /** The reader pressed the choice that is lit already, which a radio button says nothing about. */
+  onAgain?: (value: T) => void;
   iconOnly?: boolean;
   showLabel?: boolean;
   className?: string;
@@ -51,6 +54,7 @@ function Choice<T extends string>(props: {
               aria-label={option.label}
               checked={props.value === option.value}
               onChange={() => props.onChange(option.value)}
+              onClick={props.onAgain && props.value === option.value ? () => props.onAgain?.(option.value) : undefined}
             />
             {option.content}
             {props.showLabel && <span className="choice-caption">{option.caption ?? option.label}</span>}
@@ -206,8 +210,11 @@ function VoiceChoice({ voice }: { voice: Prefs["voice"] }) {
   );
 }
 
-/** A change that reflows the book, made so the line being read stays where it is on screen. */
-const reflow = (patch: Partial<Prefs>) => keepingLine(() => setPrefs(patch));
+/**
+ * A change that reflows the book, made so the line being read stays where it is on screen. Drawn before the line is
+ * looked for again: a text size can take the room for two columns away, and the page must stand in one by then.
+ */
+const reflow = (patch: Partial<Prefs>) => keepingLine(() => flushSync(() => setPrefs(patch)));
 
 const LIGHT_READING_OPTIONS: Option<Prefs["lightReading"]>[] = [
   { value: "auto", label: "Auto", content: "Auto" },
@@ -388,29 +395,37 @@ function watchNetwork(onChange: () => void): () => void {
 }
 
 /**
- * The language the open book is read in: its own, the reader's under each paragraph, or the reader's alone. A choice here
- * is kept for this book, and the books the reader has not chosen for follow it. The admin may turn translation off for
- * readers, and then a reader sees the choice greyed out, with why. The page turns with the paragraph the reader is on held
- * still on screen.
+ * The language the open book is read in: its own, the reader's under each paragraph or beside it, or the reader's alone.
+ * A choice here is kept for this book, and the books the reader has not chosen for follow it. The admin may turn
+ * translation off for readers, and then a reader sees the choice greyed out, with why. The page turns with the paragraph
+ * the reader is on held still on screen. Side by side is offered where the window has room for two columns
+ * (tongue/sideBySide.ts); a book set to it in a narrower one is in Both, which is what the page shows, and says why.
  */
 function ReadInChoice({ prefs, readIn, blocked }: { prefs: Prefs; readIn: ReadIn; blocked: boolean }) {
   // Watched, not just read: the network can drop while the panel stays as it was drawn.
   const offline = useSyncExternalStore(watchNetwork, () => globalThis.navigator?.onLine === false, () => false);
   const name = LANGUAGES[prefs.lang];
-  const value = blocked ? "book" : readIn.value;
+  const chosen = blocked ? "book" : readIn.value;
+  const { value, narrow } = shownChoice(chosen, readIn.room);
   const own = <span lang={prefs.lang} className="read-in-own">{TONGUES[prefs.lang].short}</span>;
   const options: Option<ReadIn["value"]>[] = [
     { value: "book", label: "English", content: <span className="read-in-sample" aria-hidden>En</span> },
-    { value: "both", label: "Both", content: <span className="read-in-sample" aria-hidden>En {own}</span> },
+    { value: "both", label: "Both", content: <span className="read-in-sample read-in-stack" aria-hidden><span>En</span>{own}</span> },
+    ...(readIn.room ? [{ value: "side" as const, label: "Side by side", content: <span className="read-in-sample read-in-beside" aria-hidden>En{own}</span> }] : []),
     { value: "only", label: `${name} only`, content: <span className="read-in-sample" aria-hidden>{own}</span> },
   ];
   const says = `${{
     book: "The book as it was written.",
-    both: `Each paragraph in ${name} under the English.`,
+    both: narrow
+      ? `Side by side needs a wider window, so the ${name} stands under the English here. Press Both to keep it so in every window.`
+      : `Each paragraph in ${name} under the English.`,
+    side: `Each paragraph in ${name} beside the English. In a narrower window it stands under it.`,
     only: `The whole page in ${name}. Press a paragraph to see its English.`,
-  }[value]} ${saysWhose(value, usualWay(prefs), name)}`;
+  }[value]} ${saysWhose(chosen, usualChoice(prefs), name)}`;
   return (
     <Choice name="read-in" legend="Read in" value={value} options={options} onChange={readIn.choose} showLabel className="settings-illustrated" disabled={blocked}
+      // Both is lit for a book set side by side in a window too narrow for it: pressing it is how to choose Both itself.
+      onAgain={narrow ? () => readIn.choose("both") : undefined}
       // Said here too: the message at the chapter's head is out of sight for a reader part-way down.
       hint={blocked ? "The admin has not turned translation on for you." : value !== "book" && offline ? OFFLINE : says} />
   );

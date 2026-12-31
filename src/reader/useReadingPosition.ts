@@ -10,6 +10,7 @@ import { footTop, inPages, pageFrame } from "./paging.ts";
 import { blockText, rangeWithin } from "./domText.ts";
 import { blockElement, ensureMounted } from "./mountRegistry.ts";
 import { coverOf, uncover } from "./tongue/covered.ts";
+import { drawWidth, sideAsked } from "./tongue/sideBySide.ts";
 import { BOOK_START } from "./passageLink.ts";
 import { forgetPlace, resumeAt, retryPlace, savePlace } from "./placeStore.ts";
 import { followTab } from "./tabHere.ts";
@@ -160,7 +161,7 @@ function charRange(block: HTMLElement, offset: number): Range {
 }
 
 /** Where the line at `line` starts in the full block text. */
-function offsetAtLine(block: HTMLElement, line: number): number {
+export function offsetAtLine(block: HTMLElement, line: number): number {
   const text = blockText(block);
   // Under a translation read alone, the same share of the paragraph: the two run at different lengths.
   const cover = coverOf(block)?.getBoundingClientRect();
@@ -795,7 +796,15 @@ export function useReadingPosition(
     const hidden = () => (document.visibilityState === "hidden" ? save(false, true) : retryPlace(bookId));
     const online = () => retryPlace(bookId);
     const leave = () => save(false, true);
+    let width = window.innerWidth;
     const resized = () => {
+      // One column or two for the new width (tongue/sideBySide.ts), drawn before the place is looked for in it.
+      drawWidth();
+      const wider = window.innerWidth !== width;
+      width = window.innerWidth;
+      // A book in two columns breaks every line anew as the window's width changes, and goes to one column and back:
+      // more than the browser holds still by itself. The place last read stands for the reader until they move.
+      if (!restored.current && wider && sideAsked() && latest) restored.current = { place: latest, scrollY: window.scrollY };
       const anchor = restored.current;
       if (anchor && restorePlace(anchor.place, landedIn(history.state) ? visitLead() : 0, false, anchor.stand)) anchor.scrollY = window.scrollY;
       measure(true);

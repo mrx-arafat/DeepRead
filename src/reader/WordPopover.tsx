@@ -100,10 +100,13 @@ function columnOf({ startContainer: at }: Range): Element | undefined {
   return (at instanceof Element ? at : at.parentElement)?.closest(".chapter") ?? undefined;
 }
 
-/** What is free of the window right of that column, in whole px: more once the text has moved over for a note. */
+/**
+ * What is free of the window right of that column, in whole px: more once the text has moved over for a note. None
+ * beside a chapter in two columns (tongue/sideBySide.ts): its right edge is the other language's, far from the word.
+ */
 function roomBeside(range: Range): number {
   const column = columnOf(range);
-  return column ? Math.floor(document.documentElement.clientWidth - column.getBoundingClientRect().right) : 0;
+  return column && !column.hasAttribute("data-side") ? Math.floor(document.documentElement.clientWidth - column.getBoundingClientRect().right) : 0;
 }
 
 /** The card's place in that room (sentenceView.ts), as far from the text as the notes are: `--gutter`. */

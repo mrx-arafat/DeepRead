@@ -33,6 +33,7 @@ describe("readPrefs", () => {
       chapterNotes: true,
       translation: false,
       translationView: "both",
+      translationBeside: false,
       lightReading: "auto",
       handoff: "chatgpt",
       readingMode: "normal",
@@ -104,6 +105,10 @@ describe("readPrefs", () => {
     expect(readPrefs({ translation: true }, false)).toMatchObject({ translation: true, translationView: "both" });
     expect(readPrefs({ translation: true, translationView: "only" }, false).translationView).toBe("only");
     expect(readPrefs({ translationView: "beside" }, false).translationView).toBe("both");
+    // Beside the English is a way to lay Both out, kept apart from it: an older DeepRead still reads "both".
+    expect(readPrefs({ translation: true }, false).translationBeside).toBe(false);
+    expect(readPrefs({ translationBeside: true }, false).translationBeside).toBe(true);
+    expect(readPrefs({ translationBeside: "yes" }, false).translationBeside).toBe(false);
   });
 
   it("should keep the light reading choice that was made, and fall back to auto for anything else", () => {

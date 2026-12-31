@@ -11,10 +11,28 @@ import { type Box, footTop, inPages, pageFrame, showOnPage } from "./paging.ts";
 import { updatePanels } from "./panelMax.ts";
 import { topbarBottom } from "./readerViewport.ts";
 import type { Dock } from "./sentenceView.ts";
+import { sideDrawn, watchSide } from "./tongue/sideBySide.ts";
 import { hull, useDock } from "./useDock.ts";
 
 /** Where cards stand beside the text instead: as in the stylesheet. */
 export const MARGIN = "(min-width: 72rem)";
+
+/**
+ * Whether cards stand beside the text now: the window is that wide, and the text is not in two columns, where the
+ * second one has the margin's place (tongue/sideBySide.ts).
+ */
+export const marginNow = (): boolean => window.matchMedia(MARGIN).matches && !sideDrawn();
+
+/** Tells of the margin coming or going, with the window's width or with the second column. */
+export function watchMargin(onChange: () => void): () => void {
+  const query = window.matchMedia(MARGIN);
+  query.addEventListener("change", onChange);
+  const unwatch = watchSide(onChange);
+  return () => {
+    query.removeEventListener("change", onChange);
+    unwatch();
+  };
+}
 /** How long the page rests, in ms, before a card that was read past takes its place: a scroll on its way is not cut short. A turned page does not wait. */
 const REST_MS = 150;
 /** With this part of the window free under the passage, one in so many, the card is at the foot, under the thumb. */
@@ -81,7 +99,7 @@ type CardDock = {
  */
 export function useCardDock(panel: RefObject<HTMLElement | null>, passage: Passage & { id: string }, onEscape?: () => void): CardDock {
   const [fresh] = useState(() => isFreshNote(passage.id));
-  const [docked, setDocked] = useState(() => fresh && passage.quote !== "" && !window.matchMedia(MARGIN).matches);
+  const [docked, setDocked] = useState(() => fresh && passage.quote !== "" && !marginNow());
   const now = useRef(docked);
   const last = useRef<Box[]>([]);
   // The words may go off the page with their part of the book before the card does.
@@ -161,7 +179,7 @@ export function useCardDock(panel: RefObject<HTMLElement | null>, passage: Passa
     };
     window.addEventListener("scroll", onScroll, { passive: true, signal });
     window.addEventListener("keydown", onKey, { capture: true, signal });
-    window.matchMedia(MARGIN).addEventListener("change", () => does.current.land(), { signal });
+    signal.addEventListener("abort", watchMargin(() => does.current.land()));
     return () => {
       clearTimeout(rest);
       listening.abort();

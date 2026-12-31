@@ -46,6 +46,8 @@ export type Prefs = {
   translation: boolean;
   /** How a translated book is read: with the English above each paragraph, or without it. */
   translationView: (typeof TRANSLATION_VIEWS)[number];
+  /** With the English: the translation stands beside each paragraph, where the window has room for two columns, and not under it. */
+  translationBeside: boolean;
   /** Lighter reading for slower phones: Auto follows the device, On and Off force it. Kept per device. */
   lightReading: (typeof LIGHT_READING)[number];
   /** Where a deep dive is handed to from the selection bar (Open in ChatGPT): a chat that opens with the prompt, or Copy only. */
@@ -84,6 +86,7 @@ export function readPrefs(saved: unknown, prefersDark: boolean): Prefs {
     chapterNotes: true,
     translation: false,
     translationView: "both",
+    translationBeside: false,
     lightReading: "auto",
     handoff: "chatgpt",
     readingMode: "normal",
@@ -108,6 +111,7 @@ export function readPrefs(saved: unknown, prefersDark: boolean): Prefs {
   merged.chapterNotes = typeof merged.chapterNotes === "boolean" ? merged.chapterNotes : defaults.chapterNotes;
   merged.translation = typeof merged.translation === "boolean" ? merged.translation : defaults.translation;
   merged.translationView = oneOf(TRANSLATION_VIEWS, merged.translationView, defaults.translationView);
+  merged.translationBeside = typeof merged.translationBeside === "boolean" ? merged.translationBeside : defaults.translationBeside;
   merged.lightReading = oneOf(LIGHT_READING, merged.lightReading, defaults.lightReading);
   merged.handoff = oneOf(HANDOFF_TARGET_IDS, merged.handoff, defaults.handoff);
   merged.readingMode = oneOf(READING_MODES, merged.readingMode, defaults.readingMode);

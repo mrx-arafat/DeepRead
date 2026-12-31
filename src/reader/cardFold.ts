@@ -1,6 +1,6 @@
 // Which cards beside the text show all of themselves: one rule for the explanations and the reader's own questions.
 import { useState, useSyncExternalStore } from "react";
-import { MARGIN } from "./cardDock.ts";
+import { marginNow, watchMargin } from "./cardDock.ts";
 import { lastAsked } from "./freshNote.ts";
 
 /** What the reader chose for a card with its button, and the card that was asked for last when they did. */
@@ -19,14 +19,8 @@ const stands = (choice: Choice | undefined, last: string | undefined): choice is
 export const staysOpen = (choice: Choice | undefined, { usual, held, last }: { usual: boolean; held: boolean; last: string | undefined }): boolean =>
   stands(choice, last) ? choice.open : usual || held;
 
-function watchMargin(onChange: () => void): () => void {
-  const query = window.matchMedia(MARGIN);
-  query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
-}
-
 /** Whether the cards stand beside the text, where one can fold and the text does not move. */
-export const useMargin = (): boolean => useSyncExternalStore(watchMargin, () => window.matchMedia(MARGIN).matches, () => true);
+export const useMargin = (): boolean => useSyncExternalStore(watchMargin, marginNow, () => true);
 
 /** Whether the card is open, and the reader's own way to open or fold it. */
 export function useFold(id: string, usual: boolean, held = false): [open: boolean, choose: (open: boolean) => void] {

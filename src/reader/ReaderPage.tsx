@@ -873,7 +873,7 @@ function OpenBook({ bookId, chapterId, onRetry }: Props & { onRetry: () => void 
   const tongueSwitch = book && tongue.control && <TongueSwitch lang={prefs.lang} {...tongue.control} />;
 
   return (
-    <div className="reader" data-compact={compact || undefined} data-bars={compact && (barsAway || finding) ? "away" : undefined}>
+    <div className="reader" data-compact={compact || undefined} data-side={tongue.side ? "" : undefined} data-bars={compact && (barsAway || finding) ? "away" : undefined}>
       <header className={barsAway ? "topbar topbar-away" : "topbar"}>
         {speed.bar ? <SpeedBars speed={speed} place="top" settings={compact ? null : aa} title={book?.title} /> : (
           <>
@@ -1049,6 +1049,7 @@ function OpenBook({ bookId, chapterId, onRetry }: Props & { onRetry: () => void 
                 onDismissTip={chapter === flow.start && tipOpen ? closeTip : undefined}
                 translate={tongue.on}
                 view={tongue.view}
+                side={tongue.side}
                 resting={tongue.resting}
                 translateNow={chapter.id === (position.chapterId ?? flow.start?.id)}
                 onTranslationRefused={refuseTranslation}

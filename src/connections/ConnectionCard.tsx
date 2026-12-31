@@ -5,6 +5,7 @@ import type { CSSProperties, MouseEvent, ReactElement } from "react";
 import { Link } from "wouter";
 import { CONNECTIONS_PATH } from "../library/KeptHead.tsx";
 import { scrollBehavior } from "../motion.ts";
+import { marginNow } from "../reader/cardDock.ts";
 import { footTop, inPages, pageFrame } from "../reader/paging.ts";
 import { trackPanel, updatePanels } from "../reader/panelMax.ts";
 import { topbarBottom } from "../reader/readerViewport.ts";
@@ -17,8 +18,6 @@ type Props = LinksProps & { onClose: () => void };
 
 /** The tallest the margin card gets, in rem (connect.css has the same): two passages with their thoughts fit. */
 const CARD_REM = 38;
-/** Where cards stand beside the text (styles.css). */
-const MARGIN = "(min-width: 72rem)";
 /** What the card leaves free above and below it, in px. */
 const GAP_PX = 12;
 /** The least of the card that shows, in px: the page moves for that much, even when its line then leaves the window. */
@@ -110,7 +109,8 @@ export function ConnectionCard({ onClose, down, ...links }: Props & { down: numb
     if (!panel || !row) return;
     const untrack = trackPanel(panel, true, CARD_REM);
     let leave: (() => void) | undefined;
-    if (window.matchMedia(MARGIN).matches) {
+    // Beside the text only where the page has a margin: not in two columns, wide as the window may be (cardDock.ts).
+    if (marginNow()) {
       leave = standBeside(panel, row);
       const { top } = panel.getBoundingClientRect();
       // Under other cards it can still start below the window; in pages it stands on the page of its line.

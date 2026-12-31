@@ -3222,8 +3222,9 @@ h5[data-block] {
     transition: margin-left 0.25s ease-out;
   }
 
-  /* A card in a chapter's Ask box is in the text, not the margin, so it asks for no room there. */
-  .reader:has(.note:not(.chapter-ask .note), .tip, .listen-bar) :is(.chapter, .flow-back, .flow-end, .reading-footer-line) {
+  /* A card in a chapter's Ask box is in the text, not the margin, so it asks for no room there. Nor does any card
+     beside two columns, where there is no margin (tongue/side.css). */
+  .reader:not([data-side]):has(.note:not(.chapter-ask .note), .tip, .listen-bar) :is(.chapter, .flow-back, .flow-end, .reading-footer-line) {
     margin-left: min((100% - var(--text-width)) / 2, 100% - var(--text-width) - var(--gutter) - var(--margin-note));
   }
 
@@ -3269,8 +3270,9 @@ h5[data-block] {
 
   /* An older answer folds to one line beside its own passage (FoldedLine.tsx), so the next question's card has its room
      and the text need not move for it. All of the line opens it: a finger's height on every screen. A plain block, so
-     that long words are cut at the card's edge and never widen it. */
-  .note[data-folded]:not([data-inline], [data-boxed]) {
+     that long words are cut at the card's edge and never widen it. Not beside two columns, where a card stands under
+     its paragraph (tongue/side.css). */
+  .reader:not([data-side]) .note[data-folded]:not([data-inline], [data-boxed]) {
     display: block;
     padding: 0;
   }
@@ -3289,7 +3291,7 @@ h5[data-block] {
     cursor: pointer;
   }
 
-  .note[data-folded] > .note-line ~ * {
+  .reader:not([data-side]) .note[data-folded] > .note-line ~ * {
     display: none;
   }
 
@@ -4261,7 +4263,7 @@ h5[data-block] {
   }
 
   /* The text has moved over for a note, the tip or the player: the whole margin is free. */
-  .reader:has(.note:not(.chapter-ask .note), .tip, .listen-bar) .toast {
+  .reader:not([data-side]):has(.note:not(.chapter-ask .note), .tip, .listen-bar) .toast {
     max-width: var(--margin-note);
   }
 }

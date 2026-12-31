@@ -9,9 +9,10 @@ import type { PageView } from "./pageView.ts";
 
 /**
  * A book's own choice. `way` is what the reader chose for it; `rests` is the switch turned to the book's own words for
- * now, which keeps the way to turn back to.
+ * now, which keeps the way to turn back to. `beside`: with both languages, the reader's stands beside the English where
+ * the window has room for two columns (sideBySide.ts).
  */
-export type BookTongue = { way: PageView; rests: boolean };
+export type BookTongue = { way: PageView; rests: boolean; beside?: boolean };
 
 const WAYS: readonly PageView[] = ["book", "both", "only"];
 const storageKey = (reader: string, bookId: string): string => `deepread.readIn:${reader}:${bookId}`;
@@ -21,8 +22,9 @@ export function readBookTongue(reader: string, bookId: string): BookTongue | nul
   try {
     const value: unknown = JSON.parse(localStorage.getItem(storageKey(reader, bookId)) ?? "null");
     if (typeof value !== "object" || value === null) return null;
-    const { way, rests } = value as Partial<BookTongue>;
-    return WAYS.includes(way as PageView) && typeof rests === "boolean" ? { way: way as PageView, rests } : null;
+    const { way, rests, beside } = value as Partial<BookTongue>;
+    if (!WAYS.includes(way as PageView) || typeof rests !== "boolean") return null;
+    return { way: way as PageView, rests, ...(way === "both" && beside === true ? { beside } : {}) };
   } catch {
     return null;
   }
@@ -40,8 +42,10 @@ export function keepBookTongue(reader: string, bookId: string, choice: BookTongu
 export type Reading = {
   /** The book is read in the reader's language too: its chapters are made in it, and the switch stands in the top bar. */
   on: boolean;
-  /** How, when it is: under the English, or alone. */
+  /** How, when it is: with the English, or alone. */
   way: "both" | "only";
+  /** With the English: beside it, where the window has room, and not under it. */
+  beside: boolean;
   /** The switch is turned to the book's own words for now. */
   rests: boolean;
   /** What the page is read in, as Aa and the switch show it. */
@@ -55,24 +59,49 @@ export function usualWay(prefs: Pick<Prefs, "translation" | "translationView">):
   return prefs.translation ? prefs.translationView : "book";
 }
 
+/** What Aa offers under Read in: the three ways a page is read, and both languages side by side, which is Both laid out in two columns. */
+export type ReadInWay = PageView | "side";
+
+/** The choice in Aa that stands for a way of reading. */
+export const asChosen = (way: PageView, beside: boolean): ReadInWay => (way === "both" && beside ? "side" : way);
+
+/**
+ * What Read in shows for a choice: side by side needs room for two columns (sideBySide.ts), and a book set to it in a
+ * window without is in Both, which is what the page shows. `narrow` then, so Aa can say why.
+ */
+export function shownChoice(chosen: ReadInWay, room: boolean): { value: ReadInWay; narrow: boolean } {
+  const narrow = chosen === "side" && !room;
+  return { value: narrow ? "both" : chosen, narrow };
+}
+
+/** The prefs that say how a book is read. `translationBeside` may be left out by one who only asks which language. */
+type ReadInPrefs = Pick<Prefs, "translation" | "translationView"> & Partial<Pick<Prefs, "translationBeside">>;
+
+/** What the books the reader has not chosen for are read in, as Aa names it. */
+export const usualChoice = (prefs: ReadInPrefs): ReadInWay => asChosen(usualWay(prefs), prefs.translationBeside === true);
+
 /** How a book is read: its own choice when the reader made one (`kept`), else the choice in Aa. */
-export function readingOf(kept: BookTongue | null, prefs: Pick<Prefs, "translation" | "translationView">, allowed: boolean): Reading {
+export function readingOf(kept: BookTongue | null, prefs: ReadInPrefs, allowed: boolean): Reading {
   const chosen = kept?.way ?? usualWay(prefs);
   const on = allowed && chosen !== "book";
   const way = chosen === "book" ? prefs.translationView : chosen;
+  // A book chosen for keeps its own layout too. One kept before there were two columns has none: under the English.
+  const beside = way === "both" && (kept?.way === "both" ? kept.beside === true : prefs.translationBeside === true);
   const rests = on && kept?.rests === true;
-  return { on, way, rests, choice: on && !rests ? way : "book", off: chosen !== "book" && !allowed };
+  return { on, way, beside, rests, choice: on && !rests ? way : "book", off: chosen !== "book" && !allowed };
 }
 
 /** The book's choice after a side of the switch is pressed; null when that side is lit already. */
 export function turned(reading: Reading, side: "book" | "own"): BookTongue | null {
-  return !reading.on || (side === "book") === reading.rests ? null : { way: reading.way, rests: side === "book" };
+  if (!reading.on || (side === "book") === reading.rests) return null;
+  return { way: reading.way, rests: side === "book", ...(reading.beside ? { beside: true } : {}) };
 }
 
-const inWords = (way: PageView, name: string): string => ({ book: "English", both: `English and ${name}`, only: name })[way];
+const inWords = (way: ReadInWay, name: string): string =>
+  ({ book: "English", both: `English and ${name}`, side: `English and ${name} side by side`, only: name })[way];
 
 /** What Reader preferences says about the open book, under the language of the explanations. */
-export function saysReadIn(choice: PageView, name: string): string {
+export function saysReadIn(choice: ReadInWay, name: string): string {
   return `This book is read in ${inWords(choice, name)}.`;
 }
 
@@ -80,7 +109,7 @@ export function saysReadIn(choice: PageView, name: string): string {
  * Under Read in: whose choice it shows, and what the other books are read in. The switch changes one book only, so the
  * two can differ, and then the rest are named.
  */
-export function saysWhose(choice: PageView, usual: PageView, name: string): string {
+export function saysWhose(choice: ReadInWay, usual: ReadInWay, name: string): string {
   return `This is for this book. Books you have not chosen for ${choice === usual ? "follow it" : `are read in ${inWords(usual, name)}`}.`;
 }
 

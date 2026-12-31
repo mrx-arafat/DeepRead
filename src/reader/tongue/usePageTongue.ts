@@ -4,18 +4,24 @@ import { setPrefs, type Prefs } from "../../prefs.ts";
 import { inPages } from "../paging.ts";
 import { useCompactReader } from "../readerViewport.ts";
 import { onFirstAlone } from "./Alone.tsx";
-import { keepBookTongue, noteOf, readBookTongue, readingOf, turned, useChapterTongue, type SwitchNote, type BookTongue } from "./bookTongue.ts";
+import { asChosen, keepBookTongue, noteOf, readBookTongue, readingOf, turned, useChapterTongue, type SwitchNote, type BookTongue, type ReadInWay } from "./bookTongue.ts";
 import { openedOriginal, openOriginal } from "./covered.ts";
 import { calm, pageView, turnPage, type PageView } from "./pageView.ts";
+import { useRoomForTwo, useTellSide } from "./sideBySide.ts";
 
 const HOLD_MS = 230;
 const TOLD = "deepread.aloneTold";
 
-/** What the Aa panel shows and changes: the way the open book is read, and how to choose another. */
-export type ReadIn = { value: PageView; choose: (value: PageView) => void };
+/**
+ * What the Aa panel shows and changes: the way the open book is read, and how to choose another. `room`: the window is
+ * wide enough for both languages side by side, which is offered only then.
+ */
+export type ReadIn = { value: ReadInWay; room: boolean; choose: (value: ReadInWay) => void };
 
 type PageTongue = {
   view: PageView;
+  /** Both languages stand side by side: the text is in two columns (sideBySide.ts). */
+  side: boolean;
   /** This book is read in the reader's language too: its chapters are made in it. */
   on: boolean;
   /** The page is only turned to the book's language for now: a chapter not translated yet can wait. */
@@ -54,6 +60,12 @@ export function usePageTongue({ bookId, reader, chapterId, prefs, allowed, follo
   const { on, way, rests } = reading;
   const view = pageView({ on, saved: way, asBook: rests, glance, following: followed });
   const note = noteOf(reading, useChapterTongue(chapterId));
+  // Two columns for a page the reader reads in both languages. One that only shows the English while the voice goes
+  // through it is not theirs to lay out.
+  const room = useRoomForTwo(prefs.fontSize);
+  const beside = view === "both" && reading.beside;
+  const side = beside && room;
+  useTellSide(beside, side);
   const keep = useCallback((choice: BookTongue) => {
     setKept(choice);
     keepBookTongue(reader, bookId, choice);
@@ -156,16 +168,17 @@ export function usePageTongue({ bookId, reader, chapterId, prefs, allowed, follo
   useEffect(() => () => openOriginal(null), []);
 
   // Chosen in Aa: for this book, and for every book the reader has not chosen for.
-  const value = reading.choice;
-  const readInAa = useCallback((next: PageView) => {
+  const value = asChosen(reading.choice, reading.beside);
+  const readInAa = useCallback((next: ReadInWay) => {
+    const way = next === "side" ? "both" : next;
     turnPage(() => {
-      keep({ way: next, rests: false });
-      setPrefs(next === "book" ? { translation: false } : { translation: true, translationView: next });
+      keep({ way, rests: false, ...(next === "side" ? { beside: true } : {}) });
+      setPrefs(way === "book" ? { translation: false } : { translation: true, translationView: way, translationBeside: next === "side" });
     });
   }, [keep]);
-  const readIn = useMemo(() => ({ value, choose: readInAa }), [value, readInAa]);
-  const control = on || reading.off ? { choice: value, way, note, onDown: down, onUp: up, onChoose: choose } : null;
-  return { view, on, resting: rests, control, readIn };
+  const readIn = useMemo(() => ({ value, room, choose: readInAa }), [value, room, readInAa]);
+  const control = on || reading.off ? { choice: reading.choice, way, note, onDown: down, onUp: up, onChoose: choose } : null;
+  return { view, side, on, resting: rests, control, readIn };
 }
 
 /** The first paragraph on the screen opens by itself for a moment, so the reader sees where the English is. */
