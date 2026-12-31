@@ -329,7 +329,17 @@ A line under **Fix broken text** in the menu says what it does: "Joins cut words
 The question before the Fix says the rest: that the PDF is read again, how long it takes, and what is translated again.
 A PDF that was read before DeepRead's newest way of reading PDFs also says there "DeepRead reads PDFs better now."
 That line never shows for an EPUB, for a book someone shares with you, for a book you share with someone now, or for a book whose PDF is no longer kept, and it goes when the text is fixed.
-Nothing is read again by itself: a book keeps its text until you choose **Fix broken text**.
+
+From two such PDFs on, the library says it once for all of them, under **All books**: how many were added before DeepRead learned something new about PDFs, and what that was.
+**Fix their text** reads them again, one after another, and each book says where it is: added before, waiting, being read, fixed, or left as it was.
+You can read your other books meanwhile, and **Stop after this book** ends it early.
+At the end the library says how many are fixed, and names each book it left alone with the reason.
+A book whose text check is not done yet, or corrected something, is left out, because a Fix would lose that; **Fix broken text** in its own menu still does it.
+Books you share with someone now are not counted, and neither are books someone shares with you.
+It goes on while DeepRead is open in that tab: when you close it, the book being read is finished on the server, the others keep their text, and the library counts them the next time.
+**Not now** hides it until DeepRead learns to read PDFs better still.
+That is kept in this browser, for each reader.
+Nothing is read again by itself: a book keeps its text until you choose **Fix broken text** or **Fix their text**.
 
 <table><tr><td><img src="docs/images/library.webp" alt="The library: status filters and the Continue reading card with Where I left off and Up next in the side panel, and a grid of book covers with reading progress under All books, with search, sort and grid or list above it" width="900"></td></tr></table>
 
@@ -1704,7 +1714,7 @@ To work against the data folder instead, put `DEEPREAD_STORAGE=local` in front, 
 
 - Scanned PDFs need Tesseract and its language data installed on the server for local text recognition. Recognition can make mistakes, especially with handwriting, rotated text or poor scans; the original scanned page is retained alongside the recovered text.
 - Newly added PDFs preserve figures, many vector diagrams, lists, code spacing, two-column prose, inline bold/italic, font families, relative sizes, captions and clearly aligned tables. **Original pages** opens the actual printed layout with zoom, including exact embedded fonts, equations and complex tables. Reflow uses conservative layout detection and source font families; complex magazine layouts and merged table cells may need the original-page view. Markdown symbols printed in a PDF remain literal book text.
-- Import improvements apply to newly added books. A PDF already on the shelf keeps the text it was added with until you choose **Fix broken text** in its **More actions** menu.
+- Import improvements apply to newly added books. A PDF already on the shelf keeps the text it was added with until you choose **Fix broken text** in its **More actions** menu, or **Fix their text** above the books.
 - Reading aloud uses the voices built into your browser and operating system, unless you choose the natural voice.
   The natural voice speaks English with one voice, needs WebGPU, and marks the spoken word by estimating where it falls in the sentence, so the green word can be a little early or late.
 - On phones, the browser's own find searches only the text near the reader.

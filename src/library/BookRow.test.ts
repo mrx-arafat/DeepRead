@@ -22,13 +22,14 @@ const book: BookSummary = {
   hasCover: false,
 };
 
-function render(pending: string | null, status: BookSummary["readingStatus"], review?: BookSummary["review"], mode: Mode = "view", rereading = false): string {
+function render(pending: string | null, status: BookSummary["readingStatus"], review?: BookSummary["review"], mode: Mode = "view", rereading = false, tag?: string): string {
   return renderToStaticMarkup(createElement(BookRow, {
     book: { ...book, readingStatus: status, review },
     mode,
     pending,
     deleteError: null,
     rereading,
+    tag,
     focusLink: false,
     focusMenu: false,
     readerId: null,
@@ -62,6 +63,22 @@ describe("BookRow reading status", () => {
     const under = render(null, "reading", undefined, "view", true);
     expect(under).toContain("Fixing the text...");
     expect(under).toMatch(/aria-label="More actions for Book One"[^>]*disabled/);
+  });
+
+  it("wears the mark of the library's notice, and says in its words that the PDF is being read", () => {
+    const marked = render(null, "reading", undefined, "view", false, "Added before");
+    expect(marked).toContain('<span class="shelf-tag">Added before</span>');
+    // "New" beside it would say the opposite.
+    expect(marked).not.toContain(">New<");
+    const under = render(null, "reading", undefined, "view", true, "Reading the PDF again");
+    expect(under).toContain('<span class="shelf-meta-lead">Reading the PDF again</span>');
+    expect(under).not.toContain("shelf-tag");
+    // Fixed from its own menu while the notice only offers, or after a run left it alone.
+    for (const mark of ["Added before", "Left as it was"]) {
+      const alone = render(null, "reading", undefined, "view", true, mark);
+      expect(alone).toContain('<span class="shelf-meta-lead">Fixing the text...</span>');
+      expect(alone).not.toContain(mark);
+    }
   });
 
   it("shows the progress of a review on the shelf", () => {

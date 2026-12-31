@@ -15,6 +15,8 @@ import type { Mode } from "./library/BookRow.tsx";
 import { addFailure, filterBooks, latestRead, shortTitle, splitPinned } from "./library/bookText.ts";
 import type { StartedBook } from "./library/bookText.ts";
 import { EditionPage } from "./library/EditionPage.tsx";
+import { FixNotice } from "./library/FixNotice.tsx";
+import { bookKey, closeFixes, fixBook, fixTags, notNow, offeredFixes, readFixes, startFixes, stopFixes, watchFixes } from "./library/fixText.ts";
 import { framePage } from "./library/framePage.ts";
 import type { FramePage } from "./library/framePage.ts";
 import { LibrarySidebar } from "./library/LibrarySidebar.tsx";
@@ -120,8 +122,14 @@ export function LibraryPage() {
   const [error, setError] = useState<string | null>(null);
   /** The book the reader tried to add again, which the library already holds. */
   const [already, setAlready] = useState<{ id: string; title: string } | null>(null);
-  /** The books whose PDF is being read again, and the one that was read last. */
-  const [rereading, setRereading] = useState<ReadonlySet<string>>(new Set());
+  // The PDFs being read again (fixText.ts): one from its menu, or the old ones one after another.
+  const fixes = useSyncExternalStore(watchFixes, readFixes);
+  const fixRun = fixes.runs.get(reader) ?? null;
+  const searching = query.trim() !== "";
+  // A search is not the moment to offer it: neither the notice nor the marks on the books.
+  const oldPdfs = useMemo(() => (searching ? [] : offeredFixes(reader, books ?? [])), [reader, books, fixes, searching]);
+  const tags = useMemo(() => fixTags(fixRun, oldPdfs), [fixRun, oldPdfs]);
+  /** The book that was fixed last from its menu. */
   const [mended, setMended] = useState<{ id: string; title: string; unread: string | null } | null>(null);
   const [upload, setUpload] = useState<UploadState | null>(null);
   const stopUpload = useRef<AbortController | null>(null);
@@ -432,18 +440,12 @@ export function LibraryPage() {
     const { id } = book;
     setError(null);
     setMended(null);
-    setRereading((ids) => new Set(ids).add(id));
     try {
-      const read = await api.readBookAgain(id);
-      const { progress, pageCount, chapterCount, wordCount, openingChapterId, textVersion } = read;
-      patchBook(reader, id, { progress, pageCount, chapterCount, wordCount, openingChapterId, textVersion, review: undefined, oldReading: undefined });
-      setMended({ id, title: book.title, unread: unreadSentence(read) });
+      setMended({ id, title: book.title, unread: unreadSentence(await fixBook(reader, id)) });
     } catch (err) {
       // This answer says itself that the book is as it was.
       const said = err instanceof ApiFailure && err.code === "page_unread" ? ":" : " is as it was.";
       setError(`“${shortTitle(book.title)}”${said} ${err instanceof Error ? err.message : "It could not be read again. Please try again."}`);
-    } finally {
-      setRereading((ids) => new Set([...ids].filter((other) => other !== id)));
     }
   }
 
@@ -541,7 +543,8 @@ export function LibraryPage() {
         mode={mine?.kind ?? "view"}
         pending={pending}
         deleteError={mine?.kind === "delete" ? mine.error : null}
-        rereading={rereading.has(book.id)}
+        rereading={fixes.reading.has(bookKey(reader, book.id)) || (fixRun !== null && fixRun.at !== null && fixRun.books[fixRun.at]?.id === book.id)}
+        tag={tags.get(book.id)}
         focusLink={focusAfterRemoval === book.id}
         focusMenu={focusMenuOf === book.id}
         readerId={session?.profile.id ?? null}
@@ -724,6 +727,17 @@ export function LibraryPage() {
               </button>
             </div>
           </div>
+        )}
+
+        {(fixRun || oldPdfs.length > 0) && (
+          <FixNotice
+            count={oldPdfs.length}
+            run={fixRun}
+            onFix={() => void startFixes(reader, books ?? [])}
+            onStop={() => stopFixes(reader)}
+            onLater={() => { notNow(reader); setFocusAfterRemoval(ADD_BUTTON); }}
+            onClose={() => { closeFixes(reader); setFocusAfterRemoval(ADD_BUTTON); }}
+          />
         )}
 
         {books && books.length > 0 && visibleBooks.length === 0 && (

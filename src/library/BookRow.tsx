@@ -8,6 +8,7 @@ import { BookEditDialog } from "./BookEditDialog.tsx";
 import { BookMenu } from "./BookMenu.tsx";
 import { BookTitle } from "./BookTitle.tsx";
 import { readingNote, shortTitle } from "./bookText.ts";
+import { READING_AGAIN } from "./fixText.ts";
 import { Avatar } from "../profiles/Avatar.tsx";
 import { Cover } from "./Cover.tsx";
 import { startOpening } from "./openBook.ts";
@@ -27,6 +28,8 @@ type Props = {
   deleteError: string | null;
   /** The book's PDF is being read again. */
   rereading: boolean;
+  /** What the library's notice about old PDFs says of this book (fixTags). */
+  tag?: string;
   /** True once, right after the book next to this one was removed: focus lands on this book's title link. */
   focusLink: boolean;
   /** True once, right after this book moved between the Pinned and Your books lists: focus lands on its "More actions" button. */
@@ -49,7 +52,7 @@ type Props = {
 };
 
 /** One book on the shelf: its cover (a link to the book), how far the reader is, and what else can be done to it. */
-export const BookRow = memo(function BookRow({ book, mode, pending, deleteError, rereading, focusLink, focusMenu, readerId, current, onMode, onPin, onStatus, onSave, onCoverChange, onCoverReset, onRemove, onReadAgain, onRetry }: Props) {
+export const BookRow = memo(function BookRow({ book, mode, pending, deleteError, rereading, tag, focusLink, focusMenu, readerId, current, onMode, onPin, onStatus, onSave, onCoverChange, onCoverReset, onRemove, onReadAgain, onRetry }: Props) {
   const questionId = useId();
   const link = useRef<HTMLAnchorElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -115,11 +118,13 @@ export const BookRow = memo(function BookRow({ book, mode, pending, deleteError,
 
   const open = () => startOpening(book.id, reviewPending(book.review) ? undefined : book.progress?.chapterId ?? book.openingChapterId);
   const note = readingNote(book);
-  const improving = rereading ? "Fixing the text..." : book.review && reviewPending(book.review) ? reviewMessage(book.review) : null;
+  const improving = rereading ? (tag === READING_AGAIN ? tag : "Fixing the text...") : book.review && reviewPending(book.review) ? reviewMessage(book.review) : null;
   const checked = reviewNote(book);
-  const failed = checked?.kind === "failed";
+  const failed = checked?.kind === "failed" && !improving;
   // The word about a finished check takes the place of the reading time, so the row grows by nothing.
   const detail = checked?.kind === "checked" ? checked.words : note.detail;
+  // "New", of a book not started yet, would read as the opposite of "Added before" beside it.
+  const lead = improving ?? (tag && note.lead === "New" ? null : note.lead);
   const { sharedBy } = book;
   return (
     <li className="shelf-item" data-state={note.state} data-current={current || undefined} data-improving={improving ? true : undefined} data-new={(book.progress === null && book.readingStatus === "reading") || undefined} onKeyDown={handleKeyDown}>
@@ -179,7 +184,7 @@ export const BookRow = memo(function BookRow({ book, mode, pending, deleteError,
       ) : (
         <div className="shelf-info">
           <p className={failed ? "shelf-meta shelf-meta-retry" : "shelf-meta"}>
-            <span className="shelf-meta-lead">{improving ?? note.lead}</span>
+            {lead && <span className="shelf-meta-lead">{lead}</span>}
             {failed ? (
               <>
                 <span>Text check failed.</span>
@@ -188,7 +193,7 @@ export const BookRow = memo(function BookRow({ book, mode, pending, deleteError,
                 </button>
               </>
             ) : (
-              !improving && detail && <span>{detail}</span>
+              !improving && (tag ? <span className="shelf-tag">{tag}</span> : detail && <span>{detail}</span>)
             )}
             {/* The chapter is on the Continue card for the book read last; every book tells a screen reader where it stopped. */}
             {book.progress && <span className="visually-hidden">Stopped in {book.progress.chapterTitle}</span>}

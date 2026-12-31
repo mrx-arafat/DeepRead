@@ -40,7 +40,9 @@ Install Tesseract on the server (`sudo apt-get install tesseract-ocr tesseract-o
 
 PDF parsing retains worker isolation and a hard timeout. Rendering is capped at four million pixels and 2400 pixels per side. Each crop is capped at 2 MiB; the book has a count and byte budget. Up to two ordinary figures per page undergo label OCR; complete scans use page OCR. OCR has a subprocess watchdog and bounded output; its independent timer terminates Tesseract and removes temporary files even if the PDF worker is terminated. Page processing shares a deadline across graphics, rendering and OCR. Missing OCR, bad language data or failed figures yield explicit warnings rather than losing native book text.
 
-An original scan is retained as an image alongside its recognized text. Image-only books with no usable recognized text are still rejected. Books already stored are not reparsed, because changing their block IDs or text could invalidate existing notes and progress.
+An original scan is retained as an image alongside its recognized text. Image-only books with no usable recognized text are still rejected. Books already stored are not reparsed by themselves, because that changes their block IDs and text.
+The reader asks for it, for one book (**Fix broken text**) or for all the old ones at once from the library's notice, and their place and notes move to the same words.
+`PDF_READING` in `server/parser/pdf-reading.ts` says which books are old: a change to the import that would give them a better text raises it, and writes beside it the half sentence with which the notice says what is new.
 
 ## Focused verification
 
