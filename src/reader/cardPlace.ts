@@ -28,15 +28,19 @@ type Beside = {
   own: number;
   /** Where the room under the card above starts. */
   above: number;
+  /** Where it would start without the notes the reader is writing: for one of those the card goes lower, and the page stays. */
+  noteless?: number;
   /** The room the card is given where there is that much, and the least it can be read in. */
   need: number;
   least: number;
 };
 
 /** How far a card in the margin goes from its own place, and how far the page moves, which is not at all where there is room. */
-export function besideLine({ top, bottom, line, own, above, need, least }: Beside): { shift: number; scroll: number } {
-  const at = Math.max(above, top, Math.min(line, bottom - need));
-  return { shift: at - own, scroll: Math.max(0, Math.min(at + least - bottom, line - top)) };
+export function besideLine({ top, bottom, line, own, above, noteless = above, need, least }: Beside): { shift: number; scroll: number } {
+  const under = (start: number) => Math.max(start, top, Math.min(line, bottom - need));
+  const at = under(above);
+  const missing = Math.max(under(noteless) + least, at + HEAD) - bottom;
+  return { shift: at - own, scroll: Math.max(0, Math.min(missing, line - top)) };
 }
 
 /**
@@ -77,12 +81,12 @@ let shifted: { card: HTMLElement; watch: ResizeObserver } | null = null;
 
 export const inMargin = (card: HTMLElement): boolean => getComputedStyle(card).float === "right";
 
-/** Where the room starts under the cards that come before this one in the margin. */
-function roomAfter(card: HTMLElement): number {
+/** Where the room starts under the cards that come before this one in the margin, or under those with no words of the reader's own. */
+function roomAfter(card: HTMLElement, noteless = false): number {
   let above = -Infinity;
   for (const other of card.closest("[data-chapter]")?.querySelectorAll<HTMLElement>(".note, .tip") ?? []) {
     if (other === card) break;
-    if (inMargin(other)) above = Math.max(above, other.getBoundingClientRect().bottom + GAP);
+    if (inMargin(other) && !(noteless && other.matches(".note-box"))) above = Math.max(above, other.getBoundingClientRect().bottom + GAP);
   }
   return above;
 }
@@ -243,9 +247,10 @@ function followAnswer(card: HTMLElement, answer: HTMLElement, view: () => Box): 
 
 /**
  * Opens a card the reader has just asked for. `need` and `least`: the room it takes beside the text, in rem. `answer`:
- * the part of the card its answer comes into, for a card that goes up as the answer grows.
+ * the part of the card its answer comes into, for a card that goes up as the answer grows. `whole`: a card to write in,
+ * which is always seen to its foot. Returns the room it has down to the foot of the window, in rem.
  */
-export function placeCard(card: HTMLElement, passage: Passage, { need, least, whole = false, answer, behavior }: { need: number; least: number; whole?: boolean; answer?: HTMLElement | null; behavior: ScrollBehavior }): void {
+export function placeCard(card: HTMLElement, passage: Passage, { need, least, whole = false, answer, behavior }: { need: number; least: number; whole?: boolean; answer?: HTMLElement | null; behavior: ScrollBehavior }): number {
   sendBack();
   const view = () => ({ top: topbarBottom() + AIR, bottom: Math.min(clearBottom(), footTop(true)) - FOOT_AIR });
   if (!inMargin(card)) {
@@ -258,17 +263,19 @@ export function placeCard(card: HTMLElement, passage: Passage, { need, least, wh
     // A book in pages is turned to the page the card is on, never moved by a part of one.
     if (!inPages()) glide(missing, behavior);
     else if (missing() !== 0) showOnPage(card.getBoundingClientRect());
-    return;
+    return Infinity;
   }
   const { top, bottom } = view();
   const room = bottom - top;
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
   const own = card.getBoundingClientRect().top;
-  const { shift, scroll } = besideLine({ top, bottom, line: passageTop(passage) ?? own, own, above: roomAfter(card), need: Math.min(need * rem, room), least: Math.min(least * rem, room) });
+  const { shift, scroll } = besideLine({ top, bottom, line: passageTop(passage) ?? own, own, above: roomAfter(card), noteless: roomAfter(card, !whole), need: Math.min(need * rem, room), least: Math.min(least * rem, room) });
   shiftBy(card, shift);
   updatePanels();
   if (answer) followAnswer(card, answer, view);
-  if (scroll < 1) return;
-  if (inPages()) showOnPage(card.getBoundingClientRect());
-  else window.scrollBy({ top: scroll, behavior });
+  if (scroll >= 1) {
+    if (inPages()) showOnPage(card.getBoundingClientRect());
+    else window.scrollBy({ top: scroll, behavior });
+  }
+  return Math.ceil(bottom - (own + shift - scroll)) / rem;
 }

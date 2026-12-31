@@ -6,7 +6,7 @@ import { refreshDeviceTier } from "../deviceTier.ts";
 import { latestCard, shownAsks, type AskActions } from "./ask/useAsks.ts";
 import { ChapterSection } from "./ChapterSection.tsx";
 import { ChapterText, type TextActions } from "./ChapterText.tsx";
-import { markFreshNote, takeFreshNote } from "./freshNote.ts";
+import { lastAsked, markFreshNote, takeFreshNote } from "./freshNote.ts";
 
 // prefs.ts applies the saved look to the page as it loads; these tests have no page.
 vi.mock("../prefs.ts", () => ({ useReadingLayout: () => "scroll" }));
@@ -321,6 +321,7 @@ describe("the reader's own questions beside the text", () => {
         "chapter's own": { ...answered, id: `own${run}`, quote: "" },
         highlight: { ...passage, id: `highlight${run}`, mode: "highlight", color: "yellow" },
       };
+      const opened = lastAsked();
       if (last) {
         markFreshNote(make[last].id);
         // Its card has come to its place.
@@ -328,7 +329,7 @@ describe("the reader's own questions beside the text", () => {
       }
       const notes = order.filter((kind) => kind !== "draft").map((kind) => make[kind]);
       const asks = shownAsks(notes, order.includes("draft") ? [make.draft as AskNote] : []);
-      const html = renderToStaticMarkup(<ChapterText blocks={rows} notes={notes.filter(isQuestion)} asks={asks} latestNoteId={latestCard(notes, asks)} askActions={askActions} bookId="shared-book" chapterId="c1" actions={actions} />);
+      const html = renderToStaticMarkup(<ChapterText blocks={rows} notes={notes.filter(isQuestion)} asks={asks} latestNoteId={latestCard(notes, asks, opened)} askActions={askActions} bookId="shared-book" chapterId="c1" actions={actions} />);
       return order.filter((kind) => html.split("<aside").some((card) => card.includes(`data-note="${make[kind].id}"`) && card.split(">")[0]!.includes("data-folded")));
     };
 
@@ -344,6 +345,17 @@ describe("the reader's own questions beside the text", () => {
     it("should open the same one after a reload, by the order the cards are kept in", () => {
       expect(folded(["explain", "ask", "highlight", "chapter's own"])).toEqual(["explain"]);
       expect(folded(["ask", "explain", "highlight", "chapter's own"])).toEqual(["ask"]);
+    });
+
+    it("should open no older card when the newest is removed", () => {
+      const older: Note = { ...answered, id: "older" }, newest: Note = { ...answered, id: "newest" };
+      const opened = lastAsked();
+      // Kept from an earlier visit: the newest as the book opened.
+      expect(latestCard([older, newest], [], opened)).toBe("newest");
+      expect(latestCard([older], [], opened, "newest")).toBe("newest");
+      // Asked for on this page.
+      markFreshNote("asked now");
+      expect(latestCard([older], [], opened)).toBe("asked now");
     });
   });
 });

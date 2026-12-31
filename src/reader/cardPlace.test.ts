@@ -20,6 +20,13 @@ describe("besideLine", () => {
     expect(besideLine({ ...view, line: 560, own: 600, above: 600 })).toEqual({ shift: 0, scroll: 160 });
     expect(besideLine({ ...view, line: 100, own: 600, above: 600 })).toEqual({ shift: 0, scroll: 40 });
   });
+
+  it("should stand lower under a note the reader is writing without moving the page, unless the card would not be seen at all", () => {
+    // Without the note it has its room from 400 on. Under the note it starts at 500, with 130 px of it in the window.
+    expect(besideLine({ ...view, line: 560, own: 500, above: 500, noteless: 400 })).toEqual({ shift: 0, scroll: 0 });
+    // At 600 only 30 px would show: the page moves by what is missing to 72.
+    expect(besideLine({ ...view, line: 560, own: 600, above: 600, noteless: 400 })).toEqual({ shift: 0, scroll: 42 });
+  });
 });
 
 describe("riseBy", () => {

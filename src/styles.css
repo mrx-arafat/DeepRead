@@ -3128,7 +3128,8 @@ h5[data-block] {
 }
 
 /* Only the wide margin folds older cards; under its paragraph a card is always whole. */
-.note-more {
+.note-more,
+.note-line {
   display: none;
 }
 
@@ -3266,14 +3267,54 @@ h5[data-block] {
     clear: both;
   }
 
-  /* Older cards fold to their first part, so a run of questions about neighbouring paragraphs stays level with them. */
-  .note[data-folded] .rich-section + .rich-section {
+  /* An older answer folds to one line beside its own passage (FoldedLine.tsx), so the next question's card has its room
+     and the text need not move for it. All of the line opens it: a finger's height on every screen. A plain block, so
+     that long words are cut at the card's edge and never widen it. */
+  .note[data-folded]:not([data-inline], [data-boxed]) {
+    display: block;
+    padding: 0;
+  }
+
+  .note-line {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    width: 100%;
+    min-height: 2.75rem;
+    padding: 0 0.875rem 0 1.25rem;
+    border: 0;
+    border-radius: var(--radius);
+    background: none;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .note[data-folded] > .note-line ~ * {
     display: none;
   }
 
-  /* And an answer in one long part keeps to the height a card had before, so the next question's card is not sent far down under it. */
-  .note[data-folded]:not(.ask, .connected-card) {
-    max-height: min(var(--panel-max, 28rem), 28rem);
+  /* The card does not let a ring out past its edge. */
+  .note-line:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .note-line-words {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ink-soft);
+    font-family: var(--font-book);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .note-line:hover .note-line-words {
+    color: var(--ink);
+  }
+
+  .note-line svg {
+    flex: none;
+    color: var(--ink-soft);
   }
 
   .note-more {

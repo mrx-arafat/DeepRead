@@ -8,6 +8,7 @@ import { AIR, bringIn } from "../bringIn.ts";
 import { useCardDock } from "../cardDock.ts";
 import { useFold, useMargin } from "../cardFold.ts";
 import { placeCard } from "../cardPlace.ts";
+import { foldCard, FoldedLine } from "../FoldedLine.tsx";
 import { takeFreshNote } from "../freshNote.ts";
 import { clearBottom, inPages, showOnPage } from "../paging.ts";
 import { trackPanel } from "../panelMax.ts";
@@ -62,6 +63,12 @@ const SAID_MS = 2000;
 const MOST_REM = 42;
 /** How tall it may grow in any window, in rem: as in ask.css. It opens with that much room under it. */
 const GROWN_REM = 30;
+/** With the questions to go on with under its thread too. With less room than this they are in the thread ([data-snug]). */
+const FULL_REM = 38;
+/** How tall it grows where there is less than GROWN_REM under the older cards: as in ask.css ([data-tight]). */
+const TIGHT_REM = 20;
+/** The same on a touch screen, where each of its buttons has a finger's room. */
+const TIGHT_TOUCH_REM = 22;
 const waiting = (scope: AskScope) => (scope === "book" ? "Leafing through the whole book" : "Leafing through the pages you have read");
 
 /**
@@ -124,6 +131,12 @@ export function AskCard({ note, bookId, inline: inText, latest = false, chapterT
   const margin = useMargin();
   const [unfolded, setUnfolded] = useFold(note.id, inline || latest || !margin, draft || busy || text.trim() !== "");
   const open = draft || docked || unfolded;
+  const fold = () => foldCard(panelRef.current, () => setUnfolded(!open));
+  // It opened beside the text with little room: its parts keep to that, so its box is in view, until it folds.
+  const [room, setRoom] = useState(Infinity);
+  if (room !== Infinity && !open) setRoom(Infinity);
+  const snug = room < FULL_REM;
+  const tight = room < GROWN_REM;
   // Shut each time the card opens: the pages after the ribbon are the reader's choice, never a leftover.
   const [opened, setOpened] = useState(false);
   // A question that got no answer comes back into the box, in the same render that takes it out of the thread.
@@ -159,8 +172,9 @@ export function AskCard({ note, bookId, inline: inText, latest = false, chapterT
   });
   const also = line && others.filter((other) => other.lines.some(({ source }) => sameLine(line, source))).map((other) => names[viewed]![other.at]!.brief);
   const slip = line && <AskSlip source={line} chapter={chapterTitle(line.chapterId)} also={also?.join(" and ")} onOpen={onOpenSource} />;
-  // In the text, the slip of an older answer lies right under that answer, where the reader is. Else under the edge.
-  const underAnswer = inline && chosen !== null && chosen.turn < last;
+  // In the text, the slip of an older answer lies right under that answer, where the reader is, and in a small card it
+  // scrolls with the thread. Else under the edge.
+  const underAnswer = chosen !== null && (tight || (inline && chosen.turn < last));
 
   // One-tap questions: before the first question, and the ones the last answer leads on to. Not while an answer comes,
   // nor over a question that came back.
@@ -203,10 +217,11 @@ export function AskCard({ note, bookId, inline: inText, latest = false, chapterT
     if (fresh) (window.matchMedia("(pointer: coarse)").matches ? panelRef.current : boxRef.current)?.focus({ preventScroll: true });
   }, [fresh]);
   // Where it is not at the edge of the screen, the line it asks about stays where it is, and the card has the room of one
-  // that has grown (cardPlace.ts).
+  // that has grown (cardPlace.ts), or stays small where there is not that much.
   useLayoutEffect(() => {
     const panel = panelRef.current;
-    if (panel && !docked && takeFreshNote(note.id)) placeCard(panel, note, { need: GROWN_REM, least: GROWN_REM, whole: true, behavior: behavior() });
+    const least = window.matchMedia("(pointer: coarse)").matches ? TIGHT_TOUCH_REM : TIGHT_REM;
+    if (panel && !docked && takeFreshNote(note.id)) setRoom(placeCard(panel, note, { need: GROWN_REM, least, whole: true, behavior: behavior() }));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as the card opens
   }, [note.id, docked]);
 
@@ -299,13 +314,18 @@ export function AskCard({ note, bookId, inline: inText, latest = false, chapterT
   }, [inline, busy]);
 
   // In the text, a mark or a tab was pressed, not only pointed at: its slip is brought into view. Beside the text the
-  // slip is in the card, and the card follows the window by itself (panelMax.ts).
+  // slip is in the card, and the card follows the window by itself (panelMax.ts). In a small card it is at the end of
+  // the thread: only the thread scrolls to it, the text stays.
   const pressed = useRef(false);
   useLayoutEffect(() => {
     if (!pressed.current) return;
     pressed.current = false;
     const slip = panelRef.current?.querySelector(".ask-slip");
     if (slip && inline) bringIn(slip, behavior());
+    else if (slip && tight && threadRef.current) {
+      const thread = threadRef.current;
+      thread.scrollBy({ top: slip.getBoundingClientRect().top - thread.getBoundingClientRect().top, behavior: behavior() });
+    }
     else if (slip && docked) slip.scrollIntoView({ block: "nearest", behavior: behavior() });
   });
 
@@ -414,6 +434,28 @@ export function AskCard({ note, bookId, inline: inText, latest = false, chapterT
     </button>
   );
 
+  // Where the card has little room they are at the end of the thread, which scrolls.
+  const onward = more && !draft && (
+    <div className="ask-more ask-next" role="group" aria-label="Questions to go on with">
+      {wider && (
+        <button
+          type="button"
+          onClick={() => {
+            setOpened(true);
+            tap(shown[last]!.question, "book");
+          }}
+        >
+          Ask the whole book (spoilers)
+        </button>
+      )}
+      {next.map((question) => (
+        <button type="button" key={question} dir="auto" onClick={() => tap(question)}>
+          {question}
+        </button>
+      ))}
+    </div>
+  );
+
   return (
     <aside
       ref={panelRef}
@@ -430,12 +472,15 @@ export function AskCard({ note, bookId, inline: inText, latest = false, chapterT
       // What stands under the thread, for the room the thread may take (ask.css).
       data-slip={(slip !== null && !underAnswer) || undefined}
       data-more={more || undefined}
+      data-snug={snug || undefined}
+      data-tight={tight || undefined}
       data-common={others.some((other) => other.lines.length > 0) || undefined}
       aria-label={boxed ? (turns[0] ? `Ask: ${turns[0].question.slice(0, 60)}` : "New question about this chapter") : `Ask: ${note.quote.slice(0, 60)}`}
       onClickCapture={(event) => {
         if ((event.target as Element).closest(".ask-mark, .ask-tab")) pressed.current = true;
       }}
     >
+      {!open && !inline && !boxed && <FoldedLine label="Ask" words={turns[0]?.question} onOpen={fold} />}
       {/* In a chapter's box a draft is only its question box, and Close is in the line under it. */}
       {(!boxed || !draft) && (
         <header className="note-head">
@@ -449,7 +494,7 @@ export function AskCard({ note, bookId, inline: inText, latest = false, chapterT
               </button>
             )}
             {!draft && !docked && (
-              <button type="button" className="icon-button note-collapse" aria-expanded={open} aria-label={open ? "Collapse answers" : "Expand answers"} onClick={() => setUnfolded(!open)}>
+              <button type="button" className="icon-button note-collapse" aria-expanded={open} aria-label={open ? "Collapse answers" : "Expand answers"} onClick={fold}>
                 <ChevronDown size={18} aria-hidden />
               </button>
             )}
@@ -498,6 +543,7 @@ export function AskCard({ note, bookId, inline: inText, latest = false, chapterT
               {underAnswer && chosen.turn === at && slip}
             </section>
           ))}
+          {snug && onward}
           {returned?.message && (
             <p className="inline-error ask-error" role="alert">
               {returned.message}{" "}
@@ -538,26 +584,7 @@ export function AskCard({ note, bookId, inline: inText, latest = false, chapterT
           ))}
         </div>
       )}
-      {open && more && !draft && (
-        <div className="ask-more ask-next" role="group" aria-label="Questions to go on with">
-          {wider && (
-            <button
-              type="button"
-              onClick={() => {
-                setOpened(true);
-                tap(shown[last]!.question, "book");
-              }}
-            >
-              Ask the whole book (spoilers)
-            </button>
-          )}
-          {next.map((question) => (
-            <button type="button" key={question} dir="auto" onClick={() => tap(question)}>
-              {question}
-            </button>
-          ))}
-        </div>
-      )}
+      {open && !snug && onward}
       {open && (
         <footer className="ask-foot">
           {full ? (

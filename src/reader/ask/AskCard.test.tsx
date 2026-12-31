@@ -102,8 +102,11 @@ describe("AskCard", () => {
   });
 
   it("should fold an older thread in the margin, but not where it stands in the text, which would move with it", () => {
-    const folded = () => render({ ...draft, id: "older", turns: [turn] }).includes("data-folded");
+    const older = () => render({ ...draft, id: "older", turns: [turn] });
+    const folded = () => older().includes("data-folded");
     expect(folded()).toBe(true);
+    // One line then, that opens it: what it is, and the question.
+    expect(older()).toMatch(/<button[^>]*class="note-line"[^>]*aria-expanded="false"[^>]*>(?:(?!<\/button>).)*Ask(?:(?!<\/button>).)*Who tells the story\?/);
     room.margin = false;
     expect(folded()).toBe(false);
     room.margin = true;

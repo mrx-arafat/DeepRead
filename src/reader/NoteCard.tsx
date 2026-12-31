@@ -8,6 +8,7 @@ import { useCardDock } from "./cardDock.ts";
 import { useFold } from "./cardFold.ts";
 import { placeCard } from "./cardPlace.ts";
 import { blockText } from "./domText.ts";
+import { foldCard, FoldedLine } from "./FoldedLine.tsx";
 import { takeFreshNote } from "./freshNote.ts";
 import type { HandoffLink as Link, HandoffTarget } from "./handoff.ts";
 import { HandoffControl } from "./HandoffControl.tsx";
@@ -16,7 +17,7 @@ import { uncover } from "./tongue/covered.ts";
 import { trackPanel } from "./panelMax.ts";
 import { PasteAnswer } from "./PasteAnswer.tsx";
 import { topbarBottom, useCompactReader } from "./readerViewport.ts";
-import { parseSections, RichText } from "./RichText.tsx";
+import { RichText } from "./RichText.tsx";
 import { rangeInBlock } from "./textRanges.ts";
 import { useAiStream } from "./useAiStream.ts";
 
@@ -42,7 +43,7 @@ type Props = {
   /** A question: a highlight is painted on the text, never shown as a card. */
   note: QuestionNote;
   bookId: string;
-  /** The most recently asked note. In the margin only it shows its whole answer; older cards fold to their first part. */
+  /** The most recently asked note. In the margin only it shows its answer; older cards fold to one line. */
   latest: boolean;
   actions: CardActions;
 };
@@ -76,8 +77,6 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
   const kept = note.savedAnswer ?? note.answer;
   const answer = useAiStream("/api/ai/explain", request, !kept);
   const text = kept ?? answer.text;
-  // Folding only hides something when the answer has more than one part.
-  const more = parseSections(text).length > 1;
   const saved = Boolean(note.savedAnswer);
   const canSave = !saved && Boolean(text.trim()) && text.length <= MAX_SAVED_ANSWER_CHARS && (note.answer !== undefined || answer.status === "done");
   // A finished answer is kept with its card as it arrives, so the card never asks again, and a book full of explanations
@@ -102,6 +101,7 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
   // Folded unless it is the newest card, still has its answer or a pasted one to come, or the reader opened it (cardFold.ts).
   const [unfolded, setUnfolded] = useFold(note.id, inline || latest, !finished || waiting);
   const open = docked || unfolded;
+  const fold = () => foldCard(panelRef.current, () => setUnfolded(!open));
   useEffect(() => {
     if (!waiting) return;
     const owner = `card:${note.id}`;
@@ -152,11 +152,12 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
       style={style}
       aria-label={`${label(note.mode, lang)}: ${note.quote.slice(0, 60)}`}
     >
+      {!open && !inline && <FoldedLine label={label(note.mode, lang)} words={note.quote} onOpen={fold} />}
       <header className="note-head">
         <span className="note-label">{label(note.mode, lang)}</span>
         <div className="note-head-actions">
           {inline && (
-            <button type="button" className="icon-button note-collapse" aria-expanded={open} aria-label={open ? "Collapse answer" : "Expand answer"} onClick={() => setUnfolded(!open)}>
+            <button type="button" className="icon-button note-collapse" aria-expanded={open} aria-label={open ? "Collapse answer" : "Expand answer"} onClick={fold}>
               <ChevronDown size={18} aria-hidden />
             </button>
           )}
@@ -196,7 +197,7 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
           </button>
         </p>
       )}
-      {(inline || docked || saved || canSave || more || deeper || handoff) && (
+      {(inline || docked || saved || canSave || deeper || handoff || (finished && open)) && (
         // Below the answer, never over it: the answer scrolls on its own and fades out above this line.
         <footer className="note-foot">
           {saved ? (
@@ -224,9 +225,9 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
               }}
             />
           )}
-          {more && (
-            <button type="button" className="link-button note-more" aria-expanded={open} onClick={() => setUnfolded(!open)}>
-              {open ? "Show less" : "Show more"}
+          {finished && open && !docked && (
+            <button type="button" className="link-button note-more" aria-expanded onClick={fold}>
+              Show less
             </button>
           )}
           {inline && (

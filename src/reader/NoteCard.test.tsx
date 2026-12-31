@@ -34,4 +34,17 @@ describe("NoteCard", () => {
     expect(html).toContain("Save to notebook");
     expect(html).not.toContain("Saved to notebook");
   });
+
+  it("should fold an older answer to one button that says what it is and what it is about, and always offer to fold an open one", () => {
+    const note: QuestionNote = {
+      id: "q3", chapterId: "c2", blockId: "c2-b1", quote: "What is known?", lang: "bn", mode: "simple",
+      offset: 8, answer: "An answer in one part.",
+    };
+    const render = (latest: boolean) => renderToStaticMarkup(
+      <NoteCard note={note} bookId="book" latest={latest} actions={{ onCloseNote() {}, onSaveAnswer() {}, onKeepAnswer() {}, onDeeper() {}, handoffFor: () => null, onSent() {}, onChooseHandoff() {}, onSaveReflection() {} }} />,
+    );
+    expect(render(false)).toMatch(/<button[^>]*class="note-line"[^>]*aria-expanded="false"[^>]*>(?:(?!<\/button>).)*Explanation(?:(?!<\/button>).)*What is known\?/);
+    expect(render(true)).not.toContain("note-line");
+    expect(render(true)).toMatch(/<button[^>]*aria-expanded="true"[^>]*>Show less</);
+  });
 });

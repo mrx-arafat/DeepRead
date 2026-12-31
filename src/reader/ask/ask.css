@@ -21,6 +21,9 @@
   --ask-slip-room: 0rem;
   --ask-more-room: 0rem;
   --ask-common-room: 0rem;
+  /* How tall the card may grow in any window, and the least of its thread that shows. */
+  --ask-grown: 30rem;
+  --ask-least: 8rem;
 
   display: flex;
   flex-direction: column;
@@ -50,6 +53,18 @@
 
 .note.ask[data-more] {
   --ask-more-room: 3.25rem;
+}
+
+/* Opened under an older card with little room below it (AskCard.tsx): the card keeps to that room, so that its box is in
+   view and the text need not move. The questions to go on with are in the thread, which scrolls. */
+.note.ask[data-snug] {
+  --ask-least: 4.75rem;
+  --ask-more-room: 0rem;
+}
+
+/* With less room still it is kept small, and the slip is in the thread too. */
+.note.ask[data-tight] {
+  --ask-grown: 20rem;
 }
 
 /* Lines of other answers: their tabs under the pages, and the sentence over them. */
@@ -97,7 +112,7 @@
   flex: 0 1 auto;
   align-content: start;
   gap: 1.625rem;
-  max-height: max(8rem, calc(max(30rem, min(42rem, var(--panel-max, calc(100vh - var(--topbar) - 4rem)))) - var(--ask-fixed) - var(--ask-slip-room) - var(--ask-more-room) - var(--ask-common-room)));
+  max-height: max(var(--ask-least), calc(max(var(--ask-grown), min(42rem, var(--panel-max, calc(100vh - var(--topbar) - 4rem)))) - var(--ask-fixed) - var(--ask-slip-room) - var(--ask-more-room) - var(--ask-common-room)));
   margin-top: 0;
   margin-left: -0.25rem;
   /* The room at the foot is the fade's: the last line of the thread comes clear of it. */
@@ -112,7 +127,7 @@
 
 @supports (height: 100dvh) {
   .note.ask .ask-thread {
-    max-height: max(8rem, calc(max(30rem, min(42rem, var(--panel-max, calc(100dvh - var(--topbar) - 4rem)))) - var(--ask-fixed) - var(--ask-slip-room) - var(--ask-more-room) - var(--ask-common-room)));
+    max-height: max(var(--ask-least), calc(max(var(--ask-grown), min(42rem, var(--panel-max, calc(100dvh - var(--topbar) - 4rem)))) - var(--ask-fixed) - var(--ask-slip-room) - var(--ask-more-room) - var(--ask-common-room)));
   }
 }
 
@@ -636,7 +651,8 @@
 
 /* The row scrolls inside the card and never widens the page. It runs to the card's own edges, so a question that goes on
    past them reads as "more this way" and not as a cut one. The little room above and below is for a button's focus ring. */
-.ask-next {
+.ask-next,
+.note.ask[data-tight] .ask-starters {
   /* The card's side padding (.note in styles.css). */
   --ask-side: 1.25rem;
 
@@ -646,6 +662,22 @@
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
+}
+
+.ask-thread > .ask-next {
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+}
+
+/* Where the card is kept small, the first ones are in one row too. Its end fades, so that there is always one seen in
+   part, wherever the others end. The room at the end is the fade's: the last one comes clear of it, by hand and by Tab. */
+.note.ask[data-tight] .ask-starters {
+  flex-wrap: nowrap;
+  padding-inline-end: 3rem;
+  scroll-padding-inline-end: 3rem;
+  mask-image: linear-gradient(to right, #000 calc(100% - 3rem), transparent);
 }
 
 .reader[data-compact] .note[data-inline] .ask-next {
@@ -1140,6 +1172,11 @@
 /* Touch screens and phone-width windows: a finger's room, and letters large enough that an iPhone does not zoom into
    the box. PageEdge.tsx gives the tabs the same room between them. */
 @media (pointer: coarse), (max-width: 40rem) {
+  /* This card has no room to spare: its other parts are counted as tall as they are here. */
+  .note.ask[data-snug] {
+    --ask-fixed: 17.125rem;
+  }
+
   .ask-box textarea {
     min-height: 2.75rem;
     max-height: calc(6em + 1.125rem + 2px);

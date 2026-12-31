@@ -47,13 +47,17 @@ export function shownAsks(notes: readonly Note[], drafts: readonly AskNote[]): A
   return drafts.length === 0 ? kept : [...kept, ...drafts.filter((draft) => !kept.some((note) => note.id === draft.id))];
 }
 
+/** The last explanation or question beside the text that was kept. */
+const lastKept = (notes: readonly Note[]): string | undefined => notes.findLast((note) => isQuestion(note) || (isAsk(note) && note.quote !== ""))?.id;
+
 /**
- * The card beside the text that was asked for last, an explanation or a question: the only one that is open by itself in
- * the margin. The one just asked for on this page (`last`), and with none, or once it is removed, the last one kept.
+ * The card beside the text that was asked for last: the only one that is open by itself in the margin. The one asked for
+ * since the book opened, though it may be gone by now, or be a note the reader is writing: no older answer opens for that.
+ * With none, the last one kept as the book opened (`kept`). `opened`: what was asked for last before that, in any book.
  */
-export function latestCard(notes: readonly Note[], asks: readonly AskNote[], last = lastAsked()): string | undefined {
-  const beside = (note: Note) => isQuestion(note) || (isAsk(note) && note.quote !== "");
-  return last !== undefined && (notes.some((note) => note.id === last) || asks.some((note) => note.id === last)) ? last : notes.findLast(beside)?.id;
+export function latestCard(notes: readonly Note[], asks: readonly AskNote[], opened: string | undefined, kept = lastKept(notes)): string | undefined {
+  const last = lastAsked();
+  return last !== opened || notes.some((note) => note.id === last) || asks.some((note) => note.id === last) ? last : kept;
 }
 
 /**
@@ -120,7 +124,12 @@ export function useAsks({ bookId, lang, notes, changeWith, book, onRemoveKept, o
   );
   const { drafts, busy } = shown.bookId === bookId ? shown : NOTHING;
   const asks = useMemo(() => shownAsks(notes, drafts), [notes, drafts]);
-  const latest = useMemo(() => latestCard(notes, asks), [notes, asks]);
+  // Looked at in every render: a note the reader starts to write is asked for last, and is not among these yet.
+  const [opened] = useState(lastAsked);
+  const [first, setFirst] = useState<string>();
+  const kept = first ?? lastKept(notes);
+  if (kept !== first) setFirst(kept);
+  const latest = latestCard(notes, asks, opened, kept);
 
   // A draft leaves the memory once its note is among the notes, not before: a render with neither would remount its card.
   useEffect(() => {
