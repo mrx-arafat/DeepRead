@@ -13,7 +13,12 @@ import { describePosition } from "./progress.ts";
 import { scopedStore } from "./storage.ts";
 import type { ObjectStore } from "./storage.ts";
 
-export type Share = { ownerId: string; bookId: string; recipientId: string; sharedAt: string };
+/** What each side of a share chooses for themself: to show the other their highlights in the book, and to look at the other's. */
+export const FRIEND_CHOICES = ["showing", "looking"] as const;
+export type FriendChoice = Partial<Record<(typeof FRIEND_CHOICES)[number], boolean>>;
+
+/** `showing` and `looking` hold who of the two, owner and recipient, chose so. */
+export type Share = { ownerId: string; bookId: string; recipientId: string; sharedAt: string } & Record<(typeof FRIEND_CHOICES)[number], string[]>;
 
 const SHARES_KEY = "shares.json";
 // Neither a profile id nor a book id ever holds two hyphens in a row, so this splits a shared id one way only, and
@@ -37,7 +42,7 @@ export function parseSharedBookId(id: string): { ownerId: string; bookId: string
 /** One of the reader's own books, or one shared with them: only the library can say whether it is there. */
 export const isReadableBookId = (id: string): boolean => isBookId(id) || parseSharedBookId(id) !== null;
 
-function isShare(value: unknown): value is Share {
+function isShare(value: unknown): value is Omit<Share, keyof FriendChoice> {
   return (
     isRecord(value) &&
     typeof value.ownerId === "string" &&
@@ -48,6 +53,12 @@ function isShare(value: unknown): value is Share {
     isBookId(value.bookId) &&
     isBookId(value.recipientId)
   );
+}
+
+/** The share as kept, with only the two it is between in its choices: anything else written there is nobody's yes. */
+function withChoices(share: Omit<Share, keyof FriendChoice> & Partial<Record<keyof FriendChoice, unknown>>): Share {
+  const who = (value: unknown): string[] => (Array.isArray(value) ? [share.ownerId, share.recipientId].filter((id) => value.includes(id)) : []);
+  return { ...share, showing: who(share.showing), looking: who(share.looking) };
 }
 
 const sameShare = (share: Share, ownerId: string, bookId: string, recipientId: string): boolean =>
@@ -73,6 +84,8 @@ export type Shares = {
   add(ownerId: string, bookId: string, recipientId: string): Promise<void>;
   /** False when it was not shared. The reader's place and notes stay, hidden, for a later share. */
   remove(ownerId: string, bookId: string, recipientId: string): Promise<boolean>;
+  /** Keeps what `readerId`, one of the two, chose for themself in this share. Null when it has ended: then nothing is kept. */
+  choose(share: Share, readerId: string, choice: FriendChoice): Promise<Share | null>;
   /** The book was removed: its shares end and what its readers kept of it goes too. */
   forgetBook(ownerId: string, bookId: string): Promise<void>;
   /** The profile was removed: every share from it or to it ends, and what others kept of its books goes too. */
@@ -83,7 +96,8 @@ export type Shares = {
 export function createShares(store: ObjectStore): Shares {
   let cached: Share[] | null = null;
   const changes = createQueue();
-  // The shares that ended a moment ago, and when. Only in memory: after a restart a share begun again is a new one.
+  // The shares that ended a moment ago, and when, without the choices made in them: a yes to showing one's highlights
+  // ends with the share, and has to be said again. Only in memory: after a restart a share begun again is a new one.
   let ended: Array<{ share: Share; at: number }> = [];
 
   async function read(): Promise<Share[]> {
@@ -100,8 +114,8 @@ export function createShares(store: ObjectStore): Shares {
     if (!Array.isArray(list) || !list.every(isShare)) {
       throw new Error(`${SHARES_KEY} is damaged, so the shared books cannot be read. Restore it from a copy, or mend it by hand.`);
     }
-    cached = list;
-    return list;
+    cached = list.map(withChoices);
+    return cached;
   }
 
   /** Lets `edit` change the list, and writes it back when it did. */
@@ -136,7 +150,7 @@ export function createShares(store: ObjectStore): Shares {
         if (current.some((share) => sameShare(share, ownerId, bookId, recipientId))) return current;
         const now = Date.now();
         const before = ended.find(({ share, at }) => sameShare(share, ownerId, bookId, recipientId) && now - at <= SAME_SHARE_MS)?.share;
-        if (!before) return [...current, { ownerId, bookId, recipientId, sharedAt: new Date(now).toISOString() }];
+        if (!before) return [...current, { ownerId, bookId, recipientId, sharedAt: new Date(now).toISOString(), showing: [], looking: [] }];
         // Back where it stood: the list is in the order the shares began, and so are the people beside a book.
         const later = current.findIndex((share) => share.sharedAt > before.sharedAt);
         return later < 0 ? [...current, before] : [...current.slice(0, later), before, ...current.slice(later)];
@@ -151,10 +165,26 @@ export function createShares(store: ObjectStore): Shares {
         if (!share) return current;
         const now = Date.now();
         // The ones too long ago to come back go, so the list stays as short as the last few minutes.
-        ended = [...ended.filter(({ share: other, at }) => now - at <= SAME_SHARE_MS && !sameShare(other, ownerId, bookId, recipientId)), { share, at: now }];
+        ended = [...ended.filter(({ share: other, at }) => now - at <= SAME_SHARE_MS && !sameShare(other, ownerId, bookId, recipientId)), { share: { ...share, showing: [], looking: [] }, at: now }];
         return current.filter((each) => each !== share);
       });
       return removed;
+    },
+
+    async choose({ ownerId, bookId, recipientId }, readerId, choice) {
+      let chosen: Share | null = null;
+      await change((current) => {
+        const share = current.find((each) => sameShare(each, ownerId, bookId, recipientId));
+        if (!share) return current;
+        const next = { ...share };
+        for (const key of FRIEND_CHOICES) {
+          const on = choice[key];
+          if (on !== undefined) next[key] = [ownerId, recipientId].filter((id) => (id === readerId ? on : share[key].includes(id)));
+        }
+        chosen = next;
+        return current.map((each) => (each === share ? next : each));
+      });
+      return chosen;
     },
 
     async forgetBook(ownerId, bookId) {

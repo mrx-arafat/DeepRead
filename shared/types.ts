@@ -649,6 +649,15 @@ type SharedBookInfo = { bookId: string; title: string; author: string | null; ha
 /** One share as the admin dashboard lists it. */
 export type AdminShare = { owner: PublicProfile; recipient: PublicProfile; bookId: string; title: string; sharedAt: string };
 
+/** Words a friend highlighted in a book the two share: characters `start` to `end` of the block, which read `text` in the owner's copy. */
+export type FriendMark = { chapterId: string; blockId: string; start: number; end: number; text: string };
+
+/**
+ * The other side of a shared book, its owner or a reader of it. `showing`: this reader lets them see their highlights
+ * in it; `looking`: this reader wants to see theirs; `shown`: they let this reader. `marks` is empty unless both are so.
+ */
+export type Friend = { profile: PublicProfile; showing: boolean; looking: boolean; shown: boolean; marks: FriendMark[] };
+
 /** A profile as the admin dashboard shows it. */
 export type AdminProfile = PublicProfile & {
   /** The AI helpers the admin gave this profile. The admin's own can use every one that works. */

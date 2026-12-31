@@ -22,6 +22,7 @@ import { connectionsRoutes } from "./routes-connections.ts";
 import { readingRoutes } from "./routes-reading.ts";
 import { wordsRoutes } from "./routes-words.ts";
 import { sharesRoutes } from "./routes-shares.ts";
+import { friendsRoutes } from "./routes-friends.ts";
 import { sessionRoutes } from "./routes-session.ts";
 import { readerGuard } from "./sessions.ts";
 
@@ -87,6 +88,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.route("/api", voiceRoutes({ voice: deps.voice, accounts: deps.accounts }));
   // Sharing is between profiles, so without them these addresses are unknown like any other.
   if (deps.accounts) app.route("/api", sharesRoutes(deps.accounts));
+  if (deps.accounts) app.route("/api", friendsRoutes(deps.accounts));
   app.route("/api/search", searchRoutes());
   app.route("/api/words", wordsRoutes());
   app.route("/api/connections", connectionsRoutes());

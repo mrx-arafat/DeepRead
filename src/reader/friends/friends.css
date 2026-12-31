@@ -1,0 +1,136 @@
+/* What a friend highlighted: grey dashes under the words, lower than the lines of the reader's own notes and kept words,
+   so both show where they meet. No fill: a colour behind words is always the reader's own. The faint ink would be only
+   2.4:1 on a yellow highlight in dark; this one is 3.3:1 or more on every paper and highlight. */
+::highlight(dr-friend) {
+  text-decoration: underline dashed 1.5px var(--ink-soft);
+  text-underline-offset: 0.36em;
+}
+
+/* In the Notebook, under its title: who sees the reader's highlights. */
+.friends-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 3.25rem;
+  padding: 0.5rem 1.25rem;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.friends-row > svg {
+  flex: none;
+  color: var(--ink-soft);
+}
+
+.friends-row:hover {
+  background: var(--pen-wash);
+}
+
+.friends-row:focus-visible {
+  outline: 2px solid var(--pen);
+  outline-offset: -2px;
+}
+
+.friends-row-words {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.friends-row .share-state {
+  overflow-wrap: anywhere;
+}
+
+/* On a phone an open entry takes the list's place, and the row goes with the list. */
+@media (max-width: 51.99rem) {
+  .notebook[data-view="note"] .friends-row {
+    display: none;
+  }
+}
+
+.friends-dialog {
+  max-height: calc(100dvh - 2rem - var(--safe-top) - var(--safe-bottom));
+  overflow: auto;
+}
+
+.friends-intro {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.friends-mine {
+  min-height: 2.75rem;
+}
+
+.friends-list {
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.friends-list > li {
+  padding: 0.75rem 0 0.5rem;
+  border-top: 1px solid var(--rule);
+}
+
+.friends-list h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.friends-list h3 > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The words and their switch on one line; the switch keeps its place however long the name. */
+.friend-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.875rem;
+  min-height: 3.25rem;
+  /* Air between the two choices where their words take several lines. */
+  padding-block: 0.375rem;
+  line-height: 1.35;
+}
+
+.friend-choice .share-who {
+  overflow-wrap: anywhere;
+}
+
+.friends-blocked:not(:empty) {
+  margin-top: 0.5rem;
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+/* On the bar over a selection: who marked these words. */
+.selection-friends {
+  /* The whole row, without a say in how wide the bar is: a long name would leave the buttons with empty space beside them. */
+  flex: none;
+  width: 0;
+  min-width: 100%;
+  /* The bar is a grid on a phone. */
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0.25rem 0.5rem;
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  text-align: center;
+  overflow-wrap: anywhere;
+}

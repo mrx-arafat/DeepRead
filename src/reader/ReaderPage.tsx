@@ -57,6 +57,8 @@ import { useListen } from "./useListen.ts";
 import { useCanListen, useNaturalVoice } from "./useNaturalVoice.ts";
 import { useNoteMarks } from "./useNoteMarks.ts";
 import { useWordMarks } from "../words/useWordMarks.ts";
+import { useFriendMarks, whoMarked } from "./friends/friendMarks.ts";
+import { useFriends } from "./friends/useFriends.ts";
 import { useWords } from "../words/wordsStore.ts";
 import { useReaderConnections } from "../connections/useReaderConnections.tsx";
 import { readerKey } from "../library/shelfCache.ts";
@@ -494,6 +496,8 @@ function OpenBook({ bookId, chapterId, onRetry }: Props & { onRetry: () => void 
   const { asks, actions: askActions } = useAsks({ bookId, lang: prefs.lang, notes: allNotes, changeWith, book, onRemoveKept: closeNote, onOpenSource: visits.openSource, models: askModels });
   useNoteMarks(notes, highlights, shown, asks);
   useWordMarks(useWords(reader).list, bookId, shown);
+  const friends = useFriends(book ? bookId : null);
+  useFriendMarks(friends.friends, shown);
 
   /**
    * Puts the removed note back. Focus on Undo goes back to the note's Remove button, as if it had never gone, or, for a
@@ -610,6 +614,8 @@ function OpenBook({ bookId, chapterId, onRetry }: Props & { onRetry: () => void 
     const source = quoteStart(readableBlocks(chapter), selection.blockId, selection.text, lookupStart(selection));
     return source ? { chapterId: chapter.id, blockId: source.blockId, quote: selection.text, offset: source.offset } : null;
   }, [selection, flow.chapters]);
+
+  const markedBy = useMemo(() => whoMarked(friends.friends, shown, selectionDraft), [friends.friends, shown, selectionDraft]);
 
   /** A card opens at the passage for the reader's own question, and the bar goes. */
   function ask() {
@@ -920,6 +926,7 @@ function OpenBook({ bookId, chapterId, onRetry }: Props & { onRetry: () => void 
         removed={removed}
         syncState={syncState}
         connections={connections.notebook}
+        friends={friends}
         actions={{ saveReflection, remove: closeEntry, restore: restoreNote, openSource: visits.openPassage, retry: retryNotes, discard: discardRejectedNotes }}
         onClose={() => { setNotebookOpen(false); setNotebookDraft(null); notebookButton.current?.focus({ preventScroll: true }); }}
       />}
@@ -1103,6 +1110,7 @@ function OpenBook({ bookId, chapterId, onRetry }: Props & { onRetry: () => void 
           onCopyLink={() => sendLink("copy")}
           onShare={() => sendLink("share")}
           highlight={selectionHighlight}
+          markedBy={markedBy}
           handoff={selectionHandoff}
           onSent={sendFromBar}
           onChooseHandoff={chooseHandoff}

@@ -4,6 +4,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, t
 import { flushSync } from "react-dom";
 import { LANGUAGES, type ExplainMode, type LangCode } from "../../shared/types.ts";
 import { overlayOpen } from "../overlayOpen.ts";
+import { namesOf } from "./friends/FriendsRow.tsx";
 import { useHelperCredit } from "./aiStatusStore.ts";
 import type { HandoffLink, HandoffTarget } from "./handoff.ts";
 import { HandoffControl } from "./HandoffControl.tsx";
@@ -33,6 +34,8 @@ type Props = {
   onShare: () => void;
   /** Highlighting the selection; absent when its words could not be found in the book's text to paint. */
   highlight?: HighlightChoice;
+  /** The friends who highlighted any of these words, by name. */
+  markedBy?: readonly string[];
   /** Handing the selection to an outside chat (Open in ChatGPT); absent when the admin turned it off. */
   handoff?: HandoffLink | null;
   onSent?: (link: HandoffLink, copied: Promise<boolean>) => void;
@@ -48,6 +51,8 @@ const lineClearance = (range: Range): number => {
 };
 // A phone's bar while it shows only its first row, with a little air.
 const BAR_ROOM = 88;
+// The line that says who marked the words, under that row.
+const MARKED_BY_ROOM = 32;
 
 const MENU = ".selection-menu";
 
@@ -73,7 +78,7 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
  * is used most, no wider than the text itself, and the rest under More: a menu on a wide screen, a list in the bar on a
  * phone.
  */
-export function SelectionBar({ range, compact, lang, autoFocus, touch, onExplain, onAsk, onListen, onReflect, onConnect, onBookmark, onCopyLink, onShare, highlight, handoff, onSent, onChooseHandoff }: Props) {
+export function SelectionBar({ range, compact, lang, autoFocus, touch, onExplain, onAsk, onListen, onReflect, onConnect, onBookmark, onCopyLink, onShare, highlight, markedBy = [], handoff, onSent, onChooseHandoff }: Props) {
   // For a reader the admin shared an AI with: whose it is, where they choose to use it. Sharing is caring.
   const credit = useHelperCredit();
   const canListen = useCanListen();
@@ -103,7 +108,7 @@ export function SelectionBar({ range, compact, lang, autoFocus, touch, onExplain
       return { top: box.top, bottom: box.bottom + (touch ? TOUCH_HANDLE_CLEARANCE : 0) };
     },
     () => [],
-    BAR_ROOM,
+    BAR_ROOM + (markedBy.length > 0 ? MARKED_BY_ROOM : 0),
   );
   // Opened up, the bar may lie over the passage: the reader has chosen it, and asked for the rest of the list.
   const docked = dock && { ...dock.style, maxHeight: undefined };
@@ -273,6 +278,7 @@ export function SelectionBar({ range, compact, lang, autoFocus, touch, onExplain
           </p>
         )}
       </div>
+      {markedBy.length > 0 && <p className="selection-friends">Highlighted by {namesOf(markedBy)}</p>}
     </div>
   );
 }

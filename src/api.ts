@@ -21,6 +21,7 @@ import type {
   AskTurn,
   BookDetail,
   BookShare,
+  Friend,
   BookSummary,
   BookUpdate,
   Chapter,
@@ -654,6 +655,10 @@ export const api = {
   /** Their notes and place in it are kept, hidden, in case it is shared with them again. */
   unshareBook: (bookId: string, profileId: string) => request<void>(`/api/books/${bookId}/shares/${profileId}`, mine({ method: "DELETE" })),
   sharing: () => request<SharingOverview>("/api/shares"),
+  /** The other side of a shared book, with the highlights they show `reader`. Never kept on the device: a friend may take them back. */
+  getFriends: (bookId: string, reader: string) => request<Friend[]>(`/api/books/${bookId}/friends`, { cache: "no-store", headers: meantFor(reader) }),
+  chooseFriend: (bookId: string, friendId: string, choice: { showing: boolean } | { looking: boolean }, reader: string, signal: AbortSignal) =>
+    request<Friend>(`/api/books/${bookId}/friends/${friendId}`, { ...json("PUT", choice, meantFor(reader)), signal }),
 
   /** Who is signed in. With no DeepRead to ask, whoever was when it was last reached, while their sign-in lasts. */
   session: (): Promise<SessionInfo> => {

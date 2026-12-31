@@ -228,6 +228,7 @@ A reader is told only about the models they have, never the names of your other 
 DeepRead opens straight to your library, with no sign-in, unless the person who set it up turned on profiles (see [Read together](#read-together-profiles-and-sharing)).
 With profiles on, DeepRead opens on **Who's reading?** first: click your picture, type your code, and you are in your own library for the next 30 days on that browser.
 Your books, your place in each book, your notes and your saved answers belong to your profile, and other profiles cannot see them.
+The one exception is yours to make: your highlights in a shared book, for a friend you let see them (see [Share a book](#13-share-a-book)).
 The steps below are the same for every profile.
 
 ### 1. Add a book
@@ -438,7 +439,7 @@ Your reading settings under **Aa** are different: they stay in each browser, so 
 To mark a passage instead of asking about it, pick one of the four colours.
 To change a highlight's colour, select any part of it and pick another colour.
 The eraser beside the colours (**Remove** on a phone) takes it away, and **Undo** brings it back.
-Highlights are kept with the book like your notes, so they show on your other devices, work offline, and stay yours alone on a shared book.
+Highlights are kept with the book like your notes, so they show on your other devices, work offline, and stay yours alone on a shared book until you let a friend see them (see [Share a book](#13-share-a-book)).
 They never become cards in the margin and never ask the AI anything.
 The word card has the same Highlight row as the selection bar, so a single word or a short term can be highlighted too.
 
@@ -747,6 +748,12 @@ The **Sharing** page, in the profile menu, lists the books you share and with wh
 The cross beside a person stops sharing at once and offers **Undo** for a few seconds; a share that begins again within ten minutes keeps its date and its place on their shelf.
 
 <table><tr><td><img src="docs/images/sharing.webp" alt="The Sharing page: a book shared with Nadia, with a cross to stop sharing and a button to share with more people" width="900"></td></tr></table>
+
+**Friends' highlights** at the top of the **Notebook**, in a book that is shared, has two switches for each person you share it with, or for the one who shared it with you.
+**Let Nadia see my highlights** shows them the words you marked, with your name, and never your notes, colours, bookmarks, questions, words or place.
+**Show Nadia's highlights in the text** puts a line of grey dashes under what they marked, once they let you; select marked words and the bar says whose they are.
+Both are off until you turn them on yourself, and you can turn them off whenever you like: your highlights then leave their page within a minute.
+Friends' highlights need a connection, and none are kept on a device.
 
 The rules behind sharing are under [Sharing a book](#sharing-a-book).
 
@@ -1147,7 +1154,7 @@ A profile can carry a small badge beside its name, such as **Editor** or **Kid**
 ### What each profile gets
 
 - Its own library: its own books, reading progress, notes, saved answers, kept words and connections.
-  Other profiles cannot see them.
+  Other profiles cannot see them, but for highlights in a shared book that it lets a friend see (see [Sharing a book](#sharing-a-book)).
 - Its own **Your reading**, which even an admin reading as that profile cannot see.
 - Its own picture: one of the built-in ones, or a photo the admin uploads.
 - Its own code, which it types to sign in.
@@ -1156,7 +1163,7 @@ A profile can carry a small badge beside its name, such as **Editor** or **Kid**
 - The same storage limit as everyone else.
   `DEEPREAD_STORAGE_LIMIT` is shared by all profiles, so the books of every profile count toward it together.
   The line under the shelf shows only that reader's own books, such as "Your books take 1.2 GB, kept on this computer."
-  What other profiles keep is never sent to a reader's browser, and when the shared room is full the message says so without saying how much the others keep.
+  What other profiles keep is never sent to a reader's browser, but for the highlights they let that reader see, and when the shared room is full the message says so without saying how much the others keep.
 
 ### Sharing a book
 
@@ -1168,6 +1175,10 @@ These are the rules behind it:
 - A shared book is read from its owner's copy, so it takes no extra room, and it shows the owner's name on the reader's shelf.
   A reader it is shared with cannot download its PDF; that stays with the owner.
 - Each reader keeps their own place, notes and saved answers for it, in their own profile.
+- Highlights can be seen only between the owner and a reader of the book, one person at a time, after the one who made them says yes.
+  Two readers of the same book are not told of each other.
+- The yes ends with the share: sharing the book again, with **Undo** too, asks for it again.
+- Nobody can say yes for someone else, the admin included.
 - Stopping a share hides the book and keeps what the reader made, so sharing it again brings it back as they left it.
 - A reader can take a shared book off their own shelf, which ends that share and leaves the owner's book alone.
 - If the owner removes the book, or the admin removes a profile, the shares that go with it end and what others kept of that book is removed too.
@@ -1465,6 +1476,8 @@ Changing the AI helper (`PUT /api/ai/provider`) also needs the admin when profil
 **Read as** is a session for the profile being read, with `impersonatedBy` set to the admin: `POST /api/admin/impersonate/:id` starts it and `DELETE /api/admin/impersonate` goes back.
 
 A profile shares one of its books with `PUT /api/books/:id/shares/:profileId`, stops with `DELETE` on the same address, and lists who has it with `GET /api/books/:id/shares`; `GET /api/shares` feeds the Sharing page.
+`GET /api/books/:id/friends` gives the other side of a shared book, each with whether they show this reader their highlights and, where both want it, the marked words as they stand in the book; `PUT /api/books/:id/friends/:profileId` with `showing`, `looking` or both sets the reader's own choices.
+Both answer the admin's **Read as** session with 403 and the code `highlights_private`, and a person the book is not shared with like one who does not exist.
 [`server/shares.ts`](server/shares.ts) keeps the list in `shares.json` and builds each profile's shelf: its own `Library` with the books shared with it alongside.
 A shared book goes by `<owner id>--<book id>` on that shelf, which no ordinary book id can look like, and every address of it works on that id.
 Reading it goes through the owner's `Library`, while the reader's own place, notes and cached answers are written under `profiles/<reader id>/shared/<that id>/`, so nobody else ever writes to the owner's book.
@@ -1575,8 +1588,8 @@ Each sentence is made while the one before it is read, the silence the voice lea
   With `DEEPREAD_PUBLIC_URL` (see [Host it on a server](#host-it-on-a-server)), anyone can open the profile picker at that address, and each profile's code guards its books.
 - With profiles on, each profile's code is stored in a scrambled (hashed) form, never as it was typed.
   The admin passkey lives only in `.env` or `.env.local` on this computer, which Git ignores, and is never committed.
-- With profiles on, other profiles cannot see your books, notes, saved answers, kept words, connections or how long you read, except a book you choose to share, which they read from your copy for as long as you share it.
-  The admin can see everything but how long you read, by choosing **Read as** your profile.
+- With profiles on, other profiles cannot see your books, notes, saved answers, kept words, connections or how long you read, except a book you choose to share, which they read from your copy for as long as you share it, and your highlights in a shared book for a friend you let see them.
+  The admin can see everything but how long you read and the highlights friends show you, by choosing **Read as** your profile.
   Whoever runs DeepRead could still open the file that is kept in, or reset your code and sign in as you.
 - The natural voice, if you choose it, downloads its code from jsDelivr and its model from Hugging Face once.
   The book text is never sent to either.
@@ -1656,6 +1669,7 @@ To work against the data folder instead, put `DEEPREAD_STORAGE=local` in front, 
 | `server/sessions.ts`, `server/session-token.ts`, `server/app-env.ts` | The signed 30-day session cookie, and the middleware that picks each request's library |
 | `server/routes-session.ts`, `server/routes-admin.ts` | The routes under `/api/session`, `/api/profiles` and `/api/admin` |
 | `server/shares.ts`, `server/routes-shares.ts` | Who shares which book with whom (`shares.json`), each profile's shelf with the shared books on it, and the sharing routes |
+| `server/routes-friends.ts`, `src/reader/friends/` | Friends' highlights in a shared book: who said yes (kept with the share), what is sent, the switches in the Notebook and the dashes in the text |
 | `src/` | The web app: library and reader |
 | `src/reader/helperState.ts`, `aiStatusStore.ts`, `helperCredit.ts` | The AI helper list in Reader preferences, and whose AI it says is answering |
 | `src/admin/AiAccessDialog.tsx`, `AiRequestsInbox.tsx`, `AdminApiModel.tsx`, `ApiServiceItem.tsx`, `ApiServiceShare.tsx`, `ApiModelReaders.tsx`, `ApiModelPicker.tsx`, `AdminApiService.tsx`, `sharing.ts` | What each reader may use and the requests for it, and the AI services card: each service with who it is shared with, its key and models, the usual model and the In Ask switches, adding a model or a service, the limit and the test |

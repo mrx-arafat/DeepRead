@@ -4,6 +4,8 @@ import { MAX_REFLECTION_CHARS, type BookDetail, type Note, type ReflectionNote }
 import { chapterName } from "./book.ts";
 import { exportNotebookMarkdown, notebookFileName, saveNotebook } from "./notebookExport.ts";
 import { entryKind, entryLabel, entryNoun, entryPreview, entryText, groupByChapter, keptEntries, type EntryKind } from "./notebookEntries.ts";
+import { FriendsRow } from "./friends/FriendsRow.tsx";
+import type { Friends } from "./friends/useFriends.ts";
 import { EntryTag, NotebookNote } from "./NotebookNote.tsx";
 import { PASSAGE_GONE, type Passage } from "./notebookSource.ts";
 import { NoteSyncStatus } from "./NoteSyncStatus.tsx";
@@ -22,6 +24,8 @@ type Props = {
   removed: Note | null;
   syncState: NoteSyncState;
   connections: NotebookConnections;
+  /** The people this book is shared with, who may see the highlights in it. */
+  friends?: Friends;
   actions: {
     saveReflection: (draft: NotebookDraft, text: string, id?: string) => void;
     remove: (id: string) => void;
@@ -56,7 +60,7 @@ type Gone = { notes: Note[]; order: string[] };
 const NONE_GONE: Gone = { notes: [], order: [] };
 
 /** The reader's private, per-book collection of passages and words: a list by chapter, and one entry open in full. */
-export function Notebook({ book, entries, initialDraft, removed, syncState, connections, actions, onClose }: Props) {
+export function Notebook({ book, entries, initialDraft, removed, syncState, connections, friends, actions, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -276,6 +280,7 @@ export function Notebook({ book, entries, initialDraft, removed, syncState, conn
         <div><h2 id="notebook-title">Notebook</h2><p>{book.title}</p></div>
         <button type="button" className="icon-button" aria-label="Close notebook" onClick={() => dialog.current?.close()}><X size={20} aria-hidden /></button>
       </header>
+      {friends && <FriendsRow friends={friends} mine={kept.filter((note) => entryKind(note) === "highlight").length} onSeeMine={() => { setKind("highlight"); redraw(); }} />}
       {/* With nothing in it yet there is nothing to search, filter or export. */}
       {rows.length > 0 && <div className="notebook__tools">
         <label className="notebook__search"><Search size={18} aria-hidden /><span className="visually-hidden">Search notebook</span><input ref={search} type="search" placeholder="Search your notebook" value={query} onChange={(event) => { setQuery(event.target.value); redraw(); }} /></label>

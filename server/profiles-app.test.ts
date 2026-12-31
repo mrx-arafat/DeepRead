@@ -17,6 +17,7 @@ import type {
   BookShare,
   BookSummary,
   Connection,
+  Friend,
   KeptWord,
   Note,
   OpenRouterAdminView,
@@ -1084,6 +1085,173 @@ describe("DeepRead with profiles", () => {
       expect(given?.coverAt).toEqual(expect.any(String));
       expect(received?.coverAt).toBe(given?.coverAt);
       expect([given?.hasCover, received?.hasCover]).toEqual([true, true]);
+    });
+
+    describe("friends' highlights", () => {
+      const highlight = (id: string, quote: string, offset: number): Note => ({ id, chapterId: "c1", blockId: "c1-b0", quote, lang: "bn", mode: "highlight", color: "pink", offset });
+      const keep = async (cookie: string, bookId: string, kept: Note) =>
+        expect((await call("PUT", `/api/books/${bookId}/notes/${kept.id}`, cookie, { note: kept, before: null })).status).toBe(204);
+      const ask = (cookie: string, bookId: string, headers?: Record<string, string>) => call("GET", `/api/books/${bookId}/friends`, cookie, undefined, headers);
+      const choose = (cookie: string, bookId: string, friendId: string, choice: unknown) => call("PUT", `/api/books/${bookId}/friends/${friendId}`, cookie, choice);
+      async function chosen(cookie: string, bookId: string, friendId: string, choice: { showing?: boolean; looking?: boolean }): Promise<Friend> {
+        const response = await choose(cookie, bookId, friendId, choice);
+        expect(response.status).toBe(200);
+        return json<Friend>(response);
+      }
+      const friendsOf = async (cookie: string, bookId: string): Promise<Friend[]> => {
+        const response = await ask(cookie, bookId);
+        expect(response.status).toBe(200);
+        return json<Friend[]>(response);
+      };
+      const HUMAN = { chapterId: "c1", blockId: "c1-b0", start: 10, end: 15, text: "Human" };
+
+      /** The admin shares a book with Mina, who highlights "Human" in it; nobody has said yes to anything. */
+      async function shareWithMina() {
+        const adminCookie = await signIn(admin, PASSKEY);
+        const mina = await addProfile(adminCookie, "Mina", "246810");
+        const minaCookie = await signIn(mina.id, "246810");
+        const bookId = await upload(adminCookie, "No Longer Human");
+        await share(adminCookie, bookId, mina.id);
+        const id = (await shelf(minaCookie))[0]!.id;
+        await keep(minaCookie, id, highlight("h1", "Human", 10));
+        return { adminCookie, mina, minaCookie, bookId, id };
+      }
+
+      it("should show them only while the one says yes and the other wants to see them, and to nobody else who is signed in", async () => {
+        const { adminCookie, mina, minaCookie, bookId, id } = await shareWithMina();
+        const nothing = { showing: false, looking: false, shown: false, marks: [] };
+        expect(await friendsOf(adminCookie, bookId)).toEqual([{ profile: expect.objectContaining({ id: mina.id, name: "Mina" }), ...nothing }]);
+        expect(await friendsOf(minaCookie, id)).toEqual([{ profile: expect.objectContaining({ id: admin, name: "Arafat" }), ...nothing }]);
+
+        // Wanting to see them is not enough, and neither is the yes alone.
+        expect(await chosen(adminCookie, bookId, mina.id, { looking: true })).toMatchObject({ looking: true, shown: false, marks: [] });
+        expect(await chosen(minaCookie, id, admin, { showing: true })).toMatchObject({ showing: true, looking: false, shown: false, marks: [] });
+        const seen = await ask(adminCookie, bookId);
+        expect(await json<Friend[]>(seen)).toMatchObject([{ showing: false, looking: true, shown: true, marks: [HUMAN] }]);
+        expect(seen.headers.get("cache-control")).toBe("no-store");
+        // She sees nothing of the owner's: that takes the owner's own yes.
+        expect(await chosen(minaCookie, id, admin, { looking: true })).toMatchObject({ shown: false, marks: [] });
+
+        expect((await ask("", bookId)).status).toBe(401);
+        expect((await ask(adminCookie, bookId, { "x-deepread-reader": mina.id })).status).toBe(409);
+
+        await chosen(minaCookie, id, admin, { showing: false });
+        expect(await friendsOf(adminCookie, bookId)).toMatchObject([{ looking: true, shown: false, marks: [] }]);
+      });
+
+      it("should refuse the admin who reads as someone, to look as well as to say yes for them, and only there", async () => {
+        const { adminCookie, mina, minaCookie, id } = await shareWithMina();
+        await chosen(minaCookie, id, admin, { looking: true });
+        const asMina = cookieFrom(await call("POST", `/api/admin/impersonate/${mina.id}`, adminCookie));
+        for (const refused of [await ask(asMina, id), await choose(asMina, id, admin, { showing: true })]) {
+          expect(refused.status).toBe(403);
+          expect(await json<ApiError>(refused)).toMatchObject({ error: "highlights_private" });
+        }
+        expect(await friendsOf(minaCookie, id)).toMatchObject([{ showing: false }]);
+        for (const path of [`/api/books/${id}/notes`, "/api/words", "/api/shares"]) expect((await call("GET", path, asMina)).status).toBe(200);
+      });
+
+      it("should be between the owner and each friend alone, never between two friends or with someone the book is not shared with", async () => {
+        const { adminCookie, mina, minaCookie, bookId, id } = await shareWithMina();
+        const tara = await addProfile(adminCookie, "Tara", "135791");
+        const taraCookie = await signIn(tara.id, "135791");
+        expect((await choose(adminCookie, bookId, tara.id, { showing: true })).status).toBe(404);
+        expect((await ask(taraCookie, id)).status).toBe(404);
+
+        await share(adminCookie, bookId, tara.id);
+        await chosen(taraCookie, id, admin, { showing: true });
+        await chosen(minaCookie, id, admin, { looking: true });
+        // Mina is not told that Tara reads it too, and an id she guessed is answered like one that does not exist.
+        expect((await friendsOf(minaCookie, id)).map(({ profile }) => profile.id)).toEqual([admin]);
+        const [guessed, unknown] = [await choose(minaCookie, id, tara.id, { looking: true }), await choose(minaCookie, id, "nobody-123456", { looking: true })];
+        expect([guessed.status, unknown.status]).toEqual([404, 404]);
+        expect(await guessed.text()).toBe(await unknown.text());
+
+        const alone = await upload(adminCookie, "Not Shared");
+        expect(await friendsOf(adminCookie, alone)).toEqual([]);
+      });
+
+      it("should take a yes from the reader alone, for themself alone", async () => {
+        const { adminCookie, mina, minaCookie, bookId, id } = await shareWithMina();
+        await chosen(adminCookie, bookId, mina.id, { looking: true, showing: true });
+        expect(await friendsOf(minaCookie, id)).toMatchObject([{ showing: false, looking: false, shown: true, marks: [] }]);
+        for (const body of [{ showing: true, profileId: mina.id }, { shown: true }, { showing: "yes" }, {}]) {
+          expect((await choose(adminCookie, bookId, mina.id, body)).status).toBe(400);
+        }
+        expect(await friendsOf(adminCookie, bookId)).toMatchObject([{ shown: false, marks: [] }]);
+      });
+
+      it("should end the yes with the share, so that Undo brings back the book and not the yes, and take nothing damaged for a yes", async () => {
+        const { adminCookie, mina, minaCookie, bookId, id } = await shareWithMina();
+        await chosen(adminCookie, bookId, mina.id, { looking: true });
+        await chosen(minaCookie, id, admin, { showing: true });
+        const { sharedAt } = (await json<BookShare[]>(call("GET", `/api/books/${bookId}/shares`, adminCookie)))[0]!;
+        await unshare(adminCookie, bookId, mina.id);
+        expect(await friendsOf(adminCookie, bookId)).toEqual([]);
+        expect((await ask(minaCookie, id)).status).toBe(404);
+        expect((await choose(minaCookie, id, admin, { showing: true })).status).toBe(404);
+
+        await share(adminCookie, bookId, mina.id);
+        expect((await json<BookShare[]>(call("GET", `/api/books/${bookId}/shares`, adminCookie)))[0]!.sharedAt).toBe(sharedAt);
+        expect(await friendsOf(adminCookie, bookId)).toMatchObject([{ showing: false, looking: false, shown: false, marks: [] }]);
+
+        await chosen(adminCookie, bookId, mina.id, { looking: true });
+        const file = join(dataDir, "shares.json");
+        const { shares } = JSON.parse(await readFile(file, "utf8")) as { shares: object[] };
+        await writeFile(file, JSON.stringify({ shares: shares.map((each) => ({ ...each, showing: mina.id })) }));
+        await start();
+        expect(await friendsOf(adminCookie, bookId)).toMatchObject([{ looking: true, shown: false, marks: [] }]);
+        expect((await shelf(minaCookie)).map((each) => each.id)).toEqual([id]);
+      });
+
+      it("should send nothing when the yes is taken back while the highlights are being read", async () => {
+        const { adminCookie, mina, minaCookie, bookId, id } = await shareWithMina();
+        await chosen(adminCookie, bookId, mina.id, { looking: true });
+        await chosen(minaCookie, id, admin, { showing: true });
+        const store = createLocalStore(dataDir);
+        let takenBack = 0;
+        await start({
+          store: {
+            ...store,
+            async read(key) {
+              const data = await store.read(key);
+              if (key === `profiles/${mina.id}/shared/${id}/notes.json` && takenBack === 0) {
+                takenBack = 1;
+                takenBack = (await choose(minaCookie, id, admin, { showing: false })).status;
+              }
+              return data;
+            },
+          },
+        });
+        expect(await friendsOf(adminCookie, bookId)).toMatchObject([{ shown: false, marks: [] }]);
+        expect(takenBack).toBe(200);
+      });
+
+      it("should send highlights only, as the book's own words, and nothing else a note says", async () => {
+        const { adminCookie, mina, minaCookie, bookId, id } = await shareWithMina();
+        await keep(minaCookie, id, highlight("h2", "text.\nmy private thought", 16));
+        await keep(minaCookie, id, highlight("h3", "words that are not in the book", 0));
+        await keep(minaCookie, id, highlight("h4", "Longer", 9));
+        await keep(minaCookie, id, { ...note("n1"), quote: "No" } as Note);
+        await keep(minaCookie, id, { id: "r1", chapterId: "c1", blockId: "c1-b0", quote: "Human", lang: "bn", mode: "reflection", offset: 10, text: "my private thought" });
+        await keep(minaCookie, id, { id: "b1", chapterId: "c1", blockId: "c1-b0", quote: "Longer", lang: "bn", mode: "bookmark", offset: 3 });
+        await chosen(adminCookie, bookId, mina.id, { looking: true });
+        await chosen(minaCookie, id, admin, { showing: true });
+        const body = await (await ask(adminCookie, bookId)).text();
+        expect((JSON.parse(body) as Friend[])[0]!.marks).toEqual([HUMAN, { ...HUMAN, start: 16, end: 21, text: "text." }]);
+        for (const kept of ["private", "not in the book", "pink", "h1"]) expect(body).not.toContain(kept);
+      });
+
+      it("should say nothing of a yes where the shares are listed, to the owner, the friend or the admin", async () => {
+        const { adminCookie, mina, minaCookie, bookId, id } = await shareWithMina();
+        await chosen(minaCookie, id, admin, { showing: true, looking: true });
+        const person = { profile: expect.objectContaining({ id: mina.id }), sharedAt: expect.any(String) };
+        expect(await json<BookShare[]>(call("GET", `/api/books/${bookId}/shares`, adminCookie))).toStrictEqual([person]);
+        expect((await json<SharingOverview>(call("GET", "/api/shares", adminCookie))).given[0]!.with).toStrictEqual([person]);
+        for (const [path, cookie] of [["/api/admin/shares", adminCookie], ["/api/shares", minaCookie], ["/api/books", minaCookie], [`/api/books/${id}`, minaCookie]] as const) {
+          expect(await (await call("GET", path, cookie)).text()).not.toMatch(/"(?:showing|looking|shown)"/);
+        }
+      });
     });
 
     describe("pinning", () => {

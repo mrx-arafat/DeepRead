@@ -80,7 +80,7 @@ export const sendable = (chapter: Chapter): Block[] => readableBlocks(chapter).f
 
 /**
  * The block the asked words end in, as its place in the chapter's blocks; -1 when the block or the words are not there.
- * The words are found the way the reader's own marks are (quoteSpans in src/reader/textRanges.ts): whole in the block, or
+ * The words are found the way the reader's own marks are (quoteSpans in src/reader/quoteSource.ts): whole in the block, or
  * from somewhere in it over the blocks that follow.
  */
 function passageEnd(chapter: Chapter, { blockId, quote, offset }: AskPlace): number {

@@ -5,11 +5,12 @@ import { HIGHLIGHT_COLORS } from "../../shared/types.ts";
 import type { Block, HighlightColor } from "../../shared/types.ts";
 import { textForListening } from "../../shared/footnotes.ts";
 import { NUMBER_WORD, noteNumbers } from "../../shared/speech-audio.ts";
-import { matchQuoteAt } from "./quoteSource.ts";
 import { blockText, offsetInBlock, rangeWithin } from "./domText.ts";
 import { blockElement } from "./mountRegistry.ts";
 
 export type Span = { start: number; end: number };
+
+export { quoteSpans } from "./quoteSource.ts";
 
 export type Sentence = Span & { blockId: string; text: string };
 
@@ -233,37 +234,6 @@ export function sentenceIndex(sentences: Sentence[], at: SentenceAt): number {
   return sentences.findIndex((sentence) => sentence.blockId === at.blockId && sentence.start === at.start);
 }
 
-/**
- * Where a quote the reader selected sits, starting in block `blockId`: one span in each block it covers, none if it
- * is not there. `offset`, where it starts in that block when known, tells apart the same words said twice there.
- */
-export function quoteSpans(blocks: Block[], blockId: string, quote: string, offset?: number): { blockId: string; span: Span }[] {
-  // Figures have no selectable text and contribute no line to a copied multi-block passage.
-  blocks = blocks.filter((block) => block.type !== "image" && block.text.trim() !== "");
-  let at = blocks.findIndex((block) => block.id === blockId);
-  const text = blocks[at]?.text ?? "";
-  const whole = offset !== undefined && text.startsWith(quote, offset) ? offset : text.indexOf(quote);
-  if (whole !== -1) return [{ blockId, span: { start: whole, end: whole + quote.length } }];
-  const firstLine = quote.split(/\s*\n\s*/)[0] ?? "";
-  if (firstLine) {
-    const start = offset !== undefined && text.startsWith(firstLine, offset) ? offset : text.indexOf(firstLine);
-    const match = matchQuoteAt(blocks, at, quote, start);
-    if (match) return match;
-  }
-  // A selection over several paragraphs: the copied text breaks lines between them. It runs from somewhere in the
-  // first paragraph to its end, over whole ones, into the start of the last. A note card in between came along too.
-  const [first = "", ...rest] = quote.split(/\s*\n\s*/);
-  if (!first || !text.endsWith(first)) return [];
-  const spans = [{ blockId, span: { start: text.length - first.length, end: text.length } }];
-  for (const part of rest) {
-    const next = blocks[at + 1];
-    if (!part || !next?.text.startsWith(part)) continue;
-    spans.push({ blockId: next.id, span: { start: 0, end: part.length } });
-    at += 1;
-  }
-  return spans;
-}
-
 /** Whether `span` holds every word of `text`, whatever space stands around them: a block marked whole. */
 export function wholeText(text: string, span: Span): boolean {
   return text.slice(0, span.start).trim() === "" && text.slice(span.end).trim() === "";
@@ -326,7 +296,8 @@ export function rangeOver(element: HTMLElement): Range | null {
 // read on their colours. The mark of the pacer gives way only to a word looked up and the word cursor. The wash of a
 // paragraph picked in its translation (tongue/picked.ts) lies under the highlights as well: one that is highlighted
 // keeps its colour while the reader chooses.
-const LAYERS = ["dr-soft", "dr-picked", ...HIGHLIGHT_COLORS.map(highlightMark), "dr-kept", "dr-connected", "dr-note", "dr-note-active", "dr-search", "dr-found", "dr-sentence", "dr-spoken", "dr-found-now", "dr-pace", "dr-word", "dr-cursor"];
+// What a friend highlighted lies under the reader's own marks.
+const LAYERS = ["dr-soft", "dr-picked", "dr-friend", ...HIGHLIGHT_COLORS.map(highlightMark), "dr-kept", "dr-connected", "dr-note", "dr-note-active", "dr-search", "dr-found", "dr-sentence", "dr-spoken", "dr-found-now", "dr-pace", "dr-word", "dr-cursor"];
 
 /** The named mark a highlight colour is painted with, styled by its own `::highlight(dr-hl-<colour>)` rule. */
 export function highlightMark(color: HighlightColor): string {
