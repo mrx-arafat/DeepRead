@@ -397,19 +397,19 @@ function OpenBook({ bookId, chapterId, onRetry }: Props & { onRetry: () => void 
     if (inPlayer) listenButton.current?.focus({ preventScroll: true });
   }, [stopListen]);
 
-  // A tap on bare paper brings a phone's bars, or sends them away. One that closed a card has done its work.
+  // A tap on bare paper brings a phone's bars, or sends them away. One that closed a card or a panel has done its work.
   const toggleBars = turning ? pages.toggleToolbar : quiet.toggle;
   const bars = useRef({ cardOpen, toggle: toggleBars });
   bars.current = { cardOpen, toggle: toggleBars };
-  const cardAtPress = useRef(false);
+  const openAtPress = useRef(false);
   const blank = useCallback(() => {
     dismiss();
-    if (compact && !cardAtPress.current) bars.current.toggle();
+    if (compact && !openAtPress.current) bars.current.toggle();
   }, [compact, dismiss]);
   useEffect(() => {
     if (!compact) return;
     const onPress = () => {
-      cardAtPress.current = bars.current.cardOpen;
+      openAtPress.current = bars.current.cardOpen || overlayOpen();
     };
     // In Pages the window's own press handler decides what the margins do.
     const onClick = (event: MouseEvent) => {
