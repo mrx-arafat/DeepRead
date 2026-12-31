@@ -31,13 +31,14 @@ function hide(panel: HTMLElement): void {
   const { opener, listening } = shown;
   shown = null;
   listening.abort();
-  // The keyboard goes back before the panel is gone. A finger's press gives a button no focus in Safari: then it is let go.
   const inside = document.activeElement as HTMLElement | null;
+  // Closed before the keyboard goes back, as a popover is: a run that Start has just begun stops for an open panel.
+  mark(panel, false);
+  // A finger's press gives a button no focus in Safari: then it is let go.
   if (inside && panel.contains(inside)) {
     if (opener) opener.focus({ preventScroll: true });
     else inside.blur();
   }
-  mark(panel, false);
   tell(panel, "closed");
 }
 

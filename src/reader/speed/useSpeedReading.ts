@@ -7,6 +7,7 @@ import { overlayOpen } from "../../overlayOpen.ts";
 import { setPrefs, type Prefs } from "../../prefs.ts";
 import type { UnderBlock } from "../ChapterText.tsx";
 import { isTitleId } from "../listenBlocks.ts";
+import { panelOpen } from "../panel.ts";
 import { blockOf, highlighted, rangeInBlock, sentencesOf, wordRangeAtPoint, type SentenceAt } from "../textRanges.ts";
 import type { NextChapter } from "../useListen.ts";
 import { blockAtLine, eyeLine } from "../useReadingPosition.ts";
@@ -107,14 +108,8 @@ function sentenceAtLine(blocks: Block[]): SentenceAt | null {
 
 const focusAa = (): void => document.querySelector<HTMLElement>(".settings-button")?.focus({ preventScroll: true });
 
-/** An Aa panel is open. A browser that has no popovers has none open. */
-function menuOpen(): boolean {
-  try {
-    return document.querySelector(".topbar :popover-open, .reader-dock :popover-open") !== null;
-  } catch {
-    return false;
-  }
-}
+/** An Aa panel is open. */
+const menuOpen = (): boolean => [...document.querySelectorAll(":is(.topbar, .reader-dock) [popover]")].some(panelOpen);
 
 /**
  * Speed reading on the reader page. Pacer and Flash run only once the reader starts them; Skim is on for as long as it is

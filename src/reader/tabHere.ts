@@ -4,6 +4,7 @@
 // as before, and what is further on is reached by reading on to it.
 import { showStart } from "./cardPlace.ts";
 import { chaptersIn, clearBottom, footTop, inPages, pageFrame } from "./paging.ts";
+import { panelOpen } from "./panel.ts";
 import { topbarBottom } from "./readerViewport.ts";
 
 /** Something Tab can stop at, in the order of the page. */
@@ -125,7 +126,7 @@ export function followTab(eyeLine: () => number): () => void {
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Tab" || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
     // A window over the page keeps Tab to itself.
-    if (document.querySelector("dialog[open], :popover-open")) return;
+    if (document.querySelector("dialog[open]") || [...document.querySelectorAll("[popover]")].some(panelOpen)) return;
     const main = document.querySelector("main.page");
     if (!main?.querySelector("[data-chapter]")) return;
     const step = event.shiftKey ? -1 : 1;

@@ -317,7 +317,7 @@
   color: var(--pen);
 }
 
-.reader-dock:has(.settings:popover-open) .speed-bar .settings-button {
+.reader-dock:has(.settings:is(:popover-open, [data-panel-open])) .speed-bar .settings-button {
   color: var(--pen);
 }
 
