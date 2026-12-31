@@ -641,16 +641,21 @@ describe("useReadingPosition detours", () => {
     expect(page.render().detour?.returnTo).toEqual(returnTo);
   });
 
-  it("should visit a search result without overwriting the place the reader came from", () => {
+  it.each([
+    // The line the reader was on began 16 px above the eye line.
+    [980, 60, 16],
+    // The gap over the paragraph was at the reader's eyes: its first line stood 24 px under the eye line.
+    [880, 0, -24],
+  ])("should visit a search result without overwriting the place the reader came from (page left at %s)", (left, offset, above) => {
     const page = reader({ place: source });
     const position = page.render();
-    page.scroll(980);
+    page.scroll(left);
     expect(position.visitPlace(returnTo)).toBe(true);
     expect(hooks.navigate).toHaveBeenCalledWith("/book/book/c1", expect.objectContaining({
       state: expect.objectContaining({
         place: returnTo,
-        // The line the reader was on began 16 px above the eye line: that is kept with the way back, not in the place.
-        readingDetour: { bookId: "book", returnTo: { chapterId: "c1", blockId: "source", offset: 60 }, stand: { above: 16, width: 1000, size: "20px" } },
+        // How the page stood is kept with the way back, not in the place.
+        readingDetour: { bookId: "book", returnTo: { chapterId: "c1", blockId: "source", offset }, stand: { above, width: 1000, size: "20px" } },
       }),
     }));
     expect(page.returnBlock.focus).toHaveBeenCalledWith({ preventScroll: true });
@@ -661,12 +666,13 @@ describe("useReadingPosition detours", () => {
   });
 
   it.each([
-    ["exactly where it stood", 1000, "20px", 84],
-    ["at the start of the line in a window of another width", 700, "20px", 96],
-    ["at the start of the line with text of another size", 1000, "24px", 96],
-  ])("should come back from a visit to another chapter %s", (_how, wide, size, top) => {
+    ["exactly where it stood, the line partly past the reader's eyes", 12, 1000, "20px", 84],
+    ["exactly where it stood, the gap over the line at the reader's eyes", -7.5, 1000, "20px", 103.5],
+    ["at the start of the line in a window of another width", 12, 700, "20px", 96],
+    ["at the start of the line with text of another size", 12, 1000, "24px", 96],
+  ])("should come back from a visit to another chapter %s", (_how, above, wide, size, top) => {
     const elsewhere = { ...returnTo, chapterId: "c2" };
-    const page = reader({ place: source, readingDetour: { bookId: "book", returnTo: elsewhere, stand: { above: 12, width: 1000, size: "20px" } } });
+    const page = reader({ place: source, readingDetour: { bookId: "book", returnTo: elsewhere, stand: { above, width: 1000, size: "20px" } } });
     page.returnBlock.chapterId = "c2";
     page.missingReturn();
     page.layout(wide, size);
@@ -683,7 +689,7 @@ describe("useReadingPosition detours", () => {
     // The place that is saved is still where that line begins.
     expect(placeIn(history.state)).toEqual(elsewhere);
     vi.advanceTimersByTime(2000);
-    expect(page.currentOffset()).toBe(80);
+    expect(page.lineOnScreen(page.returnBlock, 80)).toBe(top);
   });
 
   it("should open a search result in another chapter and retain the original return place across further visits", () => {
