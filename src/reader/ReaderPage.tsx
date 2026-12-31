@@ -51,7 +51,7 @@ import { openedOriginal, openOriginal, uncover } from "./tongue/covered.ts";
 import { usePickedWash } from "./tongue/picked.ts";
 import { TongueSwitch } from "./tongue/TongueSwitch.tsx";
 import { usePageTongue } from "./tongue/usePageTongue.ts";
-import { blockOf, rangeInBlock, setHighlight } from "./textRanges.ts";
+import { blockOf, putBack, rangeInBlock, setHighlight } from "./textRanges.ts";
 import { offsetInBlock } from "./domText.ts";
 import { UndoToast } from "./UndoToast.tsx";
 import { useChapterFlow } from "./useChapterFlow.ts";
@@ -373,6 +373,21 @@ function OpenBook({ bookId, chapterId, onRetry }: Props & { onRetry: () => void 
     setWord(null);
     setSelection(null);
   }, []);
+  // The rows of the text are put in anew when the window crosses the width where notes go to the margin, and when a phone
+  // turns out to be slow. That empties every range in them: the word is found again in the new rows, and its card stands by
+  // it there. What the reader had selected, the browser has let go of, so its bar goes.
+  useEffect(() => {
+    const lookup = word ?? selection;
+    if (!lookup) return;
+    const { range, blockId } = lookup;
+    const start = lookupStart(lookup);
+    const words = range.toString();
+    return subscribeMounts(() => {
+      if (range.toString() === words) return;
+      if (word && putBack(range, blockId, start, words)) setWord({ ...word });
+      else dismiss();
+    });
+  }, [word, selection, dismiss]);
   const cardOpen = word !== null || selection !== null;
   useBackCloses(cardOpen ? "card" : finding ? "find" : null, cardOpen ? dismiss : find.close);
   const reader = readerKey(useSession().info);

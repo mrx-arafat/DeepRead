@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { blockText, offsetInBlock, rangeWithin, textPosition } from "./domText.ts";
-import { rangeInBlock, wordRangeAtPoint } from "./textRanges.ts";
+import { putBack, rangeInBlock, wordRangeAtPoint } from "./textRanges.ts";
 
 describe("logical offsets through inline styles", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -78,6 +78,19 @@ describe("logical offsets through inline styles", () => {
     expect(rangeInBlock("block", { start: 2, end: 10 })).not.toBeNull();
     expect(ranges[1]).toEqual(ranges[0]);
     expect(rangeWithin(block, 0, 99)).toBeNull();
+  });
+
+  it("puts a range back on its word in the rows that took the place of the old ones, and says when the word is gone", () => {
+    const { styled, last } = fixture();
+    const range = { setStart: vi.fn(), setEnd: vi.fn() };
+    expect(putBack(range as unknown as Range, "block", 12, "words")).toBe(true);
+    expect(range.setStart).toHaveBeenCalledWith(last, 1);
+    expect(range.setEnd).toHaveBeenCalledWith(last, 6);
+    expect(putBack(range as unknown as Range, "block", 7, "ting")).toBe(true);
+    expect(range.setStart).toHaveBeenLastCalledWith(styled, 2);
+    // Other words stand there now: the range is left alone.
+    expect(putBack(range as unknown as Range, "block", 12, "world")).toBe(false);
+    expect(range.setStart).toHaveBeenCalledTimes(2);
   });
 
   it("finds the complete word when its letters cross bold/italic nodes", () => {

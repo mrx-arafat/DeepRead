@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { redock, standsAt, takeEdge, viewBetween } from "./useDock.ts";
+import { floatView, redock, standsAt, takeEdge, viewBetween } from "./useDock.ts";
 
 const drawn = vi.hoisted(() => [] as string[]);
 vi.mock("react-dom", () => ({
@@ -33,6 +33,12 @@ it("should end the view at what stands at the foot, or at the keyboard where tha
   expect(viewBetween(660, [player], { offsetTop: 40, height: 330, scale: 1 })).toEqual({ top: 40, bottom: 370 });
   // Pinched larger, the reader sees a part of the page: there is no keyboard to stand on.
   expect(viewBetween(660, [], { offsetTop: 100, height: 220, scale: 3 })).toEqual({ top: 0, bottom: 660 });
+});
+
+it("should end a floating card's room above the player where a notice under it has moved it up, and where it always did otherwise", () => {
+  expect(floatView(766, null)).toEqual({ top: 64, bottom: 676 });
+  expect(floatView(766, { top: 692, bottom: 746 })).toEqual({ top: 64, bottom: 676 });
+  expect(floatView(766, { top: 632, bottom: 686 })).toEqual({ top: 64, bottom: 622 });
 });
 
 it("should take a bar that is still sliding in to be where it comes to rest", () => {

@@ -1,12 +1,11 @@
-import { autoUpdate, flip, offset, shift, useFloating } from "@floating-ui/react";
+import { autoUpdate, offset, shift, useFloating } from "@floating-ui/react";
 import { Blend, BookOpen, Eraser, PencilLine, X } from "lucide-react";
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useState } from "react";
 import type { HighlightNote, ReflectionNote } from "../../shared/types.ts";
 import { passageLines } from "./cardPlace.ts";
 import { HighlightGroup, type HighlightChoice } from "./HighlightGroup.tsx";
-import { BOTTOM_EDGE, TOP_EDGE } from "./sentenceView.ts";
 import { blockOf } from "./textRanges.ts";
-import { useDock } from "./useDock.ts";
+import { floatEdges, floatPlace, useDock } from "./useDock.ts";
 import "./highlightCard.css";
 
 /** A press on a highlight: the word under it, where the card stands, and the highlight that word lies in. */
@@ -28,8 +27,6 @@ type Props = {
   onClose: () => void;
 };
 
-// The card stays clear of the top bar and the player.
-const EDGES = { top: TOP_EDGE + 12, bottom: BOTTOM_EDGE };
 const GAP = 10;
 
 /**
@@ -38,11 +35,24 @@ const GAP = 10;
  */
 export function HighlightCard({ press, note, compact, choice, onNote, onConnect, onMeaning, onClose }: Props) {
   const { range, word, highlight } = press;
-  const { refs, floatingStyles } = useFloating({
-    placement: "bottom",
-    middleware: [offset(GAP), flip({ padding: EDGES }), shift({ crossAxis: true, padding: { ...EDGES, left: 12, right: 12 } })],
-    whileElementsMounted: autoUpdate,
+  // Under or over the word, and never on it or on the player: held shorter where neither side has room for it whole.
+  const [place, setPlace] = useState<{ side: "bottom" | "top"; room?: number }>({ side: "bottom" });
+  const { refs, floatingStyles, update } = useFloating({
+    placement: place.side,
+    middleware: [offset(GAP), shift(() => ({ crossAxis: true, padding: { ...floatEdges(), left: 12, right: 12 } }))],
+    whileElementsMounted: (word, card, move) =>
+      autoUpdate(word, card, () => {
+        measure();
+        move();
+      }),
   });
+  function measure() {
+    const now = floatPlace(range.getBoundingClientRect(), [], refs.floating.current);
+    setPlace((was) => (was.side === now.side && was.room === now.room ? was : now));
+  }
+  // The player may come, or the word be put back in new rows (ReaderPage.tsx): nothing else would tell of it.
+  useLayoutEffect(measure);
+  useLayoutEffect(update);
   // On a phone at an edge of the screen, clear of the highlight's first lines. It goes at the next press, so it only
   // stands over a card that is at the edge already (useDock.ts).
   const dock = useDock(compact, () => range.getBoundingClientRect(), () => passageLines(highlight).slice(0, 3));
@@ -68,7 +78,7 @@ export function HighlightCard({ press, note, compact, choice, onNote, onConnect,
   return (
     <div
       ref={refs.setFloating}
-      style={dock?.style ?? { ...floatingStyles, maxHeight: `calc(100dvh - ${EDGES.top + EDGES.bottom}px)` }}
+      style={dock?.style ?? { ...floatingStyles, maxHeight: place.room }}
       className="popover word-popover highlight-card"
       data-dock={dock?.side}
       tabIndex={-1}

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
 import type { Box } from "./paging.ts";
-import { type Dock, dockFor } from "./sentenceView.ts";
+import { BOTTOM_EDGE, type Dock, dockFor, TOP_EDGE } from "./sentenceView.ts";
 
 // Clear air between the card and the line it is about.
 const GAP = 10;
@@ -21,6 +21,35 @@ export function viewBetween(height: number, feet: Box[], seen: Pick<VisualViewpo
   // A pinch also makes the view smaller than the window, and has no keyboard to stand on.
   if (!seen || seen.scale > PINCHED) return { top: 0, bottom: foot };
   return { top: Math.max(0, seen.offsetTop), bottom: Math.min(foot, seen.offsetTop + seen.height) };
+}
+
+/**
+ * The part of a window `height` px tall for a card that floats by its words: under the top bar, down to where the player
+ * stands without a notice under it. Where the player stands higher, down to a little above it.
+ */
+export function floatView(height: number, player: Box | null): Box {
+  return { top: TOP_EDGE + 12, bottom: Math.min(height - BOTTOM_EDGE, player ? player.top - GAP : height) };
+}
+
+/** That part of the window as it is now. */
+export function floatViewNow(): Box {
+  const player = document.querySelector<HTMLElement>(".listen-bar");
+  return floatView(window.innerHeight, player && standsAt(player));
+}
+
+/** The same, as what floating-ui keeps a card clear of at the window's edges. */
+export function floatEdges(): Box {
+  const { top, bottom } = floatViewNow();
+  return { top, bottom: window.innerHeight - bottom };
+}
+
+/** As tall as a card wants to be, also while it is held shorter. */
+export const fullHeight = (card: HTMLElement | null): number => (card ? card.offsetHeight - card.clientHeight + card.scrollHeight : 0);
+
+/** Whether a floating card goes under or over its word, and how tall it may be there before it would lie on it. */
+export function floatPlace(word: Box, keep: Box[], card: HTMLElement | null): Dock {
+  const { side, room } = dockFor(word, keep, floatViewNow(), fullHeight(card) + GAP);
+  return { side, room: Math.max(LEAST, Math.floor(room - GAP)) };
 }
 
 /** From the first of these to the end of the last. */

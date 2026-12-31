@@ -284,6 +284,16 @@ export function rangeInBlock(blockId: string, span: Span): Range | null {
   return element ? rangeWithin(element, span.start, span.end) : null;
 }
 
+/**
+ * Puts a range back on its `words`, from `start` in the block, once the rows they stood in were put in anew: that empties
+ * every range in them. False where those words are no longer on the page.
+ */
+export function putBack(range: Range, blockId: string, start: number, words: string): boolean {
+  const element = blockElement(blockId);
+  const end = start + words.length;
+  return element !== null && blockText(element).slice(start, end) === words && rangeWithin(element, start, end, range) !== null;
+}
+
 /** A range over all the words of an element on the page, from its first text to its last. */
 export function rangeOver(element: HTMLElement): Range | null {
   return rangeWithin(element, 0, blockText(element).length);

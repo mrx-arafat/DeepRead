@@ -34,13 +34,14 @@ export function offsetInBlock(element: Node | null, node: Node, offset: number):
   } catch { return 0; }
 }
 
-export function rangeWithin(element: Node, start: number, end: number): Range | null {
+/** A range over these characters of an element, or `range` itself put there. Null where they are not. */
+export function rangeWithin(element: Node, start: number, end: number, range?: Range): Range | null {
   if (end < start) return null;
   const from = textPosition(element, start);
   const to = textPosition(element, end);
   if (!from || !to) return null;
-  const range = document.createRange();
-  range.setStart(from.node, from.offset);
-  range.setEnd(to.node, to.offset);
-  return range;
+  const over = range ?? document.createRange();
+  over.setStart(from.node, from.offset);
+  over.setEnd(to.node, to.offset);
+  return over;
 }

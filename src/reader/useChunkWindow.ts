@@ -524,9 +524,12 @@ export function useChunkWindow({ container, bookId, chapterId, chunks, noteChunk
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Marks and highlights painted on rows repaint once the rows have come or gone.
+  // Marks and highlights painted on rows repaint once the rows have come or gone, and once all of them are new: they are
+  // as windowing ends too, in a window made wider.
+  const windowed = useRef(windowing);
   useEffect(() => {
-    if (windowing) bumpMounts();
+    if (windowing || windowed.current) bumpMounts();
+    windowed.current = windowing;
   }, [windowing, mounted]);
 
   // A guess stands for as long as the layout it was made for. The chunks measured since would give a better one, but it
