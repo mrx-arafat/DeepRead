@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { aPanel, panelButton, panelOpen } from "./panel.ts";
 
@@ -118,6 +118,18 @@ describe("a panel in a browser with popovers", () => {
     const event = { currentTarget: element, preventDefault: vi.fn() };
     panelButton("aa").onClick(event as never);
     expect(event.preventDefault).not.toHaveBeenCalled();
+  });
+});
+
+describe("a popover anywhere in the app", () => {
+  it("should be a panel, or nothing closes it before iOS 17 but its own button", () => {
+    const files = readdirSync("src", { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".tsx"));
+    const count = (code: string, what: RegExp) => code.match(what)?.length ?? 0;
+    const without = files.filter((name) => {
+      const code = readFileSync(`src/${name}`, "utf8");
+      return count(code, /\bpopover="/g) !== count(code, /\{aPanel\}|\baPanel\(/g);
+    });
+    expect(without).toEqual([]);
   });
 });
 

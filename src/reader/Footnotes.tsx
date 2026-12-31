@@ -9,6 +9,7 @@ import { cachedChapter, loadChapter } from "./chapterCache.ts";
 import { ensureMounted } from "./mountRegistry.ts";
 import { uncover } from "./tongue/covered.ts";
 import { inPages, showOnPage } from "./paging.ts";
+import { aPanel } from "./panel.ts";
 import { passageHref } from "./passageLink.ts";
 
 type Reference = { blockId: string; markerId: string };
@@ -90,11 +91,12 @@ function FootnotePopover({ anchor, label, close, children }: {
   });
   useLayoutEffect(() => {
     const panel = refs.floating.current;
-    panel?.showPopover?.();
+    const leave = aPanel(panel);
+    panel?.showPopover();
     panel?.focus({ preventScroll: true });
+    return leave;
   }, [refs]);
-  // Safari before iOS 17 has no popovers: the note is then a plain floating box, taken away by closing it here.
-  const dismiss = () => (refs.floating.current?.hidePopover ? refs.floating.current.hidePopover() : close());
+  const dismiss = () => refs.floating.current?.hidePopover();
 
   return createPortal(
     <div ref={refs.setFloating} id={`${anchor.id}-note`} popover="auto" role="dialog" aria-label={label}
@@ -128,7 +130,8 @@ export function FootnoteMarker({ block, noteRef, children }: { block: Block; not
         if (event.detail && window.getSelection()?.isCollapsed === false) return;
         chapter.dismiss();
         event.currentTarget.focus({ preventScroll: true });
-        setAnchor(event.currentTarget);
+        // Its own number closes an open note. Before iOS 17 the focus above may just have done so: set again it would stay shut.
+        setAnchor(anchor ? null : event.currentTarget);
       }}>{children}</button>
     {anchor && <FootnotePopover anchor={anchor} label={label} close={() => setAnchor(null)}>{(dismiss) => note ? <>
       <p>{note.block.text}</p>
