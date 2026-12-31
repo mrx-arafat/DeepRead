@@ -17,7 +17,7 @@ Your books stay on your computer, and AI help comes from your own Claude Code or
 
 [Install](#install-in-one-line) · [AI helpers](#ai-helpers) · [How to use it](#how-to-use-deepread) · [Read together](#read-together-profiles-and-sharing) · [Host it on a server](docs/self-hosting.md) · [Troubleshooting](#troubleshooting) · [How it works](#how-it-works)
 
-<table><tr><td><img src="docs/images/explain.webp" alt="DeepRead explaining a selected passage in the margin: In simple words, In context and Deeper meaning, with Save to notebook and Show less on a line under the answer" width="900"></td></tr></table>
+<table><tr><td><img src="docs/images/explain.webp" alt="DeepRead explaining a selected passage in the margin: In simple words, In context and Deeper meaning, with Save to notebook, Go deeper, Go deeper with ChatGPT and Show less under the answer" width="900"></td></tr></table>
 
 </div>
 
@@ -354,7 +354,7 @@ The line shows the first 1,000 places of a book and says so when there are more.
 It is a plain scan of the book text, not an AI answer.
 If DeepRead's server cannot be reached, **Find in this book** still searches the chapters this device has, and says how many that was.
 
-<table><tr><td><img src="docs/images/reader.webp" alt="The reading view in the sepia theme at the start of a chapter: a centred chapter title, a Before you read box and the book text in one column" width="900"></td></tr></table>
+<table><tr><td><img src="docs/images/reader.webp" alt="The reading view in the sepia theme at the start of a chapter: a centred chapter title, a link to the original pages, a Before you read box and the book text in one column" width="900"></td></tr></table>
 
 ### 4. Tap a word
 
@@ -365,7 +365,7 @@ Terms like "sense-data" and "a priori" are looked up whole.
 A character's name or a term the book keeps using is written the same way every time, because the card follows the book's translator's notes (see [Explain a passage](#5-explain-a-passage)).
 The speaker button says the word aloud.
 
-<table><tr><td><img src="docs/images/word-card.webp" alt="A tapped word with its card in the margin: Bangla meaning, simple meaning and example" width="900"></td></tr></table>
+<table><tr><td><img src="docs/images/word-card.webp" alt="A tapped word with its card in the margin: Bangla meaning with a Keep button, simple meaning, example, Listen from here and four highlight colours" width="900"></td></tr></table>
 
 On a wide screen the card sits in the margin, level with the word, so it never covers the text.
 On a narrow screen it opens above or below, clear of the sentence you are reading.
@@ -498,7 +498,7 @@ The list can be read offline.
 A connection made, changed or removed without a connection to DeepRead waits in this browser too, and is saved later.
 If you had rewritten it on another device meanwhile, that version stays and your unsent words are shown for you to copy.
 
-<table><tr><td><img src="docs/images/notebook.webp" alt="The Notebook: filters for All, Highlights, Answers and Reflections, entries grouped by chapter as short rows, and a saved explanation open in full beside the list" width="900"></td></tr></table>
+<table><tr><td><img src="docs/images/notebook.webp" alt="The Notebook: Friends' highlights at the top, filters for All, Highlights, Answers, Reflections and Bookmarks, entries grouped by chapter as short rows, and a saved explanation open in full beside the list" width="900"></td></tr></table>
 
 **Bookmarks and links.** Select a passage and choose **More**, then **Bookmark**, to keep your place there as well. Bookmarks are listed under their chapters in the chapter list and in the Notebook; opening one is a visit, so your saved place stays until you press **Read from here**, and both lists let you remove one and undo.
 **Copy link**, also under **More**, gives the paragraph's address (`/book/<id>/<chapter>#<block>`), and **Share** opens your device's share sheet, or copies the link where there is none. The link opens that paragraph, marked for a moment, for anyone who can already read the book on this DeepRead; anyone else is told it is not available. It does not share the book.
@@ -749,7 +749,7 @@ Here it is in the dark theme:
 With profiles on (see [Read together](#read-together-profiles-and-sharing)), you can lend a book to the people you read with.
 Open the **...** menu under its cover, choose **Share**, and turn on the switch beside each person.
 
-<table><tr><td><img src="docs/images/share-dialog.webp" alt="The Share dialog for a book, with a switch for each other profile: one is on and says Can read it, the other is off" width="900"></td></tr></table>
+<table><tr><td><img src="docs/images/share-dialog.webp" alt="The Share dialog for a book, with a switch for each other profile: one is on and says Can read it, the others are off" width="900"></td></tr></table>
 
 The book appears in their library with your picture in the corner of its cover, and they read it with their own place, notes and saved answers.
 Nothing is copied, and they cannot change it, rename it or pass it on.
@@ -762,7 +762,7 @@ Their notebook is private too: unsharing hides it and revokes access immediately
 The **Sharing** page, in the profile menu, lists the books you share and with whom, and the books shared with you.
 The cross beside a person stops sharing at once and offers **Undo** for a few seconds; a share that begins again within ten minutes keeps its date and its place in their library.
 
-<table><tr><td><img src="docs/images/sharing.webp" alt="The Sharing page: a book shared with Nadia, with a cross to stop sharing and a button to share with more people" width="900"></td></tr></table>
+<table><tr><td><img src="docs/images/sharing.webp" alt="The Sharing page: a book shared with Reader One, with a cross to stop sharing and a button to share with more people" width="900"></td></tr></table>
 
 **Friends' highlights** at the top of the **Notebook**, in a book that is shared, has two switches for each person you share it with, or for the one who shared it with you.
 **Let Nadia see my highlights** shows them the words you marked, with your name, and never your notes, colours, bookmarks, questions, words or place.
@@ -1292,7 +1292,7 @@ From there you can:
 
 <table><tr><td><img src="docs/images/api-model.webp" alt="The AI services card: Anthropic with the usual model Claude Haiku 5.5, shared with Mina and Sam, and OpenRouter with DeepSeek V3 and Qwen3 235B, shared with Mina, a Share button on each service, an In Ask switch beside each model, the daily limit, and what each person gets" width="900"></td></tr></table>
 
-<table><tr><td><img src="docs/images/translation-admin.webp" alt="The Chapter translation card: On for readers, a switch to let readers translate chapters, the service (Automatic, Microsoft Translator or Google Translate), and Try it with a sample sentence and its Bangla translation" width="900"></td></tr></table>
+<table><tr><td><img src="docs/images/translation-admin.webp" alt="The Chapter translation card: On for readers, a switch to let readers translate chapters, what translates them (Automatic, AI only, Microsoft Translator or Google Translate), which AI, a switch for each reader who may use AI translation, and Try it with a sample sentence and its Bangla translation" width="900"></td></tr></table>
 
 DeepRead keeps each code only in a scrambled form, so nobody, the admin included, can read one back.
 If someone forgets theirs, give that profile a new one.
