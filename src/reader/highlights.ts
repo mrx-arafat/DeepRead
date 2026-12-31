@@ -1,7 +1,7 @@
 // Where a selection sits among the reader's highlights: whether highlighting it makes a new highlight or changes the
 // one it lies in. Both sides are found in the text the same way (quoteSpans), so what is painted is what is decided on.
 import { HIGHLIGHT_COLORS } from "../../shared/types.ts";
-import type { Block, HighlightColor, HighlightNote } from "../../shared/types.ts";
+import type { Block, HighlightColor, HighlightNote, ReflectionNote } from "../../shared/types.ts";
 import { quoteSpans, wholeText } from "./textRanges.ts";
 
 /** Where some selected words start: in which block, and how many characters into its text. */
@@ -57,6 +57,24 @@ export function highlightAround(highlights: HighlightNote[], blocks: Block[], se
     if (holds && (!top || layer(highlight) >= layer(top))) top = highlight;
   }
   return top;
+}
+
+/** A double-click arrives as two presses, at most this many ms apart. */
+const DOUBLE_PRESS_MS = 500;
+
+/**
+ * What a press on a word does while a highlight's card is open (`open`: its highlight, `pressed`: the one the word lies
+ * in). A second press on that highlight closes the card; the second half of a double-click is the same press and
+ * leaves it; a press anywhere else opens what it is on.
+ */
+export function pressOnHighlight(open: string | null, pressed: string | null, sinceOpened: number): "close" | "keep" | "open" {
+  if (!pressed || pressed !== open) return "open";
+  return sinceOpened < DOUBLE_PRESS_MS ? "keep" : "close";
+}
+
+/** The reader's own note on a highlight: the one written on the same words in the same place, the newest of several. */
+export function noteOn(reflections: ReflectionNote[], mark: Pick<HighlightNote, "blockId" | "offset" | "quote">): ReflectionNote | null {
+  return reflections.findLast((note) => note.blockId === mark.blockId && note.offset === mark.offset && note.quote === mark.quote) ?? null;
 }
 
 /** The colour of the reader's highlight in a paragraph, by block: of one over all its words, and of one over some of them. */

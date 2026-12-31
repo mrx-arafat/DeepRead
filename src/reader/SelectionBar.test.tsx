@@ -30,5 +30,5 @@ it("should keep a wide screen's row to what is used most, with every other choic
   const [row = "", menu = ""] = html.split(/<div[^>]*selection-menu[^>]*hidden=""[^>]*>/);
   expect(words(row)).toEqual(["Explain", "Ask", "In Bangla", "More"]);
   expect(row.match(/data-color="\w+"/g)).toHaveLength(4);
-  expect(words(menu)).toEqual(["Deep dive", "Example", "Reflect", "Connect", "Bookmark", "Copy link", "Share"]);
+  expect(words(menu)).toEqual(["Deep dive", "Example", "Write a note", "Connect", "Bookmark", "Copy link", "Share"]);
 });

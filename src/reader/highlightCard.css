@@ -1,0 +1,80 @@
+/* The card a press on a highlight opens (HighlightCard.tsx): a word card's frame, the colours, then one thing a row. */
+.highlight-card {
+  padding-bottom: 0.5rem;
+}
+
+.highlight-card-quote {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-book);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+/* The reader's own note on these words, three lines of it: the whole of it is in the box that Edit note opens. */
+.highlight-card-note {
+  display: -webkit-box;
+  margin: 0.375rem 0 0;
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+/* Four colours across the card, each a full finger wide. */
+.highlight-card .selection-highlight {
+  justify-content: space-between;
+  margin-top: 0.625rem;
+}
+
+.highlight-card .selection-highlight .selection-swatch {
+  width: 2.75rem;
+  min-height: 2.75rem;
+}
+
+.highlight-card-actions {
+  display: grid;
+  margin: 0.5rem -0.5rem 0;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--rule);
+}
+
+.highlight-card-actions button {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 2.75rem;
+  padding: 0 0.5rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.highlight-card-actions button:hover {
+  background: var(--pen-wash);
+  color: var(--pen);
+}
+
+.highlight-card-actions svg {
+  flex: none;
+  color: var(--ink-soft);
+}
+
+.highlight-card-actions button:hover svg {
+  color: inherit;
+}

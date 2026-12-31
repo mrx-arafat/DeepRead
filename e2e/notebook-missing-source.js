@@ -34,10 +34,13 @@ async (page) => {
   });
   const bar = page.getByRole('toolbar', { name: 'Explain, highlight, or reflect on selected text' });
   await bar.getByRole('button', { name: 'More' }).click();
-  await bar.getByRole('button', { name: 'Reflect' }).click();
+  await bar.getByRole('button', { name: 'Write a note' }).click();
+  // The note is written in a small box at the passage. The Notebook is opened afterwards.
+  const box = page.getByRole('complementary', { name: /^Your note on: / });
+  await box.getByRole('textbox', { name: 'Your note' }).fill('A thought attached to this passage.');
+  await box.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: 'Notebook' }).click();
   const notebook = page.getByRole('dialog', { name: 'Notebook' });
-  await notebook.getByRole('textbox', { name: 'Your reflection' }).fill('A thought attached to this passage.');
-  await notebook.getByRole('button', { name: 'Save reflection' }).click();
   await notebook.getByRole('status', { name: 'Notes saved', exact: true }).waitFor();
   const reflection = (await notes()).find(note => note.mode === 'reflection' && note.quote === quote);
   assert(reflection?.blockId === 'c3-b4', 'Reflection did not save on its selected source');

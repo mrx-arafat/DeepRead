@@ -49,14 +49,18 @@ async (page) => {
   assert(quote.startsWith('the table') && quote.length === 60, 'Selected the wrong repeated passage');
   const bar = page.getByRole('toolbar', { name: 'Explain, highlight, or reflect on selected text' });
   await bar.getByRole('button', { name: 'More' }).click();
-  await bar.getByRole('button', { name: 'Reflect' }).click();
+  await bar.getByRole('button', { name: 'Write a note' }).click();
+  // The note is written in a small box at the passage. The Notebook is opened afterwards, to read it there.
+  const box = page.getByRole('complementary', { name: /^Your note on: / });
+  await box.getByRole('textbox', { name: 'Your note' }).fill('First thought about this precise table.');
+  await box.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: 'Notebook' }).click();
   const notebook = page.getByRole('dialog', { name: 'Notebook' });
   // One entry open in full; the list beside it shows each entry's words again as a preview.
   const noteView = notebook.getByRole('region', { name: 'Selected note' });
   const openEntry = async (text) => notebook.getByRole('region', { name: 'Notebook entries' }).getByRole('button', { name: new RegExp(text) }).click();
   await notebook.waitFor();
-  await notebook.getByRole('textbox', { name: 'Your reflection' }).fill('First thought about this precise table.');
-  await notebook.getByRole('button', { name: 'Save reflection' }).click();
+  await openEntry('First thought about this precise table.');
   await noteView.getByText('First thought about this precise table.').waitFor();
   await notebook.getByRole('status', { name: 'Notes saved', exact: true }).waitFor();
   let reflections = (await notes()).filter(note => note.mode === 'reflection');

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Block, HighlightColor, HighlightNote } from "../../shared/types.ts";
-import { highlightAround, highlightTarget, marksAlone, quoteStart } from "./highlights.ts";
+import type { Block, HighlightColor, HighlightNote, ReflectionNote } from "../../shared/types.ts";
+import { highlightAround, highlightTarget, marksAlone, noteOn, pressOnHighlight, quoteStart } from "./highlights.ts";
 import { termSpan } from "./textRanges.ts";
 import { wholePassage } from "./tongue/picked.ts";
 
@@ -120,5 +120,28 @@ describe("a page in the reader's language alone", () => {
     }
     // One over some of its words only is not the paragraph's: highlighting the paragraph makes a new one.
     expect(highlightTarget(blocks, [highlight("t", "b2", "the table is hard", 10)], picked)).toMatchObject({ blockId: "b2", offset: 0, around: null });
+  });
+});
+
+describe("noteOn", () => {
+  it("should find the reader's note on a highlight's own words, the newest of several, and none on other words", () => {
+    const mark = highlight("h1", "b2", "the table is hard", 10);
+    const note = (id: string, quote: string, offset: number): ReflectionNote => ({ id, chapterId: "c1", blockId: "b2", quote, offset, mode: "reflection", text: `A note, ${id}.`, lang: "bn" });
+    const elsewhere = note("r0", "The table is brown", 0);
+    expect(noteOn([note("r1", mark.quote, mark.offset), elsewhere, note("r2", mark.quote, mark.offset)], mark)?.id).toBe("r2");
+    expect(noteOn([elsewhere], mark)).toBeNull();
+    // The same words earlier in the paragraph are another place.
+    expect(noteOn([note("r3", "the table", 4)], highlight("h2", "b2", "the table", 10))).toBeNull();
+  });
+});
+
+describe("pressOnHighlight", () => {
+  it("should close the open card at a second press on its highlight, keep it for the second half of a double-click, and open at any other press", () => {
+    expect(pressOnHighlight("h1", "h1", 900)).toBe("close");
+    expect(pressOnHighlight("h1", "h1", 120)).toBe("keep");
+    expect(pressOnHighlight("h1", "h2", 900)).toBe("open");
+    expect(pressOnHighlight(null, "h1", 900)).toBe("open");
+    // A word outside every highlight: its own card, whatever is open.
+    expect(pressOnHighlight("h1", null, 900)).toBe("open");
   });
 });

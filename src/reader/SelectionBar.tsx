@@ -265,7 +265,7 @@ export function SelectionBar({ range, compact, lang, autoFocus, touch, onExplain
         {handoff && onSent && onChooseHandoff && <HandoffControl link={handoff} where="bar" onChoose={onChooseHandoff} onSent={onSent} />}
         {compact && listen}
         {!compact && (onReflect || onConnect || onBookmark) && <hr />}
-        {onReflect && <button type="button" onClick={onReflect}><PencilLine size={18} aria-hidden /> Reflect</button>}
+        {onReflect && <button type="button" onClick={onReflect}><PencilLine size={18} aria-hidden /> Write a note</button>}
         {onConnect && <button type="button" onClick={onConnect}><Blend size={18} aria-hidden /> Connect</button>}
         {onBookmark && <button type="button" onClick={onBookmark}><Bookmark size={18} aria-hidden /> Bookmark</button>}
         {!compact && <hr />}

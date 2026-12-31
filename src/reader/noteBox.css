@@ -1,0 +1,59 @@
+/* The reader's own note on a passage (NoteBox.tsx): a card like an answer's (.note), with a place to write in it. */
+.note-box textarea {
+  display: block;
+  width: 100%;
+  min-height: 5.5rem;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--ink-faint);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  /* A phone's browser zooms the page for a field with smaller letters than this. */
+  font-size: 1rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.note-box-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.625rem;
+}
+
+.note-box-actions :is(.button, .quiet-button) {
+  min-height: 2.75rem;
+}
+
+.note-box-count {
+  margin-right: auto;
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+}
+
+/* The box scrolls as a whole where the window is short: Save is never cut off. */
+.note.note-box {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* At a phone's edge its name has the air a word's card has over its first line: no button stands beside it to give it. */
+.reader .note.note-box[data-dock] > .note-head {
+  min-height: 2.75rem;
+  padding-top: 0.5rem;
+}
+
+.reader .note.note-box[data-dock="top"] > .note-head {
+  padding-top: calc(0.5rem + var(--safe-top));
+}
+
+/* Often over the keyboard there: a little lower, so more of the page shows. */
+.note.note-box[data-dock] textarea {
+  min-height: 4.5rem;
+}
+
+.note.note-box[data-dock] form {
+  padding-bottom: calc(0.75rem + var(--safe-bottom));
+}

@@ -44,10 +44,14 @@ async (page) => {
     });
     const bar = page.getByRole('toolbar', { name: 'Explain, highlight, or reflect on selected text' });
     await bar.getByRole('button', { name: 'More' }).click();
-    await bar.getByRole('button', { name: 'Reflect' }).click();
+    await bar.getByRole('button', { name: 'Write a note' }).click();
+    // The note is written in a small box at the passage. The Notebook is opened afterwards, to read it there.
+    const box = page.getByRole('complementary', { name: /^Your note on: / });
+    await box.getByRole('textbox', { name: 'Your note' }).fill(text);
+    await box.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByRole('button', { name: 'Notebook' }).click();
     const notebook = page.getByRole('dialog', { name: 'Notebook' });
-    await notebook.getByRole('textbox', { name: 'Your reflection' }).fill(text);
-    await notebook.getByRole('button', { name: 'Save reflection' }).click();
+    await notebook.getByRole('region', { name: 'Notebook entries' }).getByRole('button', { name: text }).click();
     await notebook.getByRole('region', { name: 'Selected note' }).getByText(text).waitFor();
     await notebook.getByRole('status', { name: 'Notes saved', exact: true }).waitFor();
     return { notebook, quote };

@@ -401,11 +401,15 @@ A short row holds what is used most, and **More** opens the rest:
 | **More** > **Deep dive** | A slower, closer reading of the passage: the people or the idea in it |
 | **More** > **Example** | The idea retold as an everyday situation |
 | **More** > **Ask ChatGPT**, or the chat you choose with the arrow beside it | The passage and a prompt opened in your own account there |
-| **More** > **Reflect** | Your own note attached to the selected passage |
+| **More** > **Write a note** | Your own note on the selected passage, written in a small box beside it while the page stays where it is; the Notebook keeps it as a reflection |
 | **More** > **Connect** | The passage joined to another one you saved, with why they belong together ([Connect two lines](#connect-two-lines)) |
 | **More** > **Bookmark**, **Copy link** and **Share** | Your place kept, or the passage's address to pass on |
 
 On a phone the row is **Explain**, **Ask**, **Highlight** (in the colour you picked last) and **More**, which holds everything else.
+
+Press a highlight to change it: a small card opens with the four colours (its own ticked), **Write a note**, **Connect**, **Remove highlight** and the meaning of the word you pressed.
+Press the highlight again to close the card.
+A note you wrote on a highlight shows in that card, where **Edit note** opens it again.
 
 <table><tr><td><img src="docs/images/select-passage.webp" alt="A selected passage with one short row above it: Explain, Ask, In Bangla, Listen, four highlight colours, and More opened on its menu" width="900"></td></tr></table>
 

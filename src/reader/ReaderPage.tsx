@@ -1,7 +1,7 @@
 import { ArrowLeft, ChevronLeft, ChevronRight, Headphones, Keyboard, List, NotebookPen, Search, SlidersHorizontal } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { LANGUAGES, type BookDetail, type ExplainMode, type Note, type QuestionNote } from "../../shared/types.ts";
+import { LANGUAGES, type BookDetail, type ExplainMode, type HighlightNote, type Note, type QuestionNote } from "../../shared/types.ts";
 import { api, NOT_REACHABLE, OFFLINE, unreachable } from "../api.ts";
 import { refreshDeviceTier } from "../deviceTier.ts";
 import { APP_NAME, readerTitle, useDocumentTitle } from "../pageTitle.ts";
@@ -21,7 +21,9 @@ import { ReviewWait } from "./ReviewWait.tsx";
 import { chapterCache, chapterKey, forgetBookChapters, loadChapter } from "./chapterCache.ts";
 import { HANDOFF_TARGETS, handoffLink, type HandoffLink, type HandoffTarget } from "./handoff.ts";
 import type { SentPassage } from "./HandoffCard.tsx";
-import { quoteStart } from "./highlights.ts";
+import { lastAsked, markFreshNote } from "./freshNote.ts";
+import { HighlightCard } from "./HighlightCard.tsx";
+import { highlightTarget, noteOn, pressOnHighlight, quoteStart } from "./highlights.ts";
 import { ChapterList } from "./ChapterList.tsx";
 import { ChapterSection } from "./ChapterSection.tsx";
 import type { TextActions } from "./ChapterText.tsx";
@@ -31,6 +33,7 @@ import { ReaderDock } from "./ReaderDock.tsx";
 import { NoteSyncStatus } from "./NoteSyncStatus.tsx";
 import { LastRead } from "./LastRead.tsx";
 import { NoticeToast } from "./NoticeToast.tsx";
+import { NoteBox, takeUnsaved, type NoteDraft } from "./NoteBox.tsx";
 import { Notebook, type NotebookDraft } from "./Notebook.tsx";
 import { PASSAGE_GONE, type NotebookSource } from "./notebookSource.ts";
 import { useSourceVisits } from "./ask/sourceVisits.ts";
@@ -88,6 +91,9 @@ const ICON = {
 };
 
 /** How long the chapter has left, as an e-reader's footer says it. */
+/** Where a highlight's words are, or those of a note being written: as a note or a connection is told it. */
+const placeOf = ({ chapterId, blockId, quote, offset }: NotebookDraft): NotebookDraft => ({ chapterId, blockId, quote, offset });
+
 function timeLeft(minutes: number | null): string {
   if (minutes === null) return "";
   return minutes === 0 ? "Less than a minute left in chapter" : `${minutes} min left in chapter`;
@@ -182,13 +188,20 @@ function OpenBook({ bookId, chapterId, onRetry }: Props & { onRetry: () => void 
   const [error, setError] = useState<string | null>(null);
   const [tocOpen, setTocOpen] = useState(false);
   const [notebookOpen, setNotebookOpen] = useState(false);
-  const [notebookDraft, setNotebookDraft] = useState<NotebookDraft | null>(null);
   const [sourceTarget, setSourceTarget] = useState<NotebookSource | null>(null);
   // A linked paragraph is marked only for a moment.
   const [briefMark, setBriefMark] = useState<NotebookSource | null>(null);
   const [, navigate] = useLocation();
   const [word, setWord] = useState<Lookup | null>(null);
   const [selection, setSelection] = useState<Lookup | null>(null);
+  // A press on a highlight opens the highlight's own card, not the word's, until the reader asks there for the meaning.
+  const [meaningAsked, setMeaningAsked] = useState(false);
+  /** The highlight a pressed word lies in, and the one whose card is open: for the press that comes next. */
+  const highlightOf = useRef<(lookup: Lookup) => HighlightNote | null>(() => null);
+  const openHighlight = useRef<string | null>(null);
+  const openedAt = useRef(0);
+  // The reader's own note being written at a passage (NoteBox.tsx), and the note it changes if they wrote one there before.
+  const [writing, setWriting] = useState<(NoteDraft & { saved?: string; editId?: string }) | null>(null);
   // Until the reader has looked something up, a tip beside the first chapter shows how.
   const [tipOpen, setTipOpen] = useState(() => !lookupTipDone());
   const { allNotes, notes, highlights, reflections, addNote, addHighlight, saveReflection, addBookmark, saveAnswer, keepAnswer, changeWith, removeNote, removed, restoreNote, forgetRemoved, syncState, retryNotes, discardRejectedNotes } = useNotes(bookId, prefs.lang);
@@ -471,6 +484,12 @@ function OpenBook({ bookId, chapterId, onRetry }: Props & { onRetry: () => void 
   const handleWord = useCallback((lookup: Lookup) => {
     markLookupTipDone();
     setSelection(null);
+    // A second press on a highlight closes the card the first one opened; a double-click is one press (highlights.ts).
+    const next = pressOnHighlight(openHighlight.current, highlightOf.current(lookup)?.id ?? null, performance.now() - openedAt.current);
+    if (next === "keep") return;
+    if (next === "close") return setWord(null);
+    setMeaningAsked(false);
+    openedAt.current = performance.now();
     setWord(lookup);
   }, []);
 
@@ -654,6 +673,54 @@ function OpenBook({ bookId, chapterId, onRetry }: Props & { onRetry: () => void 
   const highlighting = { highlights, addHighlight, removeNote };
   const selectionHighlight = useHighlightChoice(selection, flow.chapters, highlighting, closeLookup);
   const wordHighlight = useHighlightChoice(word, flow.chapters, highlighting, closeLookup);
+  const highlightAt = useCallback(
+    (lookup: Lookup | null): HighlightNote | null => {
+      const chapter = lookup && flow.chapters.find((item) => item.id === lookup.chapterId);
+      return chapter ? (highlightTarget(readableBlocks(chapter), highlights, { blockId: lookup.blockId, quote: lookup.text, from: lookupStart(lookup) })?.around ?? null) : null;
+    },
+    [flow.chapters, highlights],
+  );
+  const pressedHighlight = useMemo(() => highlightAt(word), [highlightAt, word]);
+  const highlightCard = word && pressedHighlight && !meaningAsked ? { range: word.range, word: word.text, highlight: pressedHighlight } : null;
+  useEffect(() => {
+    highlightOf.current = highlightAt;
+    openHighlight.current = highlightCard?.highlight.id ?? null;
+  });
+
+  /** Opens the small box at a passage for the reader's own note on it, or with the note they wrote there before. */
+  function writeNote(at: NotebookDraft) {
+    closeLookup();
+    // The box is at this passage already.
+    if (writing && writing.blockId === at.blockId && writing.offset === at.offset && writing.quote === at.quote) return;
+    // One box is on the page: words typed in the one that goes are kept as its note.
+    const typed = writing && takeUnsaved(writing.id, writing.saved);
+    if (writing && typed) {
+      saveReflection(placeOf(writing), typed, writing.editId);
+      setNotice("The note you were writing was saved.");
+    }
+    const old = noteOn(reflections, at);
+    // An id of its own, not the old note's: the cards beside the text fold for what was asked last (cardFold.ts).
+    const id = crypto.randomUUID();
+    markFreshNote(id);
+    setWriting({ ...at, id, saved: old?.text, editId: old?.id });
+  }
+  const saveWritten = useCallback(
+    (text: string) => {
+      if (!writing) return;
+      saveReflection(placeOf(writing), text, writing.editId);
+      setWriting(null);
+      setNotice("Note saved to notebook.");
+    },
+    [writing, saveReflection],
+  );
+  const cancelWritten = useCallback(() => setWriting(null), []);
+  const writingLatest = writing !== null && lastAsked() === writing.id;
+  // Beside its paragraph, in the place of a connected passage's card while it is open: the page puts one card there.
+  const noteBox = useMemo(
+    () => writing && { chapterId: writing.chapterId, blockId: writing.blockId, node: <NoteBox key={writing.id} draft={writing} saved={writing.saved} latest={writingLatest} onSave={saveWritten} onCancel={cancelWritten} /> },
+    [writing, writingLatest, saveWritten, cancelWritten],
+  );
+  const besideCard = noteBox ?? connections.beside;
 
   function bookmark() {
     if (!selectionDraft) return;
@@ -686,10 +753,7 @@ function OpenBook({ bookId, chapterId, onRetry }: Props & { onRetry: () => void 
   function reflect() {
     if (!selectionDraft) return;
     markLookupTipDone();
-    setNotebookDraft(selectionDraft);
-    setNotebookOpen(true);
-    window.getSelection()?.removeAllRanges();
-    setSelection(null);
+    writeNote(selectionDraft);
   }
 
   /** Whoever starts listening from the keyboard should find the player under their fingers. */
@@ -759,7 +823,6 @@ function OpenBook({ bookId, chapterId, onRetry }: Props & { onRetry: () => void 
   }, []);
 
   function openNotebook() {
-    setNotebookDraft(null);
     setNotebookOpen(true);
   }
 
@@ -922,13 +985,13 @@ function OpenBook({ bookId, chapterId, onRetry }: Props & { onRetry: () => void 
       {notebookOpen && book && <Notebook
         book={book}
         entries={allNotes}
-        initialDraft={notebookDraft}
+        initialDraft={null}
         removed={removed}
         syncState={syncState}
         connections={connections.notebook}
         friends={friends}
         actions={{ saveReflection, remove: closeEntry, restore: restoreNote, openSource: visits.openPassage, retry: retryNotes, discard: discardRejectedNotes }}
-        onClose={() => { setNotebookOpen(false); setNotebookDraft(null); notebookButton.current?.focus({ preventScroll: true }); }}
+        onClose={() => { setNotebookOpen(false); notebookButton.current?.focus({ preventScroll: true }); }}
       />}
 
       <main className="page" inert={speed.flash} style={{ paddingBottom: listen.active ? "calc(9rem + var(--foot))" : finding ? "calc(4rem + var(--foot))" : undefined }}>
@@ -974,7 +1037,7 @@ function OpenBook({ bookId, chapterId, onRetry }: Props & { onRetry: () => void 
                 onTranslationRefused={refuseTranslation}
                 sent={sent?.chapterId === chapter.id ? sent : null}
                 under={speed.under?.chapterId === chapter.id ? speed.under : null}
-                beside={connections.beside?.chapterId === chapter.id ? connections.beside : null}
+                beside={besideCard?.chapterId === chapter.id ? besideCard : null}
               />
             ))}
             {flow.nextError ? (
@@ -1082,7 +1145,23 @@ function OpenBook({ bookId, chapterId, onRetry }: Props & { onRetry: () => void 
       </div>
       {connections.overlay}
 
-      {word && (
+      {highlightCard && wordHighlight && (
+        <HighlightCard
+          key={highlightCard.highlight.id}
+          press={highlightCard}
+          note={noteOn(reflections, highlightCard.highlight)}
+          compact={compact}
+          choice={wordHighlight}
+          onNote={() => writeNote(placeOf(highlightCard.highlight))}
+          onConnect={() => {
+            connections.connect(placeOf(highlightCard.highlight));
+            closeLookup();
+          }}
+          onMeaning={() => setMeaningAsked(true)}
+          onClose={dismiss}
+        />
+      )}
+      {word && !highlightCard && (
         <WordPopover
           key={`${word.blockId}-${offsetInBlock(blockOf(word.range.startContainer), word.range.startContainer, word.range.startOffset)}-${word.text}`}
           lookup={word}
@@ -1092,7 +1171,7 @@ function OpenBook({ bookId, chapterId, onRetry }: Props & { onRetry: () => void 
           lang={prefs.lang}
           onListenFromHere={() => listenFrom(word)}
           onClose={dismiss}
-          highlight={wordHighlight}
+          highlight={pressedHighlight ? undefined : wordHighlight}
         />
       )}
       {selection && (
