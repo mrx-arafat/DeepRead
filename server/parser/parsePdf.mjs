@@ -13,7 +13,7 @@ import { basename, dirname } from "node:path";
 import { createRequire } from "node:module";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { alnum, collectDiagnostics, includeWord, pageFragment } from "./diagnostics.ts";
-import { follows, isNotes, link, linkEndNotes, stuckNumbers } from "./endNotes.ts";
+import { follows, gatheredNotes, isNotes, link, linkEndNotes, stuckNumbers } from "./endNotes.ts";
 import { chaptersFromContentsPage, chaptersFromLinks, chaptersFromPageTops, frontPages, NUMBERED, numberedAlike } from "./findChapters.ts";
 import { plainWeight } from "./plain-weight.ts";
 import { separateMatter } from "./matter.mjs";
@@ -1647,6 +1647,15 @@ function structureFromOutline(outline, pages, stats, numPages, warnings) {
   }
 }
 
+/** The same, with the notes of the whole book as one chapter. */
+function structureWithNotes(pages, stats, numPages, warnings, known) {
+  const notes = gatheredNotes(pages, stats.bodySize, isChapter, (text) => MATTER_RE.test(text) || namesMatter(text));
+  const structure = structureFromText(notes?.rest ?? pages, stats, numPages, warnings, known);
+  if (!structure || !notes || structure.chapters.some((c) => c.page === notes.page)) return structure;
+  const start = { title: notes.line.text.trim(), page: notes.page, y: notes.line.y + notes.line.size };
+  return { ...structure, chapters: [...structure.chapters, start].sort((a, b) => a.page - b.page || (b.y ?? Infinity) - (a.y ?? Infinity)), marks: [...structure.marks, { ...start, level: 1 }] };
+}
+
 /** No (usable) outline: chapters from "Chapter N" lines or the dominant top-of-page heading size. */
 function structureFromText(pages, stats, numPages, warnings, { links, pageLabels }) {
   const isLarge = (l) => l.size >= 1.1 * stats.bodySize;
@@ -2040,7 +2049,8 @@ function buildBlocks(pages, stats, starts, lex, warnings, span) {
         if (headingLike(kind) && headingLike(cur.kind) && isLabel(cur.text) && prev && prev.y - l.y < 4.5 * Math.max(prev.size, l.size)) {
           startNew = false; // "CHAPTER 3" + "THEY DON'T SHY AWAY FROM CHANGE" -> one heading
           if (kind === "heading") Object.assign(cur, { kind, headingId: l.headingId, level: Math.min(cur.level ?? 3, l.headingLevel) });
-        } else if (kind === "heading") startNew = cur.kind !== "heading" || cur.headingId !== l.headingId;
+        } else if (headingLike(kind) && headingLike(cur.kind) && isNotes(cur.text.trim())) startNew = true; // "Notes" + "Chapter One": whose notes they are
+        else if (kind === "heading") startNew = cur.kind !== "heading" || cur.headingId !== l.headingId;
         else if (cur.kind === "heading") {
           // a wrapped heading line the title match did not cover ("CHAPTER IX. THE WORLD OF" / "UNIVERSALS")
           startNew = !(kind === "large" && prev && Math.abs(l.size - prev.size) <= 0.06 * prev.size && prev.y - l.y <= 2 * l.size);
@@ -2239,12 +2249,13 @@ function assemble(blocks, starts, numPages) {
   const list = separateMatter(pre.blocks.length ? [pre, ...chapters] : chapters);
   const chars = (c) => c.blocks.reduce((n, b) => n + b.text.length, 0);
 
-  // tiny chapters (part title pages, book-title pages) merge forward into the next chapter of the same kind
+  // tiny chapters (part title pages, book-title pages) merge forward into the next chapter of the same kind;
+  // a few notes are short too, and belong to what stands before them
   const out = [];
   for (let i = 0; i < list.length; i++) {
     const c = list[i];
     const next = list[i + 1];
-    if (next && i > 0 && chars(c) < 400 && next.kind === c.kind) {
+    if (next && i > 0 && chars(c) < 400 && next.kind === c.kind && !isNotes(c.title.trim())) {
       next.blocks = [...c.blocks, ...next.blocks];
       next.startPage = Math.min(c.startPage, next.startPage);
       next.y = c.y;
@@ -2367,7 +2378,13 @@ function linkFootnotes(chapters, pages) {
   for (const chapter of moved) chapter.blocks.forEach((block, i) => { block.id = `${chapter.id}-b${i + 1}`; });
   for (const [marker, note] of pairs) link(marker, note.block);
   const linked = new Set(pairs.map(([marker]) => marker));
-  linkEndNotes(chapters, [...pages.values()].flatMap((page) => page.markers).filter((marker) => !linked.has(marker)));
+  const markers = [...pages.values()].flatMap((page) => page.markers);
+  linkEndNotes(chapters, markers.filter((marker) => !linked.has(marker)));
+  // A number the file raises stays raised on the page, also when nothing says which note it opens.
+  for (const { block, start, end, stuck } of markers) {
+    if (stuck || block.noteRefs?.some((ref) => ref.start < end && start < ref.end)) continue;
+    block.noteRefs = [...(block.noteRefs ?? []), { start, end, target: "" }].sort((a, b) => a.start - b.start);
+  }
 }
 
 function toBook(chapters, meta, stats, emitted) {
@@ -2479,7 +2496,7 @@ export async function parsePdf(filePath, options = {}) {
 
   let structure = o.useOutline && ex.outline.length ? structureFromOutline(ex.outline, pages, stats, numPages, warnings) : null;
   if (o.useOutline && !ex.outline.length) warnings.push("The PDF has no outline (bookmarks).");
-  if (!structure) structure = structureFromText(pages, stats, numPages, warnings, { links: ex.links, pageLabels: hf.pageLabels });
+  if (!structure) structure = structureWithNotes(pages, stats, numPages, warnings, { links: ex.links, pageLabels: hf.pageLabels });
 
   applyMarks(structure.marks, pages, stats);
   // chapter start positions: prefer the matched title line over the raw destination y

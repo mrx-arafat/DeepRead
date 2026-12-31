@@ -2,10 +2,13 @@ import type { Block } from "./types.ts";
 
 export type NoteRef = NonNullable<Block["noteRefs"]>[number];
 
-/** Read marker ranges from left to right. Malformed ranges must never duplicate or remove source text. */
-export function noteRefsIn(block: Block): NoteRef[] {
-  const refs = (block.noteRefs ?? []).filter(({ start, end, target }) =>
-    Boolean(target) && Number.isInteger(start) && Number.isInteger(end) && start >= 0 && start < end && end <= block.text.length
+/**
+ * Read marker ranges from left to right. Malformed ranges must never duplicate or remove source text. One with no
+ * target is a number the book raises and no note was found for: it is shown raised and opens nothing.
+ */
+export function markersIn(block: Block): NoteRef[] {
+  const refs = (block.noteRefs ?? []).filter(({ start, end }) =>
+    Number.isInteger(start) && Number.isInteger(end) && start >= 0 && start < end && end <= block.text.length
   ).sort((a, b) => a.start - b.start);
   let previousEnd = 0;
   return refs.filter((ref, i) => {
@@ -15,6 +18,9 @@ export function noteRefsIn(block: Block): NoteRef[] {
     return !overlaps;
   });
 }
+
+/** The markers that open a note. */
+export const noteRefsIn = (block: Block): NoteRef[] => markersIn(block).filter((ref) => ref.target);
 
 /** Silence linked markers with an equal number of spaces so speech boundaries still address the printed text. */
 export function textForListening(block: Block): string {

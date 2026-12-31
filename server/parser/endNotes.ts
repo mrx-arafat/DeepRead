@@ -30,6 +30,38 @@ export const isNotes = (text: string): boolean => /^(?:chapter |end ?|foot ?)?no
 const NOTE = /^(\d{1,3})(?:[.)\u0964]\s*|\s+)(?=\S)/;
 const wordsOf = (text: string): string[] => text.normalize("NFKC").toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
 
+type PrintedLine = { text: string; size: number; y: number };
+/** How far under a heading its first note can stand: a line or two about the chapter's motto often come first. */
+const NEAR = 8;
+/**
+ * The notes of the whole book: the one large "Notes" of the book, at the top of a page of its second half, with numbered
+ * notes under it. With one after each chapter there is no such place. `rest` is the book without the lines of the notes:
+ * under "Notes" the chapters are named again, and each of those lines would open its chapter a second time. The notes
+ * last until a heading with no note close under it, or one that opens a part of its own (`isMatter`: an index).
+ */
+export function gatheredNotes<Page extends { num: number; lines: PrintedLine[] }>(
+  pages: Page[], bodySize: number, isLabel: (text: string) => boolean, isMatter: (text: string) => boolean,
+): { page: number; line: PrintedLine; rest: Page[] } | null {
+  const isLarge = (line: PrintedLine) => line.size >= 1.1 * bodySize;
+  const heads = pages.flatMap((page) => page.lines.filter((line) => isLarge(line) && isNotes(line.text.trim())).map((line) => ({ page, line })));
+  const [head] = heads;
+  if (!head || heads.length > 1 || head.page.lines[0] !== head.line || head.page.num <= pages.length / 2) return null;
+  const lines = pages.filter((page) => page.num >= head.page.num).flatMap((page) => page.lines.map((line, i) => ({ line, first: i === 0 }))).slice(1);
+  const labels = lines.map(({ line }) => NOTE.exec(plainDigits(line.text.trim()))?.[1]);
+  const own = new Set<PrintedLine>();
+  let last = 0;
+  let count = 0;
+  for (const [i, { line, first }] of lines.entries()) {
+    const text = line.text.trim();
+    const next = (label: string | undefined) => label !== undefined && (label === "1" || follows(label, last + 1));
+    if ((isLarge(line) || (first && isLabel(text))) && (isMatter(text) || !labels.slice(i + 1, i + 1 + NEAR).some(next))) break;
+    if (next(labels[i])) [last, count] = [Number(labels[i]), count + 1];
+    own.add(line);
+  }
+  if (count < 3) return null;
+  return { page: head.page.num, line: head.line, rest: pages.map((page) => (page.num < head.page.num ? page : { ...page, lines: page.lines.filter((line) => !own.has(line)) })) };
+}
+
 /** Whether a note numbered `label` can be the next one: `next` itself, or the one after it. */
 export const follows = (label: string, next: number): boolean => Number(label) === next || Number(label) === next + 1;
 
@@ -52,7 +84,8 @@ function listsOf(chapters: Chapter[]): List[] {
       else if (label && (label === "1" || !list)) lists.push((list = { notes: [{ block, label }], name, chapter: at, before: from }));
       else if (block.type === "heading" || (!label && text.length < 80 && !CLOSED.test(text))) [list, name] = [null, text];
       // Anything else is the next paragraph of a long note.
-      if (!all && !list && lists.at(-1)?.chapter === at) break; // what follows a chapter's notes is not one of them
+      // What follows a chapter's notes is not one of them, unless it is headed with the name of another chapter.
+      if (!all && !list && lists.at(-1)?.chapter === at && namedChapter(name, chapters.slice(0, at + 1)) === null) break;
     }
   }
   return lists;
@@ -93,7 +126,11 @@ export function linkEndNotes(chapters: Chapter[], markers: Marker[]): void {
   const counted = [...new Set(free.filter((marker) => marker.label === "1").map((marker) => marker.chapter))].filter((at) => !atEnd.some((list) => list.chapter === at));
   for (const list of lists) {
     let own: Marker[];
-    if (!atEnd.includes(list)) own = free.filter((marker) => marker.chapter === list.chapter && place.get(marker.block)! < place.get(chapters[list.chapter]!.blocks[list.before]!)!);
+    const before = (marker: Marker) => place.get(marker.block)! < place.get(chapters[list.chapter]!.blocks[list.before]!)!;
+    // The notes of the whole book can stand in its last chapter, when nothing says that a new one begins there.
+    const named = atEnd.includes(list) ? null : namedChapter(list.name, chapters.slice(0, list.chapter + 1));
+    if (named !== null) own = free.filter((marker) => marker.chapter === named && before(marker));
+    else if (!atEnd.includes(list)) own = free.filter((marker) => marker.chapter === list.chapter && before(marker));
     else {
       const at = countedThrough ? undefined : (namedChapter(list.name, chapters.slice(0, list.chapter)) ?? (counted.length === atEnd.length ? counted[atEnd.indexOf(list)] : -1));
       own = free.filter((marker) => (at === undefined ? marker.chapter < list.chapter : marker.chapter === at));

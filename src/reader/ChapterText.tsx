@@ -1,5 +1,5 @@
 import { Fragment, memo, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, type CSSProperties, type MouseEvent, type ReactNode } from "react";
-import { noteRefsIn } from "../../shared/footnotes.ts";
+import { markersIn } from "../../shared/footnotes.ts";
 import { noteNumbers } from "../../shared/speech-audio.ts";
 import type { AskNote, Block, HighlightColor, HighlightNote, LangCode, QuestionNote } from "../../shared/types.ts";
 import { pageName } from "../../shared/unread-pages.ts";
@@ -132,13 +132,13 @@ function styledText(block: Block, start: number, end: number) {
 const RAISED: CSSProperties = { fontSize: "0.75em", lineHeight: 1 };
 
 export function formattedText(block: Block, start = 0, end = block.text.length) {
-  const refs = block.noteRefs?.length ? noteRefsIn(block) : [];
+  const refs = block.noteRefs?.length ? markersIn(block) : [];
   // "Calcutta.1 The" in a PDF whose notes were not found: the number is raised, so that it does not read as part of the text.
   const lone = block.type === "paragraph" || block.type === "heading"
     ? noteNumbers(block.text).filter((number) => !block.noteRefs?.some((ref) => ref.start < number.end && number.start < ref.end)) : [];
   if (!refs.length && !lone.length) return styledText(block, start, end);
   let from = start;
-  const parts = [...refs.map((ref) => ({ ...ref, ref })), ...lone.map((number) => ({ ...number, ref: null }))]
+  const parts = [...refs.map((ref) => ({ ...ref, ref: ref.target ? ref : null })), ...lone.map((number) => ({ ...number, ref: null }))]
     .filter((part) => part.start >= start && part.end <= end).sort((a, b) => a.start - b.start).map((part) => {
       const before = styledText(block, from, part.start);
       from = part.end;

@@ -625,7 +625,7 @@ describe("parsePdf layout fidelity", () => {
       draw(first, 60, 100, "F1", 8), draw(second, 60, 78, "F1", 8),
     ].join("\n"), native);
     expect(blocks[0]!.text).toContain("passage1 near");
-    expect(blocks.flatMap((b) => b.noteRefs ?? [])).toEqual([]);
+    expect(blocks.flatMap((b) => b.noteRefs ?? []).map((ref) => ref.target)).toEqual([""]); // raised, and opens nothing
   });
 
   it("infers a single missing footnote number without adding it to the printed note", async () => {
@@ -677,7 +677,7 @@ describe("parsePdf layout fidelity", () => {
         marked("These words bear a reference", "3", " whose note has not survived.", 700, 3),
         draw(footer, 270, 45, "F1", 8),
       ].join("\n"), native);
-      expect(blocks.flatMap((b) => b.noteRefs ?? [])).toEqual([]);
+      expect(blocks.flatMap((b) => b.noteRefs ?? []).map((ref) => ref.target)).toEqual([""]);
     }
   });
 
@@ -791,6 +791,42 @@ describe("parsePdf layout fidelity", () => {
       const notes = [0, 40, 80].map((from) => `${from ? "" : title("Notes")}\n${rows(numbers.slice(from, from + 40).map((n) => `${n} The Book of Mills, p. ${n}.`), 690)}`);
       const { book } = await parse("long-notes", text[0]!, native, [...text.slice(1), ...notes]);
       expect(links(book).map(([, note]) => note)).toEqual(numbers.map((n) => `${n} The Book of Mills, p. ${n}.`));
+    });
+
+    describe("notes of the whole book under the names of its chapters", () => {
+      const NAMES = ["Chapter One", "Chapter Two", "Chapter Three"];
+      const raise = (line: string, y: number, label: number) => `BT /F1 12 Tf 1 0 0 1 72 ${y} Tm (${line}) Tj /F1 7 Tf 5 Ts (${label}) Tj /F1 12 Tf 0 Ts ( had) Tj ET`;
+      const chapter = (n: number, name: string) => [`${title(name)}\n${page(`c${n}`, [], 660)}\n${raise("and then it was so.", 360, 1)}\n${raise("and the letter went.", 340, 2)}`, page(`d${n}`), page(`e${n}`), page(`f${n}`)];
+      const list = (n: number, y: number) => rows([`1. First of chapter ${n}.`, `2. Second of chapter ${n}.`, `3. Third of chapter ${n}.`], y);
+      const under = (names: string[], size: number) => [`${draw("Notes", 72, 720, "F3", 22)}\n${names.map((name, i) => `${draw(name, 72, 680 - i * 110, "F3", size)}\n${list(i + 1, 652 - i * 110)}`).join("\n")}`];
+      const own = (count: number) => Array.from({ length: count }, (_, i) => [`First of chapter ${i + 1}.`, `Second of chapter ${i + 1}.`]).flat().map((text, i) => `${(i % 2) + 1}. ${text}`);
+
+      it.each([
+        ["three on one page", NAMES, under(NAMES, 14)],
+        ["as large as the chapters", NAMES, under(NAMES, 20)],
+        ["two chapters", NAMES.slice(0, 2), under(NAMES.slice(0, 2), 14)],
+        ["each on its own page", NAMES, NAMES.map((name, i) => `${i ? "" : draw("Notes", 72, 720, "F3", 22)}\n${draw(name, 72, i ? 720 : 680, "F3", 14)}\n${list(i + 1, 650)}`)],
+      ])("should link each number to the note of its own chapter: %s", async (_, names, notes) => {
+        const { book } = await parse("notes-by-chapter", chapter(1, names[0]!)[0]!, native, [...names.flatMap((name, i) => chapter(i + 1, name)).slice(1), ...notes]);
+        expect(book.chapters.map((c) => c.title)).toEqual([...names, "Notes"]);
+        expect(book.chapters.at(-1)!.blocks.filter((block) => block.type === "heading").map((block) => block.text)).toEqual(["Notes", ...names]);
+        expect(links(book).map(([, note]) => note)).toEqual(own(names.length));
+      });
+
+      it("should keep the chapters that follow the notes", async () => {
+        const later = ["Chapter Four", "Chapter Five"].flatMap((name, i) => chapter(i + 4, name).slice(0, 2));
+        const { book } = await parse("notes-midway", chapter(1, NAMES[0]!)[0]!, native, [...NAMES.flatMap((name, i) => chapter(i + 1, name)).slice(1), ...under(NAMES, 14), ...later]);
+        expect(book.chapters.map((c) => c.title)).toEqual([...NAMES, "Notes", "Chapter Four", "Chapter Five"]);
+      });
+
+      it("should not give the last chapter the notes of the first when its bookmarks leave the notes out, and keep what was raised", async () => {
+        const drawn = NAMES.flatMap((name, i) => chapter(i + 1, name));
+        drawn[4] += `\n${raise("and it was the end of it.", 320, 9)}`;
+        const { book } = await parse("notes-in-last", drawn[0]!, native, [...drawn.slice(1), under(NAMES, 12)[0]!]);
+        expect(links(book).map(([, note]) => note).filter(Boolean)).toEqual(own(3));
+        const nine = book.chapters[1]!.blocks.flatMap((block) => (block.noteRefs ?? []).filter((ref) => !ref.target).map((ref) => block.text.slice(ref.start, ref.end)));
+        expect(nine).toEqual(["9"]);
+      });
     });
 
     it("should link no number when it is not clear which note it belongs to", async () => {

@@ -69,6 +69,15 @@ describe("preserved book content", () => {
     expect(html).toMatch(/It was so\.<button[^>]*aria-label="Footnote 1"[^>]*>1<\/button> Then/);
   });
 
+  it("raises a number the book itself raises, also when no note is known for it, and opens nothing with it", () => {
+    const text = "Nobody had seen it.9 Too old for mc2 and more.";
+    const lone = [text.indexOf("9"), text.indexOf("2")].map((start) => ({ start, end: start + 1, target: "" }));
+    const html = render([{ id: "c1-b1", type: "paragraph", text, page: 1, noteRefs: lone }]);
+    expect(html.match(/<sup[^>]*>.*?<\/sup>/g)?.map((raised) => raised.replace(/<[^>]+>/g, ""))).toEqual(["9", "2"]);
+    expect(html).not.toContain("Footnote");
+    expect(html.match(/<p[^>]*data-block="c1-b1"[^>]*>(.*?)<\/p>/s)?.[1]?.replace(/<[^>]+>/g, "")).toBe(text);
+  });
+
   it("raises the note numbers no note was found for, and leaves every other number and the text as they are", () => {
     const text = "He left Calcutta.1 Specifically, see No.4 The rest is so.2 Then";
     const html = render([{ id: "c1-b1", type: "paragraph", text, page: 1, noteRefs: [{ start: text.indexOf("2 Then"), end: text.indexOf("2 Then") + 1, target: "c1-b2" }] },
