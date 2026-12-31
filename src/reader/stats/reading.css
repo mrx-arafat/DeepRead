@@ -6,7 +6,8 @@
 :root[data-theme="dark"] .reading-page { --reading: #b8863f; --listening: #5f8fd0; }
 
 /* A line of text to look at, and 44px to touch: upwards, where the heading is, as the sorting is right under it. */
-.reading-tally { display: inline-block; position: relative; color: var(--pen); text-underline-offset: 0.2em; }
+.reading-tally { display: inline-flex; position: relative; align-items: center; gap: 0.125rem; color: var(--pen); font-weight: 600; text-decoration: none; text-underline-offset: 0.2em; white-space: nowrap; }
+.reading-tally:is(:hover, :focus-visible) { text-decoration: underline; }
 .reading-tally::after { position: absolute; inset: auto -0.25rem -0.25rem; height: 2.75rem; content: ""; }
 
 /* On a phone the line stands beside "All books" while there is room for it, and under it when there is not. */

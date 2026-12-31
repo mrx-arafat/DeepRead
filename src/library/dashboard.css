@@ -284,7 +284,7 @@
 .library-heading { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem 1.25rem; margin-top: 2rem; }
 .library-heading-title { margin-right: auto; min-width: 0; }
 .library-heading h2 { font-family: var(--font-book); font-size: 2.375rem; font-weight: 400; letter-spacing: -0.01em; line-height: 1.15; }
-.library-tally { margin: 0.25rem 0 0; color: var(--ink-faint); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.library-tally { display: flex; flex-wrap: wrap; column-gap: 0.875rem; margin: 0.25rem 0 0; color: var(--ink-faint); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
 .library-heading .library-sort { display: flex; align-items: center; gap: 0.25rem; margin: 0; color: var(--ink-soft); }
 .library-heading .library-sort select { border-color: transparent; background-color: transparent; color: var(--ink-soft); }
 .library-views { display: flex; gap: 0.25rem; padding-left: 0.875rem; border-left: 1px solid var(--rule); }
