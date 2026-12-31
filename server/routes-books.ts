@@ -12,7 +12,6 @@ import { findClassic } from "../shared/catalog.ts";
 import { SourceSays } from "./sources/kept.ts";
 import type { BookSource, CollectionsSource, SourceEntry, SourcePage } from "../shared/collections.ts";
 import { loadSources } from "./sources/registry.ts";
-import { ZlibNeedsAccount } from "./sources/zlib.ts";
 import {
   isHighlightColor,
   MAX_ASK_ANSWER_CHARS,
@@ -44,7 +43,6 @@ import {
   isRecord,
   readJsonObject,
   readString,
-  runsDeepRead,
   sharedReadOnly,
   tooLong,
 } from "./http.ts";
@@ -371,7 +369,7 @@ export async function sendJsonBody(c: Context, body: JsonBody): Promise<Response
   return c.body(body.text, 200, { ...headers, ETag: body.tag });
 }
 
-// The Collections sources, read once from the settings: the three built in, then DEEPREAD_OPDS_SOURCES.
+// The Collections sources, read once from the settings: the two built in, then DEEPREAD_OPDS_SOURCES.
 let knownSources: Map<string, BookSource> | null = null;
 const collectionsSources = (): Map<string, BookSource> => (knownSources ??= loadSources());
 
@@ -635,7 +633,6 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
       try {
         bytes = await source.fetch(sourceId);
       } catch (error) {
-        if (error instanceof ZlibNeedsAccount) return apiError(c, 400, "zlib_account_missing", runsDeepRead(c) ? error.message : error.readerMessage);
         return sourceFailed(c, source, `the file of ${sourceId}`, error);
       }
       // The file says what it is: an EPUB is a zip, a PDF announces itself. Anything else is declined here,

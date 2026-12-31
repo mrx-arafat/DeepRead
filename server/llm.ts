@@ -201,7 +201,7 @@ const SECRET_SETTINGS = [
   // The voice box's own (server/voice-box.ts), set when it runs from the same settings as DeepRead.
   "VOICE_TOKEN",
   "VOICE_TLS_KEY",
-  // The Z-Library sign-in a collection source adds books with (server/sources/zlib.ts).
+  // The sign-in of Z-Library, a Collections source DeepRead no longer has: a server's settings may still hold it.
   "ZLIB_PASSWORD",
   "ZLIB_SESSION_KEY",
 ];

@@ -1,12 +1,21 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ApiError, BookDetail, ParsedBook } from "../shared/types.ts";
+import type { ApiError, BookDetail, Note, ParsedBook } from "../shared/types.ts";
 import { createApp } from "./app.ts";
 import { allowedAddress, fetchBook } from "./catalog-fetch.ts";
 import type { AppDeps } from "./deps.ts";
 import { createLibrary } from "./library.ts";
+
+const WILLOWS: ParsedBook = {
+  title: "The Willows",
+  author: "Algernon Blackwood",
+  pageCount: 1,
+  chapters: [{ id: "c1", title: "One", startPage: 1, endPage: 1, blocks: [{ id: "c1-b1", type: "paragraph", text: "River.", page: 1 }] }],
+  warnings: [],
+};
+const WILLOWS_FILE = Buffer.from(`PK\u0003\u0004\n${JSON.stringify(WILLOWS)}`);
 
 describe("free classics", () => {
   let dataDir = "";
@@ -18,14 +27,7 @@ describe("free classics", () => {
   /** One library without profiles, and a source that hands over The Willows whatever it is asked for. */
   async function openShelf() {
     dataDir = await mkdtemp(join(tmpdir(), "deepread-classics-"));
-    const parsed: ParsedBook = {
-      title: "The Willows",
-      author: "Algernon Blackwood",
-      pageCount: 1,
-      chapters: [{ id: "c1", title: "One", startPage: 1, endPage: 1, blocks: [{ id: "c1-b1", type: "paragraph", text: "River.", page: 1 }] }],
-      warnings: [],
-    };
-    const fetched = vi.fn(async () => new Uint8Array(Buffer.from(`PK\u0003\u0004\n${JSON.stringify(parsed)}`)));
+    const fetched = vi.fn(async () => new Uint8Array(WILLOWS_FILE));
     const library = createLibrary(dataDir);
     const app = createApp({
       library,
@@ -72,6 +74,28 @@ describe("free classics", () => {
     expect((await app.request("/api/books/catalog/not-a-number", { method: "POST" })).status).toBe(404);
     const other = await app.request("/api/books", { method: "POST", headers: { "x-deepread-reader": "someone-else" } });
     expect(other.status).toBe(409);
+  });
+
+  it("should keep a book from a source that is no longer offered, with its notes and its download", async () => {
+    const { app, library } = await openShelf();
+    const uploadPath = join(dataDir, "willows.epub");
+    await writeFile(uploadPath, WILLOWS_FILE);
+    const { id } = await library.add({ uploadPath, sha256: "ab".repeat(32), parsed: WILLOWS, sourceFormat: "epub", cover: null, catalogId: "zlib:12345:abcdef" });
+    const note: Note = { id: "n1", chapterId: "c1", blockId: "c1-b1", quote: "River.", mode: "word", lang: "bn" };
+    const kept = await app.request(`/api/books/${id}/notes/n1`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ note, before: null }) });
+    expect(kept.status).toBe(204);
+
+    const read = async (path: string) => (await app.request(path)).json();
+    expect(await read("/api/books")).toMatchObject([{ id, catalogId: "zlib:12345:abcdef" }]);
+    expect(await read(`/api/books/${id}`)).toMatchObject({ id, title: "The Willows" });
+    expect(await read(`/api/books/${id}/chapters/c1`)).toMatchObject({ blocks: [{ text: "River." }] });
+    expect(await read(`/api/books/${id}/notes`)).toMatchObject([note]);
+    const download = await app.request(`/api/books/${id}/export.epub`);
+    expect([download.status, Buffer.from(await download.arrayBuffer()).subarray(0, 2).toString()]).toEqual([200, "PK"]);
+
+    // The source itself is gone: a window opened before that is told so, and nothing is fetched.
+    const again = await app.request("/api/books/from/zlib/12345%3Aabcdef", { method: "POST" });
+    expect([again.status, ((await again.json()) as ApiError).error]).toEqual([404, "unknown_source"]);
   });
 
   it("should fetch and add nothing from the Collections once someone else is signed in", async () => {

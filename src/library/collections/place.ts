@@ -1,6 +1,8 @@
 // Where the reader is in the Collections window, as the page's address keeps it: /collections?shelf=gutenberg:Poetry
 // or /collections?q=dickens&source=archive, and &book=gutenberg:98 for the one in the spotlight.
 
+import type { CollectionsSource } from "../../../shared/collections.ts";
+
 export const COLLECTIONS_PATH = "/collections";
 
 export interface Place {
@@ -36,6 +38,17 @@ export function placeFrom(search: string): Place {
     only: only && /^[a-z0-9-]{1,24}$/.test(only) ? only : null,
     book: book && /^[a-z0-9-]{1,24}:./.test(book) ? book : null,
   };
+}
+
+/**
+ * The place without what names a source this server does not offer, as an old link may: its words are then looked for in
+ * every source, and its shelf is the picked books. While the sources are not known yet, the place as it is.
+ */
+export function offeredPlace(place: Place, sources: readonly Pick<CollectionsSource, "name">[] | null): Place {
+  const gone = (source: string | undefined): boolean => source !== undefined && sources !== null && !sources.some(({ name }) => name === source);
+  const [shelf, only, book] = [gone(place.shelf?.source), gone(place.only ?? undefined), gone(place.book?.split(":", 1)[0])];
+  if (!shelf && !only && !book) return place;
+  return { ...place, ...(shelf && { shelf: null }), ...(only && { only: null }), ...(book && { book: null }) };
 }
 
 export function addressOf({ shelf, typed, only, book }: Place): string {

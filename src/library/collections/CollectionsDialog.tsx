@@ -8,7 +8,7 @@ import "./collections.css";
 import { addToShelf, forgetAdded, readAdds, watchAdds } from "./adds.ts";
 import { catalogIdOf, PICKED } from "./books.ts";
 import type { ShelfBook } from "./books.ts";
-import { addressOf, COLLECTIONS_PATH, placeFrom, START, stepsOver } from "./place.ts";
+import { addressOf, COLLECTIONS_PATH, offeredPlace, placeFrom, START, stepsOver } from "./place.ts";
 import type { Place } from "./place.ts";
 import { ResultsGrid } from "./ResultsGrid.tsx";
 import type { Mark } from "./ResultsGrid.tsx";
@@ -133,7 +133,7 @@ export function CollectionsDialog({ reader, owned, onClose }: Props) {
 
   const shown: Shown = useSyncExternalStore(shelvesStore.watch, shelvesStore.read, shelvesStore.read);
   const adds = useSyncExternalStore(watchAdds, readAdds, readAdds);
-  const [place, setPlace] = useState<Place>(() => (typeof location === "undefined" ? START : placeFrom(location.search)));
+  const [asPut, setPlace] = useState<Place>(() => (typeof location === "undefined" ? START : placeFrom(location.search)));
   const [turn, setTurn] = useState<Turn>("next");
   const [allShelves, setAllShelves] = useState(false);
 
@@ -152,6 +152,7 @@ export function CollectionsDialog({ reader, owned, onClose }: Props) {
   }, []);
 
   const { sources, shelves } = shown;
+  const place = useMemo(() => offeredPlace(asPut, sources), [asPut, sources]);
   const sourceOf = (name: string) => sources?.find((source) => source.name === name);
   const nameOf = (name: string) => sourceOf(name)?.displayName ?? name;
   const questions = questionsOf(place, sources);

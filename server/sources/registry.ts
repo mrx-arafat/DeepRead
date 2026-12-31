@@ -1,7 +1,6 @@
-// The Collections sources this server offers, in one place. Three ship in the box:
+// The Collections sources this server offers, in one place. Two ship in the box:
 //   gutenberg - Project Gutenberg's whole English catalogue (53k works, public domain, its own csv and OPDS feed)
 //   archive   - the Internet Archive's openly downloadable EPUBs (over a million, rights vary)
-//   zlib      - Z-Library (millions of modern books; search open, adding needs the reader's Z-Library session)
 // Further OPDS libraries are line-item configuration, so adding one is settings, not code, and removing one is
 // deleting a line.
 //
@@ -13,7 +12,6 @@ import type { BookSource } from "../../shared/collections.ts";
 import { archive } from "./archive.ts";
 import { gutenberg } from "./gutenberg.ts";
 import { isPrivateHost, opdsSource } from "./opds.ts";
-import { zlib } from "./zlib.ts";
 
 export { gutenberg } from "./gutenberg.ts";
 
@@ -55,10 +53,10 @@ function buildExtra(config: ExtraConfig): BookSource | null {
   return { ...feed, note: () => null, ready: () => true };
 }
 
-/** The sources to offer: the three built in, then whatever DEEPREAD_OPDS_SOURCES asks for, bad entries skipped loudly. */
+/** The sources to offer: the two built in, then whatever DEEPREAD_OPDS_SOURCES asks for, bad entries skipped loudly. */
 export function loadSources(env: Record<string, string | undefined> = process.env): Map<string, BookSource> {
   const sources = new Map<string, BookSource>();
-  for (const source of [gutenberg(), archive(), zlib()]) sources.set(source.name, source);
+  for (const source of [gutenberg(), archive()]) sources.set(source.name, source);
   const configured = env.DEEPREAD_OPDS_SOURCES?.trim();
   if (!configured) return sources;
   let list: unknown;

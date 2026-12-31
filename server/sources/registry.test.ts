@@ -3,14 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 import { loadSources } from "./registry.ts";
 
 describe("loadSources", () => {
-  it("always offers Project Gutenberg, the Internet Archive and Z-Library", () => {
+  it("always offers Project Gutenberg and the Internet Archive", () => {
     const sources = loadSources({});
-    expect([...sources.keys()]).toEqual(["gutenberg", "archive", "zlib"]);
+    expect([...sources.keys()]).toEqual(["gutenberg", "archive"]);
     expect(sources.get("gutenberg")).toMatchObject({ name: "gutenberg", displayName: "Project Gutenberg" });
     expect(sources.get("archive")).toMatchObject({ name: "archive", displayName: "Internet Archive", ready: expect.any(Function) });
     expect(sources.get("archive")!.ready()).toBe(true);
-    // Z-Library answers searches without an account; adding is what needs one, so ready() follows the settings.
-    expect(sources.get("zlib")!.note()).toContain("until whoever set up DeepRead turns this on");
   });
 
   it("adds a configured OPDS library on top", () => {
@@ -19,7 +17,7 @@ describe("loadSources", () => {
         { name: "standardebooks", displayName: "Standard Ebooks", url: "https://standardebooks.org/feeds/opds/", searchPath: "?query={query}", licence: "CC0" },
       ]),
     });
-    expect([...sources.keys()]).toEqual(["gutenberg", "archive", "zlib", "standardebooks"]);
+    expect([...sources.keys()]).toEqual(["gutenberg", "archive", "standardebooks"]);
     expect(sources.get("standardebooks")?.displayName).toBe("Standard Ebooks");
   });
 
@@ -34,7 +32,7 @@ describe("loadSources", () => {
           "just a string",
         ]),
       });
-      expect([...sources.keys()]).toEqual(["gutenberg", "archive", "zlib"]);
+      expect([...sources.keys()]).toEqual(["gutenberg", "archive"]);
       expect(warn).toHaveBeenCalledTimes(4);
     } finally {
       warn.mockRestore();
@@ -44,7 +42,7 @@ describe("loadSources", () => {
   it("ignores configuration that is not JSON", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      expect([...loadSources({ DEEPREAD_OPDS_SOURCES: "{oops" }).keys()]).toEqual(["gutenberg", "archive", "zlib"]);
+      expect([...loadSources({ DEEPREAD_OPDS_SOURCES: "{oops" }).keys()]).toEqual(["gutenberg", "archive"]);
       expect(warn).toHaveBeenCalledOnce();
     } finally {
       warn.mockRestore();

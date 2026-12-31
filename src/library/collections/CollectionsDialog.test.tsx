@@ -5,7 +5,7 @@ import type { CollectionsSource } from "../../../shared/collections.ts";
 import { classicArt } from "../classicArt.ts";
 import { PICKED } from "./books.ts";
 import { CollectionsDialog, foundOf, questionsOf, statusOf } from "./CollectionsDialog.tsx";
-import { addressOf, placeFrom, START, stepsOver } from "./place.ts";
+import { addressOf, offeredPlace, placeFrom, START, stepsOver } from "./place.ts";
 
 const draw = (owned: ReadonlyMap<string, string> = new Map()): string =>
   renderToStaticMarkup(
@@ -79,5 +79,13 @@ describe("the Collections window", () => {
     expect(search(addressOf(found))).toEqual(found);
     expect(addressOf(START)).toBe("/collections");
     expect(placeFrom("?shelf=../../x&book=nonsense&source=A%20B")).toEqual(START);
+    // An old link to a source that is gone: its words are looked for everywhere, and its shelf is the picked books.
+    const sources = [{ name: "gutenberg" }, { name: "archive" }];
+    const gone = search("/collections?q=dune&source=zlib&book=zlib%3A12345%3Aabcdef");
+    expect(offeredPlace(gone, sources)).toEqual({ ...START, typed: "dune" });
+    expect(offeredPlace(search("/collections?shelf=zlib%3ANew"), sources)).toEqual(START);
+    expect(offeredPlace(found, sources)).toBe(found);
+    // Until the server has said which there are, nothing is dropped.
+    expect(offeredPlace(gone, null)).toBe(gone);
   });
 });
