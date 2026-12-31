@@ -1,4 +1,4 @@
-// The days a reader read on, as weeks from Monday to Sunday, for "Your reading" and the line on the shelf.
+// The days a reader read on, as weeks from Monday to Sunday, for "Your reading".
 import { dayAfter } from "../../../shared/readingDays.ts";
 import type { ReadingDay } from "../../../shared/readingDays.ts";
 

@@ -1,22 +1,18 @@
 import { ChevronRight } from "lucide-react";
+import { useEffect } from "react";
 import type { ReactElement } from "react";
 import { Link } from "wouter";
 import { READING_PATH } from "../../library/framePage.ts";
-import { localDay, spent, weeksOf } from "./summary.ts";
-import { useReading } from "./useReading.ts";
+import { sendReading } from "./days.ts";
 import "./reading.css";
 
-/** Beside "12 books, 3 finished": the way to Your reading, with the time read and listened this week once there is some. */
-export function ReadingTally({ reader }: { reader: string }): ReactElement | null {
-  const { on, days } = useReading(reader);
-  if (on === null) return null;
-  const week = weeksOf(days, localDay(), 1)[0]!;
-  // No minute counts as both, so the two add up. Less than a minute is not worth a word here.
-  const seconds = week.read + week.listened;
-  const time = on && seconds >= 60 ? `${spent(seconds)} this week` : null;
+/** The way from the shelf to Your reading. It says no time: a small number here reads as "you have read too little". */
+export function ReadingTally({ reader }: { reader: string }): ReactElement {
+  // What this device counted without a connection goes to the others from here too.
+  useEffect(() => void sendReading(reader), [reader]);
   return (
-    <Link href={READING_PATH} className="reading-tally" aria-label={time ? `Your reading: ${time}` : undefined}>
-      {time ?? "Your reading"}
+    <Link href={READING_PATH} className="reading-tally">
+      Your reading
       <ChevronRight size={14} aria-hidden />
     </Link>
   );

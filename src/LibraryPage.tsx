@@ -521,7 +521,6 @@ export function LibraryPage() {
   const empty = books?.length === 0;
   const resume = books && latestRead(books);
   const upNext = books?.find((book) => book.readingStatus === "saved" && book.id !== resume?.id);
-  const finishedCount = books?.filter((book) => book.readingStatus === "finished").length ?? 0;
   // The books from Collections already on the shelf, by their catalogue number. A book someone else shared is not the reader's copy.
   const fromCollections = useMemo(
     () => new Map((books ?? []).flatMap<[string, string]>((book) => (book.catalogId && !book.sharedBy ? [[book.catalogId, book.id]] : []))),
@@ -704,7 +703,7 @@ export function LibraryPage() {
             <div className="library-heading-title">
               <h2>{query.trim() ? "Results" : STATUS_FILTERS.find((item) => item.value === statusFilter)?.label}</h2>
               {books && !query.trim() && statusFilter === "all" && (
-                <p className="library-tally">{books.length} {books.length === 1 ? "book" : "books"}, {finishedCount} finished{!session?.impersonatedBy && <ReadingTally reader={reader} />}</p>
+                <p className="library-tally">{books.length} {books.length === 1 ? "book" : "books"}{!session?.impersonatedBy && <ReadingTally reader={reader} />}</p>
               )}
             </div>
             <div className="library-sort">

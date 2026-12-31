@@ -1,10 +1,10 @@
-// The reader's own record, for "Your reading" and the line on the shelf.
+// The reader's own record, for "Your reading".
 import { useEffect, useMemo, useState } from "react";
 import type { ReadingDay, ReadingRecord } from "../../../shared/readingDays.ts";
 import { api } from "../../api.ts";
 import { allDays, heardOf, learnReading, sendReading } from "./days.ts";
 
-// As it was when last asked for, so that going from the shelf to the page and back shows it at once.
+// As it was when last asked for, so that coming back to the page shows it at once.
 let last: { reader: string; record: ReadingRecord } | null = null;
 
 type Reading = {

@@ -288,7 +288,7 @@ Open a book after two days or more away and one line at its foot says how long i
 When it shows a highlight, **View highlight in book** opens that exact passage. **Back to my page** brings back your saved line, even after changing screen size or reading layout. DeepRead holds your saved progress during the visit; **Read from here** deliberately adopts the new location instead.
 At the beginning of a chapter there may be no preceding passage yet; if the saved passage is missing, DeepRead says so.
 Under each cover and in the list, a thin line and label show how far you are, with the time left, or **New** and the time it takes to read for a book you have not opened.
-Under **All books**, a short line shows how many books are in your library, how many you have finished and how long you read this week.
+Under **All books**, a short line shows how many books are in your library, with the way to **Your reading** beside it.
 
 Each book also has a **Reading status** menu (under its cover, and in its row in the list): **Reading**, **Saved for later**, or **Finished**. New books start in Reading; you can change the status at any time, including for a book shared with you. It belongs to your profile and survives reloads. The progress line remains your last place, not a judgement that you finished; even reaching the end never changes the status for you. Choose a status at the side to see only those books. Moving a book out of Reading removes it from **Continue reading** until you put it back.
 
@@ -303,7 +303,7 @@ Contents, notes and index pages do not count.
 Jumping ahead from the chapter list moves your place, and the percentage with it: it says where you are in the book, not how much you have read.
 
 **Your reading.**
-Press the end of the line under **All books** to open **Your reading**: how long you read and listened this week and in each of the last 12 weeks, on how many days you read this week, and about how many words that was.
+Press **Your reading** under **All books** to see how long you read and listened this week and in each of the last 12 weeks, on how many days you read this week, and about how many words that was.
 It starts from nothing and says since when it counts, so what you read before that is not guessed at.
 Time counts while a book is open in front of you, and goes on after your last scroll, page turn or tap for as long as the text on the screen takes a slow reader, 5 minutes at most.
 Listening is a figure of its own, and no minute counts as both.
