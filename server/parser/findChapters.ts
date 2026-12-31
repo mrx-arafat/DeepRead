@@ -2,6 +2,7 @@
 // short lines that open new pages. Three that agree are needed: a wrong chapter is worse than a plain part of the book.
 
 import { endsSentence } from "./runningHeads.ts";
+import { asWritten, isLabelWord, labelIn, plainDigits } from "./scripts.ts";
 
 export type Line = { text: string; x: number; x2: number; y: number; size: number; tableId?: string; parts?: { style?: { bold?: boolean } }[] };
 export type Page = { num: number; lines: Line[]; view: number[] };
@@ -23,7 +24,7 @@ const LABEL_WORD = /^(?:chapter|chap\.?|part|book|volume|section|lesson|letter|d
 /** What can stand over a title and belongs to it. */
 const LABEL = /^(?:chapter|chap\.?|part|book|volume|section|lesson|letter|day|act|scene)?\s*(?:\d{1,3}|[ivxlc]{1,7})?[.:]?$/i;
 /** "3. The Mill" may be printed without its number over the chapter. */
-export const NUMBERED = /^(?:(?:chapter|chap\.?)\s+)?(?:\d{1,3}|[ivxlc]{1,7})[.):]?\s+/i;
+export const NUMBERED = /^(?:(?:chapter|chap\.?)\s+)?(?:\p{Nd}{1,3}|[ivxlc]{1,7})[.):\u0964]?\s+/iu;
 
 const keyOf = (text: string): string => text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
 const median = (values: number[]): number => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
@@ -37,9 +38,11 @@ function rowsOf(page: Page, headed: number): Row[] {
   const rows: Row[] = [];
   let above: Line | null = null;
   for (const line of page.lines.slice(headed + 1)) {
-    const match = ROW.exec(line.text.trim());
-    const numbered = match && !LABEL_WORD.test(match[1]!.trim()) ? match : null;
-    const title = (numbered ? numbered[1]! : line.text).trim();
+    const text = line.text.trim();
+    const match = ROW.exec(plainDigits(text));
+    const named = match && text.slice(0, match[1]!.length).trim();
+    const numbered = named && !LABEL_WORD.test(named) && !isLabelWord(named) ? match : null;
+    const title = numbered ? named! : text;
     // A long title has its page only on its last line. Whether the line above is part of it shows where the title stands.
     const wrapped = numbered && above && above.y - line.y < 2 * line.size ? `${above.text.trim()} ${title}` : null;
     if (/\p{L}/u.test(title)) rows.push({ titles: wrapped ? [wrapped, title] : [title], printed: numbered?.[2]!.toLowerCase() ?? null, x: wrapped ? Math.min(above!.x, line.x) : line.x, line });
@@ -114,7 +117,7 @@ export function chaptersFromContentsPage(pages: Page[], stats: Stats, labels: Re
     if (last && page.num > last + 1) break;
     const top = page.lines.slice(0, 3).map((line) => line.text.trim());
     if (top.some((text) => OTHER_LIST.test(text))) continue;
-    const headed = top.findIndex((text) => CONTENTS.test(text));
+    const headed = top.findIndex((text) => CONTENTS.test(text) || CONTENTS.test(asWritten(text)));
     const found = rowsOf(page, headed);
     const numbered = found.filter((row) => row.printed);
     if (headed < 0 && (numbered.length < (last ? 1 : ENOUGH) || numbered.length < page.lines.length / 2)) continue;
@@ -191,13 +194,19 @@ export function chaptersFromPageTops(pages: Page[], stats: Stats): Start[] | nul
   return null;
 }
 
-const HEADED = new RegExp(`^(\\p{L}+)\\.?\\s*(\\d+|${ROMAN}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?![\\p{L}\\p{N}])`, "iu");
+const HEADED = new RegExp(`^([\\p{L}\\p{M}]+)\\.?\\s*(\\d+|${ROMAN}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?![\\p{L}\\p{M}\\p{N}])`, "iu");
+
+/** "Chapter 3" as its word and its number. */
+function labelOf(title: string): { word: string; number: string } | null {
+  const [, word, number] = HEADED.exec(plainDigits(title.trim())) ?? [];
+  return word && number ? { word: word.toLowerCase(), number: number.toLowerCase() } : labelIn(title);
+}
 
 /** Two headings on different pages that start with the same word and a different number: certain without a third. */
 export function numberedAlike(heads: { title: string; page: number }[]): boolean {
   const named = heads.flatMap(({ title, page }) => {
-    const [, word, number] = HEADED.exec(title.trim()) ?? [];
-    return word && number && !/^(?:fig|figure|table|plate|map|chart|page|exhibit)$/i.test(word) ? [{ word: word.toLowerCase(), number: number.toLowerCase(), page }] : [];
+    const label = labelOf(title);
+    return label && !/^(?:fig|figure|table|plate|map|chart|page|exhibit|চিত্র|ছবি|সারণি|সারণী|ছক|পৃষ্ঠা)$/i.test(label.word) ? [{ ...label, page }] : [];
   });
   return named.some((one) => named.some((other) => other.word === one.word && other.number !== one.number && other.page !== one.page));
 }

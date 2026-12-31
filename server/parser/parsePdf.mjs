@@ -13,11 +13,12 @@ import { basename, dirname } from "node:path";
 import { createRequire } from "node:module";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { alnum, collectDiagnostics, includeWord, pageFragment } from "./diagnostics.ts";
-import { follows, link, linkEndNotes, NOTES, stuckNumbers } from "./endNotes.ts";
+import { follows, isNotes, link, linkEndNotes, stuckNumbers } from "./endNotes.ts";
 import { chaptersFromContentsPage, chaptersFromLinks, chaptersFromPageTops, frontPages, NUMBERED, numberedAlike } from "./findChapters.ts";
 import { plainWeight } from "./plain-weight.ts";
 import { separateMatter } from "./matter.mjs";
-import { EDGE_MARKS, PAGE_NUMBER, endsInClause, endsLikeProse, endsSentence, inCapitals, numberApart, opensAfresh, readsOn, startsLowerCase, takeOff } from "./runningHeads.ts";
+import { namesChapter, namesMatter, namesPart, plainDigits } from "./scripts.ts";
+import { CLOSED, EDGE_MARKS, PAGE_NUMBER, endsInClause, endsLikeProse, endsSentence, inCapitals, numberApart, opensAfresh, readsOn, startsLowerCase, takeOff } from "./runningHeads.ts";
 import { drawPageVisuals, ocrRunnerForOneParse } from "./pdfVisuals.mjs";
 import { applyHiddenWordHints, englishWordRepairsEnabled, isCutWord, isEnglishWord, isEnglishWordForm, joinCutWords, joinLetterSpaced, splitGluedWords } from "./wordRepair.ts";
 
@@ -115,22 +116,28 @@ function finalText(s) {
   return cleanStr(s).replace(/\u00AD/g, "").replace(/\s+/g, " ").trim();
 }
 
-/** Loose comparison key: letters and digits only. */
+/**
+ * Loose comparison key: letters and digits only. Accents and vowel signs are left out: a PDF may give the signs of a
+ * Bangla word in the order they are drawn, and its bookmarks in the order they are written.
+ */
 function normKey(s) {
-  return s
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036F]/g, "")
+  return plainDigits(s.normalize("NFKD"))
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "");
+    .replace(/[^\p{L}\p{N}]+/gu, "");
 }
 
-const TERMINAL_RE = /[.!?\u2026:;]["'\u201D\u2019\u00BB)\]]*$/;
-const BULLET_RE = /^(?:[\u2022\u25CF\u25CB\u25E6\u25AA\u25A0\u25A1\u2023\u2219\u27A2\u27A4\u2713\u2714*+-]\s|\(?\d{1,2}[.)]\s|\d{1,2}(?:\.\d{1,2})+\s|\(?[a-z][.)]\s)/;
+/** The label of a note or of its number, to compare them. */
+const labelOf = (glyph) => plainDigits(glyph.normalize("NFKC"));
+
+const TERMINAL_RE = CLOSED;
+const BULLET_RE = /^(?:[\u2022\u25CF\u25CB\u25E6\u25AA\u25A0\u25A1\u2023\u2219\u27A2\u27A4\u2713\u2714*+-]\s|\(?\p{Nd}{1,2}[.)\u0964]\s|\p{Nd}{1,2}(?:\.\p{Nd}{1,2})+\s|\(?[a-z][.)]\s)/u;
 // a list marker sitting alone on its line ("3.", "a)", a bullet), with the item text below it
-const BARE_MARKER_RE = /^(?:\(?\d{1,3}[.)]|[a-z][.)]|[\u2022\u25CF\u25A0\u25AA*-])$/;
+const BARE_MARKER_RE = /^(?:\(?\p{Nd}{1,3}[.)\u0964]|[a-z][.)]|[\u2022\u25CF\u25A0\u25AA*-])$/u;
 const CHAPTER_RE =
   /^(?:chapter|chap\.)\s*(?:\d+|[ivxlcdm]+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\b/i;
 const PART_RE = /^(?:part|book|volume)\s+(?:\d+|[ivxlcdm]+|one|two|three|four|five|six|seven|eight|nine|ten)\b/i;
+const isChapter = (text) => CHAPTER_RE.test(text) || namesChapter(text);
+const isPart = (text) => PART_RE.test(text) || namesPart(text);
 
 // section titles that open front/back matter, recognised when they share the chapter headings' style
 const MATTER_RE =
@@ -615,9 +622,9 @@ function compactItems(tc, view, upright, display = upright) {
 // ---------------------------------------------------------------------------------------------
 // Stage 2: items -> lines
 
-const NOTE_MARK = /^(?:[0-9⁰¹²³⁴⁵⁶⁷⁸⁹]{1,3}|[*†‡§])$/u;
-const NOTE_HEAD = /^(?:([0-9]{1,3})(?:[.)]\s*|\s+|(?=\p{Lu}\p{Ll}))|([⁰¹²³⁴⁵⁶⁷⁸⁹]{1,3}|[*†‡§])[.)]?\s*)(?=\S)/u;
-const AFTER_PROSE = /(?:\p{L}{2}|[.!?,:;"'’”)\]])$/u;
+const NOTE_MARK = /^(?:[\p{Nd}⁰¹²³⁴⁵⁶⁷⁸⁹]{1,3}|[*†‡§])$/u;
+const NOTE_HEAD = /^(?:(\p{Nd}{1,3})(?:[.)\u0964]\s*|\s+|(?=\p{Lu}\p{Ll}))|([⁰¹²³⁴⁵⁶⁷⁸⁹]{1,3}|[*†‡§])[.)]?\s*)(?=\S)/u;
+const AFTER_PROSE = /(?:[\p{L}\p{M}]{2}|[.!?,:;\u0964"'’”)\]])$/u;
 
 /** Rejoin markers on a separate baseline before sorting each line's glyphs in reading order. */
 function attachRaisedMarkers(groups) {
@@ -857,7 +864,7 @@ function detectTables(lines, page) {
     candidates = [];
   };
   for (const line of lines) {
-    if (line.cells.length < 2 || BULLET_RE.test(line.text) || CHAPTER_RE.test(line.text) || PART_RE.test(line.text) || line.column != null) { flush(); continue; }
+    if (line.cells.length < 2 || BULLET_RE.test(line.text) || isChapter(line.text) || isPart(line.text) || line.column != null) { flush(); continue; }
     const prev = candidates.at(-1);
     if (prev && (prev.cells.length !== line.cells.length || prev.y - line.y > 3 * line.size || line.cells.some((c, i) => Math.abs(c.x - prev.cells[i].x) > line.size))) flush();
     candidates.push(line);
@@ -898,13 +905,13 @@ const NUMBER_ONLY = { words: "", foot: false, ownType: false, readsPast: false }
 /** A page number goes. A line of words goes only when it is plainly a running head or foot (runningHeads.ts): in doubt it stays. */
 function removeHeadersFooters(pages) {
   const keyOf = (text) =>
-    text
+    plainDigits(text)
       .toLowerCase()
       .replace(/\d+/g, "#")
       .replace(/\b[ivxlcdm]+\b/g, "#") // roman page numbers in front matter
       .replace(/\s+/g, " ")
       .replace(EDGE_MARKS, "");
-  const bareNumber = (text) => PAGE_NUMBER.exec(text.replace(EDGE_MARKS, ""));
+  const bareNumber = (text) => PAGE_NUMBER.exec(plainDigits(text).replace(EDGE_MARKS, ""));
   const zoneOf = (pg, ln) => {
     const h = pg.view[3] - pg.view[1];
     if (ln.top <= 0.12 * h + ln.size) return "T";
@@ -923,7 +930,7 @@ function removeHeadersFooters(pages) {
       // Footnotes can count up with the pages too. A matching raised reference distinguishes them from folios.
       const label = zone === "B" && noteLabel(ln);
       if (label && pg.lines.some((l) => l.y > ln.y && ln.size < 0.85 * l.size && l.parts?.some((part) =>
-        part.markers?.some((m) => m.glyph.normalize("NFKC") === label)))) continue;
+        part.markers?.some((m) => labelOf(m.glyph) === label)))) continue;
       const edge = { ln, pg, zone, label };
       edges.push(edge);
       edgesOf.get(pg).push(edge);
@@ -996,7 +1003,7 @@ function removeHeadersFooters(pages) {
       if (!folio && !apart && fixedTitles.has(ln)) continue;
       const words = text.split(/\s+/);
       // In "Page 5 of 30", only 5 identifies this page.
-      for (const label of folio ? [folio[1]] : apart ? [apart.label] : new Set([words[0], words.at(-1)])) {
+      for (const label of folio ? [folio[1]] : apart ? [apart.label] : new Set([words[0], words.at(-1)].map(plainDigits))) {
         const arabic = /^\d{1,6}$/.test(label);
         if (!arabic && !/^[ivxlcdm]{1,15}$/i.test(label)) continue;
         const value = arabic ? Number(label) : romanToInt(label);
@@ -1048,14 +1055,14 @@ function removeHeadersFooters(pages) {
   const isNote = ({ ln, zone, label }) => zone === "B" && ((label && !numbered.has(ln)) || /\b(?:ibid|idem|op\. ?cit|loc\. ?cit)\b/i.test(ln.text));
   const lettersOf = (text) => text.toLowerCase().replace(/[^\p{L}]/gu, "");
   const heads = [];
-  const wordsOf = ({ ln }) => (numbered.has(ln) ? ln.text.replace(/^(?:\d+|[ivxlcdm]+)\s+|\s+(?:\d+|[ivxlcdm]+)$/gi, "") : ln.text);
+  const wordsOf = ({ ln }) => (numbered.has(ln) ? ln.text.replace(/^(?:\p{Nd}+|[ivxlcdm]+)\s+|\s+(?:\p{Nd}+|[ivxlcdm]+)$/giu, "") : ln.text);
   const takeHead = (edge, readsPast) => gone.set(edge.ln, { words: wordsOf(edge), foot: edge.zone === "B", ownType: ownType(edge), readsPast });
   for (const { key, zone, y, edges: level } of repeated) {
     if (level.some(isNote)) continue;
     const count = level.length;
     const { text, size } = level[0].ln;
     const facing = level.filter(({ ln }, i) => level[i + 1]?.ln.page - ln.page <= 2).length >= 2;
-    const counts = new Set(level.map(({ ln }) => ln.text.match(/\d+|\b[ivxlcdm]+\b/gi)?.join(" "))).size > 1;
+    const counts = new Set(level.map(({ ln }) => plainDigits(ln.text).match(/\d+|\b[ivxlcdm]+\b/gi)?.join(" "))).size > 1;
     // One page break may run on past a refrain too, so it takes more than one. Where no capital tells, in verse or in a
     // script that has none, only the open end of the page before does, and that takes many pages.
     const open = level.filter((edge) => {
@@ -1525,7 +1532,7 @@ function findTitle(pg, title, stats, { strict, nearTop = null }) {
   return best;
 }
 
-const isBareNumber = (t) => /^(?:\d{1,3}|[ivxlc]{1,6})\.?$/i.test(t.trim());
+const isBareNumber = (t) => /^(?:\d{1,3}|[ivxlc]{1,6})[.\u0964]?$/i.test(plainDigits(t.trim()));
 
 /** Outline -> chapter starts + heading marks. Returns null when the outline is unusable. */
 function structureFromOutline(outline, pages, stats, numPages, warnings) {
@@ -1582,7 +1589,7 @@ function structureFromOutline(outline, pages, stats, numPages, warnings) {
     const upper = entries.slice(i + 1).find((x) => x.trusted)?.page ?? numPages;
     let hit = null;
     for (let p = Math.max(1, cursor); p <= upper && !hit; p++) {
-      const m = findTitle(pages[p - 1], e.title.replace(/^\d+\.\s/, ""), stats, { strict: true });
+      const m = findTitle(pages[p - 1], e.title.replace(/^\p{Nd}+[.\u0964]\s/u, ""), stats, { strict: true });
       if (m) hit = { page: p, y: m.y };
     }
     if (hit) {
@@ -1611,7 +1618,7 @@ function structureFromOutline(outline, pages, stats, numPages, warnings) {
   const topPlaced = placed.filter((e) => e.depth === 0);
   topPlaced.forEach((t, ti) => {
     const kids = t.children.filter((c) => c.page != null);
-    const partLike = PART_RE.test(t.title) || /^part\b/i.test(t.title);
+    const partLike = isPart(t.title) || /^part\b/i.test(t.title);
     const end = topPlaced[ti + 1]?.page ?? numPages + 1;
     const expand = kids.length >= 2 && (partLike || median(spanOf(kids, end)) >= 8);
     chapters.push({ title: t.title, page: t.page, y: t.y, isPart: expand });
@@ -1644,7 +1651,7 @@ function structureFromOutline(outline, pages, stats, numPages, warnings) {
 function structureFromText(pages, stats, numPages, warnings, { links, pageLabels }) {
   const isLarge = (l) => l.size >= 1.1 * stats.bodySize;
   const sameSize = (a, b) => Math.abs(a.size - b.size) <= 0.06 * Math.max(a.size, b.size);
-  const isLabelLine = (t) => CHAPTER_RE.test(t) || PART_RE.test(t) || /^(?:chapter|part)$/i.test(t);
+  const isLabelLine = (t) => isChapter(t) || isPart(t) || /^(?:chapter|part)$/i.test(t);
   // full title of a heading starting at line i: "CHAPTER" + "1" + "Introduction to Antivirus" + "Software",
   // or a title that wraps over several lines of the same size ("CHAPTER IX. THE WORLD OF" + "UNIVERSALS")
   const titleFrom = (pg, i) => {
@@ -1681,7 +1688,7 @@ function structureFromText(pages, stats, numPages, warnings, { links, pageLabels
       const display = isLarge(l) || (i < 3 && bodyLabels < 3 && pg.lines[i + 1] && isLarge(pg.lines[i + 1]));
       if (!display) continue;
       const title = titleFrom(pg, i);
-      (PART_RE.test(title) ? partHits : chapterHits).push({ title, page: pg.num, y: l.y + l.size, size: Math.max(l.size, pg.lines[i + 1]?.size ?? 0) });
+      (isPart(title) ? partHits : chapterHits).push({ title, page: pg.num, y: l.y + l.size, size: Math.max(l.size, pg.lines[i + 1]?.size ?? 0) });
     }
   }
   // a part title repeated later (summary pages) is not a new part
@@ -1693,7 +1700,7 @@ function structureFromText(pages, stats, numPages, warnings, { links, pageLabels
     const extra = [];
     for (const pg of pages) {
       pg.lines.forEach((l, i) => {
-        if (isLarge(l) && Math.abs(l.size - tier) <= 0.06 * tier && MATTER_RE.test(l.text.trim()) && !chapterHits.some((h) => h.page === pg.num && Math.abs(h.y - (l.y + l.size)) < 1))
+        if (isLarge(l) && Math.abs(l.size - tier) <= 0.06 * tier && (MATTER_RE.test(l.text.trim()) || namesMatter(l.text)) && !chapterHits.some((h) => h.page === pg.num && Math.abs(h.y - (l.y + l.size)) < 1))
           extra.push({ title: titleFrom(pg, i), page: pg.num, y: l.y + l.size });
       });
     }
@@ -1928,7 +1935,8 @@ function insertFigures(blocks, pages) {
 
 function noteLabel(line) {
   const match = NOTE_HEAD.exec(line.text);
-  return (match?.[1] ?? match?.[2] ?? line.parts?.[0]?.leadingLabel)?.normalize("NFKC");
+  const label = match?.[1] ?? match?.[2] ?? line.parts?.[0]?.leadingLabel;
+  return label && labelOf(label);
 }
 
 function possibleUnlabelledNote(line) {
@@ -1958,7 +1966,7 @@ function trailingNotes(pg, stats) {
   if (pg.lines.some((line) => line.column != null)) return null;
   const start = pg.lines.findIndex((line, i) => {
     if (i === 0 || line.bottom >= (pg.view[3] - pg.view[1]) * 0.35 || pg.lines[i - 1].y - line.y <= 1.4 * stats.leading || !noteLabel(line)) return false;
-    const above = new Set(pg.lines.slice(0, i).flatMap((l) => l.parts ?? []).flatMap((part) => part.markers ?? []).map((m) => m.glyph.normalize("NFKC")));
+    const above = new Set(pg.lines.slice(0, i).flatMap((l) => l.parts ?? []).flatMap((part) => part.markers ?? []).map((m) => labelOf(m.glyph)));
     return endsSentence(pg.lines.at(-1).text) && pg.lines.slice(i).every((l, k, below) => {
       if (Math.abs(l.size - line.size) > 0.05 * line.size) return false;
       return noteLabel(l) ? above.has(noteLabel(l)) : below[k - 1].y - l.y <= 1.4 * l.size && l.x - line.x < 3 * l.size;
@@ -2066,7 +2074,7 @@ function buildBlocks(pages, stats, starts, lex, warnings, span) {
         else startNew = paragraphBreak(prev, l, layout, stats, cur);
       }
       if (forced) noteList = null;
-      if (NOTES.test(l.text) && (startNew || kind === "heading" || kind === "large")) noteList = { next: 0, whole: forced };
+      if (isNotes(l.text.trim()) && (startNew || kind === "heading" || kind === "large")) noteList = { next: 0, whole: forced };
       else if (noteList) {
         const label = noteLabel(l);
         if (/^\d+$/.test(label ?? "") && (noteList.next === 0 || follows(label, noteList.next))) {
@@ -2282,7 +2290,7 @@ function typography(block, text, stats, markers) {
       if (markers && part.markers && aligned) {
         const marker = part.markers.find((m) => m.at === at);
         if (marker && text.startsWith(marker.glyph, cursor)) markers.push({
-          page: marker.page, label: marker.glyph.normalize("NFKC"), start: cursor, end: cursor + marker.glyph.length, ...(marker.stuck && { stuck: true }),
+          page: marker.page, label: labelOf(marker.glyph), start: cursor, end: cursor + marker.glyph.length, ...(marker.stuck && { stuck: true }),
         });
       }
       const style = part.style ?? { fontFamily: block.mono ? "monospace" : "sans-serif", bold: false, italic: false };

@@ -66,8 +66,13 @@ describe("parsePdf on The Problems of Philosophy", () => {
   });
 });
 
+/** The Bangla letters a page can be drawn with: each has a code of the font, and the font's own map says which letter it is. */
+const BANGLA = [...new Set("অআইউএওকখগঘচছজঝটঠডঢণতথদধনপফবভমযরলশষসহ\u09bcংঁািীুূৃেৈোৌ্।০১২৩৪৫৬৭৮৯.,")];
+const bangla = (text: string): string => [...text.normalize("NFC")].map((letter) => (letter === " " ? letter : String.fromCharCode(33 + BANGLA.indexOf(letter)))).join("");
+const letterMap = (map: [number, number][]): string => map.map((codes) => `<${codes[0].toString(16).padStart(2, "0")}> <${codes[1].toString(16).padStart(4, "0")}>`).join("\n");
+
 // Small real PDFs exercise pdf.js item geometry as well as the layout heuristics.
-function layoutPdf(content: string, garbled = false, extraPages: string[] = [], pageOptions = ""): Buffer {
+function layoutPdf(content: string, garbled: boolean | "bangla" = false, extraPages: string[] = [], pageOptions = ""): Buffer {
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -80,7 +85,8 @@ function layoutPdf(content: string, garbled = false, extraPages: string[] = [], 
     "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>",
   ];
   if (garbled) {
-    const cmap = `/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def /CMapName /Broken def /CMapType 2 def 1 begincodespacerange <00> <FF> endcodespacerange 95 beginbfchar\n${Array.from({ length: 95 }, (_, i) => `<${(32 + i).toString(16).padStart(2, "0")}> <${(0xe000 + i).toString(16)}>`).join("\n")}\nendbfchar endcmap CMapName currentdict /CMap defineresource pop end end`;
+    const map = garbled === "bangla" ? [[32, 32], ...BANGLA.map((letter, i) => [33 + i, letter.codePointAt(0)!])] as [number, number][] : Array.from({ length: 95 }, (_, i): [number, number] => [32 + i, 0xe000 + i]);
+    const cmap = `/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def /CMapName /Broken def /CMapType 2 def 1 begincodespacerange <00> <FF> endcodespacerange ${map.length} beginbfchar\n${letterMap(map)}\nendbfchar endcmap CMapName currentdict /CMap defineresource pop end end`;
     objects.push(`<< /Length ${cmap.length} >>\nstream\n${cmap}\nendstream`);
   }
   const kids = ["3 0 R"];
@@ -682,6 +688,55 @@ describe("parsePdf layout fidelity", () => {
     ].join("\n"), native);
     expect(blocks[0]!.noteRefs?.[0]?.target).toBe(blocks[1]!.id);
     expect(blocks[1]!.format).toBe("footnote");
+  });
+
+  describe("a book in Bangla", () => {
+    const WORDS = "নদীর ধারে পুরোনো কলটি অনেক দিন ধরে বন্ধ ছিল আর গ্রামের কেউ বলতে পারত না কবে সেটি শেষ বার জলে ঘুরেছিল".split(" ");
+    const write = (text: string, x: number, y: number, size = 12) => draw(bangla(text), x, y, "F1", size);
+    const digits = (n: number) => String(n).replace(/\d/g, (digit) => String.fromCodePoint(0x9e6 + Number(digit)));
+    /** Pages of prose in paragraphs of six lines, `tops` over the text of a page and `ends` after its line 3 and line 9. */
+    const pages = (count: number, tops: Record<number, string> = {}, ends: Record<number, [string, string]> = {}) => Array.from({ length: count }, (_, at) => [
+      tops[at + 1] ?? "",
+      ...Array.from({ length: 24 }, (_, i) => write(`${WORDS.map((_, w) => WORDS[(at * 5 + i * 3 + w) % WORDS.length]).slice(0, 9).join(" ")}${i === 3 && ends[at + 1] ? ` ${ends[at + 1]![0]}` : i === 9 && ends[at + 1] ? ` ${ends[at + 1]![1]}` : i % 6 === 5 ? "।" : ""}`, i % 6 === 0 ? 90 : 72, 660 - i * 22)),
+    ].join("\n"));
+    const read = async (name: string, drawn: string[]) => {
+      const path = join(dir, `${name}.pdf`);
+      await writeFile(path, layoutPdf(drawn[0]!, "bangla", drawn.slice(1)));
+      return parsePdf(path, native);
+    };
+    const links = (book: ParsedBook) => {
+      const blocks = book.chapters.flatMap((chapter) => chapter.blocks);
+      return blocks.flatMap((block) => (block.noteRefs ?? []).map((ref) => [block.text.slice(ref.start - 4, ref.end), blocks.find((note) => note.id === ref.target && note.format === "footnote")?.text]));
+    };
+
+    /** Many PDFs give a sign that stands before its letter there too, as it is drawn and not as it is written. */
+    const drawnOrder = (text: string) => text.normalize("NFC").replace(/((?:[ক-হ]\u09bc?্)*[ক-হ]\u09bc?)([িেৈো])/g, (_, letters: string, sign: string) => (sign === "ো" ? `ে${letters}া` : sign + letters));
+    const asWritten = (text: string) => text.normalize("NFC");
+
+    it.each([["written", asWritten], ["drawn", drawnOrder]])("should find the chapters of its contents page, mark their titles and take the page numbers out, letters as %s", async (order, as) => {
+      const names = ["পুরোনো কল", "শহরে একদিন", "মাঝির কথা"].map(as);
+      const drawn = pages(16, { 4: write(names[0]!, 72, 720), 8: write(names[1]!, 72, 720), 13: write(names[2]!, 72, 720) });
+      drawn[1] = [write(as("সূচিপত্র"), 72, 720), ...[1, 5, 10].flatMap((number, i) => [write(names[i]!, 72, 680 - i * 24), write(digits(number), 500, 680 - i * 24)])].join("\n");
+      const book = await read(`bangla-contents-${order}`, drawn.map((page, i) => (i < 3 ? page : `${page}\n${write(digits(i - 2), 300, 40, 10)}`)));
+      expect(book.chapters.map((chapter) => [chapter.title, chapter.startPage])).toEqual([["Front Matter", 1], ...names.map((name, i) => [name, [4, 8, 13][i]])]);
+      const blocks = book.chapters.flatMap((chapter) => chapter.blocks);
+      expect(blocks.filter((block) => block.type === "heading").map((block) => block.text)).toEqual(names);
+      expect(blocks.filter((block) => /^[০-৯]+$/.test(block.text))).toEqual([]);
+    });
+
+    it.each([["অধ্যায় ১", "অধ্যায় ২"], ["প্রথম অধ্যায়", "দ্বিতীয় অধ্যায়"], ["অধ্যায় ১ পুরোনো কল", "অধ্যায় ২ শহরে একদিন"], ["প্রথম অধ্যায়", drawnOrder("দ্বিতীয় অধ্যায়")], [drawnOrder("পরিচ্ছেদ ১"), drawnOrder("পরিচ্ছেদ ২")]])("should take two numbered headings as chapters: %s", async (first, second) => {
+      const book = await read("bangla-two", pages(8, { 1: write(first, 72, 720, 20), 5: write(second, 72, 720, 20) }));
+      expect(book.chapters.map((chapter) => [chapter.title, chapter.startPage])).toEqual([[first, 1], [second, 5]].map(([title, page]) => [(title as string).normalize("NFC"), page]));
+    });
+
+    it("should link its note numbers at the foot of the page and at the end of a chapter", async () => {
+      const ends: [string, string] = ["কলকাতা।১ তারপর", "শহরে,২ তখন"];
+      const foot = await read("bangla-foot", pages(3, {}, { 1: ends }).map((page, i) => (i ? page : `${page}\n${write("১। শহরের পুরোনো নাম।", 72, 110, 8)}\n${write("২. একই কথা।", 72, 96, 8)}`)));
+      expect(links(foot)).toEqual([["াতা।১", "১। শহরের পুরোনো নাম।"], ["হরে,২", "২. একই কথা।"]].map(([number, note]) => [number!.slice(-5), note]));
+      const drawn = pages(9, { 1: write("অধ্যায় ১", 72, 720, 20), 4: write("অধ্যায় ২", 72, 720, 20), 7: write("অধ্যায় ৩", 72, 720, 20) }, { 1: ends, 4: ends, 7: ends });
+      for (const [i, at] of [2, 5, 8].entries()) drawn[at] = [write("টীকা", 72, 660, 14), write(`১। প্রথম কথা ${digits(i + 1)}।`, 72, 630, 10), write(`২। শেষ কথা ${digits(i + 1)}।`, 72, 614, 10)].join("\n");
+      expect(links(await read("bangla-end", drawn)).map(([, note]) => note)).toEqual([1, 2, 3].flatMap((n) => [`১। প্রথম কথা ${digits(n)}।`, `২। শেষ কথা ${digits(n)}।`]));
+    });
   });
 
   describe("numbers printed as large as the text, and notes gathered at an end", () => {

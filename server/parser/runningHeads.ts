@@ -15,7 +15,8 @@ export const PAGE_NUMBER = /^(?:page\s*)?(\d{1,6}|[ivxlcdm]{1,15})(?:\s*(?:of|\/
 /** The dashes, bars and dots a page number is framed with. */
 export const EDGE_MARKS = /^[\s\-\u2013\u2014|\u2022\u00B7]+|[\s\-\u2013\u2014|\u2022\u00B7]+$/g;
 
-const CLOSED = /[.!?:;\u2026\u0964\u0965\u3002\uFF01\uFF1F]["'\u201D\u2019\u00BB)\]]*$/u;
+/** What a sentence ends with, in Bangla and Hindi, Chinese and Urdu too. */
+export const CLOSED = /[.!?:;\u2026\u0964\u0965\u3002\uFF01\uFF1F\u06D4\u061F]["'\u201D\u2019\u00BB)\]]*$/u;
 const PAUSED = /[,\u3001\uFF0C]["'\u201D\u2019\u00BB)\]]*$/u;
 
 /** Whether a sentence has ended with this line. */
