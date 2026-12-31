@@ -99,14 +99,44 @@ function textOnShelf(bookId: string): string | null | undefined {
   return book && (book.textVersion ?? null);
 }
 
+const keeps: { forget: (bookId: string) => void }[] = [];
+
+/**
+ * What this page keeps that was made from a chapter's text (its summary, the questions on it), by book. It goes with the
+ * text it was made from: after "Fix broken text" the same chapter id can be another chapter.
+ */
+export class TextKeep<T> {
+  private readonly books = new Map<string, Map<string, T>>();
+
+  constructor() {
+    keeps.push(this);
+  }
+
+  get(bookId: string, key: string): T | undefined {
+    return this.books.get(bookId)?.get(key);
+  }
+
+  set(bookId: string, key: string, value: T): void {
+    const book = this.books.get(bookId) ?? new Map<string, T>();
+    this.books.set(bookId, book.set(key, value));
+  }
+
+  forget(bookId: string): void {
+    this.books.delete(bookId);
+  }
+}
+
 /**
  * Call when a book's details arrive, before a chapter of it is drawn. "Fix broken text", here or on another device, gives
- * a book a new text under the same chapter ids: chapters not known to be of the text the details name go, and the
- * requests for them that are still out.
+ * a book a new text under the same chapter ids: chapters not known to be of the text the details name go, with the
+ * requests for them that are still out and every TextKeep of the book.
  */
 export function forgetOldText(bookId: string, textVersion: string | undefined): void {
   const text = textVersion ?? null;
-  if (texts.get(bookId) !== text) forgetBookChapters(bookId);
+  if (texts.get(bookId) !== text) {
+    forgetBookChapters(bookId);
+    for (const keep of keeps) keep.forget(bookId);
+  }
   texts.set(bookId, text);
 }
 

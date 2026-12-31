@@ -2,6 +2,7 @@ import { CircleHelp } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import type { LangCode, QuizQuestion } from "../../../shared/types.ts";
 import { api } from "../../api.ts";
+import { TextKeep } from "../chapterCache.ts";
 import { QuizOptions, QuizWhy } from "../QuizAnswer.tsx";
 import { showPart } from "./showPart.ts";
 
@@ -9,7 +10,7 @@ import { showPart } from "./showPart.ts";
 type Asked = { questions: QuizQuestion[]; at: number; picks: Record<number, number>; open: boolean };
 
 // Kept while the page lives: a chapter leaves it and comes back as the reader moves, and an answer given stays given.
-const asked = new Map<string, Asked>();
+const asked = new TextKeep<Asked>();
 
 type Props = {
   /** Whose questions, on which chapter. */
@@ -24,7 +25,7 @@ type Props = {
  * its answer, and the reader stops when they like: nothing is counted, scored or kept.
  */
 export function PauseQuestion({ storeKey, bookId, chapterId, lang }: Props): ReactElement {
-  const [state, setState] = useState<Asked | null>(() => asked.get(storeKey) ?? null);
+  const [state, setState] = useState<Asked | null>(() => asked.get(bookId, storeKey) ?? null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -34,7 +35,7 @@ export function PauseQuestion({ storeKey, bookId, chapterId, lang }: Props): Rea
   useEffect(() => () => request.current?.abort(), []);
 
   function show(next: Asked): void {
-    asked.set(storeKey, next);
+    asked.set(bookId, storeKey, next);
     setState(next);
   }
 

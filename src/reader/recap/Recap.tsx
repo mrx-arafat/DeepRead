@@ -8,6 +8,7 @@ import { AskSlip } from "../ask/AskSlip.tsx";
 import { AidBox, AidError } from "../ChapterAid.tsx";
 import { scrollBehavior } from "../../motion.ts";
 import { bringIn } from "../bringIn.ts";
+import { TextKeep } from "../chapterCache.ts";
 import { inPages, pageRoom, showOnPage } from "../paging.ts";
 import { useStreamed } from "../useAiStream.ts";
 import { recapParts, type RecapPart } from "./recapParts.ts";
@@ -26,14 +27,14 @@ type Props = {
 
 type Asked = { lang: LangCode; own: boolean; open: boolean };
 /** What was asked for since the app was opened, and what came: a summary is there again, at once, when its chapter comes back onto the page. */
-const kept = new Map<string, Asked>();
-const written = new Map<string, RecapText>();
+const kept = new TextKeep<Asked>();
+const written = new TextKeep<RecapText>();
 
 const NOTHING: RecapText = { text: "", sources: [] };
 
 async function askRecap(body: ChapterAidRequest, onSoFar: (soFar: RecapText) => void, signal: AbortSignal): Promise<RecapText> {
   const whole = await streamRecap(body, onSoFar, signal);
-  written.set(JSON.stringify(body), whole);
+  written.set(body.bookId, JSON.stringify(body), whole);
   return whole;
 }
 
@@ -57,14 +58,13 @@ function showSlip(point: Element): void {
  */
 export function Recap({ bookId, chapterId, lang, own, chapterTitle, onOpen }: Props) {
   // Asked in the language picked when the reader opened it: picking another one later must not ask again.
-  const key = `${bookId} ${chapterId}`;
-  const [asked, setAskedNow] = useState<Asked | null>(() => kept.get(key) ?? null);
+  const [asked, setAskedNow] = useState<Asked | null>(() => kept.get(bookId, chapterId) ?? null);
   const setAsked = (value: Asked) => {
-    kept.set(key, value);
+    kept.set(bookId, chapterId, value);
     setAskedNow(value);
   };
   const request: ChapterAidRequest = { bookId, chapterId, kind: "recap", lang: asked?.lang ?? lang, own: asked?.own ?? own };
-  const whole = written.get(JSON.stringify(request));
+  const whole = written.get(bookId, JSON.stringify(request));
   const coming = useStreamed(askRecap, request, NOTHING, asked !== null && !whole);
   const answer = whole ? { ...coming, value: whole, status: "done" as const, error: null } : coming;
   const { text, sources } = answer.value;

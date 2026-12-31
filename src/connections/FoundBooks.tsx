@@ -8,7 +8,6 @@ import type { BookHits, FoundPlace } from "../../shared/search.ts";
 import type { ConnectedPassage, Connection } from "../../shared/types.ts";
 import { api, ApiFailure } from "../api.ts";
 import { clothFor } from "../library/bookText.ts";
-import { loadChapter } from "../reader/chapterCache.ts";
 import { isChapterTitle, passageAt } from "./foundLine.ts";
 import { linksOf } from "./spots.ts";
 
@@ -128,7 +127,8 @@ export function FoundRows({ found, typed, line, connections, bookId, onPick, chi
     if (taking) return;
     setTaking(key);
     setSaid(null);
-    const chapter = await loadChapter(book.id, place.chapterId).catch(() => null);
+    // From DeepRead, as the place is: a chapter kept in this tab can be of the text from before a Fix.
+    const chapter = await api.getChapter(book.id, place.chapterId).catch(() => null);
     setTaking(null);
     if (chapter && isChapterTitle(chapter, place)) return setSaid({ key, text: "That is the chapter's title. Choose a line under it." });
     const passage = chapter && passageAt(book, chapter, place);
