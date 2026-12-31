@@ -21,10 +21,31 @@ describe("search queries", () => {
 
   it("should require every term in a paragraph and leave out by the start of a word", () => {
     const match = matcher(parseQuery('soul "man’s heart" -art')!);
-    expect(match("The soul moves a man's  heart.")).toEqual([{ offset: 4, length: 4 }]);
+    expect(match("The soul moves a man's  heart.")).toEqual([{ offset: 4, length: 25 }]);
     expect(match("The soul of a man's heart is an artist's.")).toEqual([]);
     expect(match("The soul alone.")).toEqual([]);
     expect(matcher(parseQuery("soul")!)("Soul to soul")).toHaveLength(2);
+  });
+
+  it("should place several words on the phrase where they stand as typed, and else where the most of them stand closest", () => {
+    const text = "The woods were still. I went to the woods because I wished to live deliberately.";
+    const placed = (typed: string, inText = text): string | undefined => {
+      const [at] = matcher(parseQuery(typed)!)(inText);
+      return at && inText.slice(at.offset, at.offset + at.length);
+    };
+    // As typed, in any case and with any space between: the whole phrase, and the paragraph still once.
+    expect(matcher(parseQuery("to the woods")!)(text)).toEqual([{ offset: 29, length: 12 }]);
+    expect(placed("WENT TO  the Woods")).toBe("went to the woods");
+    const bangla = "আত্মা সম্পর্কে প্রথম বাক্য। মানুষের আত্মা অমর। শেষ বাক্য।";
+    expect(placed("আত্মা অমর", bangla)).toBe("আত্মা অমর");
+    // Not as typed: the shortest stretch that holds them all, not the first "woods".
+    expect(placed("woods went")).toBe("went to the woods");
+    expect(placed("deliberately woods live")).toBe("woods because I wished to live deliberately");
+    // One of them far off, however long and rare a word: where the others stand together.
+    expect(placed("went woods muskrats", `${text} ${"And so on. ".repeat(20)}The muskrats swam.`)).toBe("went to the woods");
+    // No two of them within reach of each other: the rare, long one, not the first "is".
+    const economy = "The mass of men lead lives of quiet desperation. What is called resignation is confirmed desperation. From the desperate city you go into the desperate country, and have to console yourself with the bravery of minks and muskrats.";
+    expect(placed("is muskrats", economy)).toBe("muskrats");
   });
 
   it("should mark every found word of a paragraph that holds them all, and none of one that does not", () => {
@@ -146,6 +167,13 @@ describe("search across a shelf", () => {
     expect(book!.first![0]).toEqual({ chapterId: "c1", blockId: "c1-b1", offset: 4, length: 4, within: 0.6667, excerpt: "The soul first.", matchStart: 4 });
     // The same places, in the same order, as the book's own search lists: "Show more" goes on from them.
     expect(book!.first).toEqual((await searchBook(library, id, soul))!.places.slice(0, 3));
+    // Several words: a line is at the phrase, not at the first "soul" of its paragraph, on the shelf as in the book.
+    const again = parseQuery("soul again")!;
+    const [line] = (await searchShelf(library, again, null, undefined, undefined, 3)).books[0]!.first!;
+    expect(line).toMatchObject({ blockId: "c2-b0", offset: 14, length: 10, excerpt: "A soul, and a soul again.", matchStart: 14 });
+    expect((await searchBook(library, id, again))!.places).toEqual([line]);
+    // Only counted, as the Find bar asks: the same one place.
+    expect((await searchShelf(library, again, null)).books).toMatchObject([{ id, count: 1 }]);
   });
 });
 

@@ -70,17 +70,24 @@ export function parseQuery(input: string): SearchQuery | null {
 const source = (term: string): string =>
   term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+").replace(/['‘’]/g, "['‘’]");
 
-export type Matcher = (text: string) => { offset: number; length: number }[];
+/**
+ * Where a paragraph matches. `counted` says a place is only counted and not shown: it is then not looked for where in
+ * the paragraph several terms stand together.
+ */
+export type Matcher = (text: string, counted?: boolean) => { offset: number; length: number }[];
 
 /**
  * Where a paragraph matches: nothing unless it holds every term and no excluded one. A search for one term lists each
- * place it occurs; one for several lists the paragraph once, at the earliest of them.
+ * place it occurs; one for several lists the paragraph once: at the phrase where its terms follow one another as they
+ * were typed, and else where they stand closest together.
  */
 export function matcher({ include, exclude }: SearchQuery): Matcher {
   const wanted = include.map((term) => new RegExp(source(term), "giu"));
+  // The terms one after the other, as they were typed.
+  const typed = new RegExp(source(include.join(" ")), "iu");
   // Left out by the start of a word, so -art leaves "artist" out but not "heart".
   const unwanted = exclude.map((term) => new RegExp(`(?:^|[^\\p{L}\\p{N}])${source(term)}`, "iu"));
-  return (text) => {
+  return (text, counted) => {
     const found: { offset: number; length: number }[] = [];
     for (const pattern of wanted) {
       let any = false;
@@ -92,8 +99,50 @@ export function matcher({ include, exclude }: SearchQuery): Matcher {
       if (!any) return [];
     }
     if (unwanted.some((pattern) => pattern.test(text))) return [];
-    return wanted.length > 1 ? [found.reduce((first, next) => (next.offset < first.offset ? next : first))] : found;
+    if (wanted.length === 1) return found;
+    // Only counted: the earliest term will do, and it is known already.
+    if (counted) return [found.reduce((first, next) => (next.offset < first.offset ? next : first))];
+    const phrase = typed.exec(text);
+    return [phrase ? { offset: phrase.index, length: phrase[0].length } : closest(text, wanted)];
   };
+}
+
+/**
+ * Where the terms of a paragraph that holds them all stand closest together: the stretch, no longer than `NEAR`, that
+ * holds the most of them. Between stretches that hold as many, the one whose terms are worth more, then the shorter,
+ * then the first. A term is worth its length, less the more often it stands in the paragraph: so a common word in an
+ * earlier sentence does not take the place, and of terms that all stand far apart the rare, long one does.
+ */
+function closest(text: string, wanted: RegExp[]): { offset: number; length: number } {
+  const stands: { term: number; start: number; end: number }[] = [];
+  const worth = wanted.map((pattern, term) => {
+    const first = stands.length;
+    for (const match of text.matchAll(pattern)) stands.push({ term, start: match.index, end: match.index + match[0].length });
+    return (stands[first]!.end - stands[first]!.start) / (stands.length - first);
+  });
+  stands.sort((a, b) => a.start - b.start);
+  const held = wanted.map(() => 0);
+  const count = (term: number, by: number): number => (held[term] = (held[term] ?? 0) + by);
+  let best = { terms: 0, worth: 0, offset: 0, length: 0 };
+  let terms = 0;
+  let from = 0;
+  for (const [to, last] of stands.entries()) {
+    if (count(last.term, 1) === 1) terms += 1;
+    // Left behind: what stands too far back, and a term that stands again further on.
+    while (from < to && (last.end - stands[from]!.start > NEAR || held[stands[from]!.term]! > 1)) {
+      if (count(stands[from]!.term, -1) === 0) terms -= 1;
+      from += 1;
+    }
+    // One term can stand inside another, so the last to begin is not always the last to end.
+    let end = last.end;
+    for (let index = from; index < to; index++) end = Math.max(end, stands[index]!.end);
+    const length = end - stands[from]!.start;
+    // Summed in the same order each time, so two stretches with the same terms are worth exactly the same.
+    const sum = worth.reduce((total, each, term) => (held[term]! > 0 ? total + each : total), 0);
+    const better = terms !== best.terms ? terms > best.terms : sum !== best.worth ? sum > best.worth : length < best.length;
+    if (better) best = { terms, worth: sum, offset: stands[from]!.start, length };
+  }
+  return { offset: best.offset, length: best.length };
 }
 
 /** The terms as patterns of their own, to mark every one of them in a paragraph that matches. */
@@ -101,7 +150,7 @@ export function wordsIn(query: SearchQuery): Matcher {
   const matches = matcher(query);
   const patterns = query.include.map((term) => new RegExp(source(term), "giu"));
   return (text) =>
-    matches(text).length === 0
+    matches(text, true).length === 0
       ? []
       : patterns.flatMap((pattern) => [...text.matchAll(pattern)].map((match) => ({ offset: match.index, length: match[0].length }))).sort((a, b) => a.offset - b.offset);
 }
@@ -109,6 +158,8 @@ export function wordsIn(query: SearchQuery): Matcher {
 const EXCERPT = 160;
 /** How far an excerpt gives way to end between two words. */
 const SLACK = 24;
+/** The longest stretch in which found words are one place: what an excerpt shows with words on both sides of it. */
+const NEAR = EXCERPT - 2 * SLACK;
 
 /** The words around a match, cut between words, with "…" where the paragraph goes on. */
 export function excerptAround(text: string, offset: number, length: number): Pick<FoundPlace, "excerpt" | "matchStart"> {
@@ -162,7 +213,8 @@ export function foundPlace(chapterId: string, blockId: string, text: string, { o
 /** Adds the chapter's places to `into`: listed up to `MAX_PLACES`, counted past it. */
 export function placesIn(chapter: Chapter, match: Matcher, into: BookPlaces): void {
   const whole = searchableLength(chapter);
-  eachPlace(chapter, match, (blockId, text, at, before) => {
+  // Past the places it lists, a book is only counted.
+  eachPlace(chapter, (text) => match(text, into.places.length >= MAX_PLACES), (blockId, text, at, before) => {
     into.total += 1;
     if (into.places.length < MAX_PLACES) into.places.push(foundPlace(chapter.id, blockId, text, at, before, whole));
   });

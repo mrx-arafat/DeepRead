@@ -349,6 +349,7 @@ Point at a mark to read that place, and press to go there; on a phone, slide you
 **All books** shows the same line for every book you can open, your own and those shared with you, and pressing a line opens that book at that place.
 On the library page the same list is the **Inside books** button at the right end of the search box.
 Several words find the paragraphs that hold all of them, `"an exact phrase"` finds it as written, and `-word` leaves out paragraphs with a word starting that way.
+Where your words stand together as you typed them, the place is that phrase; otherwise it is where most of them stand closest together.
 The line shows the first 1,000 places of a book and says so when there are more.
 It is a plain scan of the book text, not an AI answer.
 If DeepRead's server cannot be reached, **Find in this book** still searches the chapters this device has, and says how many that was.

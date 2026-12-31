@@ -35,7 +35,8 @@ function countIn(book: ParsedBook, match: Matcher, lines: number): { count: numb
   let count = 0;
   let above = 0;
   for (const [index, chapter] of book.chapters.entries()) {
-    eachPlace(chapter, match, (blockId, text, at, before) => {
+    // Only the lines that were asked for are shown: every other place is counted and marked about where it is.
+    eachPlace(chapter, (text) => match(text, first.length >= lines), (blockId, text, at, before) => {
       count += 1;
       marks.add(Math.min(MARK_PARTS - 1, Math.floor(((above + before) / whole) * MARK_PARTS)));
       if (first.length < lines) first.push(foundPlace(chapter.id, blockId, text, at, before, lengths[index]!));
