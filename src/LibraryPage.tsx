@@ -605,6 +605,7 @@ export function LibraryPage() {
             }}
             words={wordCount}
             connections={connectionCount}
+            ownReading={!session?.impersonatedBy}
             page={page}
             count={(value) => books && found(value)}
           >

@@ -25,6 +25,7 @@ describe("the library's frame", () => {
           count={() => null}
           words={null}
           connections={null}
+          ownReading
           page="sharing"
         >
           {null}
@@ -33,6 +34,8 @@ describe("the library's frame", () => {
     );
     expect(html).toContain('<p class="library-brand"><a href="/">');
     expect(html).toContain("All books");
+    // The way to Your reading ends with its name: no number stands beside it.
+    expect(html).toContain("Your reading</a>");
     expect(html).not.toContain("<h1");
     expect(html).not.toMatch(/>\d+</);
   });

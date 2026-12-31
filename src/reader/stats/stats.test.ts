@@ -6,7 +6,7 @@ import { setReader } from "../../library/shelfCache.ts";
 import { markStoredCopy } from "../../offline/bookStore.ts";
 import { createCounter } from "./counter.ts";
 import { addReading, allDays, countsReading, learnReading, readingHere, resetReading, sendReading } from "./days.ts";
-import { spent, weeksInRow, weeksOf } from "./summary.ts";
+import { counted, latestRead, nextRead, spent, weeksOf } from "./summary.ts";
 
 vi.mock("../../api.ts", async (original) => ({ ...(await original<typeof import("../../api.ts")>()), api: { getReading: vi.fn(), sendReadingDays: vi.fn() } }));
 
@@ -183,19 +183,28 @@ describe("the days this browser counted", () => {
 describe("the weeks", () => {
   const read = (day: string, seconds = 600): ReadingDay => ({ day, device: "phone-aaaa", read: seconds, listened: 0, words: 1_000 });
 
-  it("should call a week read for one day in it, and not break it for the week that is still going", () => {
-    // 31 December 2026 is a Thursday: its week began on Monday the 28th.
-    const days = [read("2026-12-09"), read("2026-12-20"), read("2026-12-21")];
-    expect(weeksInRow(days, "2026-12-31")).toBe(3);
-    expect(weeksInRow([...days, read("2026-12-28")], "2026-12-31")).toBe(4);
-    // A glance is no day of reading, and a week without any ends the row.
-    expect(weeksInRow([...days, read("2026-12-28", 59)], "2027-01-04")).toBe(0);
+  it("should stop at the days that were read and at no other, the latest of them first", () => {
+    // Monday to Sunday with today a Thursday: read on Tuesday, listened on Wednesday, nothing yet today.
+    const week = [0, 600, 0, 0, 0, 0, 0].map((seconds, at) => ({ read: seconds, listened: at === 2 ? 90 : 0 }));
+    expect(latestRead(week)).toBe(2);
+    expect([nextRead(week, 2, -1), nextRead(week, 1, -1), nextRead(week, 1, 1), nextRead(week, 2, 1)]).toEqual([1, 1, 2, 2]);
+    expect(latestRead(week.map(() => ({ read: 0, listened: 0 })))).toBe(-1);
+  });
+
+  it("should take a day of under a minute for an empty one: no bar, no stop, and not the day the page opens on", () => {
+    const week = [{ read: 600, listened: 0 }, { read: 0, listened: 0 }, { read: 59, listened: 30 }];
+
+    expect(counted(week[2]!)).toEqual({ read: 0, listened: 0 });
+    expect(latestRead(week)).toBe(0);
+    expect(nextRead(week, 0, 1)).toBe(0);
+    // Of a day with more, only the part of under a minute is left out.
+    expect(counted({ read: 3600, listened: 59 })).toEqual({ read: 3600, listened: 0 });
   });
 
   it("should add up the devices, day by day from Monday", () => {
     const [before, week] = weeksOf([read("2026-12-27"), read("2026-12-28"), { ...read("2026-12-28", 300), device: "laptop-bbbb", listened: 120 }], "2026-12-31", 2);
-    expect([before!.start, before!.read, before!.daysRead]).toEqual(["2026-12-21", 600, 1]);
-    expect(week).toMatchObject({ start: "2026-12-28", read: 900, listened: 120, words: 2_000, daysRead: 1 });
+    expect([before!.start, before!.read]).toEqual(["2026-12-21", 600]);
+    expect(week).toMatchObject({ start: "2026-12-28", read: 900, listened: 120, words: 2_000 });
     expect(week!.days.map(({ day }) => day.slice(-2))).toEqual(["28", "29", "30", "31", "01", "02", "03"]);
     expect([0, 59, 60, 2_400, 6_000, 7_200].map(spent)).toEqual(["0 min", "under 1 min", "1 min", "40 min", "1 h 40 min", "2 h"]);
   });

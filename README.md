@@ -303,13 +303,16 @@ Contents, notes and index pages do not count.
 Jumping ahead from the chapter list moves your place, and the percentage with it: it says where you are in the book, not how much you have read.
 
 **Your reading.**
-Press **Your reading** under **All books** to see how long you read and listened this week and in each of the last 12 weeks, on how many days you read this week, and about how many words that was.
+Press **Your reading** under **All books**, or in the sidebar on a wide screen, to see this week from Monday to Sunday, with a bar for each day you read, and reading and listening in two colours.
+Point at a day, tap it or use the arrow keys to see its time.
+Beside the bars stand the week's time and about how many pages that was.
+**Earlier weeks** unfolds one bar for each of up to eleven weeks before this one.
 It starts from nothing and says since when it counts, so what you read before that is not guessed at.
 Time counts while a book is open in front of you, and goes on after your last scroll, page turn or tap for as long as the text on the screen takes a slow reader, 5 minutes at most.
 Listening is a figure of its own, and no minute counts as both.
-Words are the ones you read on past.
+Pages are counted from the words you read on past, 250 to a page.
 Jumps, and pages you have been through already in one sitting, are left out, so the number can come out low.
-A day of a minute or more makes a week, and a week without reading is not remarked on.
+A day or a week without reading, or with under a minute of it, stays an empty place and is not remarked on.
 **Count my reading** turns it off and **Clear my reading** forgets all of it, on each of your devices as soon as it has a connection.
 With profiles, nobody else sees it in DeepRead, not even an admin who reads as you (see [Privacy](#privacy)).
 

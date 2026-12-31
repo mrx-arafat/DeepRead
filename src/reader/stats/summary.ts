@@ -7,16 +7,12 @@ export type Week = Sum & {
   /** Its Monday. */
   start: string;
   days: (Sum & { day: string })[];
-  /** On how many of its days the reader read or listened. */
-  daysRead: number;
 };
+/** A day or a week as a bar of the page. */
+type Span = Pick<Sum, "read" | "listened">;
 
-/** Less than this is a glance at a book, not a day of reading. */
-const A_DAY_SECONDS = 60;
 /** What a page is taken to hold where words are given as pages. Said wherever it is used. */
 export const PAGE_WORDS = 250;
-
-const isRead = ({ read, listened }: Sum): boolean => read + listened >= A_DAY_SECONDS;
 
 function sumOf(days: readonly Sum[]): Sum {
   return days.reduce<Sum>((sum, { read, listened, words }) => ({ read: sum.read + read, listened: sum.listened + listened, words: sum.words + words }), { read: 0, listened: 0, words: 0 });
@@ -38,7 +34,7 @@ function weekFrom(days: readonly ReadingDay[], start: string): Week {
     const day = dayAfter(start, at);
     return { day, ...sumOf(days.filter((one) => one.day === day)) };
   });
-  return { start, days: week, ...sumOf(week), daysRead: week.filter(isRead).length };
+  return { start, days: week, ...sumOf(week) };
 }
 
 /** The last `count` weeks, this one last. */
@@ -47,16 +43,30 @@ export function weeksOf(days: readonly ReadingDay[], today: string, count: numbe
   return Array.from({ length: count }, (_, at) => weekFrom(days, dayAfter(monday, (at + 1 - count) * 7)));
 }
 
+/** Less reading, or less listening, than this in a day or a week is not drawn and not named. */
+const A_MINUTE = 60;
 /**
- * How many weeks in a row the reader has read, one day being enough for a week. This week counts once it has a day, and
- * until then breaks nothing: it is not over.
+ * What the page shows of a day or a week: a part of under a minute counts as none.
+ * A book opened for a moment is then an empty day, not a short one held up to its reader.
+ * The record keeps the seconds, and they are in the week's sum.
  */
-export function weeksInRow(days: readonly ReadingDay[], today: string): number {
-  const monday = mondayOf(today);
-  const reads = (start: string): boolean => weekFrom(days, start).daysRead > 0;
-  let count = reads(monday) ? 1 : 0;
-  while (reads(dayAfter(monday, -7 * (count + (reads(monday) ? 0 : 1))))) count += 1;
-  return count;
+export const counted = ({ read, listened }: Span): Span => ({ read: read < A_MINUTE ? 0 : read, listened: listened < A_MINUTE ? 0 : listened });
+/** Whether there is anything to show of it. A day or week without is an empty place: never chosen, never spoken of. */
+export function hasTime(span: Span): boolean {
+  const { read, listened } = counted(span);
+  return read + listened > 0;
+}
+
+/** The bar chosen first: the latest with some time in it, which is today once the reader has read today. -1 when there is none. */
+export function latestRead(bars: readonly Span[]): number {
+  for (let at = bars.length - 1; at >= 0; at -= 1) if (hasTime(bars[at]!)) return at;
+  return -1;
+}
+
+/** Where an arrow key goes from the bar at `from`: to the next one with some time in it, and nowhere when there is none. */
+export function nextRead(bars: readonly Span[], from: number, by: 1 | -1): number {
+  for (let at = from + by; at >= 0 && at < bars.length; at += by) if (hasTime(bars[at]!)) return at;
+  return from;
 }
 
 /** "40 min", "1 h 40 min": time that was measured, so to the minute (an estimate is rounded: library/bookText.ts). */

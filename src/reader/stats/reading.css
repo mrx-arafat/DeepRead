@@ -13,29 +13,124 @@
 /* On a phone the line stands beside "All books" while there is room for it, and under it when there is not. */
 .library-heading-title:has(.reading-tally) { flex-wrap: wrap; }
 
-.library .reading-page { max-width: 40rem; }
-.reading-page section { margin-top: 2.5rem; }
-.reading-page h2 { padding-bottom: 0.5rem; border-bottom: 1px solid var(--rule); font-size: 1rem; font-weight: 600; }
-.reading-figure { margin-top: 1rem; font-size: clamp(1.625rem, 1.2rem + 2vw, 2.25rem); font-weight: 600; letter-spacing: -0.015em; line-height: 1.2; text-wrap: balance; }
-.reading-facts { display: grid; gap: 0.125rem; margin-top: 0.5rem; color: var(--ink-soft); }
-.reading-facts:empty { display: none; }
+/* ---- The page: the week as one piece, the weeks before it folded shut, and at the end what is counted and who sees it ---- */
+/* As wide as the bar over it: the bars have the room, and each sentence keeps to a column of its own. */
+.library .reading-page { max-width: none; }
+.reading-page h2 { font-size: 1rem; font-weight: 600; }
 
-.reading-rows { display: grid; gap: 0.875rem; margin: 1.25rem 0 0; padding: 0; list-style: none; }
-.reading-rows li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 0.25rem 1rem; font-size: 0.9375rem; }
-.reading-when { color: var(--ink-soft); }
-.reading-amount { text-align: right; }
-/* The parts stand apart by the page showing through; the end that says how long is rounded. */
-.reading-bar { display: flex; grid-column: 1 / -1; gap: 2px; height: 0.5rem; border-bottom: 1px solid var(--rule); }
-.reading-bar > span { flex: 0 1 calc(var(--share) * 100%); min-width: 2px; background: var(--reading); }
-.reading-bar > [data-listened] { background: var(--listening); }
-.reading-bar > :last-child { border-radius: 0 4px 4px 0; }
-.reading-key { display: flex; gap: 1.25rem; margin-top: 1rem; color: var(--ink-soft); font-size: 0.875rem; }
-.reading-key span::before { display: inline-block; width: 0.75rem; height: 0.5rem; margin-right: 0.4375rem; border-radius: 2px; background: var(--reading); content: ""; }
-.reading-key [data-listened]::before { background: var(--listening); }
+/* The words stand beside the bars where there is room for both, and over them where there is not. */
+.reading-week { display: flex; flex-wrap: wrap; gap: 1.5rem 3rem; margin-top: 1.75rem; }
+/* Its name at the top, level with the line that names a day, and its time at the foot, level with the days. */
+.reading-sum { display: flex; flex: 1 1 13rem; flex-direction: column; min-width: 0; }
+.reading-chart { display: flex; flex: 3 1 20rem; flex-direction: column; min-width: 0; }
+/* On a phone the days come first and the week's time under them, so the bars are what the page opens on. A week with nothing in it yet keeps its sentence first. */
+@media (max-width: 39.999rem) {
+  .reading-week { flex-direction: column; flex-wrap: nowrap; gap: 0; }
+  .reading-sum { display: contents; }
+  .reading-chart { flex: none; order: 1; margin-top: 1rem; }
+  .reading-week :is(.reading-time, .reading-pages) { order: 2; }
+  .reading-week :is(.reading-time, .reading-soon) { margin-top: 0; }
+}
+@media (min-width: 40rem) {
+  .reading-week { padding: 1.75rem 2rem 1.5rem; border: 1px solid var(--rule); border-radius: 1rem; background: var(--raised); }
+}
+.reading-range { margin-top: 0.125rem; color: var(--ink-faint); font-size: 0.875rem; }
+/* The time in the heading's letter and at a calm size: it is said, not held up. */
+.reading-time { display: grid; gap: 0.25rem; margin-top: auto; padding-top: 1.25rem; font-family: var(--font-display); font-size: 1.5rem; font-weight: 500; letter-spacing: -0.015em; line-height: 1.25; }
+.reading-soon { max-width: 19rem; margin-top: auto; padding-top: 1.25rem; font-family: var(--font-display); font-size: 1.375rem; font-weight: 500; letter-spacing: -0.012em; line-height: 1.3; text-wrap: balance; }
+.reading-pages { margin-top: 0.625rem; color: var(--ink-soft); font-size: 0.9375rem; }
+.reading-pages span { display: block; color: var(--ink-faint); font-size: 0.8125rem; }
+.reading-sum > :last-child { margin-bottom: 0.5rem; }
+/* The figures are the key to the bars: each has the colour of its part in front of it. */
+:is(.reading-time, .reading-readout) span::before { display: inline-block; width: 0.625rem; height: 0.625rem; margin-right: 0.5rem; border-radius: 0.1875rem; background: var(--reading); content: ""; }
+:is(.reading-time, .reading-readout) [data-listened]::before { background: var(--listening); }
 
-.reading-how { display: grid; gap: 0.625rem; margin: 1rem 0 0; padding: 0; list-style: none; color: var(--ink-soft); text-wrap: pretty; }
-.reading-note { margin-top: 1rem; color: var(--ink-soft); text-wrap: pretty; }
-.reading-switch { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; margin: 1rem 0; }
+/* The time of the bar pointed at or chosen. Its line is there before any bar is, so nothing moves when one comes. */
+.reading-readout { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1rem; min-height: 1.5rem; color: var(--ink-soft); font-size: 0.9375rem; font-variant-numeric: tabular-nums; line-height: 1.5rem; }
+.reading-readout strong { color: var(--ink); font-weight: 600; }
+.reading-readout span::before { width: 0.5rem; height: 0.5rem; margin-right: 0.375rem; }
+/* On a phone the name has a line and the time the next: two lines whichever bar it is, so the bars under them stay still. */
+@media (max-width: 29.999rem) {
+  .reading-readout { min-height: 3rem; align-content: flex-start; }
+  .reading-readout strong { flex: 1 0 100%; }
+}
+
+/* Seven days from Monday, or the weeks before this one: each a column that is its bar and, under the line, its name. */
+.reading-bars { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); height: 13rem; margin-top: 0.75rem; }
+/* A week nothing was read in yet is its seven days on their line and no more: no room is held open to be filled. */
+.reading-bars[data-empty] { height: 4.5rem; margin-top: auto; }
+.reading-bars[data-weeks] { grid-template-columns: repeat(var(--bars), minmax(0, 4.5rem)); height: 9rem; }
+.reading-col { display: flex; flex-direction: column; align-items: stretch; min-width: 0; padding: 0.5rem 0 0.25rem; border: 0; border-radius: 0.75rem; background: none; color: var(--ink-faint); font: inherit; font-size: 0.8125rem; line-height: 1.5; text-align: center; }
+:is(button, [data-read]).reading-col { cursor: pointer; }
+.reading-rise { display: flex; flex: 1; align-items: flex-end; justify-content: center; min-height: 0; border-bottom: 1px solid var(--rule); }
+.reading-stack { display: flex; flex-direction: column-reverse; gap: 2px; width: min(50%, 2rem); height: max(0.375rem, calc(var(--share) * 100%)); overflow: hidden; border-radius: 0.4375rem 0.4375rem 0 0; }
+/* The two parts stand apart by the page showing through. */
+.reading-stack span { flex: 1 1 0; min-height: 2px; background: var(--reading); }
+.reading-stack [data-listened] { background: var(--listening); }
+.reading-name { align-self: center; overflow: hidden; max-width: 100%; margin-top: 0.375rem; padding: 0.0625rem 0.5rem; border-radius: 999px; white-space: nowrap; }
+/* Today by its name and its weight, not by a colour alone. */
+.reading-col[data-today] .reading-name { color: var(--ink); font-weight: 600; }
+/* The chosen one is marked at its name, under the line: a band as high as the chart would make a short day look like a part of something unfinished. */
+.reading-col:is([aria-pressed="true"], [data-chosen]) .reading-name { background: var(--wash); color: var(--ink); }
+@media (hover: hover) { :is(button, [data-read]).reading-col:hover { background: var(--pen-wash); } }
+button.reading-col:active { background: var(--wash); }
+.reading-col:focus-visible { outline: 2px solid var(--pen); outline-offset: 2px; }
+/* Eleven weeks have no room for their dates on a phone: the chosen one has a short stroke under it, and the line above the bars names it. */
+@media (max-width: 47.999rem) {
+  .reading-bars[data-weeks] .reading-name { width: 1rem; height: 0.25rem; margin-top: 0.5rem; padding: 0; font-size: 0; }
+  .reading-bars[data-weeks] [data-chosen] .reading-name { background: var(--ink-soft); }
+}
+/* A day's name is short and is never cut: "Today" in its pill is wider than the narrowest column, and may reach a little past it. */
+.reading-week .reading-name { overflow: visible; max-width: none; }
+/* Seven days of 44px to touch want 308px, and the narrowest phone leaves 288: the bars take some of the margin, and the pill is drawn closer to its word so it stays inside its column. */
+@media (max-width: 23.999rem) { .reading-week .reading-name { padding-inline: 0.3125rem; } }
+@media (max-width: 21.24rem) {
+  .reading-week .reading-bars { margin-inline: -0.625rem; }
+  .reading-week .reading-name { padding-inline: 0.1875rem; }
+}
+/* The week's bars rise once as the page opens, the first before the last, all of it over in under half a second. */
+@media (prefers-reduced-motion: no-preference) {
+  .reading-week .reading-stack { transform-origin: bottom; animation: reading-rise 0.36s cubic-bezier(0.2, 0.8, 0.2, 1) calc(var(--at) * 0.02s) backwards; }
+}
+@keyframes reading-rise { from { transform: scaleY(0); } }
+
+/* What is folded shut: a line to press that opens it, as wide as the page. */
+.reading-fold { margin-top: 1.25rem; border-top: 1px solid var(--rule); }
+.reading-fold summary { display: flex; align-items: center; gap: 0.5rem; min-height: 3rem; border-radius: 0.375rem; font-weight: 600; cursor: pointer; list-style: none; }
+.reading-fold summary::-webkit-details-marker { display: none; }
+.reading-fold summary svg { flex: none; color: var(--ink-faint); transition: transform 0.15s ease-out; }
+.reading-fold[open] > summary svg { transform: rotate(90deg); }
+@media (hover: hover) { .reading-fold summary:hover, .reading-fold summary:hover svg { color: var(--pen); } }
+.reading-fold summary:active { color: var(--ink-soft); }
+.reading-fold summary:focus-visible { outline: 2px solid var(--pen); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .reading-fold summary svg { transition: none; } }
+
+/* From week to week by two buttons of 44px: for the keyboard, and for a finger the narrow bars are too close for. */
+.reading-step { display: flex; align-items: center; gap: 0.5rem; }
+.reading-step .reading-readout { flex: 1; min-width: 0; }
+.reading-to { display: grid; flex: none; place-items: center; width: 2.75rem; height: 2.75rem; border: 1px solid var(--rule); border-radius: 50%; background: var(--raised); color: var(--ink-soft); cursor: pointer; }
+@media (hover: hover) { .reading-to:hover { background: var(--wash); color: var(--ink); } }
+.reading-to:active { background: var(--rule); }
+.reading-to:focus-visible { outline: 2px solid var(--pen); outline-offset: 3px; }
+/* The end of the weeks: the button stays where the keyboard left it and says it has nowhere to go. */
+.reading-to[aria-disabled="true"] { border-color: transparent; background: none; color: var(--ink-faint); cursor: default; opacity: 0.5; }
+/* On a phone the two buttons stand beside the week's name, and its time has the whole line under them. */
+@media (max-width: 29.999rem) {
+  .reading-step { position: relative; display: block; }
+  .reading-step .reading-readout { min-height: 4.25rem; }
+  .reading-step .reading-readout strong { display: flex; align-items: center; min-height: 2.75rem; }
+  .reading-step .reading-to { position: absolute; top: 0; right: 0; }
+  .reading-step .reading-to:first-of-type { right: 3.25rem; }
+}
+
+/* The end of the page: the switch and the clearing on one side, who can see it and how it is counted on the other. */
+.reading-counting { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 2rem 4rem; margin-top: 1.25rem; padding-top: 1.75rem; border-top: 1px solid var(--rule); }
+.reading-own { flex: 1 1 17rem; min-width: 0; }
+.reading-kept { flex: 1.4 1 20rem; min-width: 0; }
+.reading-kept h2 { display: flex; align-items: center; min-height: 2.75rem; }
+.reading-how { display: grid; gap: 0.625rem; margin: 0.25rem 0 0.75rem; padding: 0; list-style: none; color: var(--ink-soft); text-wrap: pretty; }
+.reading-note { color: var(--ink-soft); text-wrap: pretty; }
+.reading-switch { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; margin-bottom: 1rem; }
 .reading-switch label { display: flex; align-items: center; min-height: 2.75rem; font-weight: 600; cursor: pointer; }
 .reading-switch p { grid-column: 1 / -1; color: var(--ink-soft); font-size: 0.9375rem; }
 .reading-page .quiet-button { min-height: 2.75rem; }
@@ -43,10 +138,3 @@
 .reading-clear { display: flex; flex-wrap: wrap; gap: 0.625rem; }
 .reading-clear p { flex: 1 0 100%; }
 .reading-page .inline-error { margin-top: 0.75rem; }
-
-@media (min-width: 40rem) {
-  .reading-rows { gap: 0.5rem; }
-  .reading-rows li { grid-template-columns: 8.5rem minmax(0, 1fr) 15rem; align-items: center; }
-  .reading-bar { grid-row: 1; grid-column: 2; }
-  .reading-amount { grid-column: 3; text-align: left; }
-}
