@@ -13,7 +13,10 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
 import { CrashScreen } from "./CrashScreen.tsx";
 import { UpdateNotice } from "./offline/UpdateNotice.tsx";
+import { keepPageStill } from "./overscroll.ts";
 import { SessionProvider } from "./profiles/session.tsx";
+
+keepPageStill();
 
 // No StrictMode: its double-invoked effects would start, abort and restart every AI request in dev.
 createRoot(document.getElementById("root")!).render(

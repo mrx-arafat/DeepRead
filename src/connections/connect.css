@@ -180,6 +180,14 @@
 .connect[data-compact][data-step="which"] { container-type: size; }
 @container (max-height: 31rem) { .connect-line { display: none; } }
 @container (max-height: 21rem) { .connect-chips, .connect-tally { display: none; } }
+/* Safari before iOS 16 cannot ask how tall the window is, but it can count: `--room` is far below 0 or far above every size here. */
+@supports not (container-type: size) {
+  .connect[data-compact][data-step="which"] { --tall: calc(100dvh - 2.5rem - var(--view-top, 0px) - var(--view-bottom, 0px)); }
+  .connect-line { --room: calc((var(--tall) - 31rem) * 999); max-height: clamp(0px, var(--room), 12rem); margin-bottom: clamp(0px, var(--room), 1.25rem); padding-block: clamp(0px, var(--room), 1rem); overflow: hidden; }
+  .connect-chips, .connect[data-compact] .connect-tally { --room: calc((var(--tall) - 21rem) * 999); max-height: clamp(0px, var(--room), 6rem); overflow-y: hidden; }
+  .connect-chips { padding-block: clamp(0px, var(--room), 0.875rem); }
+  .connect[data-compact] .connect-tally { padding-block: clamp(0px, var(--room), 0.25rem) clamp(0px, var(--room), 0.5rem); }
+}
 
 @media (prefers-reduced-motion: no-preference) {
   .connected-sheet[open], .connect[data-compact][open] { animation: connect-up 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }

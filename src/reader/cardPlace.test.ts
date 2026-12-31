@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { besideLine, passageLines, riseBy, startShift, underPassage } from "./cardPlace.ts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { besideLine, passageLines, riseBy, showStart, startShift, underPassage } from "./cardPlace.ts";
 import * as dom from "./domText.ts";
 import * as mounted from "./mountRegistry.ts";
 
@@ -54,6 +54,52 @@ describe("startShift", () => {
 
   it("should go back up to a text that ends above the window", () => {
     expect(startShift(under(-400), -400, view)).toBe(-460);
+  });
+});
+
+describe("showStart, on a browser that does not say when a scroll has ended", () => {
+  let scrolled: number, page: EventTarget, asked: number[];
+  // A text of two lines of 30 px, 208 px under the foot of a window of 700.
+  const text = { getBoundingClientRect: () => ({ top: 840 - scrolled, bottom: 900 - scrolled }) } as unknown as Element;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    [scrolled, asked] = [0, []];
+    page = Object.assign(new EventTarget(), { documentElement: { dataset: {} }, querySelector: () => null, querySelectorAll: () => [] });
+    vi.stubGlobal("document", page);
+    vi.stubGlobal("window", Object.assign(new EventTarget(), { innerHeight: 700, scrollBy: ({ top }: { top: number }) => void asked.push(top) }));
+    vi.stubGlobal("getComputedStyle", () => ({ lineHeight: "30px" }));
+    showStart(text, 2, "smooth");
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  const moveTo = (at: number) => {
+    scrolled = at;
+    page.dispatchEvent(new Event("scroll"));
+  };
+
+  it("should go on from where the scroll was cut short, and stop once the text shows", () => {
+    moveTo(50);
+    vi.advanceTimersByTime(60);
+    moveTo(90);
+    vi.advanceTimersByTime(60);
+    expect(asked).toEqual([208]);
+    vi.advanceTimersByTime(1000);
+    expect(asked).toEqual([208, 118]);
+    moveTo(208);
+    vi.advanceTimersByTime(1000);
+    expect(asked).toEqual([208, 118]);
+  });
+
+  it("should leave the page to a reader who moves it, and not try again where it cannot move", () => {
+    vi.advanceTimersByTime(1000);
+    expect(asked).toEqual([208]);
+    moveTo(90);
+    window.dispatchEvent(new Event("touchmove"));
+    vi.advanceTimersByTime(1000);
+    expect(asked).toEqual([208]);
   });
 });
 

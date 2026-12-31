@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { BookSummary } from "../../shared/types.ts";
 import { clothFor, coverTitleSize } from "./bookText.ts";
+import { coverPart } from "./coverPart.ts";
 
 type Picture = "loading" | "shown" | "failed";
 
@@ -18,6 +19,7 @@ export function Cover({ book }: { book: Pick<BookSummary, "id" | "title" | "auth
   const showPicture = book.hasCover && state !== "failed";
   return (
     <span
+      ref={coverPart}
       className="cover"
       data-cloth={clothFor(book.title)}
       data-size={coverTitleSize(book.title)}

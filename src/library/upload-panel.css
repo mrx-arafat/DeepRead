@@ -32,6 +32,13 @@
   animation: upload-arrive 360ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
+@supports (color: color-mix(in srgb, red, blue)) {
+  .upload-panel {
+    --upload-rule: color-mix(in srgb, var(--rule) 75%, transparent);
+    --upload-pencil: color-mix(in srgb, var(--rule) 70%, transparent);
+  }
+}
+
 /* Notebook rules, fading in from the left, so the card reads as a page and the text side stays clean. Only on a wide
    card: on a phone the text fills the width and the rules would run through it. */
 .upload-panel::before {
@@ -39,11 +46,7 @@
   position: absolute;
   inset: 0;
   z-index: -1;
-  background-image: repeating-linear-gradient(
-    180deg,
-    transparent 0 calc(1.75rem - 1px),
-    color-mix(in srgb, var(--rule) 75%, transparent) calc(1.75rem - 1px) 1.75rem
-  );
+  background-image: repeating-linear-gradient(180deg, transparent 0 calc(1.75rem - 1px), var(--upload-rule, var(--rule)) calc(1.75rem - 1px) 1.75rem);
   mask-image: linear-gradient(90deg, transparent 40%, #000 95%);
   pointer-events: none;
 }
@@ -133,7 +136,7 @@
   inset: 0;
   border: 1px dashed var(--ink-faint);
   border-radius: 2px 5px 5px 2px;
-  background: repeating-linear-gradient(0deg, color-mix(in srgb, var(--rule) 70%, transparent) 0 1px, transparent 1px 0.5rem);
+  background: repeating-linear-gradient(0deg, var(--upload-pencil, var(--rule)) 0 1px, transparent 1px 0.5rem);
   opacity: calc(1 - var(--sent));
   transition: opacity 220ms linear;
 }

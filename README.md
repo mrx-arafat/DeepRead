@@ -788,6 +788,9 @@ The rules behind sharing are under [Sharing a book](#sharing-a-book).
 
 DeepRead can be installed as an app: **Install** in the address bar or menu of Chrome, or **Share → Add to Home Screen** on an iPhone. It then opens without the browser's bars, and the **Continue reading** shortcut opens the book you read last.
 
+On an iPhone or iPad, DeepRead needs iOS 15.4 or later.
+Before iOS 17 the settings and menus open in a simpler way, but do the same.
+
 - A chapter you have opened opens again with no network, with its pictures, and your place is sent when the network returns. Chapters you have not opened, explanations, word cards and translation need a connection.
 - **My words** and **My connections** can be read offline, as they were when DeepRead was last reachable, with your own changes since.
   If a list was never loaded on this device, only your own waiting changes are shown, and the page says so.

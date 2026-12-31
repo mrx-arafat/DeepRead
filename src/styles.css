@@ -810,6 +810,8 @@ select {
    container, so every size on it is a share of its width and a small cover is the same book as a big one. */
 .cover {
   --cloth: var(--cloth-1);
+  /* A hundredth of the cover's width: measured where the browser has no unit for it (library/coverPart.ts). */
+  --part: 1cqw;
 
   display: block;
   position: relative;
@@ -876,10 +878,10 @@ select {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 8cqw;
+  gap: calc(8 * var(--part));
   height: 100%;
   /* The left is wider: the spine and its groove take the first eighth. */
-  padding: 13cqw 10cqw 10cqw 20cqw;
+  padding: calc(13 * var(--part)) calc(10 * var(--part)) calc(10 * var(--part)) calc(20 * var(--part));
   font-family: var(--font-book);
 }
 
@@ -887,7 +889,7 @@ select {
 .cover::after {
   content: "";
   position: absolute;
-  inset: 5cqw 5cqw 5cqw 15cqw;
+  inset: calc(5 * var(--part)) calc(5 * var(--part)) calc(5 * var(--part)) calc(15 * var(--part));
   border: 1px solid rgb(251 245 230 / 0.3);
   pointer-events: none;
 }
@@ -901,7 +903,7 @@ select {
   padding-bottom: 0.1em;
   max-height: calc(1.18em * var(--title-lines) + 0.1em);
   overflow: hidden;
-  font-size: 14cqw;
+  font-size: calc(14 * var(--part));
   font-weight: 600;
   line-height: 1.18;
   overflow-wrap: anywhere;
@@ -909,30 +911,30 @@ select {
 }
 
 .cover[data-size="2"] .cover-title {
-  font-size: 11cqw;
+  font-size: calc(11 * var(--part));
 }
 
 .cover[data-size="3"] .cover-title {
-  font-size: 9cqw;
+  font-size: calc(9 * var(--part));
 }
 
 .cover[data-size="4"] .cover-title {
   --title-lines: 8;
 
-  font-size: 7.6cqw;
+  font-size: calc(7.6 * var(--part));
 }
 
 .cover[data-size="5"] .cover-title {
   --title-lines: 10;
 
-  font-size: 6.8cqw;
+  font-size: calc(6.8 * var(--part));
 }
 
 /* A short stamped rule over the author's name, as on a cloth binding. */
 .cover-author {
   display: -webkit-box;
   overflow: hidden;
-  font-size: 7.5cqw;
+  font-size: calc(7.5 * var(--part));
   line-height: 1.3;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
@@ -942,9 +944,9 @@ select {
 .cover-author::before {
   content: "";
   display: block;
-  width: 14cqw;
+  width: calc(14 * var(--part));
   height: 1px;
-  margin-bottom: 3cqw;
+  margin-bottom: calc(3 * var(--part));
   background: var(--cover-ink);
   opacity: 0.6;
 }
@@ -2298,7 +2300,10 @@ li:not(.toc-matter) + .toc-matter {
 .notebook__quote { font-family: var(--font-book); line-height: 1.45; -webkit-line-clamp: 2; line-clamp: 2; }
 .notebook__preview { color: var(--ink-soft); font-size: 0.875rem; line-height: 1.45; -webkit-line-clamp: 1; line-clamp: 1; }
 .notebook-tag { display: inline-flex; align-items: center; gap: 0.375rem; color: var(--pen); font-size: 0.75rem; font-weight: 700; line-height: 1.3; }
-.notebook-swatch { width: 0.75rem; height: 0.75rem; flex: none; border-radius: 50%; background: var(--hl-yellow); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 30%, transparent); }
+.notebook-swatch { width: 0.75rem; height: 0.75rem; flex: none; border-radius: 50%; background: var(--hl-yellow); box-shadow: inset 0 0 0 1px var(--ink-faint); }
+@supports (color: color-mix(in srgb, red, blue)) {
+  .notebook-swatch { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 30%, transparent); }
+}
 .notebook-swatch[data-color="green"], .notebook-note__quote[data-color="green"] { background: var(--hl-green); }
 .notebook-swatch[data-color="blue"], .notebook-note__quote[data-color="blue"] { background: var(--hl-blue); }
 .notebook-swatch[data-color="pink"], .notebook-note__quote[data-color="pink"] { background: var(--hl-pink); }
@@ -3485,8 +3490,15 @@ h5[data-block] {
 .note-body::-webkit-scrollbar-thumb {
   border: 0.1875rem solid transparent;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--ink) 28%, transparent);
+  background: var(--ink-faint);
   background-clip: content-box;
+}
+
+@supports (color: color-mix(in srgb, red, blue)) {
+  .aid-body::-webkit-scrollbar-thumb,
+  .note-body::-webkit-scrollbar-thumb {
+    background-color: color-mix(in srgb, var(--ink) 28%, transparent);
+  }
 }
 
 .aid:not([data-closed])::after {
@@ -3679,7 +3691,6 @@ h5[data-block] {
   border: 1px solid transparent;
   border-radius: 1.125rem;
   background: var(--pen-wash);
-  background: color-mix(in srgb, var(--pen) 14%, var(--raised));
   color: var(--pen);
   font-size: 0.9375rem;
   font-weight: 600;
@@ -3688,6 +3699,12 @@ h5[data-block] {
   transition:
     background-color 120ms ease-out,
     border-color 120ms ease-out;
+}
+
+@supports (color: color-mix(in srgb, red, blue)) {
+  .keep {
+    background: color-mix(in srgb, var(--pen) 14%, var(--raised));
+  }
 }
 
 /* A finger gets the full 2.75rem, the eye the smaller button. */
@@ -4571,7 +4588,7 @@ h5[data-block] {
 
 .profile-code-box:focus-within {
   border-color: var(--pen);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pen) 28%, transparent);
+  box-shadow: 0 0 0 3px var(--pen-wash);
 }
 
 .profile-code-box[data-invalid] {
@@ -4579,7 +4596,17 @@ h5[data-block] {
 }
 
 .profile-code-box[data-invalid]:focus-within {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 24%, transparent);
+  box-shadow: 0 0 0 3px var(--wash);
+}
+
+@supports (color: color-mix(in srgb, red, blue)) {
+  .profile-code-box:focus-within {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--pen) 28%, transparent);
+  }
+
+  .profile-code-box[data-invalid]:focus-within {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 24%, transparent);
+  }
 }
 
 .profile-code-box[data-shaking] {
@@ -5772,7 +5799,13 @@ h5[data-block] {
   align-items: center;
   gap: 0.75rem 1rem;
   padding: 0.875rem 0;
-  border-top: 1px solid color-mix(in srgb, var(--pen) 25%, transparent);
+  border-top: 1px solid var(--rule);
+}
+
+@supports (color: color-mix(in srgb, red, blue)) {
+  .ai-request {
+    border-top-color: color-mix(in srgb, var(--pen) 25%, transparent);
+  }
 }
 
 .ai-request > .avatar {
@@ -6840,7 +6873,13 @@ h5[data-block] {
    pen toned with the soft ink, so a page of it stays calm (8.3:1 or more on every paper), a little smaller than the
    book text and growing with it. It is not the book's text: words, sentences, notes and the voice never count it. */
 :root {
-  --translation-ink: color-mix(in srgb, var(--pen) 70%, var(--ink-soft));
+  --translation-ink: var(--pen);
+}
+
+@supports (color: color-mix(in srgb, red, blue)) {
+  :root {
+    --translation-ink: color-mix(in srgb, var(--pen) 70%, var(--ink-soft));
+  }
 }
 
 .block-translation {
@@ -7140,7 +7179,7 @@ p[data-block] + .block-translation:lang(ar) {
   padding: 0.65rem 0.75rem;
   border: 1px solid var(--part-rule);
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--paper) 60%, var(--pen-wash));
+  background: var(--paper);
   color: var(--ink);
   font: inherit;
   font-size: 0.9375rem;
@@ -7154,8 +7193,18 @@ p[data-block] + .block-translation:lang(ar) {
 
 .note-paste textarea:focus-visible {
   border-color: var(--pen);
-  outline: 2px solid color-mix(in srgb, var(--pen) 35%, transparent);
+  outline: 2px solid var(--pen);
   outline-offset: 1px;
+}
+
+@supports (color: color-mix(in srgb, red, blue)) {
+  .note-paste textarea {
+    background: color-mix(in srgb, var(--paper) 60%, var(--pen-wash));
+  }
+
+  .note-paste textarea:focus-visible {
+    outline-color: color-mix(in srgb, var(--pen) 35%, transparent);
+  }
 }
 
 /* Saving is the card's one action, so it carries the pen; until something is pasted it steps back. */
@@ -7320,21 +7369,21 @@ select,
   animation: none;
 }
 
-/* Safari before iOS 17 has no popovers: without this every closed panel would sit on top of the book for good.
-   Nor is there a layer over the page: the bar an open one stands in is lifted over the player and the notices, and the
-   selection's menu does not cut off the list of chats (reader/panel.ts). */
+/* Safari before iOS 17 has no popovers: without this every closed panel would sit on top of the book for good. */
 @supports not selector(:popover-open) {
   [popover]:not(.footnote-popover, [data-panel-open]) {
     display: none !important;
   }
+}
 
-  :is(.topbar, .reader-dock):has([data-panel-open]) {
-    z-index: 41;
-  }
+/* Nor is there a layer over the page: the bar an open one stands in is lifted over the player and the notices, and the
+   selection's menu does not cut off the list of chats (reader/panel.ts, which marks them only there). */
+:is(.topbar, .reader-dock):has([data-panel-open]) {
+  z-index: 41;
+}
 
-  .selection-menu:has([data-panel-open]) {
-    overflow: visible;
-  }
+.selection-menu:has([data-panel-open]) {
+  overflow: visible;
 }
 
 /* A newer DeepRead is waiting (offline/UpdateNotice.tsx). The notice stays until it is taken, so it covers nothing: it has

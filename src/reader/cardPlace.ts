@@ -179,6 +179,8 @@ export function showStart(text: Element, count: number, behavior: ScrollBehavior
 }
 
 const READER_INPUT = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+/** With no scrolling for this long, in ms, a scroll has ended. Safari before 26.2 does not say so itself. */
+const QUIET = 120;
 
 /**
  * Moves the page by what `left` says is still missing. A chapter that comes in above corrects the page at once, which
@@ -191,10 +193,19 @@ function glide(left: () => number, behavior: ScrollBehavior): void {
   if (behavior !== "smooth") return;
   const listening = new AbortController();
   for (const input of READER_INPUT) window.addEventListener(input, () => listening.abort(), { signal: listening.signal, passive: true, capture: true });
-  document.addEventListener("scrollend", () => {
+  const goOn = (): void => {
     listening.abort();
     glide(left, behavior);
-  }, { signal: listening.signal });
+  };
+  const saysSo = "onscrollend" in document;
+  if (saysSo) return document.addEventListener("scrollend", goOn, { signal: listening.signal });
+  // Counted from the last move, so a page that cannot move any further is not asked again.
+  let quiet: ReturnType<typeof setTimeout> | undefined;
+  document.addEventListener("scroll", () => {
+    clearTimeout(quiet);
+    quiet = setTimeout(goOn, QUIET);
+  }, { signal: listening.signal, passive: true });
+  listening.signal.addEventListener("abort", () => clearTimeout(quiet));
 }
 
 /**
