@@ -12,7 +12,7 @@ import { CollectionsDialog } from "./library/collections/CollectionsDialog.tsx";
 import { COLLECTIONS_PATH, stepsOver } from "./library/collections/place.ts";
 import { BookRow } from "./library/BookRow.tsx";
 import type { Mode } from "./library/BookRow.tsx";
-import { addFailure, filterBooks, latestRead, shortTitle, splitPinned } from "./library/bookText.ts";
+import { addFailure, filterBooks, latestRead, nextUp, shortTitle, splitPinned } from "./library/bookText.ts";
 import type { StartedBook } from "./library/bookText.ts";
 import { EditionPage } from "./library/EditionPage.tsx";
 import { FixNotice } from "./library/FixNotice.tsx";
@@ -27,6 +27,7 @@ import { SharingPage } from "./library/SharingPage.tsx";
 import { loadReader } from "./loadReader.ts";
 import { ContinueCard } from "./library/ContinueCard.tsx";
 import { UpNextCard } from "./library/UpNextCard.tsx";
+import { FIRST_COVERS } from "./library/readyCovers.ts";
 import { ResumeContext } from "./library/ResumeContext.tsx";
 import { addBook, dropBook, patchBook, readerKey, readShelf, rememberBooks, rememberStorage, watchShelves } from "./library/shelfCache.ts";
 import { titleFromFileName, UploadPanel } from "./library/UploadPanel.tsx";
@@ -566,7 +567,7 @@ export function LibraryPage() {
 
   const empty = books?.length === 0;
   const resume = books && latestRead(books);
-  const upNext = books?.find((book) => book.readingStatus === "saved" && book.id !== resume?.id);
+  const upNext = books && nextUp(books, resume);
   // The books from Collections already on the shelf, by their catalogue number. A book someone else shared is not the reader's copy.
   const fromCollections = useMemo(
     () => new Map((books ?? []).flatMap<[string, string]>((book) => (book.catalogId && !book.sharedBy ? [[book.catalogId, book.id]] : []))),
@@ -578,7 +579,8 @@ export function LibraryPage() {
   // Another page has it before the list comes: it seldom turns out to be empty, and the page would jump aside.
   const shelf = books ? books.length > 0 : !home;
 
-  function row(book: BookSummary) {
+  /** `at`: how many books the page shows before it. */
+  function row(book: BookSummary, at: number) {
     const mine = active?.id === book.id ? active : null;
     return (
       <BookRow
@@ -596,6 +598,7 @@ export function LibraryPage() {
         focusMenu={focusMenuOf === book.id}
         readerId={session?.profile.id ?? null}
         current={resume?.id === book.id}
+        first={at < FIRST_COVERS}
         {...rowActions}
       />
     );
@@ -812,7 +815,7 @@ export function LibraryPage() {
         {rest.length > 0 && (
           <section aria-label="Your books">
             <h2 className={pinned.length > 0 ? "library-section" : "visually-hidden"}>Your books</h2>
-            <ul className="shelf">{rest.map(row)}</ul>
+            <ul className="shelf">{rest.map((book, at) => row(book, pinned.length + at))}</ul>
         {storageLine}
           </section>
         )}

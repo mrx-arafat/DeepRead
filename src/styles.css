@@ -968,6 +968,11 @@ select {
   opacity: 1;
 }
 
+/* It came as soon as it was asked for: a fade would only be a wait. */
+.cover-picture[data-at-once] {
+  transition: none;
+}
+
 /* Over the picture, where a hardcover bends beside its spine: a shade, then a thread of light. A hairline round the board
    and its bottom edge too, so a printed cover, even a white one on the white page, still stands on the shelf as a board. */
 .cover[data-picture="shown"]::after {

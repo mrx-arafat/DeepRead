@@ -56,7 +56,8 @@ import type {
   TranslatorPick,
   TranslationTest,
 } from "../shared/types.ts";
-import { currentReader, progressFiler } from "./library/shelfCache.ts";
+import { readyCovers } from "./library/readyCovers.ts";
+import { currentReader, progressFiler, readShelf } from "./library/shelfCache.ts";
 import { heard } from "./offline/heard.ts";
 import { bookStore, COVER_AT_HEADER, coverPath, markStoredCopy, READER_HEADER } from "./offline/bookStore.ts";
 import type { Put } from "./offline/bookStore.ts";
@@ -393,13 +394,16 @@ async function listOnShelf(id: string, reader: string): Promise<void> {
 /** The shelf, dropping the kept copies of books that are no longer on it and bringing the others' places up to date. */
 const shelfList = (): Promise<BookSummary[]> => {
   const path = "/api/books";
+  const copy = copyAt<BookSummary[]>(path);
+  // Nothing is on the page yet: the covers of the shelf as it was last time are made ready meanwhile.
+  if (!readShelf(currentReader() ?? "").books) void copy().then((books) => books && readyCovers(books)).catch(() => {});
   const answer = keptBook<BookSummary[]>(path, undefined, (books, reader) => {
     void bookStore
       .keepOnly(reader, books.map((book) => book.id))
       .then(() => bookStore.freshenPlaces(reader, books))
       .then(() => keepCovers(books, reader));
   });
-  return orKept(answer, copyAt(path));
+  return orKept(answer, copy);
 };
 
 const chapterPath = (bookId: string, chapterId: string): string => `/api/books/${bookId}/chapters/${chapterId}`;
@@ -571,9 +575,14 @@ export const api = {
     return request<BookDetail>(`/api/books/${id}/cover`, mine({ method: "PUT", body: form }));
   },
   /** Back to the PDF's own first page as the cover (or the made one, when that page is not a cover). */
-  resetCover: (id: string) => {
+  resetCover: async (id: string) => {
     changing(id);
-    return request<BookDetail>(`/api/books/${id}/cover`, mine({ method: "DELETE" }));
+    const reader = currentReader();
+    const book = await request<BookDetail>(`/api/books/${id}/cover`, mine({ method: "DELETE" }));
+    // The book has the version it had before the picture. A copy made for that one while the picture was on it
+    // (keepCovers has a whole shelf to go through) shows the picture, and would be taken for the right one from here on.
+    if (reader) await bookStore.forget(reader, coverPath(id));
+    return book;
   },
   /** Has the book's own PDF read again. What the reader kept in it moves with the words. It can take minutes. */
   readBookAgain: async (id: string) => {

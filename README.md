@@ -846,7 +846,7 @@ Before iOS 17 the settings and menus open in a simpler way, but do the same.
 - **My words** and **My connections** can be read offline, as they were when DeepRead was last reachable, with your own changes since.
   If a list was never loaded on this device, only your own waiting changes are shown, and the page says so.
 - Offline, **Find in this book** searches the chapters that are on this device. Searching all books and showing saved bookmarks need a connection.
-- The shelf keeps up to 200 covers for reading offline.
+- The shelf keeps up to 200 covers on the device: they are there at once when you open DeepRead, and offline too.
 - The offline copies belong to whoever is reading. Signing out or switching profile deletes them from that device.
   They also go when a sign-in ends, 30 days after you signed in: sign in again and keep the book again.
   In the last 7 days the book's menu says until which day it stays.
@@ -1739,7 +1739,7 @@ To work against the data folder instead, put `DEEPREAD_STORAGE=local` in front, 
 | `src/` | The web app: library and reader |
 | `src/reader/helperState.ts`, `aiStatusStore.ts`, `helperCredit.ts` | The AI helper list in Reader preferences, and whose AI it says is answering |
 | `src/admin/AiAccessDialog.tsx`, `AiRequestsInbox.tsx`, `AdminApiModel.tsx`, `ApiServiceItem.tsx`, `ApiServiceShare.tsx`, `ApiModelReaders.tsx`, `ApiModelPicker.tsx`, `AdminApiService.tsx`, `sharing.ts` | What each reader may use and the requests for it, and the AI services card: each service with who it is shared with, its key and models, the usual model and the In Ask switches, adding a model or a service, the limit and the test |
-| `src/library/` | The shelf: covers, the book menu, the Share dialog and the Sharing page; `ResumeContext.tsx` and `resumeText.ts` show a read-only reminder before the saved position; `bookText.ts` filters titles and authors; `shelfCache.ts` keeps each reader's last shelf in memory, so coming back to the library shows it at once while it is brought up to date |
+| `src/library/` | The shelf: covers, the book menu, the Share dialog and the Sharing page; `ResumeContext.tsx` and `resumeText.ts` show a read-only reminder before the saved position; `bookText.ts` filters titles and authors; `shelfCache.ts` keeps each reader's last shelf in memory, so coming back to the library shows it at once while it is brought up to date; `readyCovers.ts` loads the covers of the first screen while the list of books is on its way |
 | `src/reader/speed/` | Reading faster: how long each group of words gets, the mark that moves through the page, Skim, Flash, the questions after a run and the practice history |
 | `src/reader/speech.ts`, `natural*.ts`, `voicing.ts` | Reading aloud: the device voice, the natural voice, and where the pauses fall |
 | `public/`, `scripts/make-icons.mjs` | The icon: `favicon.svg` is the source, and the script draws the PNG sizes from it |

@@ -14,7 +14,7 @@ const MARKER = "/offline/session";
 /** The response header naming the profile whose library answered ("single" without profiles). */
 export const READER_HEADER = "X-DeepRead-Reader";
 
-/** On a kept cover: the `coverAt` of the book it was fetched for, so a replaced one is known without asking. */
+/** On a kept cover: the `coverAt` of the book it was fetched for, so a replaced one is known without asking. public/sw.js reads it too. */
 export const COVER_AT_HEADER = "X-DeepRead-Cover-At";
 /** The covers kept for the shelf: 600 pixels wide, some 50 KB each. An opened book keeps its own beside them. */
 export const SHELF_COVERS = 200;

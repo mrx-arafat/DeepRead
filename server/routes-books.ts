@@ -1050,7 +1050,8 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
     if (!cover) return apiError(c, 404, "cover_not_found", "This book has no cover of its own.");
     const headers = {
       "Content-Type": cover.type,
-      // Asked for again each time, as figures are, so the next reader at this browser does not find it.
+      // The browser's own cache asks again each time, as for figures, so the next reader at this browser does not find it.
+      // The copy public/sw.js gives without asking goes when its reader signs out.
       "Cache-Control": "private, no-cache",
       ETag: strongTag(cover.data),
     };

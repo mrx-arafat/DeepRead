@@ -1,4 +1,5 @@
 import type { BookSummary, ReadingProgress, SessionInfo, StorageView } from "../../shared/types.ts";
+import { forgetCovers } from "./readyCovers.ts";
 
 /** What the library last knew of one reader's shelf. Null: not asked for yet. */
 export type Shelf = { books: BookSummary[] | null; storage: StorageView | null };
@@ -107,5 +108,6 @@ export function progressFiler(): (bookId: string, progress: ReadingProgress) => 
 /** On sign out: the next person at this browser sees none of the books. */
 export function forgetShelves(): void {
   shelves.clear();
+  forgetCovers();
   for (const watcher of watchers) watcher();
 }

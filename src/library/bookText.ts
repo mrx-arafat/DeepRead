@@ -81,6 +81,11 @@ export function latestRead(books: BookSummary[]): StartedBook | null {
   return latest;
 }
 
+/** The first book saved for later that is not the one under Continue reading. */
+export function nextUp(books: BookSummary[], latest: BookSummary | null): BookSummary | undefined {
+  return books.find((book) => book.readingStatus === "saved" && book.id !== latest?.id);
+}
+
 /** The shelf in its two parts: pinned books, the one pinned last first (ties by id), and the rest in the order they came in. */
 export function splitPinned(books: BookSummary[]): { pinned: BookSummary[]; rest: BookSummary[] } {
   // Plain comparison, not localeCompare: the same times and ids must sort the same in every language the reader uses.

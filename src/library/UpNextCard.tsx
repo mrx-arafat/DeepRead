@@ -16,7 +16,7 @@ export function UpNextCard({ book }: { book: BookSummary }): ReactElement {
     <section className="up-next" aria-labelledby={headingId}>
       <div className="up-next-row">
         <span className="up-next-cover" aria-hidden>
-          <Cover book={book} />
+          <Cover book={book} first />
         </span>
         <div className="up-next-text">
           <h2 className="up-next-label" id={headingId}>

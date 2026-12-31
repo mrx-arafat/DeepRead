@@ -1,6 +1,7 @@
 // DeepRead's service worker: the app itself opens with no network. It keeps the app's files only. No /api answer is
 // ever stored here: books kept for offline reading are the page's to store (src/offline/bookStore.ts), which knows whose
-// they are. The one exception is reading from them: figures and covers are <img> requests only this worker can answer.
+// they are. The one exception is reading from them: figures and covers are <img> requests only this worker can answer. A
+// cover kept here is given at once, so the shelf opens with its covers on; a figure only when no DeepRead answers.
 //
 // The build (vite.config.ts) fills in the two values below; a new build is a new worker, which installs beside the old
 // one and waits until the reader taps "reload" (src/offline/UpdateNotice.tsx).
@@ -10,6 +11,9 @@ const FILES = ["/"];
 const SHELL = "deepread-shell:";
 const CURRENT = SHELL + VERSION;
 const PICTURE = /^\/api\/books\/[^/]+\/(figures\/[^/]+|cover)$/;
+const COVER = /^\/api\/books\/[^/]+\/cover$/;
+/** On a kept cover: which version of it this is, as its address says after `v` (the name is bookStore.ts's). */
+const COVER_AT_HEADER = "X-DeepRead-Cover-At";
 
 self.addEventListener("install", (event) => {
   // "reload": a new version must not be filled with the old files the browser's own cache still holds.
@@ -36,13 +40,27 @@ self.addEventListener("message", (event) => {
 
 /** A figure or cover, from the books of the reader signed in here (the names are bookStore.ts's). */
 async function keptPicture(url) {
-  const marker = await (await caches.open("deepread-books")).match("/offline/session");
+  // `match` through the storage, not `open`: looking must not create a cache.
+  const marker = await caches.match("/offline/session", { cacheName: "deepread-books" });
   if (!marker) return undefined;
   const info = await marker.json();
   // A sign-in that has run out shows nothing; the page deletes the books when it next looks.
   const reader = info.mode === "single" ? "single" : Date.parse(info.session?.expiresAt) > Date.now() ? info.session.profile.id : null;
   if (!reader) return undefined;
-  return (await caches.open("deepread-books:" + reader)).match(url.pathname, { ignoreSearch: true, ignoreVary: true });
+  return caches.match(url.pathname, { cacheName: "deepread-books:" + reader, ignoreSearch: true, ignoreVary: true });
+}
+
+/** The kept cover, for a page that shows it, when it is the very one its address asks for: the server has no newer one. */
+async function coverAtOnce(request, url) {
+  // Any other way of asking wants the server's word: the page's own fetch, to keep the cover again, or an address typed in.
+  if (request.destination !== "image" || !COVER.test(url.pathname)) return undefined;
+  try {
+    const kept = await keptPicture(url);
+    // Without the header (null) it is not known which version it is.
+    return kept?.headers.get(COVER_AT_HEADER) === (url.searchParams.get("v") ?? "") ? kept : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** A proxy saying there is no DeepRead behind it, Cloudflare's own answers among them (src/api.ts has the same list). */
@@ -52,6 +70,8 @@ const noServer = (status) => [502, 503, 504].includes(status) || (status >= 520 
 const PATIENCE_MS = 6000;
 
 async function picture(request, url) {
+  const cover = await coverAtOnce(request, url);
+  if (cover) return cover;
   const asked = fetch(request).catch((error) => error);
   let timer;
   const first = await Promise.race([asked, new Promise((resolve) => (timer = setTimeout(resolve, PATIENCE_MS)))]);
@@ -87,7 +107,8 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/")) {
-    // The server is asked first: it alone knows whether this reader still has the book.
+    // The server is asked first: it alone knows whether this reader still has the book. Not for a cover kept here in the
+    // version asked for: which books there are, and which cover each has, is the shelf's to say, and that is asked for.
     if (PICTURE.test(url.pathname)) event.respondWith(picture(request, url));
     return;
   }

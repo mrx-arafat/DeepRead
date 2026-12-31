@@ -166,8 +166,9 @@ export type BookSummary = {
   /** The stored cover is served at /api/books/<id>/cover. Without one the library draws a cover. */
   hasCover: boolean;
   /**
-   * When the reader chose a picture of their own for the cover: it goes in the cover's address, so a replaced cover is
-   * fetched again though covers are kept for a day. Absent while the cover is the PDF's own page 1 (or none).
+   * When the reader chose a picture of their own for the cover: it goes in the cover's address, and tells the copy kept
+   * on a device from the cover now (public/sw.js), so the cover's bytes never change without it. Absent while the cover
+   * is the book's own (or none).
    */
   coverAt?: string;
   /**

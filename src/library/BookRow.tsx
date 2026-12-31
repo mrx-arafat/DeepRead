@@ -47,6 +47,8 @@ type Props = {
   readerId: string | null;
   /** The book read last wears a ribbon. */
   current?: boolean;
+  /** The book is on the shelf's first screen (Cover.tsx). */
+  first?: boolean;
   // The book comes with each call, so one function serves every row and a row is drawn again only when its own props change.
   onMode: (id: string, mode: Mode) => void;
   onPin: (book: BookSummary) => void;
@@ -62,7 +64,7 @@ type Props = {
 };
 
 /** One book on the shelf: its cover (a link to the book), how far the reader is, and what else can be done to it. */
-export const BookRow = memo(function BookRow({ book, mode, pending, deleteError, rereading, tag, device, away = false, expiresAt = null, focusLink, focusMenu, readerId, current, onMode, onPin, onStatus, onSave, onCoverChange, onCoverReset, onRemove, onReadAgain, onRetry, onDevice }: Props) {
+export const BookRow = memo(function BookRow({ book, mode, pending, deleteError, rereading, tag, device, away = false, expiresAt = null, focusLink, focusMenu, readerId, current, first, onMode, onPin, onStatus, onSave, onCoverChange, onCoverReset, onRemove, onReadAgain, onRetry, onDevice }: Props) {
   const questionId = useId();
   const link = useRef<HTMLAnchorElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -142,7 +144,7 @@ export const BookRow = memo(function BookRow({ book, mode, pending, deleteError,
           pointer only: the title under it is the book's one link for the keyboard and for a screen reader, which
           would otherwise meet the same link twice in a row, under the same name. */}
       <Link href={`/book/${book.id}`} className="shelf-link" title={book.title} aria-hidden="true" tabIndex={-1} onClick={open}>
-        <Cover book={book} />
+        <Cover book={book} first={first} />
         {/* Who shared it, as a small picture in the cover's corner: a line of words under it would push the book's
             status menu out of line with its neighbours'. The sentence for a screen reader is with the book's words. */}
         {sharedBy && (

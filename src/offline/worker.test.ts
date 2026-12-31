@@ -24,7 +24,7 @@ function worker(fetch: () => Promise<Response>, windows = 1) {
     await Promise.all(waiting);
     return response;
   };
-  return { caches, run, get: (path: string, mode = "no-cors") => run("fetch", { request: { method: "GET", url: ORIGIN + path, mode } }) };
+  return { caches, run, get: (path: string, mode = "no-cors", destination = "") => run("fetch", { request: { method: "GET", url: ORIGIN + path, mode, destination } }) };
 }
 
 const COVER = "/api/books/b1/cover";
@@ -64,6 +64,30 @@ describe("the service worker", () => {
     expect(await (await get(`${COVER}?v=1`))!.text()).toBe("kept");
     keepCover(caches, "2000-01-01T00:00:00Z");
     await expect(get(COVER)).rejects.toThrow("Failed to fetch");
+  });
+
+  it("should give a page the kept cover at once when it is of the version asked for, and ask the server for anything else", async () => {
+    const { caches, get } = worker(fetch);
+    keepCover(caches);
+    const books = caches.all.get("deepread-books:ana")!;
+    const own = (at: string) => new Response("kept", { headers: { "X-DeepRead-Cover-At": at } });
+    const shown = async (path: string, destination = "image") => (await get(path, "no-cors", destination))!.text();
+    // Kept before covers said which version they are.
+    expect(await shown(COVER)).toBe("from the server");
+    books.set(COVER, own(""));
+    books.set("/api/books/b1/figures/cover", own(""));
+    books.set("/api/books/b2/cover", own("2026-11-30T10:00:00.000Z"));
+    for (const path of [`${COVER}?v=1`, "/api/books/b2/cover", "/api/books/b1/figures/cover"]) expect(await shown(path)).toBe("from the server");
+    expect(await shown(COVER, "")).toBe("from the server");
+    expect(await shown(COVER, "document")).toBe("from the server");
+    fetch.mockReset().mockReturnValue(new Promise(() => {}));
+    expect(await shown(COVER)).toBe("kept");
+    expect(await shown("/api/books/b2/cover?v=2026-11-30T10%3A00%3A00.000Z")).toBe("kept");
+    expect(fetch).not.toHaveBeenCalled();
+    keepCover(caches, "2000-01-01T00:00:00Z");
+    caches.all.get("deepread-books:ana")!.set(COVER, own(""));
+    fetch.mockResolvedValue(new Response("from the server"));
+    expect(await shown(COVER)).toBe("from the server");
   });
 
   it("should show a kept picture after 6 seconds without an answer, and wait for one that is not kept", async () => {

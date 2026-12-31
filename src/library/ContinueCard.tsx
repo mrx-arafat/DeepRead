@@ -16,7 +16,7 @@ export function ContinueCard({ book, onContext }: { book: StartedBook; onContext
     <section className="now-reading" aria-labelledby={headingId}>
       <div className="now-reading-row">
         <span className="now-reading-cover" aria-hidden>
-          <Cover book={book} />
+          <Cover book={book} first />
         </span>
         <h2 className="now-reading-label" id={headingId}>Continue reading</h2>
         <h3 className="now-reading-title">
