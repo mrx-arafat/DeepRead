@@ -21,6 +21,8 @@ import { framePage } from "./library/framePage.ts";
 import type { FramePage } from "./library/framePage.ts";
 import { LibrarySidebar } from "./library/LibrarySidebar.tsx";
 import { LibraryTop } from "./library/LibraryTop.tsx";
+import { AwayNotice, NoRoomNotice } from "./library/OnDevice.tsx";
+import type { DeviceAction } from "./library/OnDevice.tsx";
 import { SharingPage } from "./library/SharingPage.tsx";
 import { loadReader } from "./loadReader.ts";
 import { ContinueCard } from "./library/ContinueCard.tsx";
@@ -30,7 +32,10 @@ import { addBook, dropBook, patchBook, readerKey, readShelf, rememberBooks, reme
 import { titleFromFileName, UploadPanel } from "./library/UploadPanel.tsx";
 import type { UploadState } from "./library/UploadPanel.tsx";
 import { useFileDrop } from "./library/useFileDrop.ts";
+import { isStoredCopy } from "./offline/bookStore.ts";
+import { keeper } from "./offline/keepBooks.ts";
 import { APP_NAME, useDocumentTitle } from "./pageTitle.ts";
+import { usePrefs } from "./prefs.ts";
 import { ReadingAs } from "./profiles/ReadingAs.tsx";
 import { useSession } from "./profiles/session.tsx";
 import { forgetHeldNotes, noteOwner } from "./reader/noteSync.ts";
@@ -50,6 +55,8 @@ const AdminDashboard = lazy(() => import("./admin/AdminDashboard.tsx").then((mod
 
 const ADD_BUTTON = "add";
 const READER_AFTER_MS = 500;
+/** How often a shelf shown from this device's copy asks whether DeepRead is back. */
+const BACK_MS = 30_000;
 /** Where this device remembers whether the shelf is drawn as covers or as a list. */
 const VIEW_KEY = "deepread.libraryView";
 const STATUS_FILTERS: { value: ReadingStatus | "all"; label: string }[] = [
@@ -119,6 +126,8 @@ export function LibraryPage() {
   const { pinned, rest } = useMemo(() => splitPinned(visibleBooks), [visibleBooks]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  // The shelf is this device's copy: DeepRead is out of reach.
+  const [away, setAway] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** The book the reader tried to add again, which the library already holds. */
   const [already, setAlready] = useState<{ id: string; title: string } | null>(null);
@@ -129,6 +138,15 @@ export function LibraryPage() {
   // A search is not the moment to offer it: neither the notice nor the marks on the books.
   const oldPdfs = useMemo(() => (searching ? [] : offeredFixes(reader, books ?? [])), [reader, books, fixes, searching]);
   const tags = useMemo(() => fixTags(fixRun, oldPdfs), [fixRun, oldPdfs]);
+  // The books kept on this device (keepBooks.ts). The admin reading as someone keeps nothing for them.
+  const kept = useSyncExternalStore(keeper.watch, () => keeper.read(reader));
+  const { lang } = usePrefs();
+  const ownDevice = !session?.impersonatedBy;
+  useEffect(() => {
+    if (books && ownDevice) void keeper.look(reader, books, lang);
+  }, [reader, books, lang, ownDevice]);
+  const noRoom = kept?.noRoom ? books?.find((book) => book.id === kept.noRoom) : undefined;
+  const noRoomDevice = noRoom && kept?.books.get(noRoom.id);
   /** The book that was fixed last from its menu. */
   const [mended, setMended] = useState<{ id: string; title: string; unread: string | null } | null>(null);
   const [upload, setUpload] = useState<UploadState | null>(null);
@@ -155,9 +173,9 @@ export function LibraryPage() {
   }, [batchRunning]);
   // The rows' actions are the same functions on every render, each calling this render's handler, so a row whose own
   // props are unchanged is not drawn again when something else on the page changes (an upload's progress, the storage line).
-  const latest = useRef({ show, togglePin, setReadingStatus, save, changeCover, resetCover, remove, readAgain, retryReview });
+  const latest = useRef({ show, togglePin, setReadingStatus, save, changeCover, resetCover, remove, readAgain, retryReview, changeDevice });
   useLayoutEffect(() => {
-    latest.current = { show, togglePin, setReadingStatus, save, changeCover, resetCover, remove, readAgain, retryReview };
+    latest.current = { show, togglePin, setReadingStatus, save, changeCover, resetCover, remove, readAgain, retryReview, changeDevice };
   });
   const rowActions = useMemo(
     () => ({
@@ -170,6 +188,7 @@ export function LibraryPage() {
       onRemove: (id: string) => latest.current.remove(id),
       onReadAgain: (book: BookSummary) => latest.current.readAgain(book),
       onRetry: (book: BookSummary) => latest.current.retryReview(book),
+      onDevice: (book: BookSummary, action: DeviceAction) => latest.current.changeDevice(book, action),
     }),
     [],
   );
@@ -210,6 +229,7 @@ export function LibraryPage() {
       .listBooks()
       .then((list) => {
         if (!current) return;
+        setAway(isStoredCopy(list));
         rememberBooks(reader, list);
         // A place the server never got (the page was closed before the network came back) goes now, whether or not that book is opened again.
         flushPlaces(list);
@@ -224,6 +244,17 @@ export function LibraryPage() {
       current = false;
     };
   }, [attempt, reader]);
+
+  useEffect(() => {
+    if (!away) return;
+    const again = () => setAttempt((n) => n + 1);
+    const timer = setInterval(again, BACK_MS);
+    window.addEventListener("online", again);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("online", again);
+    };
+  }, [away]);
 
   const reviewing = books?.some(book => reviewPending(book.review)) ?? false;
   useEffect(() => {
@@ -449,6 +480,12 @@ export function LibraryPage() {
     }
   }
 
+  function changeDevice(book: BookSummary, action: DeviceAction): void {
+    if (action === "keep") void keeper.keep(reader, book);
+    else if (action === "stop") void keeper.stop(reader, book.id);
+    else void keeper.remove(reader, book.id);
+  }
+
   async function remove(id: string): Promise<void> {
     setActive({ kind: "delete", id, error: null });
     setPending(id);
@@ -545,6 +582,9 @@ export function LibraryPage() {
         deleteError={mine?.kind === "delete" ? mine.error : null}
         rereading={fixes.reading.has(bookKey(reader, book.id)) || (fixRun !== null && fixRun.at !== null && fixRun.books[fixRun.at]?.id === book.id)}
         tag={tags.get(book.id)}
+        device={ownDevice ? kept?.books.get(book.id) : undefined}
+        away={away}
+        expiresAt={session?.expiresAt ?? null}
         focusLink={focusAfterRemoval === book.id}
         focusMenu={focusMenuOf === book.id}
         readerId={session?.profile.id ?? null}
@@ -728,6 +768,12 @@ export function LibraryPage() {
               </button>
             </div>
           </div>
+        )}
+
+        {shelf && away && kept && <AwayNotice kept={kept} />}
+
+        {noRoom && noRoomDevice && (
+          <NoRoomNotice book={noRoom} device={noRoomDevice} onClose={() => { keeper.closeNoRoom(); setFocusAfterRemoval(ADD_BUTTON); }} />
         )}
 
         {(fixRun || oldPdfs.length > 0) && (

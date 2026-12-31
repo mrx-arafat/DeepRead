@@ -331,6 +331,8 @@ export type ChapterTranslator = {
    * the rest are; ask again for those. Throws TranslationError when nothing can translate what is missing.
    */
   chapter(home: TranslationHome, chapter: Chapter, lang: LangCode, engine: TranslationEngine, ai?: AiHelp): Promise<ChapterTranslation>;
+  /** The chapter's translation when it is made already, and whole; null otherwise. It only reads, so nothing is ever asked. */
+  kept(home: TranslationHome, chapter: Chapter, lang: LangCode): Promise<ChapterTranslation | null>;
   /** Translates TRANSLATION_SAMPLE with `engine`, and says how it went. Never rejects. */
   test(lang: LangCode, engine: TranslationEngine, ai?: AiHelp): Promise<TranslationTest>;
 };
@@ -686,6 +688,19 @@ export function createChapterTranslator(options: EngineOptions = {}): ChapterTra
         }
         return answerOf(joined, home, chapter, lang, engine);
       }
+    },
+
+    async kept(home, chapter, lang) {
+      const found = readKept(await home.library.readTranslation(home.bookId, lang, chapter.id));
+      const sent: Array<readonly [string, Kept]> = [];
+      for (const block of readable(chapter)) {
+        const had = found.get(block.id);
+        // Missing, or of a text the book no longer has: somebody has to open the chapter first.
+        if (had?.source !== fingerprint(block.text)) return null;
+        if (had.text !== "") sent.push([block.id, had]);
+      }
+      if (sent.length === 0) return null;
+      return { lang, blocks: Object.fromEntries(sent.map(([id, one]) => [id, one.text])), engine: mostlyBy(sent.map(([, one]) => one), "auto", false) };
     },
 
     async test(lang, engine, ai) {

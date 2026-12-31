@@ -2,6 +2,8 @@ import { BookMinus, Download, Ellipsis, Info, Pencil, Pin, PinOff, ScanText, Sha
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { FocusEvent, KeyboardEvent, RefObject } from "react";
 import { Link } from "wouter";
+import { DeviceActions } from "./OnDevice.tsx";
+import type { DeviceActionsProps } from "./OnDevice.tsx";
 
 type Props = {
   bookId: string;
@@ -21,6 +23,8 @@ type Props = {
   onReadAgain?: () => void;
   /** The PDF was read before the import knew what it knows now: said under Fix broken text, and only there. */
   oldReading?: true;
+  /** Absent where a book cannot be kept on this device. */
+  device?: DeviceActionsProps;
   onRemove: () => void;
   /** A book someone shared with the reader, which Remove only takes off their shelf. */
   shared?: boolean;
@@ -39,7 +43,7 @@ export function menuOpensAbove(triggerTop: number, triggerBottom: number, panelH
  * button in tab order, and Escape, a click elsewhere or tabbing away folds them back in. The panel is laid over the shelf by the
  * stylesheet, across the width of the book it belongs to.
  */
-export function BookMenu({ bookId, title, disabled, triggerRef, pinned, onPin, onEdit, onShare, onReadAgain, oldReading, onRemove, shared = false, edition = false }: Props) {
+export function BookMenu({ bookId, title, disabled, triggerRef, pinned, onPin, onEdit, onShare, onReadAgain, oldReading, device, onRemove, shared = false, edition = false }: Props) {
   const panelId = useId();
   const root = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -129,6 +133,17 @@ export function BookMenu({ bookId, title, disabled, triggerRef, pinned, onPin, o
             <button type="button" aria-label={`Share ${title}`} onClick={() => choose(onShare)}>
               <Share2 size={18} aria-hidden /> Share
             </button>
+          )}
+          {device && (
+            <DeviceActions
+              {...device}
+              title={title}
+              id={panelId}
+              onDevice={(action) => {
+                choose(() => device.onDevice(action));
+                triggerRef.current?.focus();
+              }}
+            />
           )}
           {onReadAgain && (
             <button type="button" className="shelf-menu-told" aria-label={`Fix broken text in ${title}`} aria-describedby={`${panelId}-fix`} onClick={() => choose(onReadAgain)}>

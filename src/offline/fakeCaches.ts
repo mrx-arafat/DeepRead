@@ -11,7 +11,7 @@ export function fakeCaches() {
         match: async (request: string | { url: string }) => entries.get(pathOf(request))?.clone(),
         put: async (request: string | { url: string }, response: Response) => void entries.set(pathOf(request), response),
         keys: async () => [...entries.keys()].map((path) => ({ url: `http://deepread${path}`, path })),
-        delete: async (request: { path: string }) => entries.delete(request.path),
+        delete: async (request: string | { path: string }) => entries.delete(typeof request === "string" ? request : request.path),
       };
     },
     match: async (path: string, { cacheName }: { cacheName: string }) => all.get(cacheName)?.get(path)?.clone(),

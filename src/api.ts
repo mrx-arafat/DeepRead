@@ -57,6 +57,7 @@ import type {
 } from "../shared/types.ts";
 import { currentReader, progressFiler } from "./library/shelfCache.ts";
 import { bookStore, COVER_AT_HEADER, coverPath, markStoredCopy, READER_HEADER } from "./offline/bookStore.ts";
+import type { Put } from "./offline/bookStore.ts";
 
 export class ApiFailure extends Error {
   readonly code: string;
@@ -317,9 +318,10 @@ async function keepCovers(books: BookSummary[], reader: string): Promise<void> {
 
 /**
  * A request about the reader's books that is also kept on this device (offline/bookStore.ts): the server is always asked
- * first, and the kept copy answers only when no DeepRead does. `kept` runs once an answer has been stored.
+ * first, and the kept copy answers only when no DeepRead does. `kept` runs once an answer has been stored. An answer that
+ * is not `whole` is not kept, and leaves the one that is here.
  */
-async function keptBook<T>(path: string, init?: RequestInit, kept?: (value: T, reader: string) => void): Promise<T> {
+async function keptBook<T>(path: string, init?: RequestInit, kept?: (value: T, reader: string) => void, whole: (value: T) => boolean = () => true): Promise<T> {
   // Who asked: an answer that comes after a switch of reader is not read back for the new one.
   const asked = currentReader();
   const turn = sessionTurn();
@@ -329,7 +331,7 @@ async function keptBook<T>(path: string, init?: RequestInit, kept?: (value: T, r
     const copy = reader ? res.clone() : null;
     const value = await readJson<T>(res, init?.signal);
     if (reader && typeof value === "object" && value !== null) answeredFor.set(value, reader);
-    if (reader && copy) {
+    if (reader && copy && whole(value)) {
       void sessionAsked
         .catch(() => {})
         // Asked before a sign-in or sign-out: it says nothing about who reads now.
@@ -374,6 +376,38 @@ const shelfList = (): Promise<BookSummary[]> =>
       .then(() => bookStore.freshenPlaces(reader, books))
       .then(() => keepCovers(books, reader));
   });
+
+const chapterPath = (bookId: string, chapterId: string): string => `/api/books/${bookId}/chapters/${chapterId}`;
+const translationPath = (bookId: string, chapterId: string): string => `/api/books/${bookId}/chapters/${encodeURIComponent(chapterId)}/translation`;
+const figurePath = (bookId: string, src: string): string => `/api/books/${encodeURIComponent(bookId)}/${src}`;
+
+/**
+ * One thing of a book that is brought whole to this device: asked for in `reader`'s name, and stored at `at` before this
+ * resolves. `bytes` is null when the server had nothing to give.
+ */
+async function bring(reader: string, path: string, signal: AbortSignal, at = path): Promise<{ put: Put; bytes: ArrayBuffer | null }> {
+  const res = await accept(path, { signal, headers: meantFor(reader), priority: "low" });
+  if (res.status === 204) return { put: "kept", bytes: null };
+  const from = res.headers.get(READER_HEADER);
+  // Another network's own page in place of the answer.
+  if (!from) throw noAnswer();
+  let bytes: ArrayBuffer;
+  try {
+    bytes = await res.arrayBuffer();
+    if (!path.includes("/figures/")) JSON.parse(new TextDecoder().decode(bytes));
+  } catch (error) {
+    if (signal.aborted) throw error;
+    // Cut off on its way: half a chapter is not kept.
+    throw noAnswer();
+  }
+  const headers = { [READER_HEADER]: from, "content-type": res.headers.get("content-type") ?? "application/json" };
+  return { put: await bookStore.put(at, new Response(bytes, { headers })), bytes };
+}
+
+async function bringJson<T>(reader: string, path: string, signal: AbortSignal, at?: string): Promise<{ put: Put; value: T | null }> {
+  const { put, bytes } = await bring(reader, path, signal, at);
+  return { put, value: bytes && (JSON.parse(new TextDecoder().decode(bytes)) as T) };
+}
 
 // Moves on with every sign-in, sign-out and switch, in any tab: an answer to a question asked before one is out of date.
 const TURN_KEY = "deepread.sessionTurn";
@@ -534,9 +568,38 @@ export const api = {
     return (await request<{ readingStatus: ReadingStatus }>(`/api/books/${id}/reading-status`, mine(json("PUT", { status })))).readingStatus;
   },
   getChapter: (bookId: string, chapterId: string, signal?: AbortSignal) =>
-    keptBook<Chapter>(`/api/books/${bookId}/chapters/${chapterId}`, { signal }, (chapter, reader) => {
-      for (const { image } of chapter.blocks) if (image) void keepFigure(`/api/books/${encodeURIComponent(bookId)}/${image.src}`, reader);
+    keptBook<Chapter>(chapterPath(bookId, chapterId), { signal }, (chapter, reader) => {
+      for (const { image } of chapter.blocks) if (image) void keepFigure(figurePath(bookId, image.src), reader);
     }),
+  /**
+   * The parts of a book that is kept whole on this device (src/offline/keepBooks.ts), each stored before it resolves. They
+   * reject as any request does, and say when there was no room.
+   */
+  bringBook: async (reader: string, id: string, signal: AbortSignal): Promise<{ put: Put; value: BookDetail | null }> => {
+    const brought = await bringJson<BookDetail>(reader, `/api/books/${id}`, signal);
+    if (brought.put === "kept" && brought.value && (await bookStore.missingCovers(reader, [brought.value])).length > 0) await keepCover(brought.value);
+    return brought;
+  },
+  bringChapter: (reader: string, bookId: string, chapterId: string, signal: AbortSignal) => bringJson<Chapter>(reader, chapterPath(bookId, chapterId), signal),
+  /** A figure is named after its content, so one that is here already is not asked for. One the book has lost is left out. */
+  bringFigure: async (reader: string, bookId: string, src: string, signal: AbortSignal): Promise<Put> => {
+    const path = figurePath(bookId, src);
+    if (await bookStore.read(reader, path)) return "kept";
+    try {
+      return (await bring(reader, path, signal)).put;
+    } catch (error) {
+      if (error instanceof ApiFailure && error.code === "figure_not_found") return "kept";
+      throw error;
+    }
+  },
+  /** The chapter's translation when the server has it already: it makes none for this. One that is out of date here goes. */
+  bringTranslation: async (reader: string, bookId: string, chapterId: string, lang: LangCode, signal: AbortSignal): Promise<Put> => {
+    const path = translationPath(bookId, chapterId);
+    const at = `${path}?lang=${lang}`;
+    const { put, value } = await bringJson<ChapterTranslation>(reader, `${path}/kept?lang=${lang}`, signal, at);
+    if (!value) await bookStore.forget(reader, at);
+    return put;
+  },
   /** Every place in one book that holds the words. */
   searchBook: (bookId: string, query: string, signal?: AbortSignal) =>
     request<BookPlaces>(`/api/search/books/${bookId}?${new URLSearchParams({ q: query })}`, { signal }),
@@ -791,9 +854,12 @@ export const api = {
   setUsualModel: (id: string) => request<OpenRouterAdminView>("/api/admin/openrouter/usual", json("PUT", { id })),
   testApiModel: (id: string) => request<OpenRouterTest>("/api/admin/openrouter/test", json("POST", { id })),
   apiModelList: (service: string) => request<OpenRouterModel[]>(`/api/admin/openrouter/models?service=${encodeURIComponent(service)}`),
-  /** A chapter in the reader's language, paragraph by paragraph. 403 translation_off when the admin turned it off for readers. */
+  /**
+   * A chapter in the reader's language, paragraph by paragraph. 403 translation_off when the admin turned it off for readers.
+   * A whole one is kept on this device with the chapter.
+   */
   chapterTranslation: (bookId: string, chapterId: string, lang: LangCode, signal?: AbortSignal) =>
-    request<ChapterTranslation>(`/api/books/${bookId}/chapters/${encodeURIComponent(chapterId)}/translation?lang=${lang}`, { signal }),
+    keptBook<ChapterTranslation>(`${translationPath(bookId, chapterId)}?lang=${lang}`, { signal }, undefined, ({ complete }) => complete !== false),
   /** Which model translates this book, and the ones the admin may choose. Refused to anyone else. */
   bookTranslationModel: (bookId: string) => request<TranslatorPick>(`/api/books/${bookId}/translation-model`),
   saveBookTranslationModel: (bookId: string, model: string | null) =>

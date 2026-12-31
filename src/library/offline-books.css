@@ -1,0 +1,22 @@
+/* Books kept on this device (OnDevice.tsx): the mark on a book that is here whole, and the shelf with no connection. */
+.shelf-device {
+  display: inline-flex;
+  align-self: center;
+  color: var(--ink-soft);
+}
+
+.inline-notice .shelf-device {
+  vertical-align: -0.125em;
+}
+
+/* One more thing to know, on a line of its own under the rest. */
+.shelf-menu-told small > .shelf-menu-more {
+  margin: 0.25rem 0 0;
+}
+
+/* Out of reach just now, and still a book that can be opened. Not paler than this: the title stamped on the palest cloth
+   keeps 4.87:1 on the light page, 4.92 on the sepia one and 5.46 on the dark one. */
+.shelf-item[data-away] .cover {
+  filter: grayscale(1);
+  opacity: 0.9;
+}

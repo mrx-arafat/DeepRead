@@ -819,15 +819,32 @@ DeepRead can be installed as an app: **Install** in the address bar or menu of C
 On an iPhone or iPad, DeepRead needs iOS 15.4 or later.
 Before iOS 17 the settings and menus open in a simpler way, but do the same.
 
-- A chapter you have opened opens again with no network, with its pictures, and your place is sent when the network returns. Chapters you have not opened, explanations, word cards and translation need a connection.
+- A chapter you have opened opens again with no network, with its pictures, and your place is sent when the network returns.
+  A translation you have read there opens again too.
+  Explanations, word cards and new translations need a connection.
+- To read a whole book offline, choose **Keep on this device** in the book's menu on the shelf.
+  DeepRead brings every chapter with its pictures, one after another, starting where you are, and the shelf shows how far it is.
+  You can go on reading meanwhile, but leave DeepRead open until it is done.
+  Translations that are already made come with the book, in the language you have chosen; none is made for this.
+- A book that is kept has a small device mark on the shelf, and its menu says **Remove from this device**.
+  That takes only the copy away: the book stays in your library.
+- If you choose **Stop keeping**, or the device has no more room, the chapters that came stay, and **Keep the rest** goes on from there.
+  After a lost connection or a closed page it goes on by itself, the next time your library is open and DeepRead can be reached.
+- When the text of a kept book changes, after **Fix broken text** or a text check, DeepRead brings the new text by itself.
+  A book that is removed, or no longer shared with you, goes from the device too.
+- With no network, the shelf says which books can be read, and shows the others paler.
 - **My words** and **My connections** can be read offline, as they were when DeepRead was last reachable, with your own changes since.
   If a list was never loaded on this device, only your own waiting changes are shown, and the page says so.
-- Offline, **Find in this book** searches the chapters you have opened. Searching all books and showing saved bookmarks need a connection.
+- Offline, **Find in this book** searches the chapters that are on this device. Searching all books and showing saved bookmarks need a connection.
 - The shelf keeps up to 200 covers for reading offline.
 - The offline copies belong to whoever is reading. Signing out or switching profile deletes them from that device.
+  They also go when a sign-in ends, 30 days after you signed in: sign in again and keep the book again.
+  In the last 7 days the book's menu says until which day it stays.
   Notes, places, words and connections that DeepRead has not saved yet stay in the browser for their own reader, and are saved when that reader is back.
   How long they read in the last few days stays there too, and nobody else is shown it.
-- A chapter you have not opened before cannot be read offline: the page says so, and lists the chapters that can.
+- On an iPhone or iPad, add DeepRead to the Home Screen first, open it from there, and keep your books there.
+  The app on the Home Screen has its own copies, and Safari may delete the copies of a tab after 7 days of use without a visit to DeepRead.
+- A chapter that is not on the device cannot be read offline: the page says so, and lists the chapters that can.
 - After an update, DeepRead shows **Reload** and changes nothing until you tap it.
 
 Installing and offline reading need the production server (`pnpm build`, then `pnpm start`) on `127.0.0.1` or an `https` address. The development server does neither.

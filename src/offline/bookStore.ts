@@ -20,6 +20,23 @@ export const COVER_AT_HEADER = "X-DeepRead-Cover-At";
 export const SHELF_COVERS = 200;
 export const coverPath = (bookId: string): string => `/api/books/${bookId}/cover`;
 
+/** What is written down, beside the copies, of a book its reader keeps whole on this device (keepBooks.ts). */
+export type KeptNote = {
+  /** "on": it is being brought, or will be when DeepRead is reached again. "stopped": only the reader has it go on. */
+  state: "on" | "stopped" | "whole";
+  /** Which text of the book the copies are of. */
+  text: string;
+  /** The chapters of that text that are here, with their pictures. */
+  done: string[];
+  /** The book was here whole before, in another text. */
+  renews?: true;
+};
+const NOTES = "/offline/kept/";
+const notePath = (bookId: string): string => NOTES + encodeURIComponent(bookId);
+
+/** What became of something meant to be kept: `refused` when the books here are not, or no longer, that reader's. */
+export type Put = "kept" | "full" | "refused";
+
 export const readerCacheName = (reader: string): string => `${PREFIX}:${reader}`;
 
 const json = (value: unknown): Response => new Response(JSON.stringify(value), { headers: { "content-type": "application/json" } });
@@ -99,6 +116,8 @@ export function createBookStore(storage: () => CacheStorage | undefined = () => 
   }
 
   const bookOf = (path: string): string | undefined => /^\/api\/books\/([^/]+)/.exec(path)?.[1];
+  /** The book an entry is of, also when it is the note about it: that one outlives a change of text, but not the book. */
+  const bookOrNoteOf = (path: string): string | undefined => bookOf(path) ?? (path.startsWith(NOTES) ? path.slice(NOTES.length) : undefined);
 
   return {
     /** Deletes every reader's books from this device. */
@@ -136,17 +155,76 @@ export function createBookStore(storage: () => CacheStorage | undefined = () => 
         return false;
       }),
 
+    /**
+     * As `keep`, for a book that is brought whole: it says whether there was no room. The answer has to be here in full
+     * already (not still on its way), so that a write that fails is this device's doing and not the network's.
+     */
+    put: async (path: string, response: Response): Promise<Put> => {
+      const caches = storage();
+      const reader = response.headers.get(READER_HEADER);
+      if (!caches || !reader) return "refused";
+      try {
+        if ((await ownerOf(caches)) !== reader) return "refused";
+        await dropOldText(caches, reader, path, response.clone());
+        return (await write(caches, reader, path, response)) ? "kept" : "refused";
+      } catch {
+        return "full";
+      }
+    },
+
     /** The stored answer at `path`, only when it is `reader`'s. */
     read: (reader: string, path: string): Promise<Response | undefined> =>
       attempt(undefined, async (caches) => (await cacheOf(caches, reader))?.match(path)),
 
+    forget: (reader: string, path: string): Promise<void> =>
+      attempt(undefined, async (caches) => void (await (await cacheOf(caches, reader))?.delete(path))),
+
     forgetBook: (reader: string, bookId: string): Promise<void> =>
-      attempt(undefined, (caches) => removeWhere(caches, reader, (path) => bookOf(path) === bookId)),
+      attempt(undefined, (caches) => removeWhere(caches, reader, (path) => bookOrNoteOf(path) === bookId)),
+
+    /** The reader wants a book off this device. It stays on their shelf, and so its cover stays with the shelf's others. */
+    letGo: (reader: string, bookId: string): Promise<void> =>
+      attempt(undefined, (caches) => removeWhere(caches, reader, (path) => bookOrNoteOf(path) === bookId && path !== coverPath(bookId))),
+
+    note: (reader: string, bookId: string): Promise<KeptNote | null> =>
+      attempt(null, async (caches) => {
+        const kept = await (await cacheOf(caches, reader))?.match(notePath(bookId));
+        return kept ? ((await kept.json()) as KeptNote) : null;
+      }),
+
+    /** Resolves with whether it was written: not when the books here are someone else's by now, or there is no room. */
+    writeNote: (reader: string, bookId: string, note: KeptNote): Promise<boolean> =>
+      attempt(false, (caches) => write(caches, reader, notePath(bookId), json(note))),
+
+    /**
+     * What is here of each book: the note about it, and the chapters that can be read with no network (none without the
+     * book's details, which name them). Null when nothing can be kept for `reader` on this device.
+     */
+    onDevice: (reader: string): Promise<Map<string, { note: KeptNote | null; chapters: string[] }> | null> =>
+      attempt(null, async (caches) => {
+        const cache = await cacheOf(caches, reader);
+        if (!cache) return null;
+        const paths = (await cache.keys()).map((request) => new URL(request.url).pathname);
+        const detailed = new Set(paths.flatMap((path) => /^\/api\/books\/([^/]+)$/.exec(path)?.[1] ?? []));
+        const here = new Map<string, { note: KeptNote | null; chapters: string[] }>();
+        const of = (id: string) => {
+          const key = decodeURIComponent(id);
+          const book = here.get(key) ?? { note: null, chapters: [] };
+          here.set(key, book);
+          return book;
+        };
+        for (const path of paths) {
+          const [, id, chapter] = /^\/api\/books\/([^/]+)\/chapters\/([^/]+)$/.exec(path) ?? [];
+          if (id && chapter && detailed.has(id)) of(id).chapters.push(decodeURIComponent(chapter));
+          else if (path.startsWith(NOTES)) of(path.slice(NOTES.length)).note = ((await (await cache.match(path))?.json()) as KeptNote | undefined) ?? null;
+        }
+        return here;
+      }),
 
     /** The shelf as the server now lists it: books no longer on it (removed, or no longer shared) go. */
     keepOnly: (reader: string, bookIds: string[]): Promise<void> =>
       attempt(undefined, (caches) => removeWhere(caches, reader, (path) => {
-        const id = bookOf(path);
+        const id = bookOrNoteOf(path);
         return id !== undefined && !bookIds.includes(decodeURIComponent(id));
       })),
 

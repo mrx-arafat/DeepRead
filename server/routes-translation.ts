@@ -181,8 +181,12 @@ export function translationRoutes(deps: Translation & { accounts?: Accounts; llm
     return c.json(await bookPick(library, bookId));
   });
 
-  routes.get("/books/:id/chapters/:chapterId/translation", async (c) => {
-    const id = c.req.param("id");
+  /**
+   * The chapter a request asks to have in a language, with what translates its book for this reader; or the answer that
+   * refuses it.
+   */
+  async function wanted(c: Context<AppEnv>) {
+    const id = c.req.param("id") ?? "";
     const lang = c.req.query("lang");
     if (!isReadableBookId(id)) return invalidId(c);
     if (!isLangCode(lang)) return invalidLang(c);
@@ -193,12 +197,19 @@ export function translationRoutes(deps: Translation & { accounts?: Accounts; llm
     if (!book) return bookNotFound(c);
     const chapter = book.chapters.find((candidate) => candidate.id === c.req.param("chapterId"));
     if (!chapter) return chapterNotFound(c);
+    const home = bookHome(c, accounts, id);
+    await llm?.ensureStatus();
+    const plan = planOf(chosen, await home.library.translationModel(home.bookId), llm);
+    // Only AI translates this book, and this reader may not have it.
+    if (plan.engine === "ai" && !mayUseAi(c)) return apiError(c, 403, "translation_off", "The admin has not turned on AI translation for you.");
+    return { lang, book, chapter, home, plan };
+  }
+
+  routes.get("/books/:id/chapters/:chapterId/translation", async (c) => {
+    const asked = await wanted(c);
+    if (asked instanceof Response) return asked;
+    const { lang, book, chapter, home, plan } = asked;
     try {
-      const home = bookHome(c, accounts, id);
-      await llm?.ensureStatus();
-      const plan = planOf(chosen, await home.library.translationModel(home.bookId), llm);
-      // Only AI translates this book, and this reader may not have it.
-      if (plan.engine === "ai" && !mayUseAi(c)) return apiError(c, 403, "translation_off", "The admin has not turned on AI translation for you.");
       const help = await helpFor(c, llm, plan, book, { styles, library: home.library, bookId: home.bookId, lang, book, chapter });
       const translation = await translator.chapter(home, chapter, lang, plan.engine, help);
       // As big as the chapter: revalidating and gzipped, like it.
@@ -210,6 +221,15 @@ export function translationRoutes(deps: Translation & { accounts?: Accounts; llm
       console.warn(`chapter translation failed: ${error.message}`);
       return apiError(c, 502, "translation_unavailable", (runsDeepRead(c) ? error.adminMessage : error.readerMessage) ?? "The translation did not come. Try again in a minute.");
     }
+  });
+
+  // For a book kept on a device (src/offline/keepBooks.ts), chapter after chapter. An address of its own, and not a word
+  // added to the one above, which a server from before it would have taken for an opening, and started a translation.
+  routes.get("/books/:id/chapters/:chapterId/translation/kept", async (c) => {
+    const asked = await wanted(c);
+    if (asked instanceof Response) return asked;
+    const kept = await translator.kept(asked.home, asked.chapter, asked.lang);
+    return kept ? sendJsonBody(c, jsonBody(JSON.stringify(kept))) : c.body(null, 204);
   });
 
   return routes;

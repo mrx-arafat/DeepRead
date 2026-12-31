@@ -760,6 +760,44 @@ describe("chapter translation over HTTP", () => {
     expect(failed).toEqual({ ok: false, message: expect.stringMatching(/^Neither Microsoft nor Google could translate .*Microsoft answered 503.*\.$/) });
   });
 
+  it("should hand over a translation that is already made and whole to be kept on a device, and never start one", async () => {
+    let asked = 0;
+    const ai: Llm = {
+      model: () => "fake",
+      async *streamText() {
+        asked += 1;
+        yield "";
+      },
+    };
+    const call = await start({ ...fakeLlm, translator: () => ai });
+    const { admin, adminId, mina, minaId } = await signedIn(call);
+    const id = await upload(call, admin, book("Problems", TEXTS));
+    const shared = `${adminId}--${id}`;
+    const kept = (cookie: string, bookId: string, lang = "bn") => call("GET", `/api/books/${bookId}/chapters/c1/translation/kept?lang=${lang}`, cookie);
+
+    // Nothing made: it says so, whatever could make one, also for the admin, who may use AI.
+    expect((await kept(admin, id)).status).toBe(204);
+    expect([asked, net.calls.length]).toEqual([0, 0]);
+
+    // What a reader's own opening made, as that opening sent it.
+    expect((await call("PUT", `/api/books/${id}/shares/${minaId}`, admin)).status).toBe(204);
+    const opened = await (await call("GET", `/api/books/${shared}/chapters/c1/translation?lang=bn`, mina)).json();
+    const made = net.calls.length;
+    const answer = await kept(mina, shared);
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toEqual(opened);
+    expect((await kept(mina, shared, "fr")).status).toBe(204);
+
+    // The same doors as the opening: a book not on the shelf, a language there is not, and translation turned off.
+    expect((await kept(mina, id)).status).toBe(404);
+    expect((await kept(mina, shared, "xx")).status).toBe(400);
+    expect((await call("PUT", "/api/admin/translation", admin, { engine: "ai" })).status).toBe(200);
+    expect((await kept(mina, shared)).status).toBe(403);
+    expect((await call("PUT", "/api/admin/translation", admin, { enabled: false, engine: "auto" })).status).toBe(200);
+    expect((await kept(mina, shared)).status).toBe(403);
+    expect([asked, net.calls.length]).toEqual([0, made]);
+  });
+
   /** Answers a chapter's prompt with a translation of each paragraph asked for. */
   const translated = (prompt: string): string =>
     [...new Set([...(prompt.split("The paragraphs:\n")[1] ?? "").matchAll(/^=== (\S+) ===$/gm)].map(([, id]) => `=== ${id} ===\nবাংলা অনুবাদ এখানে আছে ।`)), "=== end ==="].join("\n\n");

@@ -4,6 +4,7 @@ import { memo, useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { Link } from "wouter";
 import type { BookSummary, BookUpdate, ReadingStatus } from "../../shared/types.ts";
+import type { OnDevice } from "../offline/keepBooks.ts";
 import { BookEditDialog } from "./BookEditDialog.tsx";
 import { BookMenu } from "./BookMenu.tsx";
 import { BookTitle } from "./BookTitle.tsx";
@@ -11,6 +12,8 @@ import { readingNote, shortTitle } from "./bookText.ts";
 import { READING_AGAIN } from "./fixText.ts";
 import { Avatar } from "../profiles/Avatar.tsx";
 import { Cover } from "./Cover.tsx";
+import { DeviceNote, isOutOfReach } from "./OnDevice.tsx";
+import type { DeviceAction } from "./OnDevice.tsx";
 import { startOpening } from "./openBook.ts";
 import { reviewNote } from "./reviewNote.ts";
 import { ShareDialog } from "./ShareDialog.tsx";
@@ -30,6 +33,12 @@ type Props = {
   rereading: boolean;
   /** What the library's notice about old PDFs says of this book (fixTags). */
   tag?: string;
+  /** How the book stands on this device; absent where none can be kept. */
+  device?: OnDevice;
+  /** DeepRead is out of reach: only what is on this device can be read. */
+  away?: boolean;
+  /** When the reader's sign-in ends, and with it the copies on this device; null without profiles. */
+  expiresAt?: string | null;
   /** True once, right after the book next to this one was removed: focus lands on this book's title link. */
   focusLink: boolean;
   /** True once, right after this book moved between the Pinned and Your books lists: focus lands on its "More actions" button. */
@@ -49,10 +58,11 @@ type Props = {
   onReadAgain: (book: BookSummary) => Promise<void>;
   /** Has the text of a book checked again, after a check that did not finish. Rejects with the reason it was refused. */
   onRetry: (book: BookSummary) => Promise<void>;
+  onDevice?: (book: BookSummary, action: DeviceAction) => void;
 };
 
 /** One book on the shelf: its cover (a link to the book), how far the reader is, and what else can be done to it. */
-export const BookRow = memo(function BookRow({ book, mode, pending, deleteError, rereading, tag, focusLink, focusMenu, readerId, current, onMode, onPin, onStatus, onSave, onCoverChange, onCoverReset, onRemove, onReadAgain, onRetry }: Props) {
+export const BookRow = memo(function BookRow({ book, mode, pending, deleteError, rereading, tag, device, away = false, expiresAt = null, focusLink, focusMenu, readerId, current, onMode, onPin, onStatus, onSave, onCoverChange, onCoverReset, onRemove, onReadAgain, onRetry, onDevice }: Props) {
   const questionId = useId();
   const link = useRef<HTMLAnchorElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -127,7 +137,7 @@ export const BookRow = memo(function BookRow({ book, mode, pending, deleteError,
   const lead = improving ?? (tag && note.lead === "New" ? null : note.lead);
   const { sharedBy } = book;
   return (
-    <li className="shelf-item" data-state={note.state} data-current={current || undefined} data-improving={improving ? true : undefined} data-new={(book.progress === null && book.readingStatus === "reading") || undefined} onKeyDown={handleKeyDown}>
+    <li className="shelf-item" data-state={note.state} data-current={current || undefined} data-improving={improving ? true : undefined} data-new={(book.progress === null && book.readingStatus === "reading") || undefined} data-away={isOutOfReach(device, away) || undefined} onKeyDown={handleKeyDown}>
       {/* The tooltip carries the whole title: a long one is cut short on the cover. The cover opens the book for a
           pointer only: the title under it is the book's one link for the keyboard and for a screen reader, which
           would otherwise meet the same link twice in a row, under the same name. */}
@@ -193,7 +203,11 @@ export const BookRow = memo(function BookRow({ book, mode, pending, deleteError,
                 </button>
               </>
             ) : (
-              !improving && (tag ? <span className="shelf-tag">{tag}</span> : detail && <span>{detail}</span>)
+              !improving && (
+                <DeviceNote device={device} away={away}>
+                  {tag ? <span className="shelf-tag">{tag}</span> : detail && <span>{detail}</span>}
+                </DeviceNote>
+              )
             )}
             {/* The chapter is on the Continue card for the book read last; every book tells a screen reader where it stopped. */}
             {book.progress && <span className="visually-hidden">Stopped in {book.progress.chapterTitle}</span>}
@@ -212,6 +226,8 @@ export const BookRow = memo(function BookRow({ book, mode, pending, deleteError,
             onShare={sharedBy || readerId === null ? undefined : () => onMode(book.id, "share")}
             onReadAgain={sharedBy || book.sourceFormat === "epub" ? undefined : () => onMode(book.id, "again")}
             oldReading={book.oldReading}
+            // While the text is being checked it changes: the book is kept once that is done.
+            device={device && onDevice && !reviewPending(book.review) ? { device, away, expiresAt, onDevice: (action) => onDevice(book, action) } : undefined}
             onRemove={() => onMode(book.id, "delete")}
           />
         </div>

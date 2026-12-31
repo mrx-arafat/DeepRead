@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { SessionInfo } from "../../shared/types.ts";
 import { fakeCaches } from "./fakeCaches.ts";
 import { createBookStore, READER_HEADER, readerCacheName } from "./bookStore.ts";
+import type { KeptNote } from "./bookStore.ts";
 
 const signedIn = (id: string, expiresAt = "2099-01-01T00:00:00Z"): SessionInfo => ({
   mode: "profiles",
@@ -9,6 +10,7 @@ const signedIn = (id: string, expiresAt = "2099-01-01T00:00:00Z"): SessionInfo =
 });
 const answer = (reader: string) => new Response(`"${reader}'s chapter"`, { headers: { [READER_HEADER]: reader } });
 const CHAPTER = "/api/books/b1/chapters/c1";
+const note: KeptNote = { state: "whole", text: "first", done: ["c1"] };
 
 let caches: ReturnType<typeof fakeCaches>;
 let store: ReturnType<typeof createBookStore>;
@@ -36,11 +38,14 @@ describe("books kept for offline reading", () => {
     expect(await store.read("ana", CHAPTER)).toBeDefined();
     await store.keep("/api/books/b1", detail("2"), true);
     expect(await store.read("ana", CHAPTER)).toBeUndefined();
-    // The shelf can be the first to say so: the kept book goes whole, as its places are of the old text.
+    // The shelf can be the first to say so: the kept book goes whole, as its places are of the old text. That the reader
+    // wants it here stays written down.
     await store.keep(CHAPTER, answer("ana"), true);
+    await store.writeNote("ana", "b1", note);
     await store.freshenPlaces("ana", [{ id: "b1", progress: null, textVersion: "3" }] as never);
     expect(await store.read("ana", CHAPTER)).toBeUndefined();
     expect(await store.read("ana", "/api/books/b1")).toBeUndefined();
+    expect(await store.note("ana", "b1")).toEqual(note);
   });
 
   it("should delete every reader's books on sign-out, and keep the app itself", async () => {
@@ -76,9 +81,11 @@ describe("books kept for offline reading", () => {
     expect(kept()).toEqual([]);
   });
 
-  it("should drop a book that is no longer on the shelf", async () => {
+  it("should drop a book that is no longer on the shelf, and that it was wanted here", async () => {
+    await store.writeNote("ana", "b1", note);
     await store.keepOnly("ana", ["b2"]);
     expect(await store.read("ana", CHAPTER)).toBeUndefined();
+    expect(await store.note("ana", "b1")).toBeNull();
   });
 
   it("should say whether an answer was kept", async () => {
