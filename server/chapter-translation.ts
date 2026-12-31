@@ -10,7 +10,6 @@
 // of the block's text and what made it, so a book parsed again has only the blocks that changed translated again, and a block
 // a service made is made again by the AI the next time a reader who may use it opens the chapter.
 // The admin's choice, whether readers may, which engine translates and which AI, is kept in <dataDir>/translation.json.
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -23,6 +22,7 @@ import { isRecord } from "./http.ts";
 import type { Library } from "./library.ts";
 import { createGate, LlmError } from "./llm.ts";
 import type { Llm } from "./llm.ts";
+import { fingerprint } from "./move-translations.ts";
 import type { StyleKeeper } from "./translation-style.ts";
 
 const MICROSOFT = "https://edge.microsoft.com/translate/translatetext";
@@ -37,7 +37,6 @@ const GOOGLE_MAX_CHARS = 4_500;
 // Google takes one paragraph a request and is quick to suspect a robot, so only a few go at once.
 const GOOGLE_AT_ONCE = 4;
 const TIMEOUT_MS = 15_000;
-const FINGERPRINT_CHARS = 16;
 const SETTINGS_FILE = "translation.json";
 // After an AI helper fails a reader twice in a row within one chapter, or is not installed or not signed in, the services
 // translate the rest of that chapter, and the helper is left alone for this long before the next chapter tries it again: a
@@ -292,8 +291,6 @@ type Kept = {
 /** Whether an AI helper has been asked for this text often enough. */
 const aiSpent = (had: Kept | undefined): boolean => had?.aiTried === true || (had?.aiFails ?? 0) >= AI_TRIES;
 
-const fingerprint = (text: string): string => createHash("sha256").update(text).digest("hex").slice(0, FINGERPRINT_CHARS);
-
 const MAKERS: readonly TranslationMaker[] = ["ai", "microsoft", "google"];
 
 /** The blocks a kept translation holds, by block id. Anything that is not one is left out, and so translated again. */
@@ -367,7 +364,8 @@ export function createChapterTranslator(options: EngineOptions = {}): ChapterTra
   // The last answer read whole from the book, by parsed chapter and language: reading it again means decoding, parsing and
   // fingerprinting a file as big as the chapter. It holds while the book's file does, and only this translator writes
   // that file (writeTranslation), which drops it. A removed book is forgotten by its library with its parsed chapters,
-  // and a book added again is parsed again, so no request after a removal reaches an answer kept here.
+  // and a book added again, or read again from its file (move-translations.ts), is parsed again, so no request after that
+  // reaches an answer kept here.
   const answers = new WeakMap<Chapter, Map<LangCode, { library: object; bookId: string; engine: TranslationEngine; mode: Run["mode"]; answer: ChapterTranslation }>>();
   // The writes to one chapter's file, one after another: a run writes after every batch, and a reader's request can make a
   // second run for the same chapter, so each write reads the file again and adds to it rather than replacing it.

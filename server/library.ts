@@ -46,6 +46,7 @@ import type {
   ReadingStatus,
   StorageUsage,
 } from "../shared/types.ts";
+import { moveTranslations } from "./move-translations.ts";
 import type { CoverImage } from "./cover.ts";
 import type { RenderCover } from "./deps.ts";
 import { isRecord } from "./http.ts";
@@ -692,6 +693,31 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
     await store.remove([keyOf(meta.id, "moving.json"), ...texts.filter((key) => key !== keyOf(meta.id, textFileOf(meta)))]);
   }
 
+  /**
+   * Puts what was translated of the book's old text with the same words in `chapters`, its text now. A translation says which
+   * text it was made from, so wherever this stops, a paragraph is at worst translated again, never shown with another's.
+   */
+  async function keepTranslations(id: string, chapters: Chapter[]): Promise<void> {
+    const byLang = new Map<LangCode, string[]>();
+    for (const { key } of await store.list(keyOf(id, "translations/"), { sized: false })) {
+      const lang = key.split("/").at(-2) as LangCode;
+      byLang.set(lang, [...(byLang.get(lang) ?? []), key]);
+    }
+    for (const [lang, keys] of byLang) {
+      // In the order of the chapters: c2 before c10.
+      keys.sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+      const files = await Promise.all(keys.map((key) => readJson(key).catch((error: unknown) => {
+        // A damaged file holds nothing. A store that does not answer may hold it still, so then all stays where it is.
+        if (error instanceof SyntaxError) return null;
+        throw error;
+      })));
+      const moved = moveTranslations(files, chapters);
+      for (const [chapterId, value] of moved) await store.write(translationOf(id, lang, chapterId), JSON.stringify(value));
+      const written = new Set([...moved.keys()].map((chapterId) => translationOf(id, lang, chapterId)));
+      await store.remove(keys.filter((key) => !written.has(key)));
+    }
+  }
+
   /** `readMeta` once no new text is taking over: waits for one that is, undoes one that stopped halfway. The book opens even if that fails. */
   async function settledMeta(id: string): Promise<BookMeta | null> {
     const found = await readMeta(id);
@@ -1162,6 +1188,11 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
         stopReview(id);
         loadingBooks.delete(id);
         remember(id, book, Buffer.byteLength(json));
+        try {
+          await keepTranslations(id, book.chapters);
+        } catch (error) {
+          console.warn(`some of book ${id} will be translated again:`, error);
+        }
         // What only the old text needed. It takes room and nothing else, so a failure here is no failure of the reading.
         try {
           if (diagnostics) await store.write(keyOf(id, "diagnostics.json"), JSON.stringify(diagnostics));
