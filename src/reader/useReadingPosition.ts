@@ -71,7 +71,7 @@ type Spot = { chapter: HTMLElement; block: HTMLElement | null; blocks: NodeListO
 /** How often, and how many times, the opening asks for the text of the place it opens at: about a second and a half. */
 const WAIT_MS = 30;
 /** What a reader does to move the page. The page also scrolls without them, as a chapter gives way to another. */
-const READER_INPUT = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+export const READER_INPUT = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
 const WAIT_TRIES = 50;
 
 /** Where the reader's eyes are: just under the top bar. */

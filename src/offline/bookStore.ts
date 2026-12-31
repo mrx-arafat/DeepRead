@@ -123,11 +123,17 @@ export function createBookStore(storage: () => CacheStorage | undefined = () => 
     /** Deletes every reader's books from this device. */
     wipe: (): Promise<void> => attempt(undefined, drop),
 
-    /** What DeepRead just said about who is signed in. Someone else, or nobody, deletes the books kept here. */
-    remember: (info: SessionInfo): Promise<void> =>
+    /**
+     * What DeepRead just said about who is signed in. Someone else, or nobody, deletes the books kept here; not when it
+     * was said so `late` that the page has gone on with them, and has to ask again.
+     */
+    remember: (info: SessionInfo, late = false): Promise<void> =>
       attempt(undefined, async (caches) => {
         const signedOut = info.mode === "profiles" && !info.session;
-        if (signedOut || ((await ownerOf(caches)) ?? readerKey(info)) !== readerKey(info)) await drop(caches);
+        if (signedOut || ((await ownerOf(caches)) ?? readerKey(info)) !== readerKey(info)) {
+          if (late) return;
+          await drop(caches);
+        }
         if (!signedOut) await (await caches.open(MARKER_CACHE)).put(MARKER, json(info));
       }),
 

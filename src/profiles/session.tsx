@@ -5,6 +5,7 @@ import { navigate } from "wouter/use-browser-location";
 import type { Session, SessionInfo } from "../../shared/types.ts";
 import { api, READER_CHANGED_EVENT, SIGNED_OUT_EVENT } from "../api.ts";
 import { COLLECTIONS_PATH } from "../library/collections/place.ts";
+import { lateAnswer } from "../offline/weakLine.ts";
 import { forgetShelves, readerKey, setReader } from "../library/shelfCache.ts";
 import { forgetConnections } from "../connections/connectionsStore.ts";
 import { forgetWords } from "../words/wordsStore.ts";
@@ -109,6 +110,15 @@ export function createSessionCheck(page: SessionPage) {
 
   return {
     ask,
+    /**
+     * The answer to the page's first question, come after the page had started with the copy kept on this device. It
+     * changes nobody by itself: someone else, or nobody, is asked about again.
+     */
+    late(answer: SessionInfo): void {
+      const now = page.info();
+      if (!now || readerOf(now) !== readerOf(answer)) void ask();
+      else if (JSON.stringify(now) !== JSON.stringify(answer)) page.update(answer);
+    },
     /** The tab is in view again. */
     back(): void {
       if (held) page.waiting(true);
@@ -183,19 +193,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     let current = true;
     setError(null);
     api
-      .session()
+      .startSession()
       .then((answer) => {
         if (!current) return;
         // Said here as well as below: the pages this brings up ask for their reader's things before the effect runs,
         // and offline the kept copy is only handed to the reader it was kept for.
         setReader(readerKey(answer));
         setInfo(answer);
+        lateAnswer(answer)?.then((said) => current && check.late(said), () => {});
       })
       .catch((err: Error) => current && setError(err.message));
     return () => {
       current = false;
     };
-  }, [attempt]);
+  }, [attempt, check]);
 
   // Another tab may have signed someone else in while this one was out of view, or DeepRead out of reach (started offline
   // with the last sign-in, which may have ended), or since the shelf it shows was drawn, which a refusal tells.

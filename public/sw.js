@@ -48,11 +48,18 @@ async function keptPicture(url) {
 /** A proxy saying there is no DeepRead behind it, Cloudflare's own answers among them (src/api.ts has the same list). */
 const noServer = (status) => [502, 503, 504].includes(status) || (status >= 520 && status <= 530);
 
+/** How long the server's picture is waited for when one is kept here; src/offline/weakLine.ts has the same for the text. */
+const PATIENCE_MS = 6000;
+
 async function picture(request, url) {
-  const answer = await fetch(request).catch((error) => error);
-  if (answer instanceof Response && !noServer(answer.status)) return answer;
+  const asked = fetch(request).catch((error) => error);
+  let timer;
+  const first = await Promise.race([asked, new Promise((resolve) => (timer = setTimeout(resolve, PATIENCE_MS)))]);
+  clearTimeout(timer);
+  if (first instanceof Response && !noServer(first.status)) return first;
   const kept = await keptPicture(url);
   if (kept) return kept;
+  const answer = await asked;
   if (answer instanceof Response) return answer;
   throw answer;
 }

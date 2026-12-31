@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { api, ofAnotherReader } from "../api.ts";
 import { setReader } from "../library/shelfCache.ts";
-import { flushPlaces, forgetPlace, resetPlaces, resumeAt, retryPlace, savePlace } from "./placeStore.ts";
+import { flushPlaces, forgetPlace, opensElsewhere, resetPlaces, resumeAt, retryPlace, savePlace } from "./placeStore.ts";
 
 vi.mock("../api.ts", () => ({ api: { saveProgress: vi.fn() }, ofAnotherReader: vi.fn(() => false) }));
 
@@ -31,6 +31,18 @@ describe("placeStore", () => {
     resetPlaces();
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it("opens the book anew at what the server says late, unless this device has the newer place or the address names another chapter", () => {
+    const shown = { id: "book", progress: progress(A, "2026-11-20T00:00:00Z") };
+    const newer = { id: "book", progress: progress(B, "2026-11-26T00:00:00Z") };
+    expect(opensElsewhere(shown, { ...shown }, null)).toBe(false);
+    expect(opensElsewhere(shown, newer, null)).toBe(true);
+    expect(opensElsewhere(shown, newer, "c1")).toBe(false);
+    expect(opensElsewhere(shown, { ...shown, textVersion: "2" }, "c1")).toBe(true);
+    save.mockRejectedValue(new Error("offline"));
+    savePlace("book", A);
+    expect(opensElsewhere(shown, newer, null)).toBe(false);
   });
 
   it("does not open or send a place kept in an older text of the book", async () => {

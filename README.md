@@ -833,6 +833,9 @@ Before iOS 17 the settings and menus open in a simpler way, but do the same.
 - When the text of a kept book changes, after **Fix broken text** or a text check, DeepRead brings the new text by itself.
   A book that is removed, or no longer shared with you, goes from the device too.
 - With no network, the shelf says which books can be read, and shows the others paler.
+- When the connection is so weak that no answer comes, DeepRead shows what is kept on the device after 6 seconds, and what you open next after 1 second.
+  An answer that comes later is still used.
+  If it names a place you have read to on another device, the book opens there, unless you have already begun to read.
 - **My words** and **My connections** can be read offline, as they were when DeepRead was last reachable, with your own changes since.
   If a list was never loaded on this device, only your own waiting changes are shown, and the page says so.
 - Offline, **Find in this book** searches the chapters that are on this device. Searching all books and showing saved bookmarks need a connection.

@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { fakeCaches } from "./fakeCaches.ts";
 
 const ORIGIN = "http://deepread";
@@ -64,6 +64,20 @@ describe("the service worker", () => {
     expect(await (await get(`${COVER}?v=1`))!.text()).toBe("kept");
     keepCover(caches, "2000-01-01T00:00:00Z");
     await expect(get(COVER)).rejects.toThrow("Failed to fetch");
+  });
+
+  it("should show a kept picture after 6 seconds without an answer, and wait for one that is not kept", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const { caches, get } = worker(fetch);
+    keepCover(caches);
+    let answer!: (response: Response) => void;
+    fetch.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const [kept, other] = [get(COVER), get("/api/books/b2/cover")];
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(await (await kept)!.text()).toBe("kept");
+    answer(new Response("from the server"));
+    expect(await (await other)!.text()).toBe("from the server");
   });
 
   it("should leave every other address of the server's alone", async () => {

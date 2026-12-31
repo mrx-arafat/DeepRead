@@ -58,6 +58,18 @@ describe("asking who is signed in", () => {
     expect(page).toEqual({ info: signedIn("ann"), busy: false, reason: undefined, updates: 0, waiting: false });
   });
 
+  it("should ask again when the answer to the page's first question comes late and is not the reader it shows", async () => {
+    const { server, page, check } = tab();
+    const ann = signedIn("ann");
+    const renewed = { ...ann, session: { ...("session" in ann && ann.session!), expiresAt: "2999-02-02T00:00:00.000Z" } } as SessionInfo;
+    check.late(renewed);
+    expect([page.info, server.asked]).toEqual([renewed, 0]);
+    check.late({ mode: "profiles", session: null });
+    expect([page.info, server.asked]).toEqual([renewed, 1]);
+    await vi.waitFor(() => expect(page.updates).toBe(2));
+    expect(page).toMatchObject({ info: signedIn("ann"), reason: undefined });
+  });
+
   it("should wait until an open book is left, and still say why", async () => {
     const { server, page, check } = tab();
     server.reader = "bob";

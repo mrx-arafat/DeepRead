@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api.ts";
 import { fakeCaches } from "./fakeCaches.ts";
 import { bookStore, isStoredCopy, READER_HEADER } from "./bookStore.ts";
+import { lateAnswer } from "./weakLine.ts";
 
 const session = (id: string) => ({ profile: { id }, admin: false, impersonatedBy: null, expiresAt: "2099-01-01T00:00:00Z" });
 const signedIn = (id: string | null) => ({ mode: "profiles", session: id && session(id) });
@@ -37,7 +38,10 @@ beforeEach(async () => {
   await settle();
   calls = [];
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 const kept = () => bookStore.read("ana", "/api/books/b1/chapters/c1");
 
@@ -174,5 +178,68 @@ describe("the copy kept on this device", () => {
       await settle();
       expect(await (await bookStore.read("ana", "/api/books/b1/cover"))!.text()).toBe(cover);
     }
+  });
+});
+
+describe("a line so weak that nothing fails and nothing comes", () => {
+  /** Every request waits until the test answers it. */
+  const hold = () => {
+    const usual = respond;
+    const waiting: (() => void)[] = [];
+    respond = (call) => new Promise((resolve) => waiting.push(() => resolve(usual(call))));
+    return { answer: () => waiting.splice(0).forEach((go) => go()) };
+  };
+  const after = async (ms: number, asked: Promise<object>) => {
+    let given: object | null = null;
+    void asked.then((value) => (given = value));
+    await vi.advanceTimersByTimeAsync(ms);
+    return given as object | null;
+  };
+
+  it("should show what is kept here after 6 seconds, then after one, and still use and store the answer that comes", async () => {
+    await api.listBooks();
+    await settle();
+    vi.useFakeTimers();
+    const line = hold();
+    const asked = api.getChapter("b1", "c1");
+    expect(await after(5900, asked)).toBeNull();
+    const copy = (await after(200, asked))!;
+    expect(isStoredCopy(copy)).toBe(true);
+    const shelf = await after(1000, api.listBooks());
+    expect(shelf).toHaveLength(1);
+    // Not kept here: there is nothing to show, and it waits as ever.
+    const other = api.getChapter("b1", "c2");
+    expect(await after(60_000, other)).toBeNull();
+
+    const usual = { id: "c1", blocks: [{ text: "newer" }] };
+    respond = () => json(usual, "ana");
+    const late = lateAnswer(copy)!;
+    line.answer();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(isStoredCopy(await late)).toBe(false);
+    expect(await other).toMatchObject({ id: "b1" });
+    expect(calls.filter((call) => call.endsWith("/chapters/c1"))).toHaveLength(1);
+    expect(await bookStore.read("ana", "/api/books/b1/chapters/c2")).toBeDefined();
+  });
+
+  it("should not take a translation DeepRead is long in making for a weak line", async () => {
+    await api.chapterTranslation("b1", "c1", "bn");
+    await settle();
+    vi.useFakeTimers();
+    hold();
+    expect(isStoredCopy((await after(6000, api.chapterTranslation("b1", "c1", "bn")))!)).toBe(true);
+    expect(await after(5900, api.getChapter("b1", "c1"))).toBeNull();
+  });
+
+  it.each([["nobody", null], ["someone else", "ben"]])("should delete nothing when the late answer to who is signed in is %s", async (_, who) => {
+    vi.useFakeTimers();
+    const line = hold();
+    const started = (await after(6000, api.startSession()))!;
+    expect(started).toEqual(signedIn("ana"));
+    cookie = who;
+    line.answer();
+    expect(await lateAnswer(started)).toEqual(signedIn(who));
+    expect(await kept()).toBeDefined();
+    expect(await bookStore.session()).toEqual(signedIn("ana"));
   });
 });

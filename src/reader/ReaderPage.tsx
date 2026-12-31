@@ -1,5 +1,6 @@
 import { ArrowLeft, ChevronLeft, ChevronRight, Headphones, Keyboard, List, NotebookPen, Search, SlidersHorizontal } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Link, useLocation } from "wouter";
 import { LANGUAGES, type BookDetail, type ExplainMode, type HighlightNote, type Note, type QuestionNote } from "../../shared/types.ts";
 import { api, NOT_REACHABLE, OFFLINE, unreachable } from "../api.ts";
@@ -7,6 +8,7 @@ import { refreshDeviceTier } from "../deviceTier.ts";
 import { APP_NAME, readerTitle, useDocumentTitle } from "../pageTitle.ts";
 import { setPrefs, usePrefs } from "../prefs.ts";
 import { bookStore } from "../offline/bookStore.ts";
+import { lateAnswer } from "../offline/weakLine.ts";
 import { chapterName, readableBlocks } from "./book.ts";
 import { useAiStatus } from "./aiStatusStore.ts";
 import { FindBar, VisitActions } from "./find/FindBar.tsx";
@@ -70,7 +72,8 @@ import { usePages } from "./usePages.ts";
 import { useReadingCount } from "./stats/useReadingCount.ts";
 import { useBackCloses } from "./useBackCloses.ts";
 import { onBarePaper, useQuietBars } from "./useQuietBars.ts";
-import { blockAtLine, eyeLine, useReadingPosition } from "./useReadingPosition.ts";
+import { opensElsewhere, resumeAt } from "./placeStore.ts";
+import { blockAtLine, detourIn, eyeLine, READER_INPUT, useReadingPosition } from "./useReadingPosition.ts";
 import { WordPopover, type Lookup } from "./WordPopover.tsx";
 import { overlayOpen } from "../overlayOpen.ts";
 import "./phone.css";
@@ -164,14 +167,41 @@ function NotOpened({ problem, book, reader, onBackToPassage, onRetry }: NotOpene
   );
 }
 
-/** Trying again after a failure opens the book from the start: its details may be what is missing by now, not only the chapter. */
+/** How long the text is on the page before its reader counts as reading, also when they have touched nothing. */
+const LOOKING_MS = 3000;
+
+/** Whether the reader has begun to read, from when on nothing may move the page under them. */
+function useBegun(shown: boolean): { current: boolean } {
+  const begun = useRef(false);
+  useEffect(() => {
+    const begin = () => {
+      begun.current = true;
+    };
+    for (const input of READER_INPUT) window.addEventListener(input, begin, { passive: true, capture: true });
+    return () => {
+      for (const input of READER_INPUT) window.removeEventListener(input, begin, { capture: true });
+    };
+  }, []);
+  useEffect(() => {
+    if (!shown) return;
+    const timer = window.setTimeout(() => (begun.current = true), LOOKING_MS);
+    return () => window.clearTimeout(timer);
+  }, [shown]);
+  return begun;
+}
+
+/**
+ * Trying again after a failure opens the book from the start: its details may be what is missing by now, not only the
+ * chapter. So does an answer that came after this device's copy was shown (`said`), when it opens the book somewhere else.
+ */
 export function ReaderPage(props: Props) {
-  const [tries, setTries] = useState(0);
-  return <OpenBook key={tries} {...props} onRetry={() => setTries((n) => n + 1)} />;
+  const [opening, setOpening] = useState<{ tries: number; said: BookDetail | null }>({ tries: 0, said: null });
+  const again = (said: BookDetail | null) => setOpening(({ tries }) => ({ tries: tries + 1, said }));
+  return <OpenBook key={opening.tries} {...props} said={opening.said} onRetry={() => again(null)} onSaid={again} />;
 }
 
 /** The book read start to finish as one flow: chapters follow each other as the reader scrolls. */
-function OpenBook({ bookId, chapterId, onRetry }: Props & { onRetry: () => void }) {
+function OpenBook({ bookId, chapterId, said, onRetry, onSaid }: Props & { said: BookDetail | null; onRetry: () => void; onSaid: (book: BookDetail) => void }) {
   useEffect(() => { if (new URLSearchParams(location.search).get("perf") !== "1") return; let dispose: (() => void) | undefined; let closed = false; void import("./perf-report.ts").then(({ startPerfReport }) => { if (!closed) dispose = startPerfReport(); }); return () => { closed = true; dispose?.(); }; }, []);
   const prefs = usePrefs();
   const compact = useCompactReader();
@@ -296,15 +326,34 @@ function OpenBook({ bookId, chapterId, onRetry }: Props & { onRetry: () => void 
     [openDetail, navigate],
   );
 
+  const begun = useBegun(flow.start !== undefined);
+  // The chapter in the address as the book was opened; none opens it at the reader's place.
+  const [address] = useState(chapterId);
+  /** What the server says of the book after this device's copy was shown: a newer place wins, until its reader has begun. */
+  const saidLate = useEffectEvent(async (shown: BookDetail, late: BookDetail, signal: AbortSignal) => {
+    const stays = () => signal.aborted || begun.current || detourIn(history.state, late.id) !== null;
+    if (stays() || !opensElsewhere(shown, late, address)) return;
+    const place = resumeAt(late.id, late.progress, late.textVersion)?.place;
+    // Its chapter first, so the page goes from one text to the other.
+    if (place && shown.textVersion === late.textVersion) await loadChapter(late.id, place.chapterId, signal);
+    if (stays()) return;
+    // This page is gone before its address changes, so it neither follows that nor saves a place there.
+    flushSync(() => onSaid(late));
+    navigate(`/book/${late.id}${address === null ? "" : `/${address}`}`, { replace: true });
+  });
   useEffect(() => {
     const controller = new AbortController();
     opening.current = controller;
-    api
-      .getBook(bookId)
-      .then((found) => (controller.signal.aborted ? undefined : arrive(found, controller.signal)))
-      .catch((err: Error) => !controller.signal.aborted && setError(err.message));
+    const { signal } = controller;
+    (said?.id === bookId ? Promise.resolve(said) : api.getBook(bookId))
+      .then((found) => {
+        if (signal.aborted) return;
+        lateAnswer(found)?.then((late) => saidLate(found, late, signal)).catch(() => {});
+        return arrive(found, signal);
+      })
+      .catch((err: Error) => !signal.aborted && setError(err.message));
     return () => controller.abort();
-  }, [bookId, arrive]);
+  }, [bookId, said, arrive]);
 
   // Everything read aloud, in reading order: listening carries on from one chapter's end into the next one's title.
   const blocks = useMemo(() => listenBlocks(flow.chapters), [flow.chapters]);

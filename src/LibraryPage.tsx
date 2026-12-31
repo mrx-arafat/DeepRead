@@ -34,6 +34,7 @@ import type { UploadState } from "./library/UploadPanel.tsx";
 import { useFileDrop } from "./library/useFileDrop.ts";
 import { isStoredCopy } from "./offline/bookStore.ts";
 import { keeper } from "./offline/keepBooks.ts";
+import { lateAnswer } from "./offline/weakLine.ts";
 import { APP_NAME, useDocumentTitle } from "./pageTitle.ts";
 import { usePrefs } from "./prefs.ts";
 import { ReadingAs } from "./profiles/ReadingAs.tsx";
@@ -225,15 +226,17 @@ export function LibraryPage() {
     // `current` drops the answer of a request the reader has already replaced by pressing "Try again".
     let current = true;
     setLoadError(null);
+    const show = (list: BookSummary[]): void => {
+      if (!current) return;
+      setAway(isStoredCopy(list));
+      rememberBooks(reader, list);
+      // A place the server never got (the page was closed before the network came back) goes now, whether or not that book is opened again.
+      flushPlaces(list);
+      lateAnswer(list)?.then(show, () => {});
+    };
     api
       .listBooks()
-      .then((list) => {
-        if (!current) return;
-        setAway(isStoredCopy(list));
-        rememberBooks(reader, list);
-        // A place the server never got (the page was closed before the network came back) goes now, whether or not that book is opened again.
-        flushPlaces(list);
-      })
+      .then(show)
       .catch((err: Error) => current && setLoadError(err.message));
     // Only a line under the shelf: the shelf does not wait for it, and without it the shelf works the same.
     api

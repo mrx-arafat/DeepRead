@@ -3,7 +3,7 @@
 // failed save was dropped, and the same place was never sent again), and the book opened at an older one. Here the place
 // is written to the device before any request, remembered as "not on the server yet" until the server says it has it,
 // sent again when the page comes back, the network does, or a timer says so, and the newer of the two places opens the book.
-import type { ReadingProgress } from "../../shared/types.ts";
+import type { BookSummary, ReadingProgress } from "../../shared/types.ts";
 import { api, ofAnotherReader } from "../api.ts";
 import { currentReader } from "../library/shelfCache.ts";
 
@@ -89,6 +89,17 @@ export function resumeAt(bookId: string, server: Pick<ReadingProgress, "chapterI
   }
   return theirs ? { place: theirs, fromDevice: false, unsynced: false } : kept ? { place: { chapterId: kept.chapterId, blockId: kept.blockId, offset: kept.offset }, fromDevice: true, unsynced: false } : null;
 }
+
+/**
+ * Whether a book shown from this device's copy opens somewhere else by what the server said after all: the reader read on
+ * on another device, or its text is another one now. `address`: the chapter the page was opened at by name, which stays.
+ */
+export function opensElsewhere(shown: Opened, said: Opened, address: string | null): boolean {
+  if (shown.textVersion !== said.textVersion) return true;
+  const [here, there] = [shown, said].map(({ id, progress, textVersion }) => resumeAt(id, progress, textVersion)?.place);
+  return there !== undefined && !(here && same(here, there)) && (address === null || address === there.chapterId);
+}
+type Opened = Pick<BookSummary, "id" | "textVersion"> & { progress: Parameters<typeof resumeAt>[1] };
 
 /** The request out for each reader's book. One at a time: two in flight can land in either order, and the older place would win. */
 const inFlight = new Map<string, { token: object; at: number }>();

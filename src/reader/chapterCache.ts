@@ -6,6 +6,7 @@ import type { Chapter } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { tierParams } from "../deviceTier.ts";
 import { currentReader, readShelf } from "../library/shelfCache.ts";
+import { lateAnswer } from "../offline/weakLine.ts";
 
 export type CacheBounds = { entries: number; characters: number };
 
@@ -153,6 +154,8 @@ export function loadChapter(bookId: string, chapterId: string, signal?: AbortSig
       .getChapter(bookId, chapterId, controller.signal)
       .then((chapter) => {
         if (!controller.signal.aborted) chapterCache.set(key, chapter);
+        // This device's copy, for want of an answer: what comes after it is for the next read, not under this one.
+        lateAnswer(chapter)?.then((said) => void (chapterCache.has(key) && chapterCache.set(key, said)), () => {});
         return chapter;
       })
       .finally(() => {

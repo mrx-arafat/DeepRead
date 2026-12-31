@@ -58,6 +58,7 @@ import type {
 import { currentReader, progressFiler } from "./library/shelfCache.ts";
 import { bookStore, COVER_AT_HEADER, coverPath, markStoredCopy, READER_HEADER } from "./offline/bookStore.ts";
 import type { Put } from "./offline/bookStore.ts";
+import { orKept } from "./offline/weakLine.ts";
 
 export class ApiFailure extends Error {
   readonly code: string;
@@ -259,12 +260,15 @@ export function ofAnotherReader(value: object): boolean {
   return reader !== undefined && reader !== currentReader();
 }
 
-async function bookDetail(id: string): Promise<BookDetail> {
-  await afterSaving(id);
-  return keptBook<BookDetail>(`/api/books/${id}`, undefined, (book, reader) => {
-    if (book.hasCover) void keepCover(book);
-    void listOnShelf(id, reader);
-  });
+function bookDetail(id: string): Promise<BookDetail> {
+  const path = `/api/books/${id}`;
+  const answer = afterSaving(id).then(() =>
+    keptBook<BookDetail>(path, undefined, (book, reader) => {
+      if (book.hasCover) void keepCover(book);
+      void listOnShelf(id, reader);
+    }),
+  );
+  return orKept(answer, copyAt(path));
 }
 
 // Asked as the app starts. A first visit's shelf can answer before it, so storing waits to hear who is signed in.
@@ -316,6 +320,27 @@ async function keepCovers(books: BookSummary[], reader: string): Promise<void> {
   }
 }
 
+/** What is kept here of an answer to `reader`, marked as the copy it is. */
+async function keptCopy<T>(path: string, reader: string): Promise<T | undefined> {
+  const saved = await bookStore.read(reader, path);
+  const value = saved && ((await saved.json()) as T);
+  // An empty kept shelf has nothing to read, and "No books yet" would be a guess: the failure is told instead.
+  if (!value || (path === "/api/books" && Array.isArray(value) && value.length === 0)) return undefined;
+  if (typeof value === "object") markStoredCopy(value);
+  return value;
+}
+
+/** For `orKept`: the copy of whoever asks now, unless the reader has changed by the time it is wanted. */
+function copyAt<T>(path: string): () => Promise<T | undefined> {
+  const asked = currentReader();
+  const turn = sessionTurn();
+  return async () => {
+    const reader = asked ?? (await bookStore.owner());
+    const copy = reader ? await keptCopy<T>(path, reader) : undefined;
+    return turn === sessionTurn() ? copy : undefined;
+  };
+}
+
 /**
  * A request about the reader's books that is also kept on this device (offline/bookStore.ts): the server is always asked
  * first, and the kept copy answers only when no DeepRead does. `kept` runs once an answer has been stored. An answer that
@@ -342,16 +367,8 @@ async function keptBook<T>(path: string, init?: RequestInit, kept?: (value: T, r
   } catch (error) {
     if (init?.signal?.aborted) throw error;
     const reader = asked ?? (await bookStore.owner());
-    if (reader && unreachable(error)) {
-      const saved = await bookStore.read(reader, path);
-      const value = saved && ((await saved.json()) as T);
-      // An empty kept shelf has nothing to read, and "No books yet" would be a guess: the failure is told instead.
-      const emptyShelf = path === "/api/books" && Array.isArray(value) && value.length === 0;
-      if (value && !emptyShelf) {
-        if (typeof value === "object") markStoredCopy(value);
-        return value;
-      }
-    }
+    const value = reader && unreachable(error) ? await keptCopy<T>(path, reader) : undefined;
+    if (value) return value;
     const bookId = /^\/api\/books\/([^/]+)/.exec(path)?.[1];
     if (reader && bookId && error instanceof ApiFailure && error.code === "book_not_found") await bookStore.forgetBook(reader, bookId);
     throw error;
@@ -369,13 +386,16 @@ async function listOnShelf(id: string, reader: string): Promise<void> {
 }
 
 /** The shelf, dropping the kept copies of books that are no longer on it and bringing the others' places up to date. */
-const shelfList = (): Promise<BookSummary[]> =>
-  keptBook<BookSummary[]>("/api/books", undefined, (books, reader) => {
+const shelfList = (): Promise<BookSummary[]> => {
+  const path = "/api/books";
+  const answer = keptBook<BookSummary[]>(path, undefined, (books, reader) => {
     void bookStore
       .keepOnly(reader, books.map((book) => book.id))
       .then(() => bookStore.freshenPlaces(reader, books))
       .then(() => keepCovers(books, reader));
   });
+  return orKept(answer, copyAt(path));
+};
 
 const chapterPath = (bookId: string, chapterId: string): string => `/api/books/${bookId}/chapters/${chapterId}`;
 const translationPath = (bookId: string, chapterId: string): string => `/api/books/${bookId}/chapters/${encodeURIComponent(chapterId)}/translation`;
@@ -453,14 +473,17 @@ async function signedInBy(path: string, init: RequestInit): Promise<Session> {
   return session;
 }
 
-/** Asks who is signed in, and again when that changed before the answer came: a late one must not bring a reader back. */
-async function askSession(): Promise<SessionInfo> {
+/**
+ * Asks who is signed in, and again when that changed before the answer came: a late one must not bring a reader back.
+ * `wentOn`: whether the page has started with the copy kept here meanwhile.
+ */
+async function askSession(wentOn = () => false): Promise<SessionInfo> {
   for (;;) {
     const turn = sessionTurn();
     let info: SessionInfo;
     try {
       info = await request<SessionInfo>("/api/session");
-      if (turn === sessionTurn()) await bookStore.remember(info);
+      if (turn === sessionTurn()) await bookStore.remember(info, wentOn());
     } catch (error) {
       const kept = unreachable(error) ? await bookStore.session() : null;
       if (!kept) throw error;
@@ -567,10 +590,13 @@ export const api = {
     changing(id);
     return (await request<{ readingStatus: ReadingStatus }>(`/api/books/${id}/reading-status`, mine(json("PUT", { status })))).readingStatus;
   },
-  getChapter: (bookId: string, chapterId: string, signal?: AbortSignal) =>
-    keptBook<Chapter>(chapterPath(bookId, chapterId), { signal }, (chapter, reader) => {
+  getChapter: (bookId: string, chapterId: string, signal?: AbortSignal) => {
+    const path = chapterPath(bookId, chapterId);
+    const answer = keptBook<Chapter>(path, { signal }, (chapter, reader) => {
       for (const { image } of chapter.blocks) if (image) void keepFigure(figurePath(bookId, image.src), reader);
-    }),
+    });
+    return orKept(answer, copyAt(path));
+  },
   /**
    * The parts of a book that is kept whole on this device (src/offline/keepBooks.ts), each stored before it resolves. They
    * reject as any request does, and say when there was no room.
@@ -729,6 +755,21 @@ export const api = {
     sessionAsked = answer;
     return answer;
   },
+  /**
+   * The same, as the app starts: on a weak line it starts with the copy kept here. What DeepRead says after that
+   * (`lateAnswer`) signs nobody out by itself and deletes nothing.
+   */
+  startSession: (): Promise<SessionInfo> => {
+    let started = false;
+    const turn = sessionTurn();
+    const answer = orKept(askSession(() => started), async () => {
+      const kept = turn === sessionTurn() ? await bookStore.session() : null;
+      started = kept !== null;
+      return kept;
+    });
+    sessionAsked = answer;
+    return answer;
+  },
   profiles: () => request<PublicProfile[]>("/api/profiles"),
   /** Signs in for 30 days. Rejects with code "wrong_code" (401) or "too_many_tries" (429). */
   signIn: (profileId: string, code: string) => signedInBy("/api/session", json("POST", { profileId, code })),
@@ -858,8 +899,10 @@ export const api = {
    * A chapter in the reader's language, paragraph by paragraph. 403 translation_off when the admin turned it off for readers.
    * A whole one is kept on this device with the chapter.
    */
-  chapterTranslation: (bookId: string, chapterId: string, lang: LangCode, signal?: AbortSignal) =>
-    keptBook<ChapterTranslation>(`${translationPath(bookId, chapterId)}?lang=${lang}`, { signal }, undefined, ({ complete }) => complete !== false),
+  chapterTranslation: (bookId: string, chapterId: string, lang: LangCode, signal?: AbortSignal) => {
+    const path = `${translationPath(bookId, chapterId)}?lang=${lang}`;
+    return orKept(keptBook<ChapterTranslation>(path, { signal }, undefined, ({ complete }) => complete !== false), copyAt(path), true);
+  },
   /** Which model translates this book, and the ones the admin may choose. Refused to anyone else. */
   bookTranslationModel: (bookId: string) => request<TranslatorPick>(`/api/books/${bookId}/translation-model`),
   saveBookTranslationModel: (bookId: string, model: string | null) =>
