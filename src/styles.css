@@ -5663,7 +5663,7 @@ h5[data-block] {
 @media (min-width: 40rem) {
   .admin-share {
     /* Who has a column of their own, the book follows close, and the button keeps the right edge. */
-    grid-template-columns: minmax(0, 14rem) minmax(0, 1fr) auto;
+    grid-template-columns: clamp(16rem, 40%, 18rem) minmax(0, 1fr) auto;
     align-items: center;
     gap: 1rem 1.5rem;
   }
@@ -5677,7 +5677,17 @@ h5[data-block] {
   font-weight: 600;
 }
 
+/* Two long names take a line each: the arrow and the picture go down with the name they belong to. */
+.admin-share-person {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .admin-share-who svg {
+  flex: none;
   color: var(--ink-soft);
 }
 

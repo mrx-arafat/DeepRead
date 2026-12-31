@@ -60,12 +60,16 @@ export function AdminShares({ changed, onStopped }: { changed: unknown; onStoppe
           {shares.map((share) => (
             <li key={keyOf(share)} className="admin-share">
               <p className="admin-share-who">
-                <Avatar profile={share.owner} size={28} />
-                <span>{share.owner.name}</span>
-                <ArrowRight size={16} aria-hidden />
-                <span className="visually-hidden">shares with</span>
-                <Avatar profile={share.recipient} size={28} />
-                <span>{share.recipient.name}</span>
+                <span className="admin-share-person">
+                  <Avatar profile={share.owner} size={28} />
+                  <span>{share.owner.name}</span>
+                </span>
+                <span className="admin-share-person">
+                  <ArrowRight size={16} aria-hidden />
+                  <span className="visually-hidden">shares with</span>
+                  <Avatar profile={share.recipient} size={28} />
+                  <span>{share.recipient.name}</span>
+                </span>
               </p>
               <p className="admin-share-book">
                 {share.title}

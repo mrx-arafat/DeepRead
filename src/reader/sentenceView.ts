@@ -59,6 +59,24 @@ export function clearSpan(word: Box, keep: Box[], card: number, view: Box): Box 
   return word;
 }
 
+// A word's card beside the text, in rem: its own width, and the narrowest that keeps its four colours on one line.
+const CARD = 21;
+const NARROW_CARD = 19;
+// Clear air beside that card, in px: to the window's edge, and at least that to the text.
+const SIDE_AIR = 12;
+
+/**
+ * How wide a word's card is beside the text and how far from it, in px, with `room` px between the text and the window's
+ * edge. With less room than the card and the notes' `gutter` take, it is first narrower, then nearer. Null where it would
+ * lie over the text: how wide the window is does not say so, for the text column grows with its letters.
+ */
+export function besideText(room: number, gutter: number, rem: number): { width: number; gap: number } | null {
+  const free = room - SIDE_AIR;
+  const width = Math.max(NARROW_CARD * rem, Math.min(CARD * rem, free - gutter));
+  const gap = Math.min(gutter, free - width);
+  return gap < SIDE_AIR ? null : { width, gap };
+}
+
 export type Dock = { side: "top" | "bottom"; room: number };
 
 // A meaning with its example, listening and the colours, on a narrow phone.

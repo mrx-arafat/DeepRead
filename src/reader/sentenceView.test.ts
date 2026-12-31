@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { clearSpan, dockFor, placeInView, scrollTopFor, setNoticeStrip } from "./sentenceView.ts";
+import { besideText, clearSpan, dockFor, placeInView, scrollTopFor, setNoticeStrip } from "./sentenceView.ts";
 
 const WINDOW = 900;
 const VIEW = { top: 64, bottom: 836 };
@@ -100,5 +100,23 @@ describe("where a phone's card stands", () => {
   it("should never cover the word, even mid-screen in a sentence that fills the page", () => {
     // Neither side has room for the sentence: the card takes the bigger side of the word alone, and scrolls inside it.
     expect(dockFor({ top: 300, bottom: 340 }, [{ top: 60, bottom: 560 }], screen)).toEqual({ side: "top", room: 300 });
+  });
+});
+
+describe("besideText", () => {
+  it("should give a word's card its own width and the notes' gutter where there is room for both", () => {
+    // The text has moved over for a note: 24 + 416 + 40 px beside it.
+    expect(besideText(480, 40, 16)).toEqual({ width: 336, gap: 40 });
+  });
+
+  it("should make the card narrower, then bring it nearer, but never put it over the text", () => {
+    // A window of 1320 and of 1280 px, with a column of 608 in the middle.
+    expect(besideText(356, 40, 16)).toEqual({ width: 304, gap: 40 });
+    expect(besideText(336, 40, 16)).toEqual({ width: 304, gap: 20 });
+  });
+
+  it("should have no place for the card where even the narrowest one would touch the text", () => {
+    expect(besideText(328, 40, 16)).toEqual({ width: 304, gap: 12 });
+    expect(besideText(327, 40, 16)).toBeNull();
   });
 });

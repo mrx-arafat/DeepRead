@@ -367,8 +367,8 @@ The speaker button says the word aloud.
 
 <table><tr><td><img src="docs/images/word-card.webp" alt="A tapped word with its card in the margin: Bangla meaning with a Keep button, simple meaning, example, Listen from here and four highlight colours" width="900"></td></tr></table>
 
-On a wide screen the card sits in the margin, level with the word, so it never covers the text.
-On a narrow screen it opens above or below, clear of the sentence you are reading.
+Where there is room beside the text, the card sits there, level with the word, and never covers the text.
+In a narrower window, or with large letters, it opens above or below the word, clear of the sentence you are reading where both fit; a long answer scrolls inside the card.
 
 #### Keep a word
 

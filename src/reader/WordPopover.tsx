@@ -1,6 +1,6 @@
-import { autoUpdate, flip, offset, shift, useFloating } from "@floating-ui/react";
+import { autoUpdate, offset, shift, useFloating } from "@floating-ui/react";
 import { Headphones, Volume2, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { ExplainRequest, LangCode } from "../../shared/types.ts";
 import { api } from "../api.ts";
@@ -8,14 +8,14 @@ import { KeepButton, KeepNote, useKeepWord } from "../words/KeepWord.tsx";
 import { answerParts } from "../words/wordAnswer.ts";
 import { HighlightGroup, type HighlightChoice } from "./HighlightGroup.tsx";
 import { inline } from "./RichText.tsx";
-import { BOTTOM_EDGE, clearSpan, TOP_EDGE } from "./sentenceView.ts";
+import { besideText, BOTTOM_EDGE, clearSpan, dockFor, TOP_EDGE } from "./sentenceView.ts";
 import { useCompactReader } from "./readerViewport.ts";
 import { canSpeak, speak } from "./speech.ts";
 import { blockOf, highlighted, rangeInBlock, sentenceSpans } from "./textRanges.ts";
 import { blockText, offsetInBlock } from "./domText.ts";
 import { inMargin } from "./tongue/covered.ts";
 import { type AiStream, useAiStream } from "./useAiStream.ts";
-import { useDock } from "./useDock.ts";
+import { LEAST, useDock } from "./useDock.ts";
 import { useCanListen } from "./useNaturalVoice.ts";
 
 export type Lookup = {
@@ -93,27 +93,33 @@ export function WordAnswer({ text, status, lang, fallback, action }: AnswerProps
   );
 }
 
-// Wide enough for the margin beside the text: the width at which notes move there too (styles.css).
-const MARGIN = "(min-width: 72rem)";
 // The card stays clear of the top bar and the player.
 const EDGES = { top: TOP_EDGE + 12, bottom: BOTTOM_EDGE };
 const GAP = 10;
 
-function watchMargin(onChange: () => void): () => void {
-  const query = window.matchMedia(MARGIN);
-  query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
+/** The text column a word stands in. */
+function columnOf({ startContainer: at }: Range): Element | undefined {
+  return (at instanceof Element ? at : at.parentElement)?.closest(".chapter") ?? undefined;
 }
 
-function hasMargin(): boolean {
-  return window.matchMedia(MARGIN).matches;
+/** What is free of the window right of that column, in whole px: more once the text has moved over for a note. */
+function roomBeside(range: Range): number {
+  const column = columnOf(range);
+  return column ? Math.floor(document.documentElement.clientWidth - column.getBoundingClientRect().right) : 0;
 }
 
-/** `--gutter` in pixels: how far the notes in the margin sit from the text. */
-function gutter(): number {
+/** The card's place in that room (sentenceView.ts), as far from the text as the notes are: `--gutter`. */
+function placeIn(room: number): ReturnType<typeof besideText> {
   const root = getComputedStyle(document.documentElement);
-  return parseFloat(root.getPropertyValue("--gutter")) * parseFloat(root.fontSize);
+  const rem = parseFloat(root.fontSize);
+  return besideText(room, parseFloat(root.getPropertyValue("--gutter")) * rem, rem);
 }
+
+/** As tall as the card wants to be, also while it is held shorter. */
+const fullHeight = (card: HTMLElement | null): number => (card ? card.offsetHeight - card.clientHeight + card.scrollHeight : 0);
+
+/** What the card may cover of the window's height. */
+const viewNow = () => ({ top: EDGES.top, bottom: window.innerHeight - EDGES.bottom });
 
 /** The sentences the card must leave in view, most important first: the one being read aloud, then the word's own. */
 function sentencesToKeep(lookup: Lookup): Range[] {
@@ -126,32 +132,52 @@ function sentencesToKeep(lookup: Lookup): Range[] {
 export function WordPopover({ lookup, bookId, bookTitle, chapterTitle, lang, onListenFromHere, onClose, highlight }: Props) {
   // A paragraph's English may stand in the margin itself (a page in the reader's language alone): there the card would cover it.
   const [taken] = useState(() => inMargin(blockOf(lookup.range.startContainer)));
-  const margin = useSyncExternalStore(watchMargin, hasMargin) && !taken;
+  const [room, setRoom] = useState(() => roomBeside(lookup.range));
+  // Under or over the word, and how tall it may be there before it would lie on it: a longer answer scrolls, as on a phone.
+  const [side, setSide] = useState<"bottom" | "top">("bottom");
+  const [tallest, setTallest] = useState<number>();
+  const beside = taken ? null : placeIn(room);
+  const margin = beside !== null;
   const compact = useCompactReader();
   const canListen = useCanListen();
   // Taken as the card opens, so it stays put while the voice moves on to the next sentence.
   const [keep] = useState(() => sentencesToKeep(lookup));
-  // In the margin level with the word, like a note, where there is one. Elsewhere under or over the word,
-  // clear of the sentence being read and of the word's own sentence.
-  const { refs, floatingStyles } = useFloating({
-    placement: margin ? "right-start" : "bottom",
-    middleware: margin
-      ? [offset(gutter()), shift({ crossAxis: true, padding: { ...EDGES, right: 12 } })]
-      : [offset(GAP), flip({ padding: EDGES }), shift({ crossAxis: true, padding: { ...EDGES, left: 12, right: 12 } })],
-    whileElementsMounted: autoUpdate,
+  // Beside the text level with the word, like a note, where there is room for it. Elsewhere under or over the word,
+  // clear of the sentence being read and of the word's own sentence. Beside the text it only ever moves up or down.
+  const { refs, floatingStyles, update } = useFloating({
+    placement: beside ? "right-start" : side,
+    middleware: beside
+      ? [offset(beside.gap), shift({ padding: EDGES })]
+      : [offset(GAP), shift({ crossAxis: true, padding: { ...EDGES, left: 12, right: 12 } })],
+    whileElementsMounted: (word, card, move) =>
+      autoUpdate(word, card, () => {
+        measure();
+        move();
+      }),
   });
+  function measure() {
+    setRoom(roomBeside(lookup.range));
+    const lines = keep.map((range) => range.getBoundingClientRect());
+    const place = dockFor(lookup.range.getBoundingClientRect(), lines, viewNow(), fullHeight(refs.floating.current) + GAP);
+    setSide(place.side);
+    setTallest(Math.max(LEAST, Math.floor(place.room - GAP)));
+  }
+  // An answer that grows in a card held short does not make the card any taller, so nothing else would tell of it.
+  useLayoutEffect(measure);
+  useLayoutEffect(update, [update, tallest]);
   const dock = useDock(compact, () => lookup.range.getBoundingClientRect(), () => keep.map((range) => range.getBoundingClientRect()));
   useLayoutEffect(() => {
     refs.setPositionReference({
+      // Watched while the card is open: the text may still be sliding back from a note that was just closed.
+      contextElement: columnOf(lookup.range),
       getBoundingClientRect: () => {
         const word = lookup.range.getBoundingClientRect();
         if (margin) {
-          const column = blockOf(lookup.range.startContainer)?.getBoundingClientRect() ?? word;
+          const column = columnOf(lookup.range)?.getBoundingClientRect() ?? word;
           return new DOMRect(column.left, word.top, column.width, word.height);
         }
-        const card = (refs.floating.current?.offsetHeight ?? 0) + GAP;
-        const view = { top: EDGES.top, bottom: window.innerHeight - EDGES.bottom };
-        const span = clearSpan(word, keep.map((range) => range.getBoundingClientRect()), card, view);
+        const lines = keep.map((range) => range.getBoundingClientRect());
+        const span = clearSpan(word, lines, fullHeight(refs.floating.current) + GAP, viewNow());
         return new DOMRect(word.left, span.top, word.width, span.bottom - span.top);
       },
     });
@@ -203,7 +229,7 @@ export function WordPopover({ lookup, bookId, bookTitle, chapterTitle, lang, onL
   return (
     <div
       ref={refs.setFloating}
-      style={dock?.style ?? { ...floatingStyles, maxHeight: `calc(100dvh - ${EDGES.top + EDGES.bottom}px)` }}
+      style={dock?.style ?? { ...floatingStyles, width: beside?.width, maxHeight: (!beside && tallest) || `calc(100dvh - ${EDGES.top + EDGES.bottom}px)` }}
       className="popover word-popover"
       data-dock={dock?.side}
       tabIndex={-1}

@@ -6,7 +6,7 @@ import { type Dock, dockFor } from "./sentenceView.ts";
 // Clear air between the card and the line it is about.
 const GAP = 10;
 // With less room than this at its edge, in px, a card goes to the other one if there is more there.
-const LEAST = 176;
+export const LEAST = 176;
 const PINCHED = 1.01;
 
 /** What stands at the foot of the window and has to stay in reach: the player, the search, or the buttons that turn the page. */
