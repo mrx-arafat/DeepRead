@@ -262,6 +262,16 @@ const TAKES_A_NUMBER_AS_A_TITLE = new Set("Sec Sect Par Para Col Tab Ver Rev Ed 
 const NOTE =
   /([\p{L}\p{M}]+|["'\u201d\u2019)\]])(?:([.!?]["'\u201d\u2019)\]]*)([\d\u00b9\u00b2\u00b3\u2070\u2074-\u2079]{1,3})(?=\s+["'\u201c\u2018(\[]*\p{Lu}|\s*$)|([,;])([\d\u00b9\u00b2\u00b3\u2070\u2074-\u2079]{1,3})(?=\s+["'\u201c\u2018(\[]*\p{L}))/gu;
 
+/** The same in Bangla: "কলকাতা।১ তারপর", "শহরে,২ যেখানে". */
+const BANGLA_NOTE = /([\p{L}\p{M}]{2}["'\u201d\u2019)\]]*)(?:([\u0964!?]["'\u201d\u2019)\]]*)([\u09e6-\u09ef]{1,3})(?=\s+["'\u201c\u2018(\[]*\p{L}|\s*$)|([,;])([\u09e6-\u09ef]{1,3})(?=\s+["'\u201c\u2018(\[]*\p{L}))/gu;
+/**
+ * Bangla has no capital to tell a note from a number that starts a sentence, so the word after it does: "হল।১২ জন" is
+ * twelve people. In doubt it is a number: the voice does not say a note's, and a lost number is worse than one too many.
+ */
+const COUNTED = /^\s+(?:জন|বছর|দিন|মাস|সপ্তাহ|ঘণ্টা|ঘন্টা|মিনিট|সেকেন্ড|টাকা|টি|টা|খানা|শত|শো|হাজার|লক্ষ|লাখ|কোটি|ভাগ|নম্বর|নং|সাল|তারিখ|মাইল|মিটার|কিলো|কেজি|ফুট|ইঞ্চি|গুণ|বার|থেকে|জানু|ফেব্রু|মার্চ|এপ্রিল|জুন|জুলাই|আগস্ট|সেপ্টে|অক্টো|নভে|ডিসে|বৈশাখ|জ্যৈষ্ঠ|আষা|শ্রাবণ|ভাদ্র|আশ্বিন|কার্তিক|অগ্রহা|পৌষ|মাঘ|ফাল্গুন|চৈত্র|(?:মে|ও|বা|পৃ)(?![\p{L}\p{M}]))/u;
+/** A text typed with no space after its marks ("এল।তারপর"): there a number after one is most likely the next sentence's. */
+const UNSPACED = /[\u0964,;]\p{L}/u;
+
 /**
  * Where the footnote numbers stuck to `text` are, and whether a sentence ends after each ("quay.1 Later") or goes on
  * ("the war,4 which"). The voice is not given them, and the page ends a sentence after one.
@@ -281,6 +291,16 @@ export function noteNumbers(text: string): Array<{ start: number; end: number; e
     const start = match.index + before.length + (stop ?? comma).length;
     found.push({ start, end: start + (afterStop ?? afterComma).length, ends: stop !== undefined });
   }
+  if (!/[\u09e6-\u09ef]/.test(text)) return found;
+  for (const match of text.matchAll(BANGLA_NOTE)) {
+    const [, before = "", stop, afterStop, comma = "", afterComma = ""] = match;
+    const start = match.index + before.length + (stop ?? comma).length;
+    const end = start + (afterStop ?? afterComma).length;
+    const after = text.slice(end);
+    if (after.trim() && (COUNTED.test(after) || UNSPACED.test(text))) continue;
+    found.push({ start, end, ends: stop !== undefined });
+  }
+  found.sort((a, b) => a.start - b.start);
   return found;
 }
 

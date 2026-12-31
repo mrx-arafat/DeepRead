@@ -2,7 +2,8 @@
 
 import type { Block, Chapter, ChapterSummary, SectionKind } from "../../shared/types.ts";
 
-const normalize = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+/** To compare two titles: their letters, vowel signs and digits, in any script. */
+const normalize = (text: string) => text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
 
 /** A relaxed reading pace. */
 const WORDS_A_MINUTE = 180;

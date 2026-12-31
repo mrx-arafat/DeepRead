@@ -188,6 +188,16 @@ describe("readableBlocks", () => {
   });
 });
 
+describe("repeatedChapterTitle", () => {
+  const opening = (title: string, heading: string) => repeatedChapterTitle({ id: "c1", title, startPage: 1, endPage: 1, blocks: [{ id: "c1-b1", type: "heading", text: heading, page: 1 }] })?.id;
+
+  it("should tell two Bangla titles apart, and know one written in another form", () => {
+    expect(opening("পুরোনো কল", "শহরে একদিন")).toBeUndefined();
+    expect(opening("কল", "কাল")).toBeUndefined();
+    expect(opening("অধ্যা\u09df ১: পুরোনো কল", "অধ্যা\u09af\u09bc ১ - পুরোনো কল")).toBe("c1-b1");
+  });
+});
+
 describe("headingTags", () => {
   const heading = (level: 1 | 2 | 3): Block => ({ id: `h${level}`, type: "heading", level, text: "A heading", page: 1 });
   const paragraph: Block = { id: "p", type: "paragraph", text: "Some text.", page: 1 };

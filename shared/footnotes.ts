@@ -28,7 +28,7 @@ export function textForListening(block: Block): string {
   let text = "";
   let from = 0;
   for (const { start, end } of noteRefsIn(block)) {
-    if (!/^(?:[\d⁰¹²³⁴⁵⁶⁷⁸⁹]{1,3}|[*†‡§])$/u.test(block.text.slice(start, end))) continue;
+    if (!/^(?:[\d⁰¹²³⁴⁵⁶⁷⁸⁹\u09e6-\u09ef]{1,3}|[*†‡§])$/u.test(block.text.slice(start, end))) continue;
     text += block.text.slice(from, start) + " ".repeat(end - start);
     from = end;
   }

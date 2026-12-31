@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { textForListening } from "../shared/footnotes.ts";
 import { chunksOf, evenLoudness, forVoice, makeClip, trimSilence, voiceSpeed, noteNumbers } from "../shared/speech-audio.ts";
 import type { Speak } from "../shared/speech-audio.ts";
 
@@ -159,6 +160,17 @@ describe("a footnote's number stuck to the text", () => {
     ]) {
       expect(noteNumbers(text), text).toEqual([]);
     }
+  });
+
+  it("should find the note numbers of a Bangla text, and leave the numbers that say something", () => {
+    const found = (text: string) => noteNumbers(text).map((note) => [text.slice(note.start, note.end), note.ends]);
+    expect(found("তিনি কলকাতা।১ তারপর শহরে,২ যেখানে নদী ছিল।’১২")).toEqual([["১", true], ["২", false], ["১২", true]]);
+    for (const text of ["সকাল হল।১২ জন লোক এল।", "রাত,২৫ মার্চ, সব শেষ।", "সে এল।তারপর গেল।৩ লোক এল", "দাম ১২,৫০ টাকা", "১৯৭১ সালে", "শেষ হল।১৯৭১ সালে", "কোভিড১৯ রোগ", "১। প্রথম কথা"]) expect(found(text), text).toEqual([]);
+    expect(forVoice("তিনি কলকাতা।১ তারপর গেলেন।")).toBe("তিনি কলকাতা। তারপর গেলেন।");
+    // One that opens its note, and one that nobody could match: that may be the 2 of mc2, so it is said.
+    const text = "নদী১২ বয়ে যায়, mc2 থাকে।";
+    const noteRefs = [{ start: 3, end: 5, target: "n" }, { start: text.indexOf("2"), end: text.indexOf("2") + 1, target: "" }];
+    expect(textForListening({ id: "b", type: "paragraph", page: 1, text, noteRefs })).toBe("নদী   বয়ে যায়, mc2 থাকে।");
   });
 
   it("should say where the number is and whether a sentence ends after it, for the splitter", () => {
