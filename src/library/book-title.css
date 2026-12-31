@@ -21,6 +21,16 @@
   -webkit-box-orient: vertical;
 }
 
+/* Room under the last line for the letters that hang from it, taken back below, so nothing under a title moves. A g needs
+   0.05em of it where the lines stand closest (1.25), the deepest Bangla letters all of it. More would show the tops of a
+   line left out. */
+.book-title-main,
+.book-title-sub,
+.now-reading-title a {
+  margin-bottom: -0.13em;
+  padding-bottom: 0.13em;
+}
+
 .book-title-main {
   -webkit-line-clamp: var(--title-main-lines, 2);
 }

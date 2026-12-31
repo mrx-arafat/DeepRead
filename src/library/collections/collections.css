@@ -651,9 +651,13 @@
   cursor: pointer;
 }
 
-.spot-add[aria-disabled="true"] {
+.spot-add[aria-disabled="true"],
+.spot-add[data-second] {
   background: var(--spot-paper);
   color: var(--spot-ink);
+}
+
+.spot-add[aria-disabled="true"] {
   cursor: progress;
 }
 
@@ -696,16 +700,36 @@
 .spot-none {
   position: relative;
   flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  justify-content: center;
   gap: 1rem;
   padding: 1.5rem var(--edge) 4rem;
+  overflow-y: auto;
+}
+
+/* In the middle by its margins: in a window too low for all of it, its top can still be scrolled to. */
+.spot-none > * {
+  flex: none;
+  max-width: 100%;
+}
+
+.spot-none > :first-child {
+  margin-top: auto;
+}
+
+.spot-none > :last-child {
+  margin-bottom: auto;
+}
+
+.spot-none-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
 }
 
 .spot-none h3 {
-  max-width: 100%;
   font-size: 1.75rem;
   line-height: 1.15;
   overflow-wrap: anywhere;

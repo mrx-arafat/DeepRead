@@ -8,7 +8,7 @@
 // like one before it is put into an address. The browser names a source and an id, never an address.
 import type { BookSource, SourceEntry, SourcePage } from "../../shared/collections.ts";
 import { acquisitionLink, readFeed, type FeedEntry } from "./atomFeed.ts";
-import { SourceSays } from "./kept.ts";
+import { SignInRefused, SourceSays } from "./kept.ts";
 
 /** The file sizes books really are; larger is a scan we do not want, or a mistake. */
 export const SOURCE_MAX_BYTES = 20 * 1024 * 1024;
@@ -39,7 +39,15 @@ export type OpdsConfig = {
   fetcher?: typeof fetch;
   username?: string;
   password?: string;
+  /** The setting its sign-in is in, for a library that may want one. */
+  setting?: string;
 };
+
+/** A page or file that did not come: 401 and 403 from a library that may want a sign-in are about that sign-in. */
+function noAnswer(url: URL, status: number, { setting }: OpdsConfig): Error {
+  const message = `${url.href} answered ${status}`;
+  return setting && (status === 401 || status === 403) ? new SignInRefused(message, setting) : new Error(message);
+}
 
 /** Hosts that are ways of reaching this same computer, not a library: refused in a source's address. */
 export function isPrivateHost(hostname: string): boolean {
@@ -119,7 +127,7 @@ export async function fetchFrom(base: URL, address: URL, config: OpdsConfig, exp
       url = new URL(next, url);
       continue;
     }
-    if (!response.ok || !response.body) throw new Error(`${url.href} answered ${response.status}`);
+    if (!response.ok || !response.body) throw noAnswer(url, response.status, config);
     const chunks: Uint8Array[] = [];
     let size = 0;
     for await (const chunk of response.body) {
@@ -156,7 +164,7 @@ export function opdsSource(config: OpdsConfig): BookSource {
         where = new URL(next, where);
         continue;
       }
-      if (!response.ok) throw new Error(`${where.href} answered ${response.status}`);
+      if (!response.ok) throw noAnswer(where, response.status, config);
       return await response.text();
     }
     throw new Error(`too many redirects from ${url.href}`);
@@ -174,7 +182,6 @@ export function opdsSource(config: OpdsConfig): BookSource {
     provider: config.provider,
     licence: config.licence,
     note: () => null,
-    ready: () => true,
 
     async search(query: string, cursor: string | null): Promise<SourcePage> {
       if (!config.searchPath) return { entries: [], cursor: null };

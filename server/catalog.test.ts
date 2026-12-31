@@ -1,8 +1,10 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ApiError, BookDetail, Note, ParsedBook } from "../shared/types.ts";
+import type { AppEnv } from "./app-env.ts";
 import { createApp } from "./app.ts";
 import { allowedAddress, fetchBook } from "./catalog-fetch.ts";
 import type { AppDeps } from "./deps.ts";
@@ -21,6 +23,8 @@ describe("free classics", () => {
   let dataDir = "";
   afterEach(async () => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
     await rm(dataDir, { recursive: true, force: true });
   });
 
@@ -114,5 +118,26 @@ describe("free classics", () => {
     expect(await library.list()).toEqual([]);
     // Without profiles the one reader goes by this name.
     expect(await add(roads[0]!, "single")).toEqual([201, undefined]);
+  });
+
+  it("should tell a library that refuses its sign-in from one that does not answer, and the admin which setting it is", async () => {
+    vi.stubEnv("DEEPREAD_OPDS_SOURCES", JSON.stringify([{ name: "city", displayName: "City Library", url: "https://books.example/opds/", searchPath: "?q={query}" }]));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    // The sources are read from the settings once, when the routes are first made.
+    vi.resetModules();
+    const { collectionsRoutes } = await import("./routes-books.ts");
+    const said = async (status: number, admin: boolean) => {
+      vi.stubGlobal("fetch", async () => new Response("", { status }));
+      const app = new Hono<AppEnv>();
+      app.use(async (c, next) => {
+        c.set("session", { actor: { admin } } as AppEnv["Variables"]["session"]);
+        await next();
+      });
+      app.route("/", collectionsRoutes());
+      return ((await (await app.request("/collections/city/search?q=emma")).json()) as ApiError).message;
+    };
+    expect(await said(401, false)).toBe("City Library needs its sign-in checked by whoever runs DeepRead.");
+    expect(await said(403, true)).toBe('City Library refused its sign-in. Check the username and password of "city" in DEEPREAD_OPDS_SOURCES.');
+    expect(await said(500, true)).toBe("City Library did not answer. Try again in a moment.");
   });
 });

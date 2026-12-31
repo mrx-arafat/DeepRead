@@ -8,6 +8,7 @@ import { Mark } from "../Mark.tsx";
 import { usePrefs } from "../prefs.ts";
 import { ProfileMenu } from "../profiles/ProfileMenu.tsx";
 import { AppearanceMenu } from "./appearance-menu.tsx";
+import { BookFiles } from "./BookFiles.tsx";
 import { CONNECTIONS_PATH, WORDS_PATH } from "./KeptHead.tsx";
 import { LibrarySearch } from "./LibrarySearch.tsx";
 
@@ -77,20 +78,7 @@ function AddBooks({ empty, shelf, adding, dragging, arriving, addButton, onFiles
   const input = useRef<HTMLInputElement>(null);
   return (
     <div className="drop" data-dragging={dragging || undefined}>
-      <input
-        ref={input}
-        type="file"
-        multiple
-        accept="application/pdf,.pdf,application/epub+zip,.epub"
-        className="visually-hidden"
-        tabIndex={-1}
-        aria-hidden
-        onChange={(event) => {
-          // Copied out first: clearing the input empties its list.
-          onFiles(Array.from(event.target.files ?? []));
-          event.target.value = "";
-        }}
-      />
+      <BookFiles ref={input} onFiles={onFiles} />
       {empty && (
         <span className="drop-mark">
           <Mark size={152} />

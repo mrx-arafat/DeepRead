@@ -6,6 +6,17 @@ export class SourceSays extends Error {
   }
 }
 
+/** A library that wants a sign-in and did not take the one it was given, or was given none. */
+export class SignInRefused extends Error {
+  /** The setting that holds its sign-in. */
+  readonly setting: string;
+  constructor(message: string, setting: string) {
+    super(message);
+    this.name = "SignInRefused";
+    this.setting = setting;
+  }
+}
+
 /**
  * Remembers what a slow source answered. A kept answer is given at once, however old; one older than `freshMs` is asked
  * for again behind it, so the next reader gets the new one. Two readers asking the same thing share one request, and a

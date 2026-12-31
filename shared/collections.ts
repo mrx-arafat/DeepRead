@@ -57,10 +57,8 @@ export interface CollectionsSource {
   displayName: string;
   provider: string;
   licence: string;
-  /** Something short and honest under the name: how many books it holds, or what adding needs. */
+  /** Something short and honest about it, in the tooltip of its name: how many books it holds, and of what kind. */
   note: string | null;
-  /** Whether the server can bring this source's files right now (search works either way). */
-  ready: boolean;
   /** Whether it has shelves to look through before anything is typed. */
   browses: boolean;
 }
@@ -72,10 +70,8 @@ export interface BookSource {
   displayName: string;
   provider: string;
   licence: string;
-  /** The honest line under the name in the window. */
+  /** The honest line about it, after how many books it holds. */
   note(): string | null;
-  /** Whether this source's files can be brought right now. */
-  ready(): boolean;
   /** Called once as the server comes up: a source with something slow to read starts on it. */
   warm?(): void;
   /** How many books the source says it holds, when it can say cheaply. */

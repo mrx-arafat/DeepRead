@@ -9,7 +9,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { findClassic } from "../shared/catalog.ts";
-import { SourceSays } from "./sources/kept.ts";
+import { SignInRefused, SourceSays } from "./sources/kept.ts";
 import type { BookSource, CollectionsSource, SourceEntry, SourcePage } from "../shared/collections.ts";
 import { loadSources } from "./sources/registry.ts";
 import {
@@ -43,6 +43,7 @@ import {
   isRecord,
   readJsonObject,
   readString,
+  runsDeepRead,
   sharedReadOnly,
   tooLong,
 } from "./http.ts";
@@ -396,13 +397,13 @@ function rememberMerged(key: string, sections: SearchSection[]): void {
 /** How long the list of sources waits to say how many books one holds: the names matter, the number is a nicety. */
 const COUNT_WAIT_MS = 150;
 
-/** What the window is told about one source: who it is, how big, and whether adding works right now. */
+/** What the window is told about one source: who it is, how big, and whether it has shelves. */
 async function sourceMeta(source: BookSource): Promise<CollectionsSource> {
   const late = new Promise<null>((resolve) => setTimeout(resolve, COUNT_WAIT_MS, null));
   const count = await Promise.race([source.count?.().catch(() => null) ?? null, late]);
   const base = source.note();
   const note = count === null ? base : `${count.toLocaleString("en-US")} books. ${base ?? ""}`.trim();
-  return { name: source.name, displayName: source.displayName, provider: source.provider, licence: source.licence, note, ready: source.ready(), browses: Boolean(source.browse) };
+  return { name: source.name, displayName: source.displayName, provider: source.provider, licence: source.licence, note, browses: Boolean(source.browse) };
 }
 
 /** Lets every source start on what it reads slowly. For the running server; a test never reaches out. */
@@ -415,6 +416,13 @@ const sendJson = (c: Context, value: unknown): Promise<Response> => sendJsonBody
 /** A source that did not answer, or that said why it will not. */
 function sourceFailed(c: Context, source: BookSource, asked: string, error: unknown): Response {
   if (error instanceof SourceSays) return apiError(c, 503, "source_says", error.message);
+  if (error instanceof SignInRefused) {
+    console.warn(`${source.name} refused its sign-in in ${error.setting} (${asked}): ${error.message}`);
+    const why = runsDeepRead(c)
+      ? `${source.displayName} refused its sign-in. Check the username and password of "${source.name}" in ${error.setting}.`
+      : `${source.displayName} needs its sign-in checked by whoever runs DeepRead.`;
+    return apiError(c, 502, "source_sign_in", why);
+  }
   console.warn(`${source.name} did not answer (${asked}):`, error);
   return apiError(c, 502, "source_unreachable", `${source.displayName} did not answer. Try again in a moment.`);
 }
@@ -520,7 +528,7 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
   const uploads = createUploadJobs(deps.uploadAnswerMs);
   const exportGate = createParseGate({ slots: 2, maxWaiting: 0, waitMs: 0 });
   const { parsePdf, parseEpub = readEpub, renderCover, fetchBook = fetchFromSource } = deps;
-  // The Collections sources: Project Gutenberg, then whatever DEEPREAD_OPDS_SOURCES adds (sources/registry.ts).
+  // The Collections sources: Project Gutenberg, the Internet Archive, then whatever DEEPREAD_OPDS_SOURCES adds (sources/registry.ts).
   const sources = collectionsSources();
   const routes = new Hono<AppEnv>();
 

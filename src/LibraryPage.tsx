@@ -762,7 +762,7 @@ export function LibraryPage() {
         {storageLine}
           </section>
         )}
-        {collecting && <CollectionsDialog reader={reader} owned={fromCollections} onClose={closeCollections} />}
+        {collecting && <CollectionsDialog reader={reader} owned={fromCollections} onFiles={choose} onClose={closeCollections} />}
         </>
         )}
         </div>

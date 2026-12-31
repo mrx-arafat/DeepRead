@@ -45,7 +45,6 @@ export const gutenberg = (): BookSource => {
     provider: "Project Gutenberg",
     licence: "Public domain in the USA.",
     note: () => "Free to read and keep.",
-    ready: () => true,
     warm: () => void keepCatalogFresh(),
     count: async (): Promise<number | null> => (await gutenbergCatalog())?.size ?? null,
 

@@ -4,13 +4,13 @@ import { Router } from "wouter";
 import type { CollectionsSource } from "../../../shared/collections.ts";
 import { classicArt } from "../classicArt.ts";
 import { PICKED } from "./books.ts";
-import { CollectionsDialog, foundOf, questionsOf, statusOf } from "./CollectionsDialog.tsx";
+import { CollectionsDialog, foundOf, NoMatch, questionsOf, statusOf } from "./CollectionsDialog.tsx";
 import { addressOf, offeredPlace, placeFrom, START, stepsOver } from "./place.ts";
 
 const draw = (owned: ReadonlyMap<string, string> = new Map()): string =>
   renderToStaticMarkup(
     <Router ssrPath="/collections">
-      <CollectionsDialog reader="me" owned={owned} onClose={() => {}} />
+      <CollectionsDialog reader="me" owned={owned} onFiles={() => {}} onClose={() => {}} />
     </Router>,
   );
 const picked = PICKED.flatMap((category) => category.books);
@@ -49,7 +49,7 @@ describe("the Collections window", () => {
     const gutenberg = { source: "gutenberg", state: "ready" as const, books, total: 173 };
     const say = (state: "loading" | "failed") => statusOf(1, [gutenberg, { source: "archive", state, books: [], total: null }], '"dickens"', (name) => name, 2);
     expect(say("loading")).toBe('"dickens": book 2 of 173 in gutenberg. archive is still looking');
-    expect(say("failed")).toBe('"dickens": book 2 of 173 in gutenberg. archive did not answer');
+    expect(say("failed")).toBe('"dickens": book 2 of 173 in gutenberg. archive is not available');
   });
 
   it("should say how many books a search found, and where, while they are looked over as a grid", () => {
@@ -61,6 +61,13 @@ describe("the Collections window", () => {
     expect(foundOf([gutenberg, { ...archive, state: "loading", books: [], total: null }], '"dickens"', (name) => name)).toBe('"dickens": 120 books. 120 books in gutenberg. archive is still looking');
     // A source that gives no total and has more to give: what has come is not the whole of it.
     expect(foundOf([gutenberg, { ...archive, total: null, cursor: "2" }], '"dickens"', (name) => name)).toBe('"dickens": at least 122 books. 120 books in gutenberg. 2 books so far in archive');
+  });
+
+  it("should offer to add a file when nothing is found, and fewer words only for a long search", () => {
+    const none = (words: string) => renderToStaticMarkup(<NoMatch words={words} onFiles={() => {}} onBack={() => {}} />);
+    expect(none("project hail")).toMatch(/newer one is best added as a file\..*type="file".*Add a book<\/button>/s);
+    expect(none("project hail")).not.toContain("fewer words");
+    expect(none("project hail mary")).toContain("Or try fewer words");
   });
 
   it("should count the steps a book opened from a grid has added, so closing the window goes back past them", () => {

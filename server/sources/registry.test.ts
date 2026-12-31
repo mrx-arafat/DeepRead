@@ -7,8 +7,7 @@ describe("loadSources", () => {
     const sources = loadSources({});
     expect([...sources.keys()]).toEqual(["gutenberg", "archive"]);
     expect(sources.get("gutenberg")).toMatchObject({ name: "gutenberg", displayName: "Project Gutenberg" });
-    expect(sources.get("archive")).toMatchObject({ name: "archive", displayName: "Internet Archive", ready: expect.any(Function) });
-    expect(sources.get("archive")!.ready()).toBe(true);
+    expect(sources.get("archive")).toMatchObject({ name: "archive", displayName: "Internet Archive" });
   });
 
   it("adds a configured OPDS library on top", () => {

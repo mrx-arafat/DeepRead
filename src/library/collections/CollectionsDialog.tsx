@@ -1,8 +1,9 @@
-import { ArrowLeft, LayoutGrid, Search, X } from "lucide-react";
+import { ArrowLeft, LayoutGrid, Plus, Search, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, KeyboardEvent, TouchEvent } from "react";
 import type { CollectionsSource, SourceShelf } from "../../../shared/collections.ts";
 import { api } from "../../api.ts";
+import { BookFiles } from "../BookFiles.tsx";
 import { classicArt } from "../classicArt.ts";
 import "./collections.css";
 import { addToShelf, forgetAdded, readAdds, watchAdds } from "./adds.ts";
@@ -26,6 +27,8 @@ const SWIPE_PX = 48;
 const NEAR_END = 8;
 /** The address follows once the reader has stopped turning: Safari allows a page only so many changes of it. */
 const ADDRESS_MS = 400;
+/** A search of this many words may have found nothing because of one of them. */
+const LONG_SEARCH = 3;
 /** A book looked at this long is one to ask its source about. */
 const DETAIL_MS = 350;
 
@@ -57,7 +60,7 @@ export function statusOf(at: number, lists: Pick<List, "source" | "state" | "boo
     const here = at >= before && at < before + own.length;
     if (here) parts.unshift(`${label}: book ${(at - before + 1).toLocaleString("en-US")} of ${(total ?? own.length).toLocaleString("en-US")}${lists.length > 1 ? ` in ${nameOf(source)}` : ""}`);
     else if (state === "loading") parts.push(`${nameOf(source)} is still looking`);
-    else if (state === "failed") parts.push(`${nameOf(source)} did not answer`);
+    else if (state === "failed") parts.push(`${nameOf(source)} is not available`);
     else if (lists.length > 1) parts.push(`${books(total ?? own.length)} in ${nameOf(source)}`);
     before += own.length;
   }
@@ -73,7 +76,7 @@ export function foundOf(lists: Pick<List, "source" | "state" | "books" | "total"
   const parts = lists.flatMap((list) => {
     const { source, state, books: own, total } = list;
     return state === "loading" ? [`${nameOf(source)} is still looking`]
-      : state === "failed" ? [`${nameOf(source)} did not answer`]
+      : state === "failed" ? [`${nameOf(source)} is not available`]
       : lists.length === 1 ? []
       : [`${books(total ?? own.length)}${open(list) ? " so far" : ""} in ${nameOf(source)}`];
   });
@@ -102,11 +105,33 @@ function stretchesOf(lists: List[], nameOf: (source: string) => string, label: s
   });
 }
 
+/** What a search that found nothing says next: why a newer book is not among these, and the way to add it. */
+export function NoMatch({ words, onFiles, onBack }: { words: string; onFiles: (files: File[]) => void; onBack: () => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <p>Collections holds free, mostly older books, so a newer one is best added as a file.</p>
+      {words.split(" ").length >= LONG_SEARCH && <p>Or try fewer words, or only the writer's family name.</p>}
+      <div className="spot-none-ways">
+        <BookFiles ref={input} onFiles={onFiles} />
+        <button type="button" className="spot-add" title="Add a PDF or EPUB book" onClick={() => input.current?.click()}>
+          <Plus size={18} aria-hidden="true" /> Add a book
+        </button>
+        <button type="button" className="spot-add" data-second onClick={onBack}>
+          Back to the shelves
+        </button>
+      </div>
+    </>
+  );
+}
+
 interface Props {
   /** Whose shelf the books go to. */
   reader: string;
   /** The reader's own books by their catalogue number, "1342" or "archive:emma00aust": the id each has on the shelf. */
   owned: ReadonlyMap<string, string>;
+  /** Files of the reader's own, chosen here after a search that found nothing. The window has closed: they arrive on the shelf. */
+  onFiles: (files: File[]) => void;
   onClose: () => void;
 }
 
@@ -115,7 +140,7 @@ interface Props {
  * source, and what every source answered to the words typed, are a grid of covers to look over first: the one opened
  * from it fills the window in the same way, and Back comes back to the grid where it stood.
  */
-export function CollectionsDialog({ reader, owned, onClose }: Props) {
+export function CollectionsDialog({ reader, owned, onFiles, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -201,7 +226,7 @@ export function CollectionsDialog({ reader, owned, onClose }: Props) {
   // With no book to show, one sentence says why, large in its place and in the status line.
   const instead = opening
     ? searching ? `Looking for ${label}...` : "Opening the shelf..."
-    : (failed?.message ?? shown.failed) ?? (questions.length === 0 ? `Type one more letter to look in ${place.only ? nameOf(place.only) : "every source"}.` : `No book matches ${label}`);
+    : (failed?.message ?? shown.failed) ?? (questions.length === 0 ? `Type one more letter to search${place.only ? ` ${nameOf(place.only)}` : ""}.` : `No book matches ${label}`);
   const status = listing && all.length > 0 ? foundOf(lists, label, nameOf) : !book ? instead : at >= 0 ? statusOf(at, lists, label, nameOf, all.length) : book.title;
 
   useEffect(() => {
@@ -379,7 +404,7 @@ export function CollectionsDialog({ reader, owned, onClose }: Props) {
         </div>
         <div className="spot-search">
           <label className="visually-hidden" htmlFor={searchId}>
-            Search every source by title, author, or subject
+            Search books by title, author, or subject
           </label>
           <Search size={17} aria-hidden="true" />
           <input
@@ -420,7 +445,7 @@ export function CollectionsDialog({ reader, owned, onClose }: Props) {
         <div ref={chips} className="spot-chips" role="group" aria-label={searching ? "Where to look" : "Shelves"}>
           {searching ? (
             <>
-              {chip("everywhere", place.only === null, "Everywhere", () => choose({ only: null }))}
+              {chip("everywhere", place.only === null, "All", () => choose({ only: null }))}
               {(sources ?? []).map(({ name, note }) => chip(name, place.only === name, foundIn(name), () => choose({ only: name }), note))}
             </>
           ) : (
@@ -477,13 +502,20 @@ export function CollectionsDialog({ reader, owned, onClose }: Props) {
             <button type="button" className="spot-add" onClick={() => (failed ? want() : void shelvesStore.open())}>
               Try again
             </button>
-          ) : questions.length > 0 && (
-            <>
-              <p>Try a shorter word, or only the writer's family name.</p>
-              <button type="button" className="spot-add" onClick={clearSearch}>
-                Back to the shelves
-              </button>
-            </>
+          ) : searching && questions.length > 0 ? (
+            <NoMatch
+              words={words}
+              onFiles={(files) => {
+                if (files.length === 0) return;
+                dialog.current?.close();
+                onFiles(files);
+              }}
+              onBack={clearSearch}
+            />
+          ) : place.shelf && (
+            <button type="button" className="spot-add" onClick={() => choose({ shelf: null })}>
+              Back to the shelves
+            </button>
           )}
         </div>
       )}

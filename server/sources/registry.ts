@@ -37,7 +37,7 @@ function buildExtra(config: ExtraConfig): BookSource | null {
     return null;
   }
   if (base.protocol !== "https:" || isPrivateHost(base.hostname) || !NAME_OK.test(config.name)) return null;
-  const feed = opdsSource({
+  return opdsSource({
     name: config.name,
     displayName: config.displayName ?? config.name,
     provider: base.hostname,
@@ -49,8 +49,8 @@ function buildExtra(config: ExtraConfig): BookSource | null {
     entryPath: (id) => (id.startsWith(base.pathname) ? id.slice(base.pathname.length) : id),
     ...(config.searchPath ? { searchPath: (query: string) => config.searchPath!.replace("{query}", encodeURIComponent(query)) } : {}),
     ...(config.username && config.password ? { username: config.username, password: config.password } : {}),
+    setting: "DEEPREAD_OPDS_SOURCES",
   });
-  return { ...feed, note: () => null, ready: () => true };
 }
 
 /** The sources to offer: the two built in, then whatever DEEPREAD_OPDS_SOURCES asks for, bad entries skipped loudly. */

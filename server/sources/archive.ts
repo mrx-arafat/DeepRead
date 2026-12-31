@@ -159,7 +159,6 @@ export function archive(): BookSource {
     provider: "archive.org",
     licence: "Free to download. Rights differ from book to book.",
     note: () => "Old books scanned by libraries. Some scans read better than others.",
-    ready: () => true,
     // The shelf every reader sees first, asked for before the first of them does.
     warm: () => void popular(null).catch((error: unknown) => console.warn("the Internet Archive's shelf is not ready yet:", error)),
 
