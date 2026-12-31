@@ -5,6 +5,7 @@
 import type { Chapter } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { tierParams } from "../deviceTier.ts";
+import { currentReader, readShelf } from "../library/shelfCache.ts";
 
 export type CacheBounds = { entries: number; characters: number };
 
@@ -88,6 +89,27 @@ export function forgetBookChapters(bookId: string): void {
   }
 }
 
+// Which text the chapters of each book here are of, as its `textVersion` names it: null for a book's first text, and
+// undefined when nobody had said by the time the first of them was asked for.
+const texts = new Map<string, string | null | undefined>();
+
+/** What the shelf says of the book's text, for a chapter asked for ahead of the book's details. */
+function textOnShelf(bookId: string): string | null | undefined {
+  const book = readShelf(currentReader() ?? "").books?.find(({ id }) => id === bookId);
+  return book && (book.textVersion ?? null);
+}
+
+/**
+ * Call when a book's details arrive, before a chapter of it is drawn. "Fix broken text", here or on another device, gives
+ * a book a new text under the same chapter ids: chapters not known to be of the text the details name go, and the
+ * requests for them that are still out.
+ */
+export function forgetOldText(bookId: string, textVersion: string | undefined): void {
+  const text = textVersion ?? null;
+  if (texts.get(bookId) !== text) forgetBookChapters(bookId);
+  texts.set(bookId, text);
+}
+
 /** The chapter, from the cache or else from the server, kept for the next read. Rejects with the signal's reason when `signal` aborts. */
 export function loadChapter(bookId: string, chapterId: string, signal?: AbortSignal): Promise<Chapter> {
   const key = chapterKey(bookId, chapterId);
@@ -95,6 +117,7 @@ export function loadChapter(bookId: string, chapterId: string, signal?: AbortSig
   if (kept) return Promise.resolve(kept);
   let request = pending.get(key);
   if (!request) {
+    if (!texts.has(bookId)) texts.set(bookId, textOnShelf(bookId));
     const controller = new AbortController();
     const promise = api
       .getChapter(bookId, chapterId, controller.signal)

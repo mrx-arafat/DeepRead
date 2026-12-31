@@ -18,7 +18,7 @@ import { openShortcuts } from "../ShortcutsSheet.tsx";
 import { keptEntries } from "./notebookEntries.ts";
 import { reviewPending } from "../../shared/pdf-review.ts";
 import { ReviewWait } from "./ReviewWait.tsx";
-import { chapterCache, chapterKey, forgetBookChapters, loadChapter } from "./chapterCache.ts";
+import { chapterCache, chapterKey, forgetBookChapters, forgetOldText, loadChapter } from "./chapterCache.ts";
 import { HANDOFF_TARGETS, handoffLink, type HandoffLink, type HandoffTarget } from "./handoff.ts";
 import type { SentPassage } from "./HandoffCard.tsx";
 import { lastAsked, markFreshNote } from "./freshNote.ts";
@@ -274,6 +274,8 @@ function OpenBook({ bookId, chapterId, onRetry }: Props & { onRetry: () => void 
   /** A book whose address names a passage is opened as a visit to it, before any of its text is on the page. */
   const arrive = useCallback(
     async (found: BookDetail, signal: AbortSignal) => {
+      // First: the linked passage below is looked up in a chapter kept here.
+      forgetOldText(found.id, found.textVersion);
       if (!(found.review && reviewPending(found.review))) {
         // A linked chapter this device cannot reach does not stop the book from opening: the reader is told instead.
         const linked = await openLinkedPassage(found, chapterId, signal).catch((error: unknown) => {
