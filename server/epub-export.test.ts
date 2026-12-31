@@ -245,7 +245,9 @@ describe("owner EPUB export", () => {
     expect(elements(chapter, "a")).toHaveLength(0);
   });
 
-  it("keeps the complete directory for books with more than 65534 ZIP members", async () => {
+  // The old ZIP directory ends at 65,535 members, so it takes that many, written here and read again by Python. That is
+  // half a second of work on a free machine: a busy one gets longer for it than for the other tests.
+  it("keeps the complete directory for books with more than 65534 ZIP members", { timeout: 30_000 }, async () => {
     async function* members() {
       for (let i = 0; i < 65536; i++) yield { name: String(i), data: "", store: true };
     }

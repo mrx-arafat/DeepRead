@@ -63,16 +63,20 @@ function read(paragraphs: AskParagraph[], pieces: string[], asked: string[] = []
   const sources: (AskSource & { n: number })[] = [];
   let text = "";
   let next: string[] | undefined;
+  // Thousands of pieces come by here, and an expect() for each takes as long as reading them: it is asked where one is wrong.
   for (const [at, one] of events.entries()) {
     if (one.event === "source") sources.push(one.data);
     else if (one.event === "next") {
       // The questions an answer leads on to come once, with nothing after them.
-      expect(at).toBe(events.length - 1);
+      if (at !== events.length - 1) expect(at).toBe(events.length - 1);
       next = one.data.questions;
     } else {
       // A mark is whole in the piece that brings it, and its source came before it.
-      expect(one.data.text.replace(/\[\[\d+\]\]/g, "")).not.toMatch(/\[\[|\]\]/);
-      for (const mark of one.data.text.matchAll(/\[\[(\d+)\]\]/g)) expect(sources.map((s) => s.n)).toContain(Number(mark[1]));
+      const rest = one.data.text.replace(/\[\[\d+\]\]/g, "");
+      if (/\[\[|\]\]/.test(rest)) expect(rest).not.toMatch(/\[\[|\]\]/);
+      for (const mark of one.data.text.matchAll(/\[\[(\d+)\]\]/g)) {
+        if (!sources.some((s) => s.n === Number(mark[1]))) expect(sources.map((s) => s.n)).toContain(Number(mark[1]));
+      }
       text += one.data.text;
     }
   }
@@ -310,27 +314,26 @@ describe("createAskReader", () => {
     ]);
   });
 
-  it("should send the same text and sources however the reply is cut into pieces", () => {
+  // A test for each answer: cut at every place, the four are thousands of replies.
+  it.each(MOBY.answers)("should send the same text and sources however the reply is cut into pieces: $name", (answer) => {
     const next = ["Who is Queequeg?", "\u0995\u09C7\u09A8 \u09B8\u09C7 \u09B8\u09AE\u09C1\u09A6\u09CD\u09B0\u09C7 \u09AF\u09BE\u09AF\u09BC?"];
-    for (const answer of MOBY.answers) {
-      const reply = `<answer>${answer.text}</answer>\n<next>\n${next.join("\n")}\n</next>\n`;
-      const whole = read(mobyParagraphs, [reply]);
-      expect(whole.text, answer.name).toBe(numbered(answer.text).text);
-      expect(whole.sources.map((s) => s.quote), answer.name).toEqual(numbered(answer.text).quotes);
-      expect(whole.next, answer.name).toEqual(next);
-      expect(whole.answered).toBe(true);
-      // Cut at every place: inside a tag, inside "[[", inside the copied words, between "]" and "]", and inside a question.
-      for (let at = 1; at < reply.length; at++) {
-        const cut = read(mobyParagraphs, [reply.slice(0, at), reply.slice(at)]);
-        if (cut.text !== whole.text) expect(cut.text, `${answer.name} cut at ${at}`).toBe(whole.text);
-        if (cut.sources.length !== whole.sources.length) expect(cut.sources, `${answer.name} cut at ${at}`).toEqual(whole.sources);
-        if (cut.next?.join("\n") !== next.join("\n")) expect(cut.next, `${answer.name} cut at ${at}`).toEqual(next);
-      }
-      const letters = read(mobyParagraphs, [...reply]);
-      expect(letters.text, answer.name).toBe(whole.text);
-      expect(letters.sources, answer.name).toEqual(whole.sources);
-      expect(letters.next, answer.name).toEqual(next);
+    const reply = `<answer>${answer.text}</answer>\n<next>\n${next.join("\n")}\n</next>\n`;
+    const whole = read(mobyParagraphs, [reply]);
+    expect(whole.text, answer.name).toBe(numbered(answer.text).text);
+    expect(whole.sources.map((s) => s.quote), answer.name).toEqual(numbered(answer.text).quotes);
+    expect(whole.next, answer.name).toEqual(next);
+    expect(whole.answered).toBe(true);
+    // Cut at every place: inside a tag, inside "[[", inside the copied words, between "]" and "]", and inside a question.
+    for (let at = 1; at < reply.length; at++) {
+      const cut = read(mobyParagraphs, [reply.slice(0, at), reply.slice(at)]);
+      if (cut.text !== whole.text) expect(cut.text, `${answer.name} cut at ${at}`).toBe(whole.text);
+      if (cut.sources.length !== whole.sources.length) expect(cut.sources, `${answer.name} cut at ${at}`).toEqual(whole.sources);
+      if (cut.next?.join("\n") !== next.join("\n")) expect(cut.next, `${answer.name} cut at ${at}`).toEqual(next);
     }
+    const letters = read(mobyParagraphs, [...reply]);
+    expect(letters.text, answer.name).toBe(whole.text);
+    expect(letters.sources, answer.name).toEqual(whole.sources);
+    expect(letters.next, answer.name).toEqual(next);
   });
 
   it("should send the words before a possible mark at once, and the mark only when it is whole", () => {

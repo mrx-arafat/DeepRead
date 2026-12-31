@@ -1,7 +1,9 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+// Draws the sample page. Loaded here, or the first test waits for it: native code, slow to come from a busy disk.
+import "@napi-rs/canvas";
+import { expect, it, vi } from "vitest";
 import { createApp } from "../app.ts";
 import type { Ai } from "../ai.ts";
 import { createOpenRouter } from "../openrouter.ts";
@@ -9,6 +11,13 @@ import { createProfiles } from "../profiles.ts";
 import { createLocalStore } from "../storage.ts";
 import { createReviewJobs } from "./jobs.ts";
 import { createReviewSettings } from "./settings.ts";
+
+// The files are written and renamed as always, but not forced to the disk one by one, twenty times in a test: that waits
+// for whatever else the machine is saving, and only a power cut could tell.
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return { ...actual, open: async (...args: Parameters<typeof actual.open>) => Object.assign(await actual.open(...args), { sync: async () => {} }) };
+});
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
