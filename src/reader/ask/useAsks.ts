@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { bookMap, partOfChapter, placeInBook, type BookMap } from "../../../shared/bookPlace.ts";
-import { isAsk } from "../../../shared/notes.ts";
+import { isAsk, isQuestion } from "../../../shared/notes.ts";
 import type { NoteChange } from "../../../shared/notes.ts";
 import type { AskModels, AskNote, AskSource, AskTurn, Block, BookDetail, LangCode, Note } from "../../../shared/types.ts";
 import { chapterName } from "../book.ts";
-import { markFreshNote } from "../freshNote.ts";
+import { lastAsked, markFreshNote } from "../freshNote.ts";
 import { blockElement, pin } from "../mountRegistry.ts";
 import { quoteSpans } from "../textRanges.ts";
 import type { AskCardProps } from "./AskCard.tsx";
@@ -45,6 +45,15 @@ export function askHere(pages: BookMap, all: readonly Block[], shown: Block[], a
 export function shownAsks(notes: readonly Note[], drafts: readonly AskNote[]): AskNote[] {
   const kept = notes.filter(isAsk);
   return drafts.length === 0 ? kept : [...kept, ...drafts.filter((draft) => !kept.some((note) => note.id === draft.id))];
+}
+
+/**
+ * The card beside the text that was asked for last, an explanation or a question: the only one that is open by itself in
+ * the margin. The one just asked for on this page (`last`), and with none, or once it is removed, the last one kept.
+ */
+export function latestCard(notes: readonly Note[], asks: readonly AskNote[], last = lastAsked()): string | undefined {
+  const beside = (note: Note) => isQuestion(note) || (isAsk(note) && note.quote !== "");
+  return last !== undefined && (notes.some((note) => note.id === last) || asks.some((note) => note.id === last)) ? last : notes.findLast(beside)?.id;
 }
 
 /**
@@ -97,7 +106,7 @@ type Options = {
  * The reader's own questions about the book: the kept ones, and the drafts, which live only in this page's memory until
  * their first answer has finished. A draft's id is the note's id, so its card is the same card before and after.
  */
-export function useAsks({ bookId, lang, notes, changeWith, book, onRemoveKept, onOpenSource, models }: Options): { asks: AskNote[]; actions: AskActions } {
+export function useAsks({ bookId, lang, notes, changeWith, book, onRemoveKept, onOpenSource, models }: Options): { asks: AskNote[]; latest: string | undefined; actions: AskActions } {
   // Read by the cards' actions, which must not change as drafts come and go. Written only when the reader does something.
   const [shown, setShown] = useState<Held>({ bookId, drafts: [], busy: [] });
   const held = useRef(shown);
@@ -111,6 +120,7 @@ export function useAsks({ bookId, lang, notes, changeWith, book, onRemoveKept, o
   );
   const { drafts, busy } = shown.bookId === bookId ? shown : NOTHING;
   const asks = useMemo(() => shownAsks(notes, drafts), [notes, drafts]);
+  const latest = useMemo(() => latestCard(notes, asks), [notes, asks]);
 
   // A draft leaves the memory once its note is among the notes, not before: a render with neither would remount its card.
   useEffect(() => {
@@ -136,7 +146,7 @@ export function useAsks({ bookId, lang, notes, changeWith, book, onRemoveKept, o
         if (open) return focusCard(open.id);
         const id = crypto.randomUUID();
         // Its card takes the keyboard and brings itself into view when it appears: the reader pressed Ask to write.
-        markFreshNote(id);
+        markFreshNote(id, passage.quote !== "");
         update((now) => ({ ...now, drafts: [...now.drafts, { ...passage, id, lang, mode: "ask", turns: [] }] }));
       },
       onTurns: (note, turns) => {
@@ -166,7 +176,7 @@ export function useAsks({ bookId, lang, notes, changeWith, book, onRemoveKept, o
     [bookId, lang, update, changeWith, onRemoveKept, book, models],
   );
 
-  return { asks, actions };
+  return { asks, latest, actions };
 }
 
 const NOTHING: Pick<Held, "drafts" | "busy"> = { drafts: [], busy: [] };

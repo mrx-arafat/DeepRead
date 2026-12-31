@@ -5,6 +5,7 @@ import { useDeviceTier } from "../deviceTier.ts";
 import { scrollBehavior } from "../motion.ts";
 import { useReadingLayout } from "../prefs.ts";
 import { useCardDock } from "./cardDock.ts";
+import { useFold } from "./cardFold.ts";
 import { placeCard } from "./cardPlace.ts";
 import { blockText } from "./domText.ts";
 import { takeFreshNote } from "./freshNote.ts";
@@ -46,9 +47,6 @@ type Props = {
   actions: CardActions;
 };
 
-/** What the reader chose for each card (opened or folded), kept while the page is open, though the card itself may go off it. */
-const folds = new Map<string, boolean>();
-
 function label(mode: ExplainMode, lang: LangCode): string {
   if (mode === "example") return "Example";
   if (mode === "native") return `In ${LANGUAGES[lang]}`;
@@ -66,14 +64,6 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
   const { docked, side, style, close } = useCardDock(panelRef, note);
   // On a phone the answer is part of the page: it scrolls with the text, or runs on over the next pages.
   const inline = compact && !docked;
-  // Folded unless it is the newest card, until the reader opens or folds it themselves. A saved card goes off the page
-  // with its chunk when the reader is far away (the chunk window), so the choice is remembered by note, not by card.
-  const [unfolded, setUnfoldedNow] = useState<boolean | null>(() => folds.get(note.id) ?? null);
-  const setUnfolded = (value: boolean) => {
-    folds.set(note.id, value);
-    setUnfoldedNow(value);
-  };
-  const open = docked || (unfolded ?? (inline || latest));
   const request: ExplainRequest = {
     bookId,
     chapterId: note.chapterId,
@@ -109,6 +99,9 @@ export function NoteCard({ note, bookId, latest, actions }: Props) {
   const [sentTo, setSentTo] = useState<Link | null>(null);
   // While a passage waits for its answer to be pasted back, the card must stay on the page, with what is typed in it.
   const waiting = sentTo !== null;
+  // Folded unless it is the newest card, still has its answer or a pasted one to come, or the reader opened it (cardFold.ts).
+  const [unfolded, setUnfolded] = useFold(note.id, inline || latest, !finished || waiting);
+  const open = docked || unfolded;
   useEffect(() => {
     if (!waiting) return;
     const owner = `card:${note.id}`;

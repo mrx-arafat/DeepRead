@@ -1,8 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { BookMap } from "../../../shared/bookPlace.ts";
 import { MAX_ASK_TURNS, type AskModels, type AskNote, type AskTurn } from "../../../shared/types.ts";
 import { AskCard } from "./AskCard.tsx";
+
+const room = vi.hoisted(() => ({ margin: true }));
+vi.mock("../cardFold.ts", async (original) => ({ ...(await original<typeof import("../cardFold.ts")>()), useMargin: () => room.margin }));
 
 const draft: AskNote = { id: "a1", chapterId: "c2", blockId: "c2-b1", quote: "the whale that took his leg", lang: "bn", mode: "ask", offset: 4, turns: [] };
 const turn: AskTurn = {
@@ -96,6 +99,14 @@ describe("AskCard", () => {
     const inText = render({ ...draft, turns: [turn], saved: true }, true);
     expect(inText).not.toMatch(/<header[\s\S]*Save to notebook[\s\S]*<\/header>/);
     expect(inText).toMatch(/<\/footer>[\s\S]*aria-pressed="true" aria-label="Save to notebook"[\s\S]*Saved<\/button>[\s\S]*aria-label="Remove note"/);
+  });
+
+  it("should fold an older thread in the margin, but not where it stands in the text, which would move with it", () => {
+    const folded = () => render({ ...draft, id: "older", turns: [turn] }).includes("data-folded");
+    expect(folded()).toBe(true);
+    room.margin = false;
+    expect(folded()).toBe(false);
+    room.margin = true;
   });
 
   it("should offer the whole book when the pages read gave no line, with no tab and no slip", () => {

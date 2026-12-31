@@ -33,6 +33,8 @@ type Props = {
   actions: TextActions;
   /** The reader's own questions for the whole book, drafts too. As `notes`: the same array until a note or a draft changes. */
   asks?: AskNote[];
+  /** The card of either kind that was asked for last. */
+  latestNoteId?: string;
   /** What their cards can do, the same for every chapter. Without it the chapter offers no questions. */
   askActions?: AskActions;
   /** Shows the how-to-look-things-up tip above the text; closing it calls this. */
@@ -67,7 +69,7 @@ const ASK_MIN_WORDS = 50;
  * One chapter as the book flows past: where it sits, its title, a preview, the text, a recap, a pause and a closing line.
  * Memoized: scrolling and popovers re-render the reader, and a long book must not re-render every chapter with it.
  */
-export const ChapterSection = memo(function ChapterSection({ chapter, book, notes, highlights, reflections, onSaveThought, lang, actions, asks, askActions, onDismissTip, translate, view = "both", resting = false, translateNow = false, onTranslationRefused, ahead, sent = null, under = null, beside = null }: Props) {
+export const ChapterSection = memo(function ChapterSection({ chapter, book, notes, highlights, reflections, onSaveThought, lang, actions, asks, latestNoteId, askActions, onDismissTip, translate, view = "both", resting = false, translateNow = false, onTranslationRefused, ahead, sent = null, under = null, beside = null }: Props) {
   const blocks = useMemo(() => readableBlocks(chapter), [chapter]);
   const translationEligibility = useChapterTranslationEligibility(book.id, chapter.id, lang, translate, translateNow, resting);
   const translation = useChapterTranslation(book.id, chapter.id, lang, translationEligibility.eligible && blocks.length > 0, onTranslationRefused);
@@ -164,6 +166,7 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
         allBlocks={chapter.blocks}
         notes={notes}
         asks={asks}
+        latestNoteId={latestNoteId}
         askActions={askActions}
         bookId={book.id}
         chapterId={chapter.id}

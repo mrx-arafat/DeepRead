@@ -493,7 +493,7 @@ function OpenBook({ bookId, chapterId, onRetry }: Props & { onRetry: () => void 
 
   // The reader's own questions: the kept ones and, in this page's memory only, the ones not answered yet.
   const askModels = useAiStatus()?.ask;
-  const { asks, actions: askActions } = useAsks({ bookId, lang: prefs.lang, notes: allNotes, changeWith, book, onRemoveKept: closeNote, onOpenSource: visits.openSource, models: askModels });
+  const { asks, latest: latestNoteId, actions: askActions } = useAsks({ bookId, lang: prefs.lang, notes: allNotes, changeWith, book, onRemoveKept: closeNote, onOpenSource: visits.openSource, models: askModels });
   useNoteMarks(notes, highlights, shown, asks);
   useWordMarks(useWords(reader).list, bookId, shown);
   const friends = useFriends(book ? bookId : null);
@@ -964,6 +964,7 @@ function OpenBook({ bookId, chapterId, onRetry }: Props & { onRetry: () => void 
                 lang={prefs.lang}
                 actions={actions}
                 asks={asks}
+                latestNoteId={latestNoteId}
                 askActions={askActions}
                 onDismissTip={chapter === flow.start && tipOpen ? closeTip : undefined}
                 translate={tongue.on}

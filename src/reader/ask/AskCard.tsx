@@ -6,6 +6,7 @@ import { useDeviceTier } from "../../deviceTier.ts";
 import { scrollBehavior } from "../../motion.ts";
 import { AIR, bringIn } from "../bringIn.ts";
 import { useCardDock } from "../cardDock.ts";
+import { useFold, useMargin } from "../cardFold.ts";
 import { placeCard } from "../cardPlace.ts";
 import { takeFreshNote } from "../freshNote.ts";
 import { clearBottom, inPages, showOnPage } from "../paging.ts";
@@ -27,6 +28,8 @@ export type AskCardProps = {
   bookId: string;
   /** In the text, not the margin: on phones, and in a chapter's own box. The card is then as tall as its thread. */
   inline: boolean;
+  /** The card asked for last. In the margin the older ones fold, as NoteCard does. */
+  latest?: boolean;
   chapterTitle: (chapterId: string) => string | undefined;
   /** The book's chapters, each with its place in the whole book: the page edge is drawn from it. */
   pages: BookMap;
@@ -43,15 +46,13 @@ export type AskCardProps = {
   onBusy: (id: string, busy: boolean) => void;
 };
 
-/** What the reader chose for each thread (opened or folded), kept while the page is open, as NoteCard keeps it. */
-const folds = new Map<string, boolean>();
 /** The words in each box: a card that leaves the page with its part of the book and comes back still has them. */
 const words = new Map<string, string>();
-/** The line of the book the reader picked in each card (`turn`: the number of its question; `n` 0: no line of that answer), kept as `folds` is. */
+/** The line of the book the reader picked in each card (`turn`: the number of its question; `n` 0: no line of that answer), kept as `words` are. */
 const picks = new Map<string, { turn: number; n: number }>();
-/** Which answer to each question of a card is in view, where that is not the last one, kept as `folds` is. */
+/** Which answer to each question of a card is in view, where that is not the last one, kept as `words` are. */
 const faces = new Map<string, Readonly<Record<number, number>>>();
-/** The model picked for each card's next questions, where that is not the usual one, kept as `folds` is. */
+/** The model picked for each card's next questions, where that is not the usual one, kept as `words` are. */
 const nextModels = new Map<string, string>();
 /** The counter shows once this few characters are left. */
 const NEAR_LIMIT = 50;
@@ -67,7 +68,7 @@ const waiting = (scope: AskScope) => (scope === "book" ? "Leafing through the wh
  * The reader's own questions about a passage, each with its answer from the book, the book's page edge with the place
  * of each line the answer stands on, and a box for the next question.
  */
-export function AskCard({ note, bookId, inline: inText, chapterTitle, pages, here, models, onTurns, onSave, onRemove, onOpenSource, onBusy }: AskCardProps) {
+export function AskCard({ note, bookId, inline: inText, latest = false, chapterTitle, pages, here, models, onTurns, onSave, onRemove, onOpenSource, onBusy }: AskCardProps) {
   const { turns, kept, newest, pending, returned, next, ask, stop } = useAsk(note, bookId, onTurns, onBusy);
   const busy = pending !== null;
   const panelRef = useRef<HTMLElement>(null);
@@ -113,19 +114,16 @@ export function AskCard({ note, bookId, inline: inText, chapterTitle, pages, her
   // The open list of models: to put question number `again` to one of them, or to pick one for the next questions.
   const [list, setList] = useState<{ opener: HTMLElement; again?: number } | null>(null);
 
-  const [unfolded, setUnfoldedNow] = useState<boolean | null>(() => folds.get(note.id) ?? null);
-  const setUnfolded = (value: boolean) => {
-    folds.set(note.id, value);
-    setUnfoldedNow(value);
-  };
-  const open = draft || docked || (unfolded ?? true);
-
   const [text, setTextNow] = useState(() => words.get(note.id) ?? "");
   const setText = (value: string) => {
     if (value) words.set(note.id, value);
     else words.delete(note.id);
     setTextNow(value);
   };
+  // In the margin older cards fold, but never one that is answering, has typed words, or has nothing kept yet (cardFold.ts).
+  const margin = useMargin();
+  const [unfolded, setUnfolded] = useFold(note.id, inline || latest || !margin, draft || busy || text.trim() !== "");
+  const open = draft || docked || unfolded;
   // Shut each time the card opens: the pages after the ribbon are the reader's choice, never a leftover.
   const [opened, setOpened] = useState(false);
   // A question that got no answer comes back into the box, in the same render that takes it out of the thread.

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { flushSync } from "react-dom";
 import type { Box } from "./paging.ts";
 import { type Dock, dockFor } from "./sentenceView.ts";
 
@@ -52,11 +53,12 @@ export function takeEdge(card: Lasting): () => void {
   const before = standing;
   standing = card;
   // Not at once: this runs as React puts the new card on the page, and the old one needs React to go. Still before the
-  // screen is drawn. The new card's lines may have moved in the book then, so it is measured again.
+  // screen is drawn. The new card's lines may have moved in the book then, so it is measured again, and stands there at once:
+  // the page has scrolled, and a card found over its own lines would be taken for one that was read past (cardDock.ts).
   if (before) {
     queueMicrotask(() => {
       before.leave(card.about);
-      card.place();
+      flushSync(card.place);
     });
   }
   return () => {

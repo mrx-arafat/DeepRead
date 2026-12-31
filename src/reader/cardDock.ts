@@ -14,7 +14,7 @@ import type { Dock } from "./sentenceView.ts";
 import { hull, useDock } from "./useDock.ts";
 
 /** Where cards stand beside the text instead: as in the stylesheet. */
-const MARGIN = "(min-width: 72rem)";
+export const MARGIN = "(min-width: 72rem)";
 /** How long the page rests, in ms, before a card that was read past takes its place: a scroll on its way is not cut short. A turned page does not wait. */
 const REST_MS = 150;
 /** With this part of the window free under the passage, one in so many, the card is at the foot, under the thumb. */

@@ -62,6 +62,8 @@ type Props = {
   notes: QuestionNote[];
   /** The reader's own questions for the whole book, drafts too; each shows beside its passage. One about a chapter as a whole is not shown here. */
   asks?: AskNote[];
+  /** The card asked for last, of either kind: in the margin the older ones fold. */
+  latestNoteId?: string;
   /** What their cards can do. Without it no ask is shown. */
   askActions?: AskActions;
   bookId: string;
@@ -245,7 +247,7 @@ function sameRows(previous: ChunkProps, next: ChunkProps): boolean {
   if (previous.notes.length !== next.notes.length || previous.notes.some((note, at) => note !== next.notes[at])) return false;
   if (previous.ask !== next.ask || previous.asks.length !== next.asks.length || previous.asks.some((note, at) => note !== next.asks[at])) return false;
   if (previous.sent !== next.sent || previous.under !== next.under || previous.beside !== next.beside) return false;
-  if ((previous.latestNoteId !== next.latestNoteId) && (previous.notes.length > 0 || next.notes.length > 0)) return false;
+  if ((previous.latestNoteId !== next.latestNoteId) && (next.notes.length > 0 || next.asks.length > 0)) return false;
   if (previous.dabs !== next.dabs && next.chunk.blocks.some((block) => previous.dabs.get(block.id) !== next.dabs.get(block.id))) return false;
   if (previous.translation === next.translation) return true;
   if (!previous.translation || !next.translation || previous.translation.lang !== next.translation.lang || previous.translation.view !== next.translation.view) return false;
@@ -273,7 +275,7 @@ const TextChunk = memo(function TextChunk({ chunk, hasSourcePages, pageCount, pa
               asks
                 .filter((note) => note.blockId === block.id)
                 .map((note) => (
-                  <AskCard key={note.id} note={note} bookId={bookId} inline={ask.inline} pages={ask.actions.pages} models={ask.actions.models} here={ask.here(note)} chapterTitle={ask.actions.titleOf}
+                  <AskCard key={note.id} note={note} bookId={bookId} inline={ask.inline} latest={note.id === latestNoteId} pages={ask.actions.pages} models={ask.actions.models} here={ask.here(note)} chapterTitle={ask.actions.titleOf}
                     onTurns={ask.actions.onTurns} onSave={ask.actions.onSave} onRemove={ask.actions.onRemove} onOpenSource={ask.actions.onOpenSource} onBusy={ask.actions.onBusy} />
                 ))}
             {beside?.blockId === block.id && beside.node}
@@ -340,7 +342,7 @@ const NONE_FRESH: ReadonlySet<string> = new Set();
  * On a phone only the chunks of rows near the reader are on the page; the rest hold their place as empty boxes of the
  * same height (useChunkWindow), so a chapter of thousands of paragraphs costs what is near the reader.
  */
-export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true, pageCount = 0, pageLabels, notes, asks = EMPTY_ASKS, askActions, bookId, chapterId, actions, translation, highlights = EMPTY_HIGHLIGHTS, openAt, ahead, sent = null, under = null, beside = null }: Props) {
+export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true, pageCount = 0, pageLabels, notes, asks = EMPTY_ASKS, latestNoteId, askActions, bookId, chapterId, actions, translation, highlights = EMPTY_HIGHLIGHTS, openAt, ahead, sent = null, under = null, beside = null }: Props) {
   const { onWord, onSelect, onDismiss, onBlank } = actions;
   const container = useRef<HTMLDivElement>(null);
   const params = TIER_PARAMS[useDeviceTier()];
@@ -427,7 +429,6 @@ export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true,
     // The book's paragraphs were drawn anew, into or out of their translation's cover: what is painted on them is too.
     if (before !== translation && (before?.view === "only" || translation?.view === "only")) bumpMounts();
   }, [translation]);
-  const latestNoteId = notes.at(-1)?.id;
 
   /**
    * The book's paragraphs that words selected in a translation of this chapter stand for, whole: no word of a

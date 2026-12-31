@@ -1,10 +1,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AskNote, Block, BookDetail, Chapter } from "../../shared/types.ts";
+import { isQuestion } from "../../shared/notes.ts";
+import type { AskNote, Block, BookDetail, Chapter, Note } from "../../shared/types.ts";
 import { refreshDeviceTier } from "../deviceTier.ts";
-import type { AskActions } from "./ask/useAsks.ts";
+import { latestCard, shownAsks, type AskActions } from "./ask/useAsks.ts";
 import { ChapterSection } from "./ChapterSection.tsx";
 import { ChapterText, type TextActions } from "./ChapterText.tsx";
+import { markFreshNote, takeFreshNote } from "./freshNote.ts";
 
 // prefs.ts applies the saved look to the page as it loads; these tests have no page.
 vi.mock("../prefs.ts", () => ({ useReadingLayout: () => "scroll" }));
@@ -280,6 +282,46 @@ describe("the reader's own questions beside the text", () => {
     expect(html).toContain('data-note="a1"');
     expect(html).not.toContain('data-note="whole"');
     expect(html).not.toContain('data-note="elsewhere"');
+  });
+
+  describe("beside an explanation", () => {
+    type Kind = "explain" | "ask" | "draft" | "chapter's own" | "highlight";
+    let run = 0;
+    /** Which cards are folded, the notes in the order they are kept and `last` the one just asked for on this page, if any was. */
+    const folded = (order: Kind[], last?: Kind) => {
+      run += 1;
+      const passage = { chapterId: "c1", blockId: "b90", quote: "Source 90", offset: 0, lang: "bn" } as const;
+      const make: Record<Kind, Note> = {
+        explain: { ...passage, id: `explain${run}`, mode: "simple", answer: "It means this." },
+        ask: { ...answered, id: `ask${run}` },
+        draft: { ...draft, id: `draft${run}` },
+        "chapter's own": { ...answered, id: `own${run}`, quote: "" },
+        highlight: { ...passage, id: `highlight${run}`, mode: "highlight", color: "yellow" },
+      };
+      if (last) {
+        markFreshNote(make[last].id);
+        // Its card has come to its place.
+        takeFreshNote(make[last].id);
+      }
+      const notes = order.filter((kind) => kind !== "draft").map((kind) => make[kind]);
+      const asks = shownAsks(notes, order.includes("draft") ? [make.draft as AskNote] : []);
+      const html = renderToStaticMarkup(<ChapterText blocks={rows} notes={notes.filter(isQuestion)} asks={asks} latestNoteId={latestCard(notes, asks)} askActions={askActions} bookId="shared-book" chapterId="c1" actions={actions} />);
+      return order.filter((kind) => html.split("<aside").some((card) => card.includes(`data-note="${make[kind].id}"`) && card.split(">")[0]!.includes("data-folded")));
+    };
+
+    it("should fold the explanation when a question is asked after it", () => {
+      expect(folded(["explain", "draft"], "draft")).toEqual(["explain"]);
+    });
+
+    it("should fold the question when an explanation is asked for after it, unless it is not sent yet", () => {
+      expect(folded(["ask", "explain"], "explain")).toEqual(["ask"]);
+      expect(folded(["explain", "draft"], "explain")).toEqual([]);
+    });
+
+    it("should open the same one after a reload, by the order the cards are kept in", () => {
+      expect(folded(["explain", "ask", "highlight", "chapter's own"])).toEqual(["explain"]);
+      expect(folded(["ask", "explain", "highlight", "chapter's own"])).toEqual(["ask"]);
+    });
   });
 });
 

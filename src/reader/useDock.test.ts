@@ -1,6 +1,14 @@
 import { expect, it, vi } from "vitest";
 import { redock, standsAt, takeEdge, viewBetween } from "./useDock.ts";
 
+const drawn = vi.hoisted(() => [] as string[]);
+vi.mock("react-dom", () => ({
+  flushSync: (change: () => void) => {
+    change();
+    drawn.push("drawn");
+  },
+}));
+
 const view = { top: 0, bottom: 660 };
 
 it("should stay at its edge when the room changes, and change edges only once it has too little there", () => {
@@ -49,4 +57,15 @@ it("should send the lasting card that stands there to its place when another one
   takeEdge(first);
   await Promise.resolve();
   expect(second.leave).toHaveBeenCalledTimes(1);
+});
+
+it("should draw the new card in its new place at once, as the page's scroll event would find its lines under it and send it away", async () => {
+  const about = () => ({ top: 0, bottom: 0 });
+  takeEdge({ leave: () => void drawn.push("old one leaves"), place: () => {}, about });
+  await Promise.resolve();
+  drawn.length = 0;
+  const letGo = takeEdge({ leave: () => {}, place: () => void drawn.push("new one is measured"), about });
+  await Promise.resolve();
+  expect(drawn).toEqual(["old one leaves", "new one is measured", "drawn"]);
+  letGo();
 });
