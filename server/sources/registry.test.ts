@@ -10,7 +10,7 @@ describe("loadSources", () => {
     expect(sources.get("archive")).toMatchObject({ name: "archive", displayName: "Internet Archive", ready: expect.any(Function) });
     expect(sources.get("archive")!.ready()).toBe(true);
     // Z-Library answers searches without an account; adding is what needs one, so ready() follows the settings.
-    expect(sources.get("zlib")!.note()).toContain("sign-in");
+    expect(sources.get("zlib")!.note()).toContain("until whoever set up DeepRead turns this on");
   });
 
   it("adds a configured OPDS library on top", () => {

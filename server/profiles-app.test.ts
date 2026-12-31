@@ -1352,7 +1352,7 @@ describe("DeepRead with profiles", () => {
     let asked: unknown[] = [];
 
     /** Claude Code on this server answers "answer from claude"; the API model answers "A helpful answer.", over a faked network. */
-    async function startServer({ claude = true, env = {} }: { claude?: boolean; env?: Record<string, string> } = {}): Promise<void> {
+    async function startServer({ claude = true, env = {}, status = 200 }: { claude?: boolean; env?: Record<string, string>; status?: number } = {}): Promise<void> {
       const encoder = new TextEncoder();
       const fetcher = (async (url: string | URL | Request, init?: RequestInit) => {
         const headers = (init?.headers ?? {}) as Record<string, string>;
@@ -1369,7 +1369,7 @@ describe("DeepRead with profiles", () => {
             controller.close();
           },
         });
-        return new Response(stream, { status: 200 });
+        return new Response(stream, { status });
       }) as typeof fetch;
       const openrouter = createOpenRouter({ dataDir, env, fetch: fetcher });
       const llm = createAi({
@@ -1617,6 +1617,19 @@ describe("DeepRead with profiles", () => {
       // The admin's own profile uses everything that works: there is nothing to approve.
       expect(await json<ApiError>(approve(admin, "claude"))).toMatchObject({ error: "admin_ai" });
       expect(await json<AdminProfile[]>(call("GET", "/api/admin/profiles", adminCookie))).toSatisfy((list: AdminProfile[]) => list.every((p) => p.ai.length === 0));
+    });
+
+    it("should tell a reader what to do when the API key is refused, and the admin why", async () => {
+      await startServer({ claude: false, env: { OPENROUTER_API_KEY: KEY, OPENROUTER_MODEL: MODEL }, status: 401 });
+      const adminCookie = await signIn(admin, PASSKEY);
+      const mina = await addProfile(adminCookie, "Mina", "246810");
+      await share(adminCookie, mina.id, "main");
+      const minaCookie = await signIn(mina.id, "246810");
+
+      const told = await explain(minaCookie, await upload(minaCookie, "Mina's Book"));
+      expect(told).toContain("The AI helper is not working right now. Ask the admin. Reading and listening work without it.");
+      expect(told).not.toContain("API key");
+      expect(await explain(adminCookie, await upload(adminCookie, "Admin's Book"))).toContain("The API key was refused. The admin can replace it on the admin page.");
     });
 
     it("should hold a reader to the daily number of requests the admin set for the API model, and say when it starts again", async () => {

@@ -170,9 +170,14 @@ export function SharingPage({ onShelfChanged }: {
     return (
       <div className="admin admin-narrow">
         <h1>Sharing</h1>
-        <p className="admin-note">Sharing books needs profiles. The admin turns them on by setting ADMIN_PASSKEY in the .env file.</p>
+        <p className="admin-note">
+          You can share books once each reader has a profile. Whoever set up DeepRead can turn profiles on.{" "}
+          <a href="https://github.com/mrx-arafat/DeepRead#turn-profiles-on" target="_blank" rel="noreferrer">
+            How to turn them on
+          </a>
+        </p>
         <Link href="/" className="admin-back">
-          Back to the library
+          Back to your books
         </Link>
       </div>
     );
@@ -182,7 +187,7 @@ export function SharingPage({ onShelfChanged }: {
     <div className="admin sharing">
       <header className="admin-head">
         <div className="admin-title">
-          <Link href="/" className="admin-home" aria-label="Back to the library" title="Back to the library">
+          <Link href="/" className="admin-home" aria-label="Back to your books" title="Back to your books">
             <ArrowLeft size={20} aria-hidden />
           </Link>
           <h1>Sharing</h1>
@@ -214,7 +219,7 @@ export function SharingPage({ onShelfChanged }: {
               Books you share
             </h2>
             {shown.length === 0 ? (
-              <p className="admin-quiet">You are not sharing any books. Share one from the ... menu under its cover on your shelf.</p>
+              <p className="admin-quiet">You are not sharing any books. Share one from the ... menu under its cover in your library.</p>
             ) : (
               <ul className="sharing-list">
                 {shown.map(({ book, people }, at) => (
@@ -296,10 +301,10 @@ export function SharingPage({ onShelfChanged }: {
                         className="quiet-button"
                         disabled={pending !== null}
                         onClick={() =>
-                          void act(book.bookId, () => api.deleteBook(book.bookId), "Could not take it off your shelf. Please try again.")
+                          void act(book.bookId, () => api.deleteBook(book.bookId), "Could not remove it from your library. Please try again.")
                         }
                       >
-                        <BookMinus size={16} aria-hidden /> {pending === book.bookId ? "Removing..." : "Remove from my shelf"}
+                        <BookMinus size={16} aria-hidden /> {pending === book.bookId ? "Removing..." : "Remove from library"}
                       </button>
                     </div>
                   </li>

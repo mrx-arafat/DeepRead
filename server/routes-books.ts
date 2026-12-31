@@ -44,7 +44,9 @@ import {
   isRecord,
   readJsonObject,
   readString,
+  runsDeepRead,
   sharedReadOnly,
+  tooLong,
 } from "./http.ts";
 import { LibraryClosedError, slugify, StorageFullError } from "./library.ts";
 import type { StoredPdf } from "./library.ts";
@@ -433,7 +435,7 @@ export function collectionsRoutes(): Hono<AppEnv> {
     if (!query) return apiError(c, 400, "empty_query", "Type a title, an author, or a subject to search for.");
     const asked = c.req.query("source") ?? "all";
     const chosen = asked === "all" ? [...sources.values()] : sources.get(asked) ? [sources.get(asked)!] : null;
-    if (!chosen) return apiError(c, 404, "unknown_source", "That collection source is not offered.");
+    if (!chosen) return apiError(c, 404, "unknown_source", "That source is not offered here.");
     const key = `merged|${asked}|${query.toLowerCase()}`;
     const remembered = mergedMemory.get(key);
     if (remembered && Date.now() - remembered.at < SEARCH_MEMORY_MS && remembered.sections.length > 0) {
@@ -456,7 +458,7 @@ export function collectionsRoutes(): Hono<AppEnv> {
 
   routes.get("/collections/:name/browse", async (c) => {
     const source = sources.get(c.req.param("name"));
-    if (!source) return apiError(c, 404, "unknown_source", "That collection source is not offered.");
+    if (!source) return apiError(c, 404, "unknown_source", "That source is not offered here.");
     if (!source.browse) return apiError(c, 400, "no_browse", `${source.provider} has no shelves to browse.`);
     const category = c.req.query("category") || null;
     const cursor = c.req.query("cursor") || null;
@@ -470,7 +472,7 @@ export function collectionsRoutes(): Hono<AppEnv> {
 
   routes.get("/collections/:name/shelves", async (c) => {
     const source = sources.get(c.req.param("name"));
-    if (!source) return apiError(c, 404, "unknown_source", "That collection source is not offered.");
+    if (!source) return apiError(c, 404, "unknown_source", "That source is not offered here.");
     try {
       return await sendJson(c, (await source.shelves?.()) ?? []);
     } catch (error) {
@@ -481,7 +483,7 @@ export function collectionsRoutes(): Hono<AppEnv> {
   // One book in the spotlight: what its source says it is about.
   routes.get("/collections/:name/book/:id", async (c) => {
     const source = sources.get(c.req.param("name"));
-    if (!source) return apiError(c, 404, "unknown_source", "That collection source is not offered.");
+    if (!source) return apiError(c, 404, "unknown_source", "That source is not offered here.");
     try {
       const entry = await source.entry(c.req.param("id"));
       return entry ? await sendJson(c, entry) : apiError(c, 404, "unknown_source_entry", "That book is not in this source.");
@@ -492,7 +494,7 @@ export function collectionsRoutes(): Hono<AppEnv> {
 
   routes.get("/collections/:name/search", async (c) => {
     const source = sources.get(c.req.param("name"));
-    if (!source) return apiError(c, 404, "unknown_source", "That collection source is not offered.");
+    if (!source) return apiError(c, 404, "unknown_source", "That source is not offered here.");
     const query = (c.req.query("q") ?? "").trim().slice(0, 120);
     if (!query) return apiError(c, 400, "empty_query", "Type a title, an author, or a subject to search for.");
     const cursor = c.req.query("cursor") ?? null;
@@ -570,7 +572,7 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
     } catch (error) {
       return sourceFailed(c, gutenberg, "a book to add", error);
     }
-    if (!classic && !entry) return apiError(c, 404, "unknown_classic", "That book is not in the Collections sources.");
+    if (!classic && !entry) return apiError(c, 404, "unknown_classic", "That book is not in Collections.");
     const title = classic?.title ?? entry?.title ?? requested;
     const { library } = c.var;
     // Asked first, so a book already on the shelf costs its source nothing.
@@ -607,7 +609,7 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
     const name = c.req.param("name");
     const sourceId = c.req.param("sourceId");
     const source = sources.get(name);
-    if (!source) return apiError(c, 404, "unknown_source", "That collection source is not offered.");
+    if (!source) return apiError(c, 404, "unknown_source", "That source is not offered here.");
     const catalogId = name === "gutenberg" ? sourceId : `${name}:${sourceId}`;
     const { library } = c.var;
     const existingId = await library.findByCatalogId(catalogId);
@@ -633,7 +635,7 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
       try {
         bytes = await source.fetch(sourceId);
       } catch (error) {
-        if (error instanceof ZlibNeedsAccount) return apiError(c, 400, "zlib_account_missing", error.message);
+        if (error instanceof ZlibNeedsAccount) return apiError(c, 400, "zlib_account_missing", runsDeepRead(c) ? error.message : error.readerMessage);
         return sourceFailed(c, source, `the file of ${sourceId}`, error);
       }
       // The file says what it is: an EPUB is a zip, a PDF announces itself. Anything else is declined here,
@@ -674,7 +676,7 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
     try {
       form = await c.req.parseBody();
     } catch {
-      return apiError(c, 400, "invalid_upload", "The upload could not be read. Choose the PDF or EPUB again and retry.");
+      return apiError(c, 400, "invalid_upload", "The book did not arrive whole. Choose it again.");
     }
     const file = form["file"];
     if (!(file instanceof File)) {
@@ -735,7 +737,7 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
       } catch (error) {
         if (error instanceof ParseError) return apiError(c, 422, error.kind, error.message);
         console.error(`${sourceFormat.toUpperCase()} parsing failed unexpectedly:`, error);
-        return apiError(c, 500, "parse_failed", `This ${sourceFormat.toUpperCase()} could not be read because of an unexpected problem. Try again, or use a different copy of the book.`);
+        return apiError(c, 500, "parse_failed", "DeepRead could not read this book. Try again, or try another copy.");
       }
 
       const owner = c.var.session?.profile.id ?? "";
@@ -792,7 +794,7 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
     const uploadId = c.req.param("uploadId");
     const answer = uploads.answer(c.var.session?.profile.id ?? "", uploadId);
     if (answer === undefined) {
-      const message = "DeepRead restarted while it was reading this book. Reload the page, and add it again if it is not on your shelf.";
+      const message = "DeepRead restarted while it was reading this book. Reload the page, and add it again if it is not in your library.";
       return apiError(c, 404, "upload_unknown", message);
     }
     if (answer) return answer;
@@ -878,7 +880,7 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
     const offset = Number(offsetText);
     if (!chapterId || chapterId.length > MAX_ID_FIELD || !chapterId.trim() || !blockId || blockId.length > MAX_ID_FIELD || !blockId.trim()
       || offsetText === undefined || !/^(0|[1-9]\d*)$/.test(offsetText) || !Number.isSafeInteger(offset)) {
-      return apiError(c, 400, "invalid_position", "Choose a valid saved reading position.");
+      return apiError(c, 400, "invalid_position", "Your saved place could not be read. Open the book from your library.");
     }
     // Both reads recheck access, including ended shares. Never send text after either denied the book.
     const [book, notes] = await Promise.allSettled([c.var.library.book(id), c.var.library.notes(id)]);
@@ -936,7 +938,7 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
     const release = await exportGate.enter();
     if (!release) {
       c.header("Retry-After", "5");
-      return apiError(c, 503, "busy", "Two EPUB downloads are in progress. Try again shortly.");
+      return apiError(c, 503, "busy", "DeepRead is busy making other downloads. Try again in a minute.");
     }
     let streaming = false;
     try {
@@ -1059,7 +1061,7 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
       try {
         form = await c.req.parseBody();
       } catch {
-        return apiError(c, 400, "invalid_upload", "The upload could not be read. Choose the picture again and retry.");
+        return apiError(c, 400, "invalid_upload", "The picture did not arrive whole. Choose it again.");
       }
       const file = form["file"];
       if (!(file instanceof File)) {
@@ -1118,7 +1120,7 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
     bodyLimit({
       // The largest note is a thread of questions: 8 answers of 4,000 characters, each with 6 lines of the book under it.
       maxSize: 256 * 1024,
-      onError: (c) => invalidBody(c, "the body is too large."),
+      onError: tooLong,
     }),
     async (c) => {
       const { library } = c.var;

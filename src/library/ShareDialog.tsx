@@ -82,7 +82,7 @@ export function ShareDialog({ book, readerId, onClose, onChange }: Props) {
     >
       <h2 id={headingId}>Share &ldquo;{shortTitle(book.title, 40)}&rdquo;</h2>
       <p id={introId} className="share-intro">
-        Sharing is caring. They find it on their shelf and read it with their own notes and place, but cannot change it.
+        Sharing is caring. They find it in their library and read it with their own notes and place, but cannot change it.
         Stop sharing whenever you like.
       </p>
 

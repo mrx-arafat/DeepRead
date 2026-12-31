@@ -65,7 +65,7 @@ export function WordEntry({ entry, books, open, onToggle, onRemove }: Props): Re
             )}
             <p className="word-entry-source">
               {record.bookTitle}, {record.chapterTitle}
-              {gone && " · This book is no longer on your shelf"}
+              {gone && " · This book is no longer in your library"}
             </p>
             {open && (
               <div className="word-entry-actions">

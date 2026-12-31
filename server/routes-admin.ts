@@ -9,7 +9,7 @@ import { isLimit, MAX_DAILY_LIMIT, MAX_SERVICE_MODELS, MAX_SERVICES } from "./ap
 import type { AppEnv } from "./app-env.ts";
 import { isPhotoFile, MAX_PHOTO_BYTES, squarePhoto } from "./avatar.ts";
 import type { Accounts } from "./deps.ts";
-import { adminOnly, apiError, invalidBody, readJsonObject } from "./http.ts";
+import { adminOnly, apiError, invalidSettings, readJsonObject } from "./http.ts";
 import type { OpenRouter } from "./openrouter.ts";
 import { isAvatarPreset, isProfileId, publicProfile, MAX_BADGE_CHARS, MAX_CODE_CHARS, MAX_NAME_CHARS, MIN_CODE_CHARS, ProfileError } from "./profiles.ts";
 import type { StoredProfile } from "./profiles.ts";
@@ -98,7 +98,7 @@ function readProfileFields(c: Context, body: Record<string, unknown>, whole: boo
 export function adminRoutes(accounts: Accounts, llm: Ai, openrouter: OpenRouter | undefined): Hono<AppEnv> {
   const { profiles, sessionKey } = accounts;
   const routes = new Hono<AppEnv>();
-  const jsonLimit = bodyLimit({ maxSize: 16 * 1024, onError: (c) => invalidBody(c, "the body is too large.") });
+  const jsonLimit = bodyLimit({ maxSize: 16 * 1024, onError: (c) => invalidSettings(c, "the body is too large.") });
 
   routes.use("*", async (c, next) => (c.var.session?.actor.admin ? next() : adminOnly(c)));
 
@@ -122,7 +122,7 @@ export function adminRoutes(accounts: Accounts, llm: Ai, openrouter: OpenRouter 
 
   routes.post("/profiles", jsonLimit, async (c) => {
     const body = await readJsonObject(c);
-    if (!body) return invalidBody(c, PROFILE_HELP);
+    if (!body) return invalidSettings(c, PROFILE_HELP);
     const fields = readProfileFields(c, body, true);
     if (fields instanceof Response) return fields;
     // Read whole: name, code and preset were all checked.
@@ -134,7 +134,7 @@ export function adminRoutes(accounts: Accounts, llm: Ai, openrouter: OpenRouter 
     const id = c.req.param("id");
     if (!isProfileId(id)) return profileNotFound(c);
     const body = await readJsonObject(c);
-    if (!body) return invalidBody(c, PROFILE_HELP);
+    if (!body) return invalidSettings(c, PROFILE_HELP);
     const fields = readProfileFields(c, body, false);
     if (fields instanceof Response) return fields;
     return withinRules(c, async () => {
@@ -153,7 +153,7 @@ export function adminRoutes(accounts: Accounts, llm: Ai, openrouter: OpenRouter 
       try {
         form = await c.req.parseBody();
       } catch {
-        return apiError(c, 400, "invalid_upload", "The upload could not be read. Choose the picture again and retry.");
+        return apiError(c, 400, "invalid_upload", "The picture did not arrive whole. Choose it again.");
       }
       const file = form["file"];
       if (!(file instanceof File)) {
@@ -224,7 +224,7 @@ export function adminRoutes(accounts: Accounts, llm: Ai, openrouter: OpenRouter 
     const models = (await c.req.text()) === "" ? undefined : ((await readJsonObject(c))?.models ?? null);
     const named = Array.isArray(models) && models.length > 0 && models.length <= MAX_SERVICE_MODELS && models.every((one) => typeof one === "string");
     if (models !== undefined && models !== "all" && !named) {
-      return invalidBody(c, `models is "all", or a list of 1 to ${MAX_SERVICE_MODELS} model ids of this service.`);
+      return invalidSettings(c, `models is "all", or a list of 1 to ${MAX_SERVICE_MODELS} model ids of this service.`);
     }
     return withinRules(c, async () => {
       // The admin's own profile is refused by the profiles, whatever the state of the service.
@@ -296,7 +296,7 @@ export function adminRoutes(accounts: Accounts, llm: Ai, openrouter: OpenRouter 
     if (!openrouter?.shareable()) return nothingToGive(c, "openrouter");
     const services = (await readJsonObject(c))?.services ?? [];
     if (!Array.isArray(services) || services.length > MAX_SERVICES || !services.every((one) => typeof one === "string")) {
-      return invalidBody(c, `services is a list of 1 to ${MAX_SERVICES} service ids, such as {"services": ["main"]}.`);
+      return invalidSettings(c, `services is a list of 1 to ${MAX_SERVICES} service ids, such as {"services": ["main"]}.`);
     }
     if (services.length === 0) return apiError(c, 400, "choose_service", "Choose at least one AI service to share.");
     const refused = await notShareable(c, services);

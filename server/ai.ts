@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { AI_PROVIDERS, isAiProviderId, type AiProviderId, type AiStatus, type AskAnswerer, type AskModels, type ServiceReach, type TranslatorChoice } from "../shared/types.ts";
 import { parsePick } from "./api-services.ts";
 import { writeFileAtomic } from "./atomic-write.ts";
-import { CLAUDE_MODELS, createClaudeLlm, createCodexLlm, helperEnv, LlmError } from "./llm.ts";
+import { CLAUDE_MODELS, createClaudeLlm, createCodexLlm, HELPER_DOWN, helperEnv, LlmError } from "./llm.ts";
 import type { ClaudeModel, CliLlm, Llm, LlmRequest } from "./llm.ts";
 import type { ApiScope, OpenRouter } from "./openrouter.ts";
 
@@ -122,7 +122,7 @@ export function createAi(options: AiOptions): Ai {
   const llmFor = (id: AiProviderId, access: AiAccess): Llm => {
     if (id === "openrouter") {
       const api = apiFor(access);
-      if (!api) throw new LlmError("cli_missing", NO_AI_MESSAGE);
+      if (!api) throw new LlmError("cli_missing", NO_AI_MESSAGE, HELPER_DOWN);
       return api.helper;
     }
     let llm = llms.get(id);
@@ -189,9 +189,9 @@ export function createAi(options: AiOptions): Ai {
   /** The picked model, if this reader may use the API model at all and it is of a service they have. */
   function picked(access: AiAccess, model: string): { helper: Llm; by: AskAnswerer } {
     const api = apiFor(access);
-    if (!api) throw new LlmError("cli_missing", NO_AI_MESSAGE);
+    if (!api) throw new LlmError("cli_missing", NO_AI_MESSAGE, HELPER_DOWN);
     if (access.allowed !== "all" && !access.allowed.includes("openrouter")) {
-      throw new LlmError("cli_missing", "The admin has not given you the API model. Ask them for it under Aa.");
+      throw new LlmError("cli_missing", "You do not have this AI helper yet. Ask the admin for it under Aa.");
     }
     return api.pick(model);
   }
@@ -247,10 +247,10 @@ export function createAi(options: AiOptions): Ai {
   async function choose(id: AiProviderId): Promise<AiStatus> {
     if (id === "openrouter") {
       if (!(await openrouterReady())) {
-        throw new LlmError("cli_missing", "The API model needs an API key and a model first. The admin sets them on the admin page.");
+        throw new LlmError("cli_missing", "The API model needs an API key and a model first. The admin sets them on the admin page.", HELPER_DOWN);
       }
     } else if (!(await installed(BINS[id]))) {
-      throw new LlmError("cli_missing", `${AI_PROVIDERS[id]} is not installed on this computer. Install it and sign in first.`);
+      throw new LlmError("cli_missing", `${AI_PROVIDERS[id]} is not installed on this computer. Install it and sign in first.`, HELPER_DOWN);
     }
     await mkdir(options.dataDir, { recursive: true });
     await writeFileAtomic(settingsFile, `${JSON.stringify({ ...(await readSettings()), ai: id }, null, 2)}\n`);
@@ -270,7 +270,7 @@ export function createAi(options: AiOptions): Ai {
   }
 
   function noHelperFor(access: AiAccess): LlmError {
-    if (access.allowed === "all") return new LlmError("cli_missing", NO_AI_MESSAGE);
+    if (access.allowed === "all") return new LlmError("cli_missing", NO_AI_MESSAGE, HELPER_DOWN);
     if (access.allowed.length === 0) {
       return new LlmError("cli_missing", "You do not have an AI helper yet. Open Aa and ask the admin for one: it is the admin who decides who may use which.");
     }
@@ -331,7 +331,7 @@ export function createAi(options: AiOptions): Ai {
   async function* streamText(request: LlmRequest): AsyncGenerator<string, void, undefined> {
     // One may have been installed since DeepRead started, or OpenRouter given a key; and OpenRouter may have lost its key.
     if (!active || (active === "openrouter" && !(await openrouterReady()))) await status();
-    if (!active) throw new LlmError("cli_missing", NO_AI_MESSAGE);
+    if (!active) throw new LlmError("cli_missing", NO_AI_MESSAGE, HELPER_DOWN);
     yield* llmFor(active, ANYTHING).streamText(request);
   }
 

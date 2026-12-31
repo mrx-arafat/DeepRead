@@ -82,7 +82,7 @@ async (page) => {
   await page.getByRole('form', { name: 'Add a profile' }).getByLabel('Code').fill(readerCode);
   await page.getByRole('form', { name: 'Add a profile' }).getByRole('button', { name: 'Add profile' }).click();
   await page.getByText('Added Mina.').waitFor();
-  await page.getByRole('link', { name: 'Back to the library' }).click();
+  await page.getByRole('link', { name: 'Back to your books' }).click();
 
   await page.locator('input[type="file"]').setInputFiles('e2e/fixtures/problems-of-philosophy.pdf');
   await page.getByRole('link', { name: 'Back to your books' }).click();
@@ -138,7 +138,7 @@ async (page) => {
   assert((await page.request.get(`${origin}/api/books/${received.id}`)).status() === 404, 'Unshared book detail remains accessible');
   assert((await page.request.get(`${origin}/api/books/${received.id}/notes`)).status() === 404, 'Unshared notes remain accessible');
   await page.goto(`${origin}/book/${received.id}/c3`);
-  await page.getByText('That book is not in your library. It may have been deleted.').waitFor();
+  await page.getByText('That book is not in your library. It may have been removed.').waitFor();
   assert(await page.getByRole('button', { name: 'Notebook' }).count() === 0, 'Revoked book still exposes Notebook');
 
   await page.goto(origin);

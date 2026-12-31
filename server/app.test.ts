@@ -2078,6 +2078,7 @@ describe("DeepRead API", () => {
         const json = (await response.json()) as { error: string; message: string };
         expect(json.error, label).toBe(error);
         expect(json.message.length, label).toBeGreaterThan(10);
+        if (error.startsWith("invalid_")) expect(json.message, label).toBe("That did not work. Reload the page and try again.");
       }
       expect(llm.state.calls).toBe(0);
     });

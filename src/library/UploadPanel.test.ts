@@ -12,7 +12,7 @@ describe("the finished upload card", () => {
 
   it("should wait for the reader and name the pages that could not be read", () => {
     const html = card([41, 44, 45]);
-    expect(html).toContain("On your shelf. Pages 29, 32 and 33 could not be read. The book has links to the original pages in their place.");
+    expect(html).toContain("In your library. Pages 29, 32 and 33 could not be read. The book has links to the original pages in their place.");
     expect(html).not.toMatch(/Stay here|Opening in/);
   });
 

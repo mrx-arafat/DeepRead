@@ -250,7 +250,7 @@ A search and every shelf show a grid of covers with title and author, and a mark
 One press opens a book large, and **Back to results**, Escape or Back returns to the same place in the grid. The arrow keys, Home and End move through it, and Enter opens.
 A large book fills the window in its own colours, with what it is about, its author, translator, licence and source; **Picked for you** shows its books this way, one at a time.
 Turn to the next one with the arrows, the arrow keys or a swipe, or pick any cover from the strip below; Home and End go to its two ends.
-**Add to my books** puts the book on your shelf while the window stays open, so you can choose several: they are added one after another, also after you close the window, and the library tells you how they are getting on.
+**Add to my books** puts the book in your library while the window stays open, so you can choose several: they are added one after another, also after you close the window, and the library tells you how they are getting on.
 A book you already have shows **Open book**.
 The address of the page keeps your place, so you can reload it, or send someone a link to a shelf, a search or a book.
 
@@ -288,7 +288,7 @@ Open a book after two days or more away and one line at its foot says how long i
 When it shows a highlight, **View highlight in book** opens that exact passage. **Back to my page** brings back your saved line, even after changing screen size or reading layout. DeepRead holds your saved progress during the visit; **Read from here** deliberately adopts the new location instead.
 At the beginning of a chapter there may be no preceding passage yet; if the saved passage is missing, DeepRead says so.
 Under each cover and in the list, a thin line and label show how far you are, with the time left, or **New** and the time it takes to read for a book you have not opened.
-Under **All books**, a short line shows how many books are on your shelf, how many you have finished and how long you read this week.
+Under **All books**, a short line shows how many books are in your library, how many you have finished and how long you read this week.
 
 Each book also has a **Reading status** menu (under its cover, and in its row in the list): **Reading**, **Saved for later**, or **Finished**. New books start in Reading; you can change the status at any time, including for a book shared with you. It belongs to your profile and survives reloads. The progress line remains your last place, not a judgement that you finished; even reaching the end never changes the status for you. Choose a status at the side to see only those books. Moving a book out of Reading removes it from **Continue reading** until you put it back.
 
@@ -317,7 +317,7 @@ With profiles, nobody else sees it in DeepRead, not even an admin who reads as y
 The **...** button under a cover lets you pin the book to the top, edit its title and author or choose a different cover picture, share it with other profiles (see [Share a book](#13-share-a-book)), fix its text, or remove it.
 **Pin to top** moves a book into a **Pinned** row above **Your books**, the one you pinned last first, and **Unpin** puts it back.
 Pins are yours alone, even on a book someone shared with you, and they follow you to any device that opens this DeepRead.
-A book someone shared with you shows their picture in a small circle at the top corner of its cover (point at it to see their name), and only lets you take it off your shelf.
+A book someone shared with you shows their picture in a small circle at the top corner of its cover (point at it to see their name), and only lets you remove it from your library.
 
 **Fix broken text** reads a PDF you added earlier again, with everything DeepRead has learned about PDFs since.
 Use it when words are cut in two, or when the voice stops in the middle of sentences.
@@ -430,7 +430,7 @@ On a slower phone with **Light reading** on, it checks when you come back to the
 Notes that were saved in a browser before are moved up automatically the next time you open that book.
 The reader shows whether notes are saving, saved or waiting for a connection.
 When DeepRead cannot be reached, or someone else is signed in by now, it holds changes in this browser when browser storage is available; other devices do not have them until DeepRead saves them.
-**Retry save** sends held changes again. If DeepRead refuses a change, it stays available for retry; **Discard refused changes** removes only those refused changes.
+**Try again** sends held changes again. If DeepRead refuses a change, it stays available for retry; **Discard these changes** removes only those refused changes.
 If recovery is unavailable, follow the message and keep the page open while unsaved changes are present. Clearing browser storage can remove changes DeepRead has not saved yet.
 Your reading settings under **Aa** are different: they stay in each browser, so a phone has its own.
 
@@ -465,7 +465,7 @@ When a line reminds you of another one, in this book or a different one, select 
 An entry in the **Notebook** has **Connect** too.
 Choose the other line from what you saved in your books: your highlights, bookmarks, saved answers and reflections.
 The other line does not have to be saved first: type a few words of it in **Search your books**.
-Under your saved passages, **In your books** lists every book on your shelf that has those words, found the way **Find** looks through all books, with its first three lines; **Show more from this book** gives the rest.
+Under your saved passages, **In your books** lists every book in your library that has those words, found the way **Find** looks through all books, with its first three lines; **Show more from this book** gives the rest.
 Press a line to take its whole sentence as the other side.
 Nothing is saved in that book for it.
 Searching your books needs a connection to DeepRead; without one, your saved passages can still be chosen.
@@ -741,16 +741,16 @@ Open the **...** menu under its cover, choose **Share**, and turn on the switch 
 
 <table><tr><td><img src="docs/images/share-dialog.webp" alt="The Share dialog for a book, with a switch for each other profile: one is on and says Can read it, the other is off" width="900"></td></tr></table>
 
-The book appears on their shelf with your picture in the corner of its cover, and they read it with their own place, notes and saved answers.
+The book appears in their library with your picture in the corner of its cover, and they read it with their own place, notes and saved answers.
 Nothing is copied, and they cannot change it, rename it or pass it on.
 
 <table><tr><td><img src="docs/images/shared-shelf.webp" alt="Another profile's library: the shared book on the shelf with the sharer's picture in a small circle at the top corner of its cover, and New with the time it takes to read under it" width="900"></td></tr></table>
 
-Turn the switch off, or press the cross beside their name on the **Sharing** page, and the book leaves their shelf at once.
+Turn the switch off, or press the cross beside their name on the **Sharing** page, and the book leaves their library at once.
 What they kept of it waits out of sight, so sharing it again lets them carry on where they were.
 Their notebook is private too: unsharing hides it and revokes access immediately, while sharing the same book again restores their own entries. Removing the owner's book or deleting a profile ends the share and removes the recipient's retained copy, including notebook entries.
 The **Sharing** page, in the profile menu, lists the books you share and with whom, and the books shared with you.
-The cross beside a person stops sharing at once and offers **Undo** for a few seconds; a share that begins again within ten minutes keeps its date and its place on their shelf.
+The cross beside a person stops sharing at once and offers **Undo** for a few seconds; a share that begins again within ten minutes keeps its date and its place in their library.
 
 <table><tr><td><img src="docs/images/sharing.webp" alt="The Sharing page: a book shared with Nadia, with a cross to stop sharing and a button to share with more people" width="900"></td></tr></table>
 
@@ -947,7 +947,7 @@ To have it try once more, or if the download stopped partway (check your connect
 </details>
 
 <details>
-<summary><b>A shared book is gone from my shelf</b></summary>
+<summary><b>A shared book is gone from my library</b></summary>
 
 Its owner stopped sharing it, removed it, or the profile it came from was deleted.
 If the owner shares it again, it comes back with your place and notes as you left them.
@@ -1040,7 +1040,7 @@ Do not share it.
 When DeepRead starts it checks the bucket.
 If a setting is wrong, such as a bad key, a missing bucket or no way to reach Cloudflare, it stops and says what is wrong in a plain sentence.
 Otherwise the start-up message says where your books are kept and what the limit is.
-Under the shelf, the library shows a quiet line such as "Your books take 1.2 GB, kept in Cloudflare R2." (or "kept on this computer").
+Under your books, the library shows a quiet line such as "Your books take 1.2 GB, kept online." (or "kept on this computer").
 It shows what is kept and never how much room the limit leaves.
 
 When adding a book would go past the limit, DeepRead does not add it.
@@ -1188,7 +1188,7 @@ These are the rules behind it:
 - The yes ends with the share: sharing the book again, with **Undo** too, asks for it again.
 - Nobody can say yes for someone else, the admin included.
 - Stopping a share hides the book and keeps what the reader made, so sharing it again brings it back as they left it.
-- A reader can take a shared book off their own shelf, which ends that share and leaves the owner's book alone.
+- A reader can remove a shared book from their own library, which ends that share and leaves the owner's book alone.
 - If the owner removes the book, or the admin removes a profile, the shares that go with it end and what others kept of that book is removed too.
 - The admin sees every share on the dashboard under **Shared books**, and can stop any of them.
 - Sharing needs profiles: without them there is nobody to share with.
@@ -1204,7 +1204,7 @@ A reader sees all three in **Aa → Reader preferences**, under **AI helper**, e
 - **Installed but not given.** It is greyed, says "Needs Arafat's approval", and has an **Ask Arafat** button.
   After they press it, it says "Asked Arafat. Waiting for the answer."
 - **Given, but nothing can answer just now.** It is greyed and says "Not available right now. Ask Arafat."
-- **Not there.** It is greyed with the reason, such as "Not installed on this server."
+- **Not there.** It is greyed with the reason, such as "Not available here."
 
 A request reaches the admin without anyone having to look for it:
 

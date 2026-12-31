@@ -427,7 +427,7 @@ describe("createChapterTranslator", () => {
       // Chosen alone, the AI never falls back: the reader is told why, and no service is asked.
       const before = calls.length;
       await expect(translator.chapter({ library, bookId }, chapter(TEXTS), "id", "ai", help)).rejects.toMatchObject({ readerMessage: expect.stringContaining("Try it") });
-      await expect(translator.chapter({ library, bookId }, chapter(TEXTS), "tr", "ai")).rejects.toMatchObject({ readerMessage: expect.stringContaining("no AI on this server") });
+      await expect(translator.chapter({ library, bookId }, chapter(TEXTS), "tr", "ai")).rejects.toMatchObject({ readerMessage: expect.stringContaining("no AI helper to translate with") });
       expect(calls).toHaveLength(before);
     });
 
@@ -656,7 +656,7 @@ describe("chapter translation over HTTP", () => {
     answers.google = robotCheck;
     const failed = await app.request(`/api/books/${id}/chapters/c1/translation?lang=fr`);
     expect(failed.status).toBe(502);
-    expect(await failed.json()).toEqual({ error: "translation_unavailable", message: "The translation services could not be reached just now." });
+    expect(await failed.json()).toEqual({ error: "translation_unavailable", message: "The translation did not come. Try again in a minute." });
   });
 
   it("should gzip a long translation under its tag marked weak, answer 304 to it, and tag a changed translation anew", async () => {
@@ -795,6 +795,25 @@ describe("chapter translation over HTTP", () => {
     // The try is the admin's own, also while they view as someone who may not use AI.
     const viewing = ((await call("POST", `/api/admin/impersonate/${minaId}`, admin)).headers.get("set-cookie") ?? "").split(";")[0] ?? "";
     expect(await (await call("POST", "/api/admin/translation/test", viewing, { lang: "bn" })).json()).toMatchObject({ ok: true, engine: "ai" });
+  });
+
+  it("should tell a reader what to do when AI translation fails, and the admin why", async () => {
+    const ai: Llm = {
+      model: () => "fake",
+      async *streamText() {
+        throw new LlmError("failed", "The API key was refused.", "The AI helper is not working right now.");
+      },
+    };
+    const call = await start({ ...fakeLlm, translator: () => ai });
+    const { admin, adminId, mina, minaId } = await signedIn(call);
+    const id = await upload(call, admin, book("Problems", TEXTS));
+    expect((await call("PUT", `/api/books/${id}/shares/${minaId}`, admin)).status).toBe(204);
+    expect((await call("PATCH", `/api/admin/profiles/${minaId}`, admin, { aiTranslation: true })).status).toBe(200);
+    expect((await call("PUT", "/api/admin/translation", admin, { engine: "ai" })).status).toBe(200);
+    const told = async (cookie: string, bookId: string) =>
+      ((await (await call("GET", `/api/books/${bookId}/chapters/c1/translation?lang=bn`, cookie)).json()) as ApiError).message;
+    expect(await told(mina, `${adminId}--${id}`)).toBe("The AI helper is not working right now.");
+    expect(await told(admin, id)).toBe("The API key was refused.");
   });
 
   it("should translate a book by whatever the admin chose for it: a tool on the server or any API model, else the library's choice, else the usual one", async () => {

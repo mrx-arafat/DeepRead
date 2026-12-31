@@ -547,7 +547,7 @@ export function useReadingPosition(
     if (!detourIn(history.state, bookId)) return;
     if (finishReturn(active.returnTo, active.stand)) return;
     if (start?.id === active.returnTo.chapterId || !book?.chapters.some((chapter) => chapter.id === active.returnTo.chapterId)) {
-      setDetourError("The saved passage could not be found. Retry Return or keep reading here.");
+      setDetourError("Your saved place could not be found. Try going back again, or keep reading here.");
     }
   }, [bookId, book, start, navigate, finishReturn]);
 
@@ -571,7 +571,7 @@ export function useReadingPosition(
       if (last?.dataset.block) place = { chapterId, blockId: last.dataset.block, offset: last.textContent?.length ?? 0 };
     }
     if (!place) {
-      setDetourError("No chapter text is available yet. Retry when the chapter loads or return to the source.");
+      setDetourError("This chapter has not loaded yet. Try again in a moment, or go back.");
       return;
     }
     const { readingDetour: _detour, landed: _landed, ...state } = history.state ?? {};
@@ -603,7 +603,7 @@ export function useReadingPosition(
     if (detour?.returning) {
       if (finishReturn(detour.returnTo, detour.stand)) { opened.current = start ?? null; return; }
       if (start?.id === detour.returnTo.chapterId || (book && !book.chapters.some((chapter) => chapter.id === detour.returnTo.chapterId))) {
-        setDetourError("The saved passage could not be found. Retry Return or keep reading here.");
+        setDetourError("Your saved place could not be found. Try going back again, or keep reading here.");
       }
       return;
     }

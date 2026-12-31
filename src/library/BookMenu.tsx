@@ -147,7 +147,7 @@ export function BookMenu({ bookId, title, disabled, triggerRef, pinned, onPin, o
             </a>
           )}
           {shared ? (
-            <button type="button" aria-label={`Remove ${title} from my shelf`} onClick={() => choose(onRemove)}>
+            <button type="button" aria-label={`Remove ${title} from my library`} onClick={() => choose(onRemove)}>
               <BookMinus size={18} aria-hidden /> Remove
             </button>
           ) : (

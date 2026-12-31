@@ -55,8 +55,8 @@ function clock(ms: number): string {
 /** A sentence for each phase only, so a screen reader hears the book move along, not every percent or second. */
 function phaseSentence(phase: UploadPhase, slow: boolean, stayed: boolean, unread: string | null): string {
   if (phase === "sending") return "Uploading your book.";
-  if (phase === "ready" && unread) return `On your shelf. ${unread}`;
-  if (phase === "ready") return stayed ? "On your shelf. Open it whenever you like." : `Added. Opening it in ${AUTO_OPEN_MS / 1000} seconds.`;
+  if (phase === "ready" && unread) return `In your library. ${unread}`;
+  if (phase === "ready") return stayed ? "In your library. Open it whenever you like." : `Added. Opening it in ${AUTO_OPEN_MS / 1000} seconds.`;
   return slow ? "Still reading. A long book can take a minute." : "Finding the chapters and cover.";
 }
 

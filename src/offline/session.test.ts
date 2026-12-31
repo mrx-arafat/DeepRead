@@ -128,7 +128,7 @@ describe("the copy kept on this device", () => {
     respond = () => Promise.reject(new TypeError("Failed to fetch"));
     const words = await api.getWords("ana");
     expect([words, isStoredCopy(words)]).toEqual([[], true]);
-    await expect(api.listBooks()).rejects.toThrow("not reachable");
+    await expect(api.listBooks()).rejects.toThrow("not answering");
   });
 
   it("should keep the shelf's covers as it loads: each once, again when it is replaced, and so many at most", async () => {

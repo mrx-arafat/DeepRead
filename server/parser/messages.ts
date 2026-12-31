@@ -13,18 +13,21 @@ const KINDS: Partial<Record<PdfParseErrorCode, ParseErrorKind>> = {
 
 // What the reader sees instead of the parser's own wording, which is written for developers.
 // Each says what is wrong and what to do next, in words a reader who has never heard of OCR or PDF internals can follow.
+const UNREADABLE = "DeepRead could not read this book. Try another copy of it.";
 const MESSAGES: Partial<Record<PdfParseErrorCode, string>> = {
+  encrypted: "This PDF is locked with a password. Save a copy without the password and add that one.",
+  empty: UNREADABLE,
   scanned:
-    "This PDF is a scan (pictures of pages, not words), and DeepRead could not recognize enough text to read it. Ask the administrator to check local text recognition. Use a version of the book with text you can select, or run this one through a text-recognition tool first.",
+    "This PDF is a scan: pictures of pages, not words. DeepRead could not make out enough of it. Use a copy whose text you can select.",
   garbled:
-    "The words in this PDF are scrambled, so DeepRead cannot read it. Use another copy of the book, or run this one through a text-recognition tool first.",
+    "The words in this PDF are scrambled, so DeepRead cannot read it. Use another copy of the book.",
   invalid_pdf: "This PDF looks damaged. Try downloading or exporting it again.",
   timeout: "This book took too long to read, so DeepRead stopped. Try again, or add a smaller copy of the book.",
-  out_of_memory: "This book needs more memory to read than DeepRead allows, so it stopped. Add a smaller copy of the book.",
+  out_of_memory: "This book is too big for DeepRead. Add a smaller copy of the book.",
   not_found: "DeepRead could not open the file it received. Choose the PDF again and try once more.",
 };
 
-/** The error for the reader. Anything the table above does not cover keeps the parser's own wording. */
+/** The error for the reader, never in the parser's own wording. */
 export function toParseError(error: PdfParseError): ParseError {
-  return new ParseError(KINDS[error.code] ?? "invalid", MESSAGES[error.code] ?? error.message);
+  return new ParseError(KINDS[error.code] ?? "invalid", MESSAGES[error.code] ?? UNREADABLE);
 }

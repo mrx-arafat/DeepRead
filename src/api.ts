@@ -70,7 +70,7 @@ export class ApiFailure extends Error {
   }
 }
 
-export const NOT_REACHABLE = "DeepRead is not reachable. Check that it is running, then try again.";
+export const NOT_REACHABLE = "DeepRead is not answering. Check your connection, then try again in a minute.";
 export const OFFLINE = "You are offline. This needs a connection.";
 
 /** What to say when a request never reached DeepRead: the device's own lack of a network, when it knows of it. */
@@ -704,7 +704,7 @@ export const api = {
     const body: ChapterAidRequest = { bookId, chapterId, kind: "closing", lang };
     const aid = await request<ChapterAid | undefined>("/api/ai/chapter", mine({ ...json("POST", body), signal }));
     if (aid?.kind !== "closing" || typeof aid.text !== "string" || !aid.text.trim()) {
-      throw new ApiFailure("closing_invalid", "The closing line did not come back as text.", 502);
+      throw new ApiFailure("closing_invalid", "No closing line came this time. Try again.", 502);
     }
     return aid.text.trim();
   },
@@ -717,7 +717,7 @@ export const api = {
     const body: ChapterAidRequest = { ...place, kind: "reminder" };
     const aid = await request<ChapterAid | undefined>("/api/ai/chapter", mine({ ...json("POST", body), signal }));
     if (aid?.kind !== "reminder" || typeof aid.text !== "string" || !Array.isArray(aid.sources)) {
-      throw new ApiFailure("reminder_invalid", "The recap did not come back as text.", 502);
+      throw new ApiFailure("reminder_invalid", "No recap came this time. Try again.", 502);
     }
     return { text: aid.text, sources: aid.sources, ...(aid.writable && { writable: true }) };
   },
@@ -819,7 +819,7 @@ const CUT_OFF = "The answer stopped before it was finished.";
  */
 async function streamEvents(path: string, body: unknown, onEvent: (event: string, data: string) => void, signal?: AbortSignal): Promise<void> {
   const res = await accept(path, mine({ ...json("POST", body), signal }));
-  if (!res.body) throw new ApiFailure("no_stream", "The server sent an empty answer.", 502);
+  if (!res.body) throw new ApiFailure("no_stream", "No answer came. Try again.", 502);
 
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";

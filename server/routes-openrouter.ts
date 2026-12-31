@@ -4,7 +4,7 @@ import { bodyLimit } from "hono/body-limit";
 import type { ApiServicePatch, OpenRouterAdminView, OpenRouterPatch, OpenRouterView } from "../shared/types.ts";
 import type { Ai } from "./ai.ts";
 import type { AppEnv } from "./app-env.ts";
-import { adminOnly, apiError, invalidBody, readJsonObject } from "./http.ts";
+import { adminOnly, apiError, invalidSettings, readJsonObject } from "./http.ts";
 import { OpenRouterError } from "./openrouter.ts";
 import type { OpenRouter } from "./openrouter.ts";
 import type { ReviewSettings } from "./pdf-review/settings.ts";
@@ -50,7 +50,7 @@ export function openrouterRoutes(deps: {
 }): Hono<AppEnv> {
   const { openrouter, llm, profiles, review } = deps;
   const routes = new Hono<AppEnv>();
-  const jsonLimit = bodyLimit({ maxSize: 16 * 1024, onError: (c) => invalidBody(c, "the body is too large.") });
+  const jsonLimit = bodyLimit({ maxSize: 16 * 1024, onError: (c) => invalidSettings(c, "the body is too large.") });
 
   routes.use("*", async (c, next) => (c.var.session?.actor.admin ? next() : adminOnly(c)));
 
@@ -87,27 +87,27 @@ export function openrouterRoutes(deps: {
 
   routes.put("/", jsonLimit, async (c) => {
     const body = await readJsonObject(c);
-    if (!body) return invalidBody(c, NOTHING_TO_CHANGE);
+    if (!body) return invalidSettings(c, NOTHING_TO_CHANGE);
     const patch: OpenRouterPatch = {};
     for (const field of ["apiKey", "model", "baseUrl"] as const) {
       if (!Object.hasOwn(body, field)) continue;
       const value = body[field];
-      if (value !== null && typeof value !== "string") return invalidBody(c, `${field} is text, or null to take away what was saved.`);
+      if (value !== null && typeof value !== "string") return invalidSettings(c, `${field} is text, or null to take away what was saved.`);
       patch[field] = value;
     }
     if (Object.hasOwn(body, "dailyLimit")) {
       const value = body.dailyLimit;
-      if (value !== null && typeof value !== "number") return invalidBody(c, "dailyLimit is a number, or null to take away what was saved.");
+      if (value !== null && typeof value !== "number") return invalidSettings(c, "dailyLimit is a number, or null to take away what was saved.");
       patch.dailyLimit = value;
     }
-    if (Object.keys(patch).length === 0) return invalidBody(c, NOTHING_TO_CHANGE);
+    if (Object.keys(patch).length === 0) return invalidSettings(c, NOTHING_TO_CHANGE);
     return changed(c, () => openrouter.save(patch, forget));
   });
 
   routes.post("/services", jsonLimit, async (c) => {
     const body = await readJsonObject(c);
     if (!body || typeof body.name !== "string" || typeof body.baseUrl !== "string" || (body.apiKey !== undefined && typeof body.apiKey !== "string")) {
-      return invalidBody(c, 'send JSON like {"name": "OpenAI", "baseUrl": "https://api.openai.com/v1", "apiKey": "..."}.');
+      return invalidSettings(c, 'send JSON like {"name": "OpenAI", "baseUrl": "https://api.openai.com/v1", "apiKey": "..."}.');
     }
     const { name, baseUrl, apiKey } = body;
     return changed(c, () => openrouter.addService({ name, baseUrl, ...(apiKey !== undefined && { apiKey }) }, forget));
@@ -116,7 +116,7 @@ export function openrouterRoutes(deps: {
   routes.put("/services/:id", jsonLimit, async (c) => {
     const body = await readJsonObject(c);
     const patch = body ? readServicePatch(body) : "send a JSON object.";
-    if (typeof patch === "string") return invalidBody(c, patch);
+    if (typeof patch === "string") return invalidSettings(c, patch);
     return changed(c, () => openrouter.changeService(c.req.param("id"), patch, forget));
   });
 
@@ -125,7 +125,7 @@ export function openrouterRoutes(deps: {
   // The model that answers everything unless a reader picks another in Ask.
   routes.put("/usual", jsonLimit, async (c) => {
     const id = (await readJsonObject(c))?.id;
-    if (typeof id !== "string") return invalidBody(c, 'send JSON like {"id": "main:vendor/model-name"}.');
+    if (typeof id !== "string") return invalidSettings(c, 'send JSON like {"id": "main:vendor/model-name"}.');
     return changed(c, () => openrouter.setUsual(id));
   });
 

@@ -3,7 +3,7 @@ import type { MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { ReviewChoice } from "../../shared/pdf-review.ts";
 import type { AppEnv } from "../app-env.ts";
-import { adminOnly, apiError, bookNotFound, invalidBody, invalidId, readJsonObject, sharedReadOnly } from "../http.ts";
+import { adminOnly, apiError, bookNotFound, invalidBody, invalidId, invalidSettings, readJsonObject, sharedReadOnly } from "../http.ts";
 import { isReadableBookId, parseSharedBookId } from "../shares.ts";
 import type { ReviewJobs } from "./jobs.ts";
 import { SettingsError } from "./settings.ts";
@@ -56,7 +56,7 @@ const ownerOnly: MiddlewareHandler<AppEnv> = async (c, next) => {
 
 export function reviewAdminRoutes({ settings, jobs }: { settings: ReviewSettings; jobs: Pick<ReviewJobs, "last" | "modelWorks"> }) {
   const routes = new Hono<AppEnv>();
-  const jsonLimit = bodyLimit({ maxSize: 32_768, onError: c => invalidBody(c, "The settings are too large.") });
+  const jsonLimit = bodyLimit({ maxSize: 32_768, onError: c => invalidSettings(c, "The settings are too large.") });
   const view = () => settings.view(jobs.last());
   routes.use("*", async (c, next) => {
     if (!c.var.session?.actor.admin) return adminOnly(c);
@@ -76,7 +76,7 @@ export function reviewAdminRoutes({ settings, jobs }: { settings: ReviewSettings
   // One of the models on the AI services card. It is tried first, so this answers only once it has read the sample or not.
   routes.put("/source", jsonLimit, async c => {
     const body = await readJsonObject(c);
-    if (typeof body?.service !== "string" || typeof body.model !== "string") return invalidBody(c, 'send JSON like {"service": "main", "model": "vendor/model-name"}.');
+    if (typeof body?.service !== "string" || typeof body.model !== "string") return invalidSettings(c, 'send JSON like {"service": "main", "model": "vendor/model-name"}.');
     const test = await settings.choose({ service: body.service, model: body.model });
     if (!test) return apiError(c, 404, "model_not_found", "That model is not there any more, or its service has no key. Load the page again.");
     if (test.ok) jobs.modelWorks();

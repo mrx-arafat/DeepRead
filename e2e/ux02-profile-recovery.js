@@ -63,7 +63,7 @@ async (page) => {
   const profiles = await (await page.request.get(`${origin}/api/profiles`)).json();
   const minaProfile = profiles.find(profile => profile.name === 'Mina');
   assert(minaProfile, 'Mina profile was not created');
-  await page.getByRole('link', { name: 'Back to the library' }).click();
+  await page.getByRole('link', { name: 'Back to your books' }).click();
   await page.locator('input[type="file"]').setInputFiles('e2e/fixtures/problems-of-philosophy.pdf');
   await page.getByRole('link', { name: 'Back to your books' }).click();
   const [owned] = await (await page.request.get(`${origin}/api/books`)).json();
@@ -101,7 +101,7 @@ async (page) => {
   assert((await pending(ownerProfile.id, owned.id)).length === 1, 'Owner pending note disappeared on profile switch');
   assert((await notes(owned.id)).length === 0, 'Mina note leaked into owner book');
   await page.unroute(ownerWrite);
-  await page.getByRole('status', { name: 'Waiting for connection' }).getByRole('button', { name: 'Retry save' }).click();
+  await page.getByRole('status', { name: 'Waiting for connection' }).getByRole('button', { name: 'Try again' }).click();
   await page.getByRole('status', { name: 'Notes saved', exact: true }).waitFor();
   assert((await notes(owned.id)).filter(note => note.quote === ownerQuote).length === 1, 'Owner recovery did not save exactly once');
   assert((await pending(ownerProfile.id, owned.id)).length === 0, 'Acknowledged owner note remained pending');
@@ -112,7 +112,7 @@ async (page) => {
   assert((await pending(ownerProfile.id, owned.id)).length === 1, 'Second owner note was not durable before expiry');
   await page.context().clearCookies();
   await page.unroute(ownerWrite);
-  await page.getByRole('status', { name: 'Waiting for connection' }).getByRole('button', { name: 'Retry save' }).click();
+  await page.getByRole('status', { name: 'Waiting for connection' }).getByRole('button', { name: 'Try again' }).click();
   await page.getByRole('heading', { name: "Who's reading?" }).waitFor();
   assert((await pending(ownerProfile.id, owned.id)).length === 1, 'Expired session erased the pending note');
   const signedOutNotes = await page.request.get(`${origin}/api/books/${owned.id}/notes`);
@@ -123,7 +123,7 @@ async (page) => {
   await page.getByRole('status', { name: 'Waiting for connection' }).waitFor();
   assert((await pending(ownerProfile.id, owned.id)).length === 1, 'Re-authentication lost the pending note');
   await page.unroute(ownerWrite);
-  await page.getByRole('status', { name: 'Waiting for connection' }).getByRole('button', { name: 'Retry save' }).click();
+  await page.getByRole('status', { name: 'Waiting for connection' }).getByRole('button', { name: 'Try again' }).click();
   await page.getByRole('status', { name: 'Notes saved', exact: true }).waitFor();
   assert((await notes(owned.id)).filter(note => note.quote === expiringQuote).length === 1, 'Post-expiry retry did not save exactly once');
   assert((await pending(ownerProfile.id, owned.id)).length === 0, 'Post-expiry acknowledgement remained pending');
@@ -158,10 +158,10 @@ async (page) => {
     element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
   });
   await blockedStorage.getByRole('button', { name: 'Highlight in yellow' }).click();
-  const unavailable = blockedStorage.getByRole('status', { name: 'Note recovery is unavailable' });
+  const unavailable = blockedStorage.getByRole('status', { name: 'Unsaved notes have no backup' });
   await unavailable.waitFor();
   assert((await unavailable.innerText()).includes('Keep this page open. Closing it may lose unsaved changes.'), 'Blocked browser storage must warn that the unsaved note is not durable');
-  assert(await unavailable.getByRole('button', { name: 'Retry save' }).isVisible(), 'Storage failure must retain a retry action');
+  assert(await unavailable.getByRole('button', { name: 'Try again' }).isVisible(), 'Storage failure must retain a retry action');
   assert((await notes(owned.id)).length === 2, 'Blocked storage test unexpectedly wrote to the server');
   await blockedStorage.close();
   assert(errors.length === 0, `Reader page errors: ${errors.join('; ')}`);

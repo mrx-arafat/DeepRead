@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AiProviderId } from "../shared/types.ts";
 import { createAi, NO_AI_MESSAGE } from "./ai.ts";
-import { completeText, LlmError } from "./llm.ts";
+import { completeText, HELPER_DOWN, LlmError } from "./llm.ts";
 import type { CliLlm } from "./llm.ts";
 import type { OpenRouter } from "./openrouter.ts";
 
@@ -131,16 +131,17 @@ describe("createAi", () => {
 
   it("should refuse OpenRouter as the helper until it has a key and a model, and say who sets them", async () => {
     const error = await withOpenRouter(false).choose("openrouter").catch((e: Error) => e);
-    expect(error).toMatchObject({ kind: "cli_missing", message: expect.stringContaining("admin") });
+    expect(error).toMatchObject({ kind: "cli_missing", message: expect.stringContaining("admin"), readerMessage: HELPER_DOWN });
     const ai = withOpenRouter(false);
-    await expect(completeText(ai, ask)).rejects.toMatchObject({ kind: "cli_missing", message: NO_AI_MESSAGE });
+    await expect(completeText(ai, ask)).rejects.toMatchObject({ kind: "cli_missing", message: NO_AI_MESSAGE, readerMessage: HELPER_DOWN });
   });
 
   it("should say what to install when no helper is on this computer", async () => {
     const ai = withInstalled();
     expect((await ai.status()).active).toBeNull();
-    await expect(completeText(ai, ask)).rejects.toMatchObject({ kind: "cli_missing", message: NO_AI_MESSAGE });
-    await expect(ai.choose("claude")).rejects.toMatchObject({ kind: "cli_missing", message: expect.stringContaining("Claude Code is not installed") });
+    await expect(completeText(ai, ask)).rejects.toMatchObject({ kind: "cli_missing", message: NO_AI_MESSAGE, readerMessage: HELPER_DOWN });
+    await expect(completeText(ai.for({ allowed: "all" }), ask)).rejects.toMatchObject({ message: NO_AI_MESSAGE, readerMessage: HELPER_DOWN });
+    await expect(ai.choose("claude")).rejects.toMatchObject({ kind: "cli_missing", message: expect.stringContaining("Claude Code is not installed"), readerMessage: HELPER_DOWN });
   });
   describe("for one reader", () => {
     const server = (ready = true) => withOpenRouter(ready, "claude");

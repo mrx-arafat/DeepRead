@@ -180,6 +180,8 @@ export type BookUpdate = {
 export type ApiError = {
   error: string;
   message: string;
+  /** What was wrong with the request, for whoever writes to the API. No page shows it. */
+  detail?: string;
 };
 
 /** Languages the reader can pick as their own. Code is BCP 47, name is what prompts use. */

@@ -19,10 +19,10 @@ export function AddsNotice({ reader }: { reader: string }) {
       <div>
         <p role="status">
           {coming.length > 0 && `Adding ${named(coming[0]!)}${coming.length > 1 ? ` and ${coming.length - 1} more` : ""}. This can take a minute. `}
-          {added.length > 1 && `${added.length} books from Collections are on your shelf.`}
+          {added.length > 1 && `${added.length} books from Collections are in your library.`}
           {added.length === 1 && (
             <>
-              {named(added[0]!)} is on your shelf. <Link href={`/book/${added[0]!.bookId}`}>Open it</Link>
+              {named(added[0]!)} is in your library. <Link href={`/book/${added[0]!.bookId}`}>Open it</Link>
             </>
           )}
         </p>

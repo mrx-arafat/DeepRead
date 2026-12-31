@@ -149,7 +149,7 @@ export const BookRow = memo(function BookRow({ book, mode, pending, deleteError,
         <div className="shelf-confirm" role="group" aria-labelledby={questionId}>
           <p id={questionId}>
             {sharedBy
-              ? `Take “${shortTitle(book.title)}” off your shelf? ${sharedBy.name} keeps the book, and if they share it again your notes and place come back.`
+              ? `Remove “${shortTitle(book.title)}” from your library? ${sharedBy.name} keeps the book, and if they share it again your notes and place come back.`
               : `Remove “${shortTitle(book.title)}” and the notes you made in it? This cannot be undone.`}
           </p>
           <div className="shelf-confirm-actions">
@@ -165,7 +165,7 @@ export const BookRow = memo(function BookRow({ book, mode, pending, deleteError,
         <div className="shelf-confirm" role="group" aria-labelledby={questionId}>
           <p id={questionId}>Read the PDF again to mend cut words and lines? Your place and notes stay.</p>
           <p className="shelf-confirm-more">
-            It takes a minute or two. Changed paragraphs are translated again{book.review && ", and what the PDF review corrected is lost"}.
+            It takes a minute or two. Changed paragraphs are translated again{book.review && ", and what the text check corrected is lost"}.
           </p>
           <div className="shelf-confirm-actions">
             <button type="button" className="link-button" onClick={startReadingAgain}>

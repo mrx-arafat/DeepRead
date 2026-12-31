@@ -28,7 +28,7 @@ const refusal = (message: string, status: number, code: string) => Object.assign
 vi.mock("../api.ts", () => ({
   api: {
     voice: async () => {
-      if (server.gone) throw refusal("DeepRead is not reachable.", 0, "unreachable");
+      if (server.gone) throw refusal("DeepRead is not answering.", 0, "unreachable");
       return { server: server.reads };
     },
     voiceClip: async (bookId: string, text: string, speed: number, signal: AbortSignal) => {

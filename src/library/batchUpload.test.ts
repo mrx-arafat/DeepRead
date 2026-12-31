@@ -58,7 +58,7 @@ describe("adding several books", () => {
       watch!.onSent!(1, 1);
       throw new ApiFailure("sign_in_required", "Sign in.", 401);
     });
-    expect(batchSummary(readBatch()!.result!)).toBe("No new books were added. The reader changed, so 1 file was not added. 1 file may still arrive. Check your shelf.");
+    expect(batchSummary(readBatch()!.result!)).toBe("No new books were added. The sign-in changed, so 1 file was not added. 1 file may still arrive. Check your library.");
   });
 
   it("should cut off a file still being sent, and say it may have got there all the same", async () => {
@@ -72,7 +72,7 @@ describe("adding several books", () => {
       added: 0,
       already: 0,
       failures: [],
-      unsure: ["a.epub was cut off while being sent. It may still arrive. Check your shelf."],
+      unsure: ["a.epub was cut off while being sent. It may still arrive. Check your library."],
       unsent: 1,
     });
   });

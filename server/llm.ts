@@ -91,14 +91,20 @@ export type Llm = {
 /** "limit": the reader has used up the requests the admin gives them for a day. Nothing was asked of the model. */
 export type LlmErrorKind = "cli_missing" | "not_logged_in" | "timeout" | "failed" | "limit" | "aborted";
 
-/** A model failure, with a message the reader can act on. */
+/** For a reader who can do nothing about how the AI helper is set up. */
+export const HELPER_DOWN = "The AI helper is not working right now. Ask the admin. Reading and listening work without it.";
+export const NO_ANSWER_NOW = "The AI could not answer. Try again in a minute.";
+
+/** A model failure, with a message whoever runs DeepRead can act on; `readerMessage` is for the other readers, where that one is not for them. */
 export class LlmError extends Error {
   readonly kind: LlmErrorKind;
+  readonly readerMessage: string | undefined;
 
-  constructor(kind: LlmErrorKind, message: string) {
+  constructor(kind: LlmErrorKind, message: string, readerMessage?: string) {
     super(message);
     this.name = "LlmError";
     this.kind = kind;
+    this.readerMessage = readerMessage;
   }
 }
 
@@ -267,9 +273,9 @@ export function createGate(limit: number) {
 
 function failureFromResult(spec: CliSpec, result: Extract<StreamEvent, { kind: "result" }>): LlmError {
   if (result.apiStatus === 401 || /not logged in|\/login/i.test(result.text)) {
-    return new LlmError("not_logged_in", spec.signIn);
+    return new LlmError("not_logged_in", spec.signIn, HELPER_DOWN);
   }
-  return new LlmError("failed", `The AI could not answer: ${result.text || "unknown error"}`);
+  return new LlmError("failed", `The AI could not answer: ${result.text || "unknown error"}`, NO_ANSWER_NOW);
 }
 
 function failureFromSpawn(spec: CliSpec, error: unknown): LlmError {
@@ -277,10 +283,11 @@ function failureFromSpawn(spec: CliSpec, error: unknown): LlmError {
     return new LlmError(
       "cli_missing",
       `The AI helper (${spec.name}) is not installed on this computer. Install it, sign in, then try again.`,
+      HELPER_DOWN,
     );
   }
   const detail = error instanceof Error ? error.message : String(error);
-  return new LlmError("failed", `The AI helper could not start: ${detail}`);
+  return new LlmError("failed", `The AI helper could not start: ${detail}`, NO_ANSWER_NOW);
 }
 
 function createCliLlm(spec: CliSpec, options: CliLlmOptions): CliLlm {
@@ -396,6 +403,7 @@ function createCliLlm(spec: CliSpec, options: CliLlmOptions): CliLlm {
         throw new LlmError(
           "failed",
           `The AI helper stopped unexpectedly (exit code ${code}).${tail ? ` Details: ${tail}` : ""}`,
+          NO_ANSWER_NOW,
         );
       }
       if (!result) {

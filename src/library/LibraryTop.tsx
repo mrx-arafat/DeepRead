@@ -63,7 +63,7 @@ export function LibraryTop({ home, waiting, session, query, onQuery, found, ...a
       {home && empty && (
         <div className="library-intro">
           <p>Read a book in English. Tap any word, select any passage, and get it explained right there.</p>
-          <p>Meanings in {LANGUAGES[lang]} and simple English. Read a PDF or a DRM-free, reflowable EPUB.</p>
+          <p>Meanings in {LANGUAGES[lang]} and simple English. Read a PDF or an unlocked EPUB.</p>
         </div>
       )}
       {(home || shelf) && <AddBooks {...add} />}

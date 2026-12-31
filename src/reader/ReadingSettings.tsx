@@ -182,11 +182,11 @@ function VoiceChoice({ voice }: { voice: Prefs["voice"] }) {
   const hint =
     voice === "device"
       ? natural.server
-        ? "The voice built into this device. Natural is a more human voice that this DeepRead server reads, so nothing is downloaded to this device."
+        ? "The voice built into this device. Natural is a more human voice, with nothing to download."
         : `The voice built into this computer. Natural is a more human voice that runs on this computer and works offline once it has downloaded (${NATURAL_DOWNLOAD_MB} MB, once).`
       : natural.status === "ready"
         ? natural.server
-          ? "The natural voice is read by this DeepRead server, so nothing is downloaded to or run on this device."
+          ? "The natural voice, with nothing to download."
           : "The natural voice runs on this device and works offline."
         : natural.status === "downloading"
           ? // Once the file is in (at once, when the browser already has it) the voice still takes a few seconds to start.
@@ -364,7 +364,7 @@ function AiHelper({ open, viewer }: { open: boolean; viewer: Viewer }) {
               ? `You have no AI helper yet. Ask ${status?.owner ?? "the admin"} for one above. Reading and listening work without one.`
               : rows.some((row) => row.state === "asked")
                 ? `Asked. ${status?.owner ?? "The admin"} will see it. Reading and listening work meanwhile.`
-                : "No AI helper is set up on this server yet. Reading and listening work without one."
+                : "There is no AI helper here yet. Reading and listening work without one."
         ) : (
           <>
             None yet. Install Claude Code or Codex, or set up an API model; reading and listening work without one.{" "}

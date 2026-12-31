@@ -4,7 +4,7 @@ import { bodyLimit } from "hono/body-limit";
 import type { HandoffSettings } from "../shared/types.ts";
 import type { AppEnv } from "./app-env.ts";
 import type { HandoffSettingsStore } from "./handoff-settings.ts";
-import { adminOnly, apiError, invalidBody, readJsonObject } from "./http.ts";
+import { adminOnly, apiError, invalidSettings, readJsonObject } from "./http.ts";
 
 const SETTINGS_HELP = 'send JSON like {"enabled": true}.';
 
@@ -26,9 +26,9 @@ export function handoffAdminRoutes(settings: HandoffSettingsStore): Hono<AppEnv>
   const routes = new Hono<AppEnv>();
   routes.use("*", async (c, next) => (c.var.session?.actor.admin ? next() : adminOnly(c)));
   routes.get("/", (c) => c.json(settings.get()));
-  routes.put("/", bodyLimit({ maxSize: 1024, onError: (c) => invalidBody(c, "the body is too large.") }), async (c) => {
+  routes.put("/", bodyLimit({ maxSize: 1024, onError: (c) => invalidSettings(c, "the body is too large.") }), async (c) => {
     const body = await readJsonObject(c);
-    if (!body) return invalidBody(c, SETTINGS_HELP);
+    if (!body) return invalidSettings(c, SETTINGS_HELP);
     if (typeof body.enabled !== "boolean") {
       return apiError(c, 400, "invalid_enabled", "enabled is true or false: whether readers get the button that opens a deep dive in an outside chat.");
     }

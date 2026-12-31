@@ -5,7 +5,7 @@ import type { SavedBook, SavedPassages } from "../shared/connections.ts";
 import { kept } from "../shared/notes.ts";
 import type { BookSummary, ConnectedPassage, Connection } from "../shared/types.ts";
 import type { AppEnv } from "./app-env.ts";
-import { apiError, invalidBody, invalidId, isRecord, readJsonObject, readString } from "./http.ts";
+import { apiError, invalidBody, invalidId, isRecord, readJsonObject, readString, tooLong } from "./http.ts";
 import { LibraryClosedError } from "./library.ts";
 import type { Library } from "./library.ts";
 import { movedPassage } from "./move-places.ts";
@@ -108,7 +108,7 @@ export function connectionsRoutes(): Hono<AppEnv> {
   });
 
   // One connection at a time, never the whole list: a list sent from one device would wipe those made on another.
-  routes.put("/:connectionId", bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => invalidBody(c, "the connection is too large.") }), async (c) => {
+  routes.put("/:connectionId", bodyLimit({ maxSize: MAX_BODY_BYTES, onError: tooLong }), async (c) => {
     const body = await readJsonObject(c);
     const connection = body && readConnection(body);
     if (!connection || connection.id !== c.req.param("connectionId")) return invalidBody(c, "send one connection as JSON, with its id in the address.");

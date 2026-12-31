@@ -232,11 +232,11 @@ describe("useChapterTranslation", () => {
     vi.stubGlobal("setTimeout", (callback: () => void) => parts.push(callback));
     fetchTranslation
       .mockResolvedValueOnce({ ...arrived, engine: "ai", complete: false })
-      .mockRejectedValueOnce(new ApiFailure("unreachable", "DeepRead is not reachable.", 0));
+      .mockRejectedValueOnce(new ApiFailure("unreachable", "DeepRead is not answering.", 0));
     render("c-stalled", true);
     await vi.waitFor(() => expect(render("c-stalled", true)).toMatchObject({ status: "ready", translating: true }));
     parts.shift()?.();
-    await vi.waitFor(() => expect(render("c-stalled", true)).toMatchObject({ status: "ready", blocks: arrived.blocks, stalled: { message: "DeepRead is not reachable." } }));
+    await vi.waitFor(() => expect(render("c-stalled", true)).toMatchObject({ status: "ready", blocks: arrived.blocks, stalled: { message: "DeepRead is not answering." } }));
     // Nothing is asked for again by itself.
     expect(parts).toHaveLength(0);
     expect(fetchTranslation).toHaveBeenCalledTimes(2);

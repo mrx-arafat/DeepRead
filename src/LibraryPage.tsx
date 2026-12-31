@@ -556,7 +556,7 @@ export function LibraryPage() {
     <p className="library-storage">
       {/* Only this reader's books: the limit is enforced on upload, and what others keep is not their business. */}
       Your books take {formatBytes(storage.used)},{" "}
-      {storage.where === "r2" ? "kept in Cloudflare R2" : "kept on this computer"}.
+      {storage.where === "r2" ? "kept online" : "kept on this computer"}.
     </p>
   );
 

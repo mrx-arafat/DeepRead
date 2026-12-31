@@ -29,7 +29,7 @@ describe("helperRows", () => {
     );
     expect(summary(rows)).toEqual([
       "claude: ask (Needs Arafat's approval.)",
-      "codex: missing (Not installed on this server.)",
+      "codex: missing (Not available here.)",
       "openrouter: asked (Asked Arafat. Waiting for the answer.)",
     ]);
 
@@ -43,7 +43,7 @@ describe("helperRows", () => {
     );
     expect(summary(given)).toEqual([
       "claude: ask (Needs Arafat's approval.)",
-      "codex: missing (Not installed on this server.)",
+      "codex: missing (Not available here.)",
       "openrouter: selected (Shared with you by Arafat.)",
     ]);
     // Without a name to give (an older server), it is still the admin.

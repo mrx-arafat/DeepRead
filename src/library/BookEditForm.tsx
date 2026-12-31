@@ -154,7 +154,7 @@ export function BookEditForm({ book, saving, onSave, onCover, onClose, children 
               </button>
             )}
             <p id={pictureHintId} className="shelf-hint">
-              A PNG, JPEG or WebP. The shelf shows it two to three, from the middle.
+              A PNG, JPEG or WebP. A tall picture fits best: the library shows its middle.
             </p>
           </div>
         </div>

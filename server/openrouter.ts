@@ -51,7 +51,7 @@ import {
 } from "./api-services.ts";
 import type { Pick, Resolved, Saved } from "./api-services.ts";
 import { writeFileAtomic } from "./atomic-write.ts";
-import { createGate, LlmError, TASK_PROFILES } from "./llm.ts";
+import { createGate, HELPER_DOWN, LlmError, NO_ANSWER_NOW, TASK_PROFILES } from "./llm.ts";
 import type { Llm, LlmRequest, LlmTask } from "./llm.ts";
 
 const MODELS_KEPT_MS = 60 * 60 * 1000;
@@ -338,16 +338,16 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter & Servi
       return timeout.aborted ? new LlmError("timeout", "The AI took too long to answer. Please try again.") : new LlmError("aborted", "The request was cancelled.");
     }
     if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError) {
-      return new LlmError("not_logged_in", "The API key was refused. The admin can replace it on the admin page.");
+      return new LlmError("not_logged_in", "The API key was refused. The admin can replace it on the admin page.", HELPER_DOWN);
     }
-    if (error instanceof Anthropic.RateLimitError) return new LlmError("failed", "The API is busy or its rate limit was reached. Please try again in a moment.");
+    if (error instanceof Anthropic.RateLimitError) return new LlmError("failed", "The API is busy or its rate limit was reached. Please try again in a moment.", NO_ANSWER_NOW);
     if (error instanceof Anthropic.APIError && error.status !== undefined) {
       const detail = redact(error.message, config.apiKey);
-      if (/credit/i.test(detail)) return new LlmError("failed", "The API account is out of credit. The admin can add credit in the Anthropic Console, or choose another model.");
+      if (/credit/i.test(detail)) return new LlmError("failed", "The API account is out of credit. The admin can add credit in the Anthropic Console, or choose another model.", HELPER_DOWN);
       if ((error.status === 400 || error.status === 404) && /model/i.test(detail)) {
-        return new LlmError("failed", `The API does not know the model ${config.model}. The admin can choose another on the admin page.`);
+        return new LlmError("failed", `The API does not know the model ${config.model}. The admin can choose another on the admin page.`, HELPER_DOWN);
       }
-      return new LlmError("failed", `The API could not answer (HTTP ${error.status}): ${detail}`);
+      return new LlmError("failed", `The API could not answer (HTTP ${error.status}): ${detail}`, NO_ANSWER_NOW);
     }
     return failure(error, request, timeout, false);
   }
@@ -732,6 +732,7 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter & Servi
       isOpenRouter
         ? "The API could not be reached. Check this computer's connection, then try again."
         : "The API could not be reached. Check this computer's connection and the address of the API on the admin page, then try again.",
+      NO_ANSWER_NOW,
     );
   }
 
@@ -745,6 +746,7 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter & Servi
           apiKey === null
             ? "The API asked for a key, and none is set. The admin can set one on the admin page."
             : "The API key was refused. The admin can replace it on the admin page.",
+          HELPER_DOWN,
         );
       case 402:
         return new LlmError(
@@ -752,24 +754,25 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter & Servi
           isOpenRouter
             ? "The API account is out of credit. The admin can add credit at openrouter.ai, or choose a free model."
             : "The API account is out of credit. The admin can add credit with the service, or choose another model.",
+          HELPER_DOWN,
         );
       case 429:
-        return new LlmError("failed", "The API is busy or its rate limit was reached. Please try again in a moment.");
+        return new LlmError("failed", "The API is busy or its rate limit was reached. Please try again in a moment.", NO_ANSWER_NOW);
       case 400:
       case 404:
         if (/model/i.test(detail)) {
-          return new LlmError("failed", `The API does not know the model ${model}. The admin can choose another on the admin page.`);
+          return new LlmError("failed", `The API does not know the model ${model}. The admin can choose another on the admin page.`, HELPER_DOWN);
         }
     }
-    return new LlmError("failed", `The API could not answer (HTTP ${response.status})${detail ? `: ${detail.replace(/[.\s]*$/, ".")}` : "."}`);
+    return new LlmError("failed", `The API could not answer (HTTP ${response.status})${detail ? `: ${detail.replace(/[.\s]*$/, ".")}` : "."}`, NO_ANSWER_NOW);
   }
 
   async function* answer(request: LlmRequest, config: Resolved): AsyncGenerator<string, void, undefined> {
     if (request.signal?.aborted) throw new LlmError("aborted", "The request was cancelled.");
     const { apiKey, model, baseUrl, isOpenRouter, isAnthropic } = config;
     // A service on the admin's own computer may want no key; OpenRouter and Anthropic always do.
-    if (!apiKey && (isOpenRouter || isAnthropic)) throw new LlmError("cli_missing", "The API model has no API key yet. The admin sets one on the admin page.");
-    if (!model) throw new LlmError("cli_missing", "The API model has no model chosen yet. The admin chooses one on the admin page.");
+    if (!apiKey && (isOpenRouter || isAnthropic)) throw new LlmError("cli_missing", "The API model has no API key yet. The admin sets one on the admin page.", HELPER_DOWN);
+    if (!model) throw new LlmError("cli_missing", "The API model has no model chosen yet. The admin chooses one on the admin page.", HELPER_DOWN);
 
     const timeout = AbortSignal.timeout(TASK_PROFILES[request.task].timeoutMs);
     const signal = request.signal ? AbortSignal.any([request.signal, timeout]) : timeout;
@@ -825,7 +828,7 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter & Servi
       if (signal.aborted) throw failure(signal.reason, request, timeout, isOpenRouter);
     }
     if (!response.ok) throw await httpFailure(response, config);
-    if (!response.body) throw new LlmError("failed", "The API answered with nothing. Please try again.");
+    if (!response.body) throw new LlmError("failed", "The API answered with nothing. Please try again.", NO_ANSWER_NOW);
 
     let wrote = false;
     try {
@@ -839,7 +842,7 @@ export function createOpenRouter(options: OpenRouterOptions): OpenRouter & Servi
         }
         if (chunk.error) {
           const message = typeof chunk.error.message === "string" ? redact(chunk.error.message, apiKey) : "unknown error";
-          throw new LlmError("failed", `The API stopped the answer: ${message}`);
+          throw new LlmError("failed", `The API stopped the answer: ${message}`, NO_ANSWER_NOW);
         }
         for (const choice of chunk.choices ?? []) {
           const content = choice.delta?.content;

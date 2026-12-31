@@ -35,7 +35,7 @@ function fakeServer(notes: Note[] = []) {
     holdReads: null as Promise<void> | null,
     api: {
       changeNote: async (_bookId: string, change: NoteChange) => {
-        if (!server.reachable) throw new ApiFailure("unreachable", "DeepRead is not reachable.", 0);
+        if (!server.reachable) throw new ApiFailure("unreachable", "DeepRead is not answering.", 0);
         if (!server.exists) throw new ApiFailure("book_not_found", "That book is not in your library.", 404);
         if (server.answers) throw new ApiFailure("refused", "DeepRead did not take it.", server.answers);
         server.calls.push("change");
@@ -43,7 +43,7 @@ function fakeServer(notes: Note[] = []) {
         server.notes = applyNoteChange(server.notes, change);
       },
       getNotes: async () => {
-        if (!server.reachable) throw new ApiFailure("unreachable", "DeepRead is not reachable.", 0);
+        if (!server.reachable) throw new ApiFailure("unreachable", "DeepRead is not answering.", 0);
         server.calls.push("read");
         const answer = server.notes;
         await server.holdReads;

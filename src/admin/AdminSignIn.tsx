@@ -112,7 +112,7 @@ export function AdminSignIn({ reading, onSignedIn }: Props) {
         )}
         {!admin && !loadError && <p className="visually-hidden" role="status">Loading...</p>}
         <Link href="/" className="admin-back">
-          Back to the library
+          Back to your books
         </Link>
       </form>
     </main>

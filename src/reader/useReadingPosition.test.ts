@@ -606,7 +606,7 @@ describe("useReadingPosition detours", () => {
     const position = page.render();
     expect(position.detour).not.toBeNull();
     expect(position.detourError).toContain("chapter");
-    expect(position.detourError).toContain("Retry");
+    expect(position.detourError).toContain("Try again in a moment, or go back.");
     expect(api.saveProgress).not.toHaveBeenCalled();
   });
 
@@ -619,7 +619,7 @@ describe("useReadingPosition detours", () => {
     vi.advanceTimersByTime(2000);
     page.hide(); page.leave();
     expect(position.detour).not.toBeNull();
-    expect(position.detourError).toContain("saved passage");
+    expect(position.detourError).toContain("Your saved place could not be found.");
     expect(api.saveProgress).not.toHaveBeenCalled();
   });
 

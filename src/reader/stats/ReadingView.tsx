@@ -70,7 +70,7 @@ export function ReadingView({ reader, watched }: { reader: string; /** The admin
     <div className="admin reading-page">
       <header className="admin-head">
         <div className="admin-title">
-          <Link href="/" className="admin-home" aria-label="Back to the library" title="Back to the library">
+          <Link href="/" className="admin-home" aria-label="Back to your books" title="Back to your books">
             <ArrowLeft size={20} aria-hidden />
           </Link>
           <h1>Your reading</h1>

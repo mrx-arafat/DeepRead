@@ -16,7 +16,7 @@ export function KeptHead({ page, alone }: { page: KeptPage; alone: boolean }): R
     <>
       {alone && (
         <Link href="/" className="kept-back">
-          <ArrowLeft size={18} aria-hidden /> Library
+          <ArrowLeft size={18} aria-hidden /> Back to your books
         </Link>
       )}
       <nav className="kept-switch" aria-label="What you kept">

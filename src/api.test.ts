@@ -61,11 +61,11 @@ describe("requests that change something for a reader", () => {
 });
 
 describe("api requests that fail", () => {
-  it("should say DeepRead is not reachable when the request never gets an answer", async () => {
+  it("should say DeepRead is not answering when the request never gets an answer", async () => {
     vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
 
     await expect(api.listBooks()).rejects.toMatchObject({
-      message: "DeepRead is not reachable. Check that it is running, then try again.",
+      message: "DeepRead is not answering. Check your connection, then try again in a minute.",
     });
   });
 
@@ -74,7 +74,7 @@ describe("api requests that fail", () => {
 
     const error = await api.listBooks().catch((err: Error) => err);
 
-    expect(error).toMatchObject({ message: "DeepRead is not reachable. Check that it is running, then try again." });
+    expect(error).toMatchObject({ message: "DeepRead is not answering. Check your connection, then try again in a minute." });
     expect((error as Error).message).not.toMatch(/\d{3}/);
   });
 
@@ -147,16 +147,16 @@ describe("api.uploadBook", () => {
     expect(sent).toEqual([0.5, 1]);
   });
 
-  it("should say DeepRead is not reachable when a proxy answers with its own error page", async () => {
+  it("should say DeepRead is not answering when a proxy answers with its own error page", async () => {
     vi.stubGlobal("XMLHttpRequest", fakeXhr({ status: 500, body: "<html>500 Internal Server Error</html>" }));
 
     await expect(api.uploadBook(file)).rejects.toMatchObject({
       status: 500,
-      message: "DeepRead is not reachable. Check that it is running, then try again.",
+      message: "DeepRead is not answering. Check your connection, then try again in a minute.",
     });
   });
 
-  it("should say DeepRead is not reachable when the upload never gets an answer", async () => {
+  it("should say DeepRead is not answering when the upload never gets an answer", async () => {
     vi.stubGlobal("XMLHttpRequest", fakeXhr("network-error"));
 
     await expect(api.uploadBook(file)).rejects.toMatchObject({ code: "unreachable" });

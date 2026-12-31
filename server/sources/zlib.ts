@@ -9,6 +9,9 @@ import type { BookSource, SourceEntry, SourcePage } from "../../shared/collectio
 
 /** Thrown when a book is asked for and no account is set: the window shows what to do about it. */
 export class ZlibNeedsAccount extends Error {
+  /** For a reader who can do nothing about the server's settings. */
+  readonly readerMessage = "Books from Z-Library cannot be added here yet. Ask the admin to turn this on.";
+
   constructor() {
     super("Adding a Z-Library book needs a Z-Library sign-in in the server settings (ZLIB_SESSION_USER_ID and ZLIB_SESSION_KEY, or ZLIB_EMAIL and ZLIB_PASSWORD).");
     this.name = "ZlibNeedsAccount";
@@ -192,7 +195,7 @@ export function zlib(): BookSource {
     displayName: "Z-Library",
     provider: "z-library",
     licence: "Mostly copyrighted works, shared without a licence from their rights holders.",
-    note: () => (hasSession() ? "Millions of modern books. Your Z-Library account signs the downloads." : "Millions of modern books. Adding one needs your Z-Library sign-in in the server settings."),
+    note: () => (hasSession() ? "Millions of modern books. Your Z-Library account signs the downloads." : "Millions of modern books. They cannot be added here until whoever set up DeepRead turns this on."),
     ready: () => hasSession(),
     count: () => zlibCount(),
 

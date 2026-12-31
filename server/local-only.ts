@@ -167,7 +167,7 @@ export function accessGuard(remoteKey?: string, publicOrigin?: string): Middlewa
     if (publicHost !== undefined && new URL(c.req.url).host === publicHost) {
       const origin = c.req.header("origin");
       if ((origin !== undefined && origin !== publicOrigin) || fromOtherSite(c)) {
-        return apiError(c, 403, "forbidden_origin", "DeepRead only answers requests from its own pages.");
+        return apiError(c, 403, "forbidden_origin", "Open DeepRead at its own address to use it.");
       }
       return next();
     }
@@ -175,17 +175,17 @@ export function accessGuard(remoteKey?: string, publicOrigin?: string): Middlewa
     if (!isRemote(c)) {
       const origin = c.req.header("origin");
       if (origin !== undefined && !isLoopback(hostOfOrigin(origin))) {
-        return apiError(c, 403, "forbidden_origin", "DeepRead only answers requests from this computer.");
+        return apiError(c, 403, "forbidden_origin", "Open DeepRead on the computer it runs on, or ask whoever set it up for a link.");
       }
       return next();
     }
 
     if (!remoteKey) {
-      return apiError(c, 403, "forbidden_origin", "DeepRead only answers requests from this computer.");
+      return apiError(c, 403, "forbidden_origin", "Open DeepRead on the computer it runs on, or ask whoever set it up for a link.");
     }
     if (c.req.path === UNLOCK_PATH) return unlock(c, remoteKey, unlockThrottles);
     if (fromOtherSite(c)) {
-      return apiError(c, 403, "forbidden_origin", "DeepRead only answers requests from its own pages.");
+      return apiError(c, 403, "forbidden_origin", "Open DeepRead at its own address to use it.");
     }
     if (!sameSecret(getCookie(c, KEY_COOKIE), remoteKey)) {
       return apiError(c, 403, "locked", "Open the DeepRead link with the key on this device first.");

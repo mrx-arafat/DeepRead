@@ -30,12 +30,14 @@ import {
   EXPLAIN_MODES,
   invalidBody,
   invalidId,
+  invalidLang,
   isExplainMode,
   isLangCode,
   isRecord,
-  LANG_HELP,
+  notUnderstood,
   readJsonObject,
   readString,
+  runsDeepRead,
 } from "./http.ts";
 import { isReadableBookId } from "./shares.ts";
 import type { Library } from "./library.ts";
@@ -96,12 +98,19 @@ function readAsk(body: Record<string, unknown>): Omit<AskRequest, "lang"> | stri
   return { bookId, chapterId, blockId, quote, ...(offset !== undefined && { offset }), question, scope, history: turns, ...(model !== undefined && { model }) };
 }
 
+/** What whoever asked is told of a model failure. A reader who cannot act on the reason hears what to do instead, and the log keeps the reason. */
+function failureMessage(c: Context<AppEnv>, error: LlmError): string {
+  if (error.readerMessage === undefined || runsDeepRead(c)) return error.message;
+  console.warn(`the AI helper failed for a reader: ${error.message}`);
+  return error.readerMessage;
+}
+
 /** Maps a model failure to an HTTP answer for the one route that replies in JSON instead of SSE. */
-function modelFailure(c: Context, error: LlmError): Response {
+function modelFailure(c: Context<AppEnv>, error: LlmError): Response {
   if (error.kind === "aborted") return c.body(null, 204);
-  if (error.kind === "timeout") return apiError(c, 504, "ai_timeout", error.message);
-  if (error.kind === "failed" || error.kind === "limit") return apiError(c, 502, "ai_failed", error.message);
-  return apiError(c, 503, "ai_unavailable", error.message);
+  if (error.kind === "timeout") return apiError(c, 504, "ai_timeout", failureMessage(c, error));
+  if (error.kind === "failed" || error.kind === "limit") return apiError(c, 502, "ai_failed", failureMessage(c, error));
+  return apiError(c, 503, "ai_unavailable", failureMessage(c, error));
 }
 
 type StreamPlan = {
@@ -114,7 +123,7 @@ type StreamPlan = {
 };
 
 /** Server-sent events: `delta` {text} repeatedly, then exactly one `done` {cached} or `error` {message}. */
-function answerStream(c: Context, library: Library, plan: StreamPlan): Response {
+function answerStream(c: Context<AppEnv>, library: Library, plan: StreamPlan): Response {
   return streamSSE(c, async (stream) => {
     const abort = new AbortController();
     // The reader navigated away or closed the tab: stop paying for an answer nobody will read.
@@ -145,7 +154,7 @@ function answerStream(c: Context, library: Library, plan: StreamPlan): Response 
       // Nothing is cached on this path: a failed or abandoned answer must never be served again.
       if (abort.signal.aborted) return;
       let message = "Something went wrong while the AI was answering. Please try again.";
-      if (error instanceof LlmError) message = error.message;
+      if (error instanceof LlmError) message = failureMessage(c, error);
       else console.error("unexpected error while streaming an answer:", error);
       await send("error", { message });
       return;
@@ -164,7 +173,7 @@ function answerStream(c: Context, library: Library, plan: StreamPlan): Response 
  * reader has no requests left today, or the AI helper is not installed or not signed in. An answer to a question is not
  * cached: it is kept in the reader's note.
  */
-function askStream(c: Context, by: () => AskAnswerer | null, answer: (signal: AbortSignal) => AsyncIterable<AskEvent>): Response {
+function askStream(c: Context<AppEnv>, by: () => AskAnswerer | null, answer: (signal: AbortSignal) => AsyncIterable<AskEvent>): Response {
   return streamSSE(c, async (stream) => {
     const abort = new AbortController();
     // The reader closed the card or the tab: stop whichever of the question's model calls is running.
@@ -178,7 +187,7 @@ function askStream(c: Context, by: () => AskAnswerer | null, answer: (signal: Ab
     } catch (error) {
       if (abort.signal.aborted) return;
       let message = "Something went wrong while the AI was answering. Please try again.";
-      if (error instanceof LlmError) message = error.message;
+      if (error instanceof LlmError) message = failureMessage(c, error);
       else console.error("unexpected error while answering a question about the book:", error);
       const retry = !(error instanceof LlmError && (error.kind === "limit" || error.kind === "cli_missing" || error.kind === "not_logged_in"));
       await send("error", { message, retry });
@@ -192,7 +201,7 @@ function askStream(c: Context, by: () => AskAnswerer | null, answer: (signal: Ab
  * The summary after a chapter, in the events of an answer (askStream): from the cache unless a fresh one is asked for. It
  * is written in English, or in the reader's own language when that is the language they read the page in (`own`).
  */
-function recapAid(c: Context, library: Library, helper: Llm, bookId: string, { book, chapter }: Located, ask: { lang: LangCode; own: boolean; refresh: boolean }): Response {
+function recapAid(c: Context<AppEnv>, library: Library, helper: Llm, bookId: string, { book, chapter }: Located, ask: { lang: LangCode; own: boolean; refresh: boolean }): Response {
   const passage = recapPassage(book, chapter);
   const prompt = recapPrompt({ ...passage, bookTitle: book.title, chapterTitle: chapter.title, language: ask.own ? LANGUAGES[ask.lang] : "English" });
   const key = cacheKey({ task: "recap", lang: ask.own ? ask.lang : "en", chapterId: chapter.id, model: helper.model("recap"), prompt });
@@ -226,7 +235,7 @@ async function generateQuiz(llm: Llm, prompt: Prompt, signal: AbortSignal, count
  * passes the quiz checks is cached or sent. The chapter quiz and the check after a run of speed reading both end here.
  */
 async function quizAid(
-  c: Context,
+  c: Context<AppEnv>,
   library: Library,
   helper: Llm,
   bookId: string,
@@ -241,7 +250,7 @@ async function quizAid(
   try {
     const questions = await generateQuiz(helper, prompt, c.req.raw.signal, count);
     if (!questions) {
-      return apiError(c, 502, "quiz_invalid", "The AI did not write a usable question. Please try again.");
+      return apiError(c, 502, "quiz_invalid", "No good question came this time. Please try again.");
     }
     await library.writeCache(bookId, key, { questions });
     return c.json({ kind, questions } satisfies ChapterAid);
@@ -304,7 +313,7 @@ export function accessOf(profile: StoredProfile): AiAccess {
  * The closing line at the end of a main chapter. It arrives whole like the quiz: a line that breaks a rule is asked for once more,
  * and only a line that passes is cached or sent.
  */
-async function closingAid(c: Context, library: Library, helper: Llm, bookId: string, { book, chapter }: Located, refresh: boolean): Promise<Response> {
+async function closingAid(c: Context<AppEnv>, library: Library, helper: Llm, bookId: string, { book, chapter }: Located, refresh: boolean): Promise<Response> {
   const main = book.chapters.filter(isMainChapter);
   const at = main.findIndex((candidate) => candidate.id === chapter.id);
   if (at < 0) return invalidBody(c, "a closing line is only written for a main chapter, not for the matter before or after the book.");
@@ -328,7 +337,7 @@ async function closingAid(c: Context, library: Library, helper: Llm, bookId: str
   }
   try {
     const text = await generateClosing(helper, prompt, hasNext, c.req.raw.signal);
-    if (!text) return apiError(c, 502, "closing_invalid", "The AI did not produce a usable closing line. Please try again.");
+    if (!text) return apiError(c, 502, "closing_invalid", "No good closing line came this time. Please try again.");
     await library.writeCache(bookId, key, { text });
     return c.json({ kind: "closing", text } satisfies ChapterAid);
   } catch (error) {
@@ -419,7 +428,7 @@ async function reminderAid(
   const { library, session } = c.var;
   const send = ({ text, sources }: KeptReminder): Response => {
     if (text || ask.keptOnly) return c.json({ kind: "reminder", text, sources } satisfies ChapterAid);
-    return apiError(c, 502, "reminder_invalid", "Your AI helper wrote nothing this time that the book's own words bear out.");
+    return apiError(c, 502, "reminder_invalid", "No recap came this time that fits the book. Try again.");
   };
   const read = readSoFar(book, chapter, ask.at);
   if (!read) return apiError(c, 400, "passage_not_found", "Your saved place was not found in this chapter.");
@@ -508,9 +517,9 @@ export function aiRoutes(deps: { llm: Ai; accounts?: Accounts; styles?: StyleKee
     }
     const { mode, lang } = body;
     if (!isExplainMode(mode)) {
-      return apiError(c, 400, "invalid_mode", `Unknown mode. Pick one of: ${Object.keys(EXPLAIN_MODES).join(", ")}.`);
+      return notUnderstood(c, "invalid_mode", `Unknown mode. Pick one of: ${Object.keys(EXPLAIN_MODES).join(", ")}.`);
     }
-    if (!isLangCode(lang)) return apiError(c, 400, "invalid_lang", LANG_HELP);
+    if (!isLangCode(lang)) return invalidLang(c);
 
     const found = await locate(c, library, bookId, chapterId);
     if (found instanceof Response) return found;
@@ -564,9 +573,9 @@ export function aiRoutes(deps: { llm: Ai; accounts?: Accounts; styles?: StyleKee
     if (!bookId || !chapterId) return invalidBody(c, "bookId and chapterId are required.");
     const { kind, lang, refresh = false } = body;
     if (!isAidKind(kind)) {
-      return apiError(c, 400, "invalid_kind", `Unknown kind. Pick one of: ${Object.keys(AID_KINDS).join(", ")}.`);
+      return notUnderstood(c, "invalid_kind", `Unknown kind. Pick one of: ${Object.keys(AID_KINDS).join(", ")}.`);
     }
-    if (!isLangCode(lang)) return apiError(c, 400, "invalid_lang", LANG_HELP);
+    if (!isLangCode(lang)) return invalidLang(c);
     if (typeof refresh !== "boolean") return invalidBody(c, "refresh must be true or false.");
     if (kind === "check") {
       const from = readPlace(body.from);
@@ -628,7 +637,7 @@ export function aiRoutes(deps: { llm: Ai; accounts?: Accounts; styles?: StyleKee
     if (typeof asked === "string") return invalidBody(c, asked);
     const helpers = await askHelpers(c, asked.model);
     const { lang } = body;
-    if (!isLangCode(lang)) return apiError(c, 400, "invalid_lang", LANG_HELP);
+    if (!isLangCode(lang)) return invalidLang(c);
 
     const found = await locate(c, library, asked.bookId, asked.chapterId);
     if (found instanceof Response) return found;
@@ -654,7 +663,7 @@ export function aiRoutes(deps: { llm: Ai; accounts?: Accounts; styles?: StyleKee
     if (!body) return invalidBody(c, "send a JSON object.");
     const { id } = body;
     if (!isAiProviderId(id)) {
-      return apiError(c, 400, "invalid_provider", `Unknown AI helper. Pick one of: ${Object.keys(AI_PROVIDERS).join(", ")}.`);
+      return notUnderstood(c, "invalid_provider", `Unknown AI helper. Pick one of: ${Object.keys(AI_PROVIDERS).join(", ")}.`);
     }
     if (!session || !accounts) {
       try {
@@ -671,7 +680,7 @@ export function aiRoutes(deps: { llm: Ai; accounts?: Accounts; styles?: StyleKee
       return apiError(c, 403, "ai_not_allowed", `The admin has not given you ${AI_PROVIDERS[id]}. Ask them for it.`);
     }
     if (!provider.installed) {
-      return apiError(c, 409, "ai_not_installed", `${AI_PROVIDERS[id]} is not available on this server right now.`);
+      return apiError(c, 409, "ai_not_installed", `${AI_PROVIDERS[id]} is not available right now.`);
     }
     await accounts.profiles.setAiChoice(session.profile.id, id);
     return c.json({ ...(await llm.statusFor({ ...access, choice: id })), owner: await ownerName() });
@@ -685,13 +694,13 @@ export function aiRoutes(deps: { llm: Ai; accounts?: Accounts; styles?: StyleKee
     if (!body) return invalidBody(c, "send JSON like {\"id\": \"claude\"}.");
     const { id } = body;
     if (!isAiProviderId(id)) {
-      return apiError(c, 400, "invalid_provider", `Unknown AI helper. Pick one of: ${Object.keys(AI_PROVIDERS).join(", ")}.`);
+      return notUnderstood(c, "invalid_provider", `Unknown AI helper. Pick one of: ${Object.keys(AI_PROVIDERS).join(", ")}.`);
     }
     const access = accessOf(session.profile);
     const provider = (await llm.statusFor(access)).providers.find((one) => one.id === id);
     if (provider?.allowed) return c.json({ ...(await llm.statusFor(access)), owner: await ownerName() });
     if (!provider?.installed) {
-      return apiError(c, 409, "ai_not_installed", `${AI_PROVIDERS[id]} is not set up on this server, so the admin has nothing to give you yet.`);
+      return apiError(c, 409, "ai_not_installed", `${AI_PROVIDERS[id]} is not set up here yet, so the admin cannot give it to you.`);
     }
     const updated = await accounts.profiles.requestAi(session.profile.id, id);
     if (!updated) return apiError(c, 404, "not_found", "That profile no longer exists.");

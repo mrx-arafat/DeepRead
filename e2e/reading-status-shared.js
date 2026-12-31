@@ -34,7 +34,7 @@ async (page) => {
   await page.getByRole('form', { name: 'Add a profile' }).getByLabel('Code').fill(readerCode);
   await page.getByRole('form', { name: 'Add a profile' }).getByRole('button', { name: 'Add profile' }).click();
   await page.getByText('Added Mina.').waitFor();
-  await page.getByRole('link', { name: 'Back to the library' }).click();
+  await page.getByRole('link', { name: 'Back to your books' }).click();
 
   await page.locator('input[type="file"]').setInputFiles('e2e/fixtures/problems-of-philosophy.pdf');
   await page.getByRole('link', { name: 'Back to your books' }).waitFor();
@@ -85,7 +85,7 @@ async (page) => {
   await actions.click();
   assert(await page.getByRole('button', { name: `Edit ${owned.title}` }).count() === 0, 'Recipient must not edit the owner book');
   assert(await page.getByRole('button', { name: `Share ${owned.title}` }).count() === 0, 'Recipient must not reshare the owner book');
-  await page.getByRole('button', { name: `Remove ${owned.title} from my shelf` }).waitFor();
+  await page.getByRole('button', { name: `Remove ${owned.title} from my library` }).waitFor();
   await page.getByRole('button', { name: `Pin ${owned.title} to top` }).click();
   await page.getByRole('region', { name: 'Pinned' }).getByRole('listitem').waitFor();
   await actions.click();

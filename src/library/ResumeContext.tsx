@@ -130,7 +130,7 @@ export function ResumeContext({ book, onClose, onOpen }: Props): ReactElement {
             <RotateCcw size={16} aria-hidden /> Try again
           </button>
         )}
-        {onOpen ? <button type="button" className="button" onClick={onClose}>Continue<ArrowRight size={18} aria-hidden /></button> : error ? <button type="button" className="button" onClick={onClose}>Back to shelf</button> : <Link href={`/book/${book.id}`} className="button" onClick={() => { startOpening(book.id, book.progress.chapterId); onClose(); }}>
+        {onOpen ? <button type="button" className="button" onClick={onClose}>Continue<ArrowRight size={18} aria-hidden /></button> : error ? <button type="button" className="button" onClick={onClose}>Close</button> : <Link href={`/book/${book.id}`} className="button" onClick={() => { startOpening(book.id, book.progress.chapterId); onClose(); }}>
           {missing ? "Open book" : "Continue"}<ArrowRight size={18} aria-hidden />
         </Link>}
       </div>

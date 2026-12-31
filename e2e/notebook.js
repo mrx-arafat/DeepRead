@@ -88,7 +88,7 @@ async (page) => {
   await notebook.getByRole('searchbox', { name: 'Search notebook' }).fill('');
   await noteView.getByText('Revised thought about the same occurrence.').waitFor();
   await page.unroute(noteRoute);
-  await notebook.getByRole('status', { name: 'Waiting for connection' }).getByRole('button', { name: 'Retry save' }).click();
+  await notebook.getByRole('status', { name: 'Waiting for connection' }).getByRole('button', { name: 'Try again' }).click();
   await notebook.getByRole('status', { name: 'Notes saved', exact: true }).waitFor();
   reflections = (await notes()).filter(note => note.mode === 'reflection');
   assert(reflections.length === 1 && reflections[0].id === reflectionId && reflections[0].offset === reflectionOffset && reflections[0].text === 'Revised thought about the same occurrence.', 'Editing must preserve identity and source while changing the text');

@@ -36,9 +36,9 @@ export function batchSummary({ added, already, failures, unsure, unsent, readerC
   const sentences = [added === 0 ? "No new books were added." : `Added ${books(added)}.`];
   if (already > 0) sentences.push(`${already} ${already === 1 ? "was" : "were"} already in your library.`);
   const files = (count: number) => (count === 1 ? "1 file" : `${count} files`);
-  const why = readerChanged ? "The reader changed" : "You cancelled";
+  const why = readerChanged ? "The sign-in changed" : "You cancelled";
   if (unsent > 0) sentences.push(`${why}, so ${files(unsent)} ${unsent === 1 ? "was" : "were"} not added.`);
-  if (unsure.length > 0) sentences.push(`${files(unsure.length)} may still arrive. Check your shelf.`);
+  if (unsure.length > 0) sentences.push(`${files(unsure.length)} may still arrive. Check your library.`);
   if (failures.length > 0) sentences.push(`${files(failures.length)} could not be added:`);
   return sentences.join(" ");
 }
@@ -148,14 +148,14 @@ export async function startBatch(reader: string, files: File[], send = api.uploa
       }
     } catch (error) {
       if (signal.aborted) {
-        if (offered) result.unsure.push(`${file.name} was cut off while being sent. It may still arrive. Check your shelf.`);
+        if (offered) result.unsure.push(`${file.name} was cut off while being sent. It may still arrive. Check your library.`);
         break;
       }
       const code = error instanceof ApiFailure ? error.code : "";
       if (code === "reader_changed" || code === "sign_in_required") stopped = readerChanged = true;
       // Refused before the file was looked at: it is one of those not added.
       if (code === "reader_changed") break;
-      if (sentAll && SAYS_NOTHING.has(code)) result.unsure.push(`${file.name} may still arrive. Check your shelf.`);
+      if (sentAll && SAYS_NOTHING.has(code)) result.unsure.push(`${file.name} may still arrive. Check your library.`);
       else result.failures.push(addFailure(file.name, error));
     }
   }

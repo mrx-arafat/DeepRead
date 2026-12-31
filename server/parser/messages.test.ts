@@ -9,8 +9,8 @@ describe("toParseError", () => {
     const error = toParseError(new PdfParseError("scanned", parserText));
 
     expect(error.kind).toBe("scanned");
-    expect(error.message).toMatch(/scan \(pictures of pages/);
-    expect(error.message).toMatch(/Use a version of the book with text you can select/);
+    expect(error.message).toMatch(/scan: pictures of pages/);
+    expect(error.message).toMatch(/Use a copy whose text you can select/);
     expect(error.message).not.toMatch(/text layer|characters per page|0 of 1|OCR/);
   });
 
@@ -28,6 +28,14 @@ describe("toParseError", () => {
 
     expect(error.kind).toBe("invalid");
     expect(error.message).toBe("This PDF looks damaged. Try downloading or exporting it again.");
+  });
+
+  it("should never pass on the parser's own wording", () => {
+    const locked = toParseError(new PdfParseError("encrypted", "PasswordException: No password given"));
+    const empty = toParseError(new PdfParseError("empty", "0 blocks after cleanup."));
+
+    expect([locked.kind, locked.message]).toEqual(["encrypted", "This PDF is locked with a password. Save a copy without the password and add that one."]);
+    expect([empty.kind, empty.message]).toEqual(["empty", "DeepRead could not read this book. Try another copy of it."]);
   });
 
   it("should tell the reader to try again or use a smaller copy when reading the book takes too long", () => {

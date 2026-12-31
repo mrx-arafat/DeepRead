@@ -12,7 +12,7 @@ describe("NoteSyncStatus", () => {
     const waiting = render({ phase: "offline", pending: 1, durable: true });
     expect(waiting).toContain("Waiting for connection");
     expect(waiting).toContain("Kept in this browser");
-    expect(waiting).toContain("Retry save");
+    expect(waiting).toContain("Try again");
     expect(waiting).not.toContain("Notes saved");
     const pageOnly = render({ phase: "storage-unavailable", pending: 1, durable: false });
     expect(pageOnly).toContain("Keep this page open");
@@ -21,11 +21,11 @@ describe("NoteSyncStatus", () => {
 
   it("should expose explicit recovery for refused changes and expired sessions", () => {
     const refused = render({ phase: "rejected", pending: 2, durable: true });
-    expect(refused).toContain("Retry save");
-    expect(refused).toContain("Discard refused changes");
+    expect(refused).toContain("Try again");
+    expect(refused).toContain("Discard these changes");
     expect(refused).toContain('aria-live="polite"');
     const signedOut = render({ phase: "offline", pending: 1, durable: true, reason: "sign-in" });
     expect(signedOut).toContain("Waiting until you are signed in again");
-    expect(signedOut).not.toContain("Discard refused changes");
+    expect(signedOut).not.toContain("Discard these changes");
   });
 });

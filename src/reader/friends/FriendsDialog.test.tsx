@@ -27,7 +27,7 @@ describe("FriendsDialog", () => {
   });
 
   it("should not let a choice be made, nor say how one stands, while DeepRead cannot answer for it", () => {
-    for (const [over, reason] of [[{ online: false }, "You are offline."], [{ lost: true }, "DeepRead is not reachable."], [{ lost: true, unsure: true }, "it is not known whether your last choice was saved"]] as const) {
+    for (const [over, reason] of [[{ online: false }, "You are offline."], [{ lost: true }, "DeepRead is not answering."], [{ lost: true, unsure: true }, "it is not known whether your last choice was saved"]] as const) {
       const html = dialog(over);
       expect(html).toContain(reason);
       expect(switches(html)).toEqual(["true true", "false true"]);

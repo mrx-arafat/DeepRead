@@ -29,7 +29,7 @@ function missingNote(id: AiProviderId, detail: string | undefined, theirs: boole
     if (theirs) return `Not available right now. Ask ${owner}.`;
     return `${owner[0]?.toUpperCase()}${owner.slice(1)} has not set it up yet.`;
   }
-  return viewer === "reader" ? "Not installed on this server." : "Not installed on this computer.";
+  return viewer === "reader" ? "Not available here." : "Not installed on this computer.";
 }
 
 /** Every helper in the state it is in for this viewer, in the order the server lists them. */

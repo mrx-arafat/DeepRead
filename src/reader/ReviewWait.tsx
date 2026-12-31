@@ -32,7 +32,7 @@ export function ReviewWait({ book, review, shared, onReady }: Props) {
           return;
         }
       } catch (cause) {
-        if (current) setError(cause instanceof Error ? cause.message : "Could not check review progress.");
+        if (current) setError(cause instanceof Error ? cause.message : "Could not see how far the text check is.");
       }
       if (current) timer = setTimeout(() => void poll(), 2000);
     }
@@ -47,7 +47,7 @@ export function ReviewWait({ book, review, shared, onReady }: Props) {
       await api.cancelBookReview(bookId);
       onReady(await api.getBook(bookId));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not cancel the review.");
+      setError(cause instanceof Error ? cause.message : "Could not stop the text check.");
       setCanceling(false);
     }
   }

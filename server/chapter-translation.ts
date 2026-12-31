@@ -69,15 +69,17 @@ const NAMES: Record<Service, string> = { microsoft: "Microsoft", google: "Google
 /**
  * A service could not translate. The message is a short reason for the server log, like "Google answered 302". When a
  * reader can act on the reason (the AI helper is not theirs, or they are over its daily limit), `readerMessage` says it
- * for them; without it they are told to try again.
+ * for them; without it they are told to try again. Whoever runs DeepRead is told `adminMessage`, the exact reason.
  */
 export class TranslationError extends Error {
   readonly readerMessage: string | undefined;
+  readonly adminMessage: string | undefined;
 
-  constructor(message: string, readerMessage?: string) {
+  constructor(message: string, readerMessage?: string, adminMessage = readerMessage) {
     super(message);
     this.name = "TranslationError";
     this.readerMessage = readerMessage;
+    this.adminMessage = adminMessage;
   }
 }
 
@@ -354,7 +356,7 @@ type Run = {
   done: Promise<void>;
 };
 
-const NO_HELPER = "There is no AI on this server to translate with just now. Ask the admin to add one, or to choose another way to translate.";
+const NO_HELPER = "There is no AI helper to translate with just now. Ask the admin to add one, or to choose another way to translate.";
 /** For an AI that is not signed in or not there: that is the admin's to know of and to put right, not the reader's. */
 const NOT_SET_UP = "The AI that translates is not working just now. The admin can see why with Try it, under Chapter translation on the admin page.";
 
@@ -540,7 +542,7 @@ export function createChapterTranslator(options: EngineOptions = {}): ChapterTra
           broke = error.kind === "timeout";
           console.warn(`the AI helper could not translate a batch of a chapter: ${error.message}`);
           const unusable = error.kind === "cli_missing" || error.kind === "not_logged_in";
-          if (strict) stopped = new TranslationError(`the AI helper could not translate: ${error.message}`, unusable ? NOT_SET_UP : error.message);
+          if (strict) stopped = new TranslationError(`the AI helper could not translate: ${error.message}`, unusable ? NOT_SET_UP : (error.readerMessage ?? error.message), unusable ? NOT_SET_UP : error.message);
           else if (failures >= AI_FAILURES_TO_GIVE_UP || unusable) {
             down = true;
             coolOff.set(ai.who, now() + AI_COOL_OFF_MS);

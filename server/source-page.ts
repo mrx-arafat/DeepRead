@@ -15,6 +15,9 @@ import type {
 } from "../shared/source-page.ts";
 import { paintRgbImagesAsRgba, runLocalOcr } from "./parser/pdfVisuals.mjs";
 
+/** All a reader is told when the words of an original page cannot be laid over its picture. */
+const NOT_SELECTABLE = "The words of this page cannot be selected.";
+
 export type SourcePageImage = {
   data: Uint8Array<ArrayBuffer>;
   type: "image/png";
@@ -437,7 +440,7 @@ async function renderSourcePage(
         width,
         height,
         runs: [],
-        warning: "Selectable text is unavailable for this page.",
+        warning: NOT_SELECTABLE,
       },
     };
     // Preserve the rendered page even if text extraction or OCR exceeds the remaining worker budget.
@@ -492,18 +495,16 @@ async function renderSourcePage(
             runs,
             ...(!runs.length
               ? {
-                  warning:
-                    "No selectable text could be recognized on this page.",
+                  warning: NOT_SELECTABLE,
                 }
               : {}),
           };
         }
       }
     } catch (error) {
-      image.text.warning =
-        error instanceof Error
-          ? error.message
-          : "Selectable text is unavailable for this page.";
+      // The reason, such as text recognition that is not installed, is for whoever runs DeepRead.
+      console.warn(`the words of an original page could not be read: ${error instanceof Error ? error.message : String(error)}`);
+      image.text.warning = NOT_SELECTABLE;
     }
     return image;
   } finally {

@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   mergeSourcePageRuns,
   nativeSourcePageRuns,
@@ -109,6 +109,16 @@ describe("original source page rendering", () => {
     expect(image?.data.length).toBeGreaterThan(100);
     expect(image?.text).toBeUndefined();
   });
+
+  it("tells the reader the words cannot be selected, not why text recognition failed", async () => {
+    vi.stubEnv("DEEPREAD_OCR_LANG", "not a language!");
+    try {
+      const path = await write("scan.pdf", onePagePdf(400, 600, "0 0 0 rg 100 100 200 200 re f"));
+      expect((await renderSourcePageIsolated(path, 1))?.text).toMatchObject({ runs: [], warning: "The words of this page cannot be selected." });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  }, 20_000);
 
   it("bounds even oversized square pages to four million pixels", async () => {
     const path = await write(

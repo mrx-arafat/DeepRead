@@ -9,7 +9,7 @@ type Props = { friends: Friends; mine: number; onClose: () => void; onSeeMine: (
 function blockedBy({ online, unsure, lost }: Friends): string | null {
   if (unsure) return "DeepRead did not answer, so it is not known whether your last choice was saved. This page shows it as soon as DeepRead answers.";
   if (!online) return "You are offline. You can choose again when you are connected.";
-  return lost ? "DeepRead is not reachable. You can choose again when it answers." : null;
+  return lost ? "DeepRead is not answering. You can choose again when it does." : null;
 }
 
 /** What the friend's own choice and this reader's come to, in a few words. */

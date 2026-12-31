@@ -27,7 +27,7 @@ export function KeptStatus<C>({ kept: { list, error, waiting, why, durable, unse
         </p>
       )}
       {/* With nothing of its own to show, the page says why instead. */}
-      {list !== null && error !== null && <p>The rest cannot be shown until DeepRead is reachable.</p>}
+      {list !== null && error !== null && <p>The rest shows when DeepRead answers again.</p>}
       {unsent.length > 0 && (
         <ul role="list" aria-label="Not saved">
           {unsent.map(({ id, change, said }) => {

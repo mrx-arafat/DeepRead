@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { QuickTranslation, StorageView } from "../shared/types.ts";
 import type { AppEnv } from "./app-env.ts";
 import type { AppDeps } from "./deps.ts";
-import { apiError, invalidBody, isLangCode, LANG_HELP, signInRequired } from "./http.ts";
+import { apiError, invalidBody, invalidLang, isLangCode, signInRequired } from "./http.ts";
 import { LibraryClosedError } from "./library.ts";
 import { accessGuard } from "./local-only.ts";
 import { reviewRoutes, reviewAdminRoutes } from "./pdf-review/routes.ts";
@@ -71,7 +71,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     if (text.length > MAX_TRANSLATE_CHARS) {
       return apiError(c, 400, "too_long", `Quick translation works on up to ${MAX_TRANSLATE_CHARS} characters. Select less text.`);
     }
-    if (!isLangCode(lang)) return apiError(c, 400, "invalid_lang", LANG_HELP);
+    if (!isLangCode(lang)) return invalidLang(c);
     try {
       const translation = await deps.quickTranslate(text, lang);
       return c.json({ text, translation, lang } satisfies QuickTranslation);

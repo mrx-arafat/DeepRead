@@ -42,7 +42,7 @@ async (page) => {
   assert(bounds && bounds.y >= 0 && bounds.y + bounds.height <= 844 && bounds.x >= 0 && bounds.x + bounds.width <= 390, 'Recovery must remain in the viewport when the Pages toolbar hides');
   assert((await recovery.innerText()).includes('Kept in this browser'), 'Offline save must explain browser-only durability');
   await page.unroute(noteRoute);
-  await recovery.getByRole('button', { name: 'Retry save', exact: true }).click();
+  await recovery.getByRole('button', { name: 'Try again', exact: true }).click();
   await page.getByRole('status', { name: 'Notes saved', exact: true }).waitFor({ state: 'attached' });
   const response = await page.request.get(`${origin}/api/books/${bookId}/notes`);
   const notes = await response.json();

@@ -17,7 +17,7 @@ steps:
         await new Promise((r) => setTimeout(r, 6000));
         if (location.pathname.includes("/book/")) throw new Error("the library opened the book after Stay here");
         return location.pathname;
-  - checkPageContains: On your shelf. Open it whenever you like.
+  - checkPageContains: In your library. Open it whenever you like.
   - assertVisually: The Added to your library card shows the cover of The Problems of Philosophy with a green check mark, the title, and an Open book button. There is no countdown text, and the page stays on the library
   - click: Open book
   - waitForUrl:

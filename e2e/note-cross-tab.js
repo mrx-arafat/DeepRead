@@ -61,7 +61,7 @@ async (page) => {
   tabB.on('response', response => {
     if (response.url().startsWith(`${notesUrl}/`) && response.request().method() === 'PUT' && response.ok()) successful.push(response.url());
   });
-  await tabB.getByRole('status', { name: 'Waiting for connection' }).getByRole('button', { name: 'Retry save' }).click();
+  await tabB.getByRole('status', { name: 'Waiting for connection' }).getByRole('button', { name: 'Try again' }).click();
   await tabB.getByRole('status', { name: 'Notes saved', exact: true }).waitFor();
   const saved = await (await tabB.request.get(notesUrl)).json();
   const highlight = saved.filter(note => note.mode === 'highlight' && note.quote === highlightQuote);

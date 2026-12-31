@@ -10,7 +10,7 @@ import type { AppEnv } from "./app-env.ts";
 import { isService, isTranslationEngine, TranslationError } from "./chapter-translation.ts";
 import type { AiHelp, KeptTranslationSettings, Translation } from "./chapter-translation.ts";
 import type { Accounts } from "./deps.ts";
-import { adminOnly, apiError, bookNotFound, chapterNotFound, invalidBody, invalidId, isLangCode, LANG_HELP, readJsonObject } from "./http.ts";
+import { adminOnly, apiError, bookNotFound, chapterNotFound, invalidId, invalidLang, invalidSettings, isLangCode, readJsonObject, runsDeepRead } from "./http.ts";
 import { jsonBody, sendJsonBody } from "./routes-books.ts";
 import type { JsonBody } from "./routes-books.ts";
 import { isReadableBookId, parseSharedBookId } from "./shares.ts";
@@ -134,7 +134,7 @@ async function helpFor(c: Context<AppEnv>, llm: Ai | undefined, { engine, picks 
 function readPick(c: Context, body: Record<string, unknown> | null, choices: readonly TranslatorChoice[]): string | null | Response {
   const model = body?.model;
   if (model === null) return null;
-  if (typeof model !== "string") return invalidBody(c, 'send JSON like {"model": "main:claude-haiku-5-5"}, or null for the usual one.');
+  if (typeof model !== "string") return invalidSettings(c, 'send JSON like {"model": "main:claude-haiku-5-5"}, or null for the usual one.');
   if (nameOf(choices, model) !== null) return model;
   return apiError(c, 400, "unknown_model", "That is not something this server can translate with now. Pick another, or add it on the admin page first.");
 }
@@ -165,7 +165,7 @@ export function translationRoutes(deps: Translation & { accounts?: Accounts; llm
     return { model: await library.translationModel(bookId), usual, choices };
   };
 
-  routes.on(["GET", "PUT"], "/books/:id/translation-model", bodyLimit({ maxSize: 4 * 1024, onError: (c) => invalidBody(c, "the body is too large.") }), async (c) => {
+  routes.on(["GET", "PUT"], "/books/:id/translation-model", bodyLimit({ maxSize: 4 * 1024, onError: (c) => invalidSettings(c, "the body is too large.") }), async (c) => {
     const id = c.req.param("id");
     if (!isReadableBookId(id)) return invalidId(c);
     const { session } = c.var;
@@ -185,7 +185,7 @@ export function translationRoutes(deps: Translation & { accounts?: Accounts; llm
     const id = c.req.param("id");
     const lang = c.req.query("lang");
     if (!isReadableBookId(id)) return invalidId(c);
-    if (!isLangCode(lang)) return apiError(c, 400, "invalid_lang", LANG_HELP);
+    if (!isLangCode(lang)) return invalidLang(c);
     const chosen = settings.get();
     if (!mayTranslate(c, chosen)) return apiError(c, 403, "translation_off", "The admin has turned translation off.");
     // Through the reader's shelf, like the chapter itself: a book that is not on it, or a share that has ended, is not found.
@@ -208,7 +208,7 @@ export function translationRoutes(deps: Translation & { accounts?: Accounts; llm
       // Expected now and then: both services are unofficial, and an AI helper can be busy or over its limit. The reader is
       // told what they can act on, else to try again; the log says why.
       console.warn(`chapter translation failed: ${error.message}`);
-      return apiError(c, 502, "translation_unavailable", error.readerMessage ?? "The translation services could not be reached just now.");
+      return apiError(c, 502, "translation_unavailable", (runsDeepRead(c) ? error.adminMessage : error.readerMessage) ?? "The translation did not come. Try again in a minute.");
     }
   });
 
@@ -222,7 +222,7 @@ export function translationRoutes(deps: Translation & { accounts?: Accounts; llm
 export function translationAdminRoutes(deps: Translation & { llm?: Ai }): Hono<AppEnv> {
   const { settings, translator, llm } = deps;
   const routes = new Hono<AppEnv>();
-  const jsonLimit = bodyLimit({ maxSize: 4 * 1024, onError: (c) => invalidBody(c, "the body is too large.") });
+  const jsonLimit = bodyLimit({ maxSize: 4 * 1024, onError: (c) => invalidSettings(c, "the body is too large.") });
 
   routes.use("*", async (c, next) => (c.var.session?.actor.admin ? next() : adminOnly(c)));
 
@@ -235,7 +235,7 @@ export function translationAdminRoutes(deps: Translation & { llm?: Ai }): Hono<A
 
   routes.put("/", jsonLimit, async (c) => {
     const body = await readJsonObject(c);
-    if (!body) return invalidBody(c, SETTINGS_HELP);
+    if (!body) return invalidSettings(c, SETTINGS_HELP);
     const patch: Partial<KeptTranslationSettings> = {};
     if (Object.hasOwn(body, "enabled")) {
       if (typeof body.enabled !== "boolean") {
@@ -255,7 +255,7 @@ export function translationAdminRoutes(deps: Translation & { llm?: Ai }): Hono<A
       if (model instanceof Response) return model;
       patch.model = model;
     }
-    if (Object.keys(patch).length === 0) return invalidBody(c, SETTINGS_HELP);
+    if (Object.keys(patch).length === 0) return invalidSettings(c, SETTINGS_HELP);
     await settings.save(patch);
     return c.json(await view());
   });
@@ -263,7 +263,7 @@ export function translationAdminRoutes(deps: Translation & { llm?: Ai }): Hono<A
   // One sentence with the chosen engine: the admin sees at once whether it answers from this computer, and how it reads.
   routes.post("/test", jsonLimit, async (c) => {
     const lang = (await readJsonObject(c))?.lang;
-    if (!isLangCode(lang)) return apiError(c, 400, "invalid_lang", LANG_HELP);
+    if (!isLangCode(lang)) return invalidLang(c);
     await llm?.ensureStatus();
     const { engine, picks } = planOf(settings.get(), null, llm);
     // The admin's own, whoever they are viewing as: neither that person's permission nor their day has a part in it.

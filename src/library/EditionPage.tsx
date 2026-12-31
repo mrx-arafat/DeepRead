@@ -39,17 +39,17 @@ export function EditionPage({ bookId }: { bookId: string }) {
           {edition ? (
             <dl>
               <dt>Translator</dt>
-              <dd>{edition.translators.join(", ") || "The file names none."}</dd>
+              <dd>{edition.translators.join(", ") || "The book does not say."}</dd>
               <dt>Source</dt>
-              {edition.sources.length === 0 && <dd>The file names none.</dd>}
+              {edition.sources.length === 0 && <dd>The book does not say.</dd>}
               {edition.sources.map((source, at) => (
                 <dd key={at}>{/^https?:\/\//.test(source) ? <a href={source} target="_blank" rel="noreferrer">{source}</a> : source}</dd>
               ))}
               <dt>Licence</dt>
-              <dd>{edition.rights ?? "The file names none."}</dd>
+              <dd>{edition.rights ?? "The book does not say."}</dd>
             </dl>
           ) : (
-            <p>DeepRead has no translator, source or licence for this book. Either its file names none, or it was added before DeepRead kept them.</p>
+            <p>The translator, source and licence of this book are not known. Many books do not name them, and for books added long ago DeepRead did not keep them.</p>
           )}
         </>
       )}

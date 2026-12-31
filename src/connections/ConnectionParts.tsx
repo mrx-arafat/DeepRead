@@ -43,7 +43,7 @@ type OpenPassageProps = {
 };
 
 export function OpenPassage({ passage, gone, here = false, onOpen }: OpenPassageProps): ReactElement {
-  if (gone) return <p className="passage-gone">{passage.bookTitle} is no longer on your shelf. The line and your thought stay here.</p>;
+  if (gone) return <p className="passage-gone">{passage.bookTitle} is no longer in your library. The line and your thought stay here.</p>;
   return (
     <button type="button" className="passage-open" onClick={() => onOpen(passage)}>
       {here ? <MapPin size={18} aria-hidden /> : <BookOpen size={18} aria-hidden />} <span>{here ? "Go to this line" : `Open in ${passage.bookTitle}`}</span>

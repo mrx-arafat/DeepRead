@@ -61,7 +61,7 @@ async (page) => {
   const photoRoute = `**/api/admin/profiles/${owner.id}/photo`;
   await page.route(photoRoute, route => route.abort(), { times: 1 });
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await page.getByRole('alert').filter({ hasText: 'DeepRead is not reachable.' }).waitFor();
+  await page.getByRole('alert').filter({ hasText: 'DeepRead is not answering.' }).waitFor();
   assert((await profiles()).find(profile => profile.id === owner.id).avatar.photo === previousPhoto, 'Failed upload replaced the saved photo');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByText('Saved Owner.', { exact: true }).waitFor();

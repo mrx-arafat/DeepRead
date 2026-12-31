@@ -563,7 +563,7 @@ export function AskCard({ note, bookId, inline: inText, latest = false, chapterT
           {full ? (
             <p className="ask-full">
               {/* Another model may still answer one of its questions, and that answer can be stopped as any other. */}
-              {busy ? "Another model is answering." : "This thread is full. Start a new question from the page."}
+              {busy ? "Another model is answering." : "This card is full. Start a new question from the page."}
               {busy && (
                 <>
                   {" "}

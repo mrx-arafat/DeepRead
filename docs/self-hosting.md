@@ -503,7 +503,7 @@ sudo journalctl -u deepread -n 50 --no-pager
 ```
 
 <details>
-<summary><b>The page opens, but everything says "DeepRead only answers requests from this computer."</b></summary>
+<summary><b>The page opens, but everything says "Open DeepRead on the computer it runs on, or ask whoever set it up for a link."</b></summary>
 
 DeepRead did not recognise the address the request was for.
 
@@ -518,7 +518,7 @@ DeepRead did not recognise the address the request was for.
 </details>
 
 <details>
-<summary><b>Actions fail with "DeepRead only answers requests from its own pages."</b></summary>
+<summary><b>Actions fail with "Open DeepRead at its own address to use it."</b></summary>
 
 The page was loaded from another address than the one in `DEEPREAD_PUBLIC_URL`, or another website tried to use DeepRead from your browser.
 Open DeepRead at exactly the address in `DEEPREAD_PUBLIC_URL`.

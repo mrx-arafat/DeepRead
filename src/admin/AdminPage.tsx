@@ -39,7 +39,7 @@ export function AdminPage() {
           ADMIN_NAME) in the .env file and restart DeepRead.
         </p>
         <Link href="/" className="admin-back">
-          Back to the library
+          Back to your books
         </Link>
       </main>
     );

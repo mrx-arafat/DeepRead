@@ -3,7 +3,7 @@ import { bodyLimit } from "hono/body-limit";
 import { MAX_KEPT_WORDS, MAX_WORD_CHARS, MAX_WORD_LINE_CHARS, MAX_WORD_MEANING_CHARS, MAX_WORD_TITLE_CHARS } from "../shared/words.ts";
 import type { KeptWord, ParsedBook } from "../shared/types.ts";
 import type { AppEnv } from "./app-env.ts";
-import { apiError, invalidBody, isLangCode, readJsonObject, readString } from "./http.ts";
+import { apiError, invalidBody, isLangCode, readJsonObject, readString, tooLong } from "./http.ts";
 import { LibraryClosedError } from "./library.ts";
 import type { Library } from "./library.ts";
 import { movedPassage } from "./move-places.ts";
@@ -66,7 +66,7 @@ export function wordsRoutes(): Hono<AppEnv> {
   routes.get("/", async (c) => revalidatedJson(c, JSON.stringify(await c.var.library.words())));
 
   // One word at a time, never the whole list: a list sent from one device would wipe words kept on another.
-  routes.put("/:wordId", bodyLimit({ maxSize: 16 * 1024, onError: (c) => invalidBody(c, "the word is too large.") }), async (c) => {
+  routes.put("/:wordId", bodyLimit({ maxSize: 16 * 1024, onError: tooLong }), async (c) => {
     const body = await readJsonObject(c);
     const word = body && readWord(body);
     if (!word || word.id !== c.req.param("wordId")) return invalidBody(c, "send one kept word as JSON, with its id in the address.");

@@ -74,7 +74,7 @@ export function OriginalPage({ bookId, startPage, pageCount, pageLabels, label =
             {status === "ready" && pageText?.data?.runs.length ? <SourcePageTextLayer page={pageText.data} /> : null}
           </div>
         </div>
-        {status === "ready" && pageText?.unavailable && <p className="original-page-text-status">This page is displayed as an image. Selectable text is unavailable.</p>}
+        {status === "ready" && pageText?.unavailable && <p className="original-page-text-status">This page is shown as a picture, so its words cannot be selected.</p>}
         {status === "ready" && pageText?.data?.warning && <p className="original-page-text-status">{pageText.data.warning}</p>}
       </dialog>, document.body,
     )}

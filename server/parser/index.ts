@@ -19,13 +19,13 @@ export async function parsePdf(filePath: string): Promise<PdfImport> {
 }
 
 const EPUB_MESSAGES: Partial<Record<EpubParseError["code"], string>> = {
-  encrypted: "This EPUB is protected by DRM or encryption. Choose a DRM-free copy of the book.",
-  fixed_layout: "This EPUB has fixed pages instead of reflowable text. Choose a reflowable EPUB or a PDF.",
-  empty: "This EPUB has no readable text. Choose a reflowable EPUB with text you can select.",
-  invalid_epub: "This EPUB looks damaged or uses a feature DeepRead cannot read. Try downloading another copy.",
-  too_large: "This EPUB is larger or more complex than DeepRead allows. Try a smaller copy of the book.",
+  encrypted: "This EPUB is locked against copying, so DeepRead cannot open it. Choose a copy that is not locked.",
+  fixed_layout: "This EPUB has fixed pages, which DeepRead cannot fit to your screen. Choose another EPUB, or a PDF.",
+  empty: "This EPUB has no text to read. Choose a copy with words you can select.",
+  invalid_epub: "DeepRead cannot open this EPUB. It may be damaged. Try downloading another copy.",
+  too_large: "This EPUB is too big for DeepRead. Try a smaller copy of the book.",
   timeout: "This book took too long to read, so DeepRead stopped. Try again, or add a smaller copy of the book.",
-  out_of_memory: "This book needs more memory to read than DeepRead allows, so it stopped. Add a smaller copy of the book.",
+  out_of_memory: "This book is too big for DeepRead. Add a smaller copy of the book.",
   not_found: "DeepRead could not open the file it received. Choose the EPUB again and try once more.",
 };
 

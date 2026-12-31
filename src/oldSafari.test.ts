@@ -5,7 +5,7 @@ import { CrashScreen } from "./CrashScreen.tsx";
 import { overlayOpen } from "./overlayOpen.ts";
 
 // Safari before iOS 16.4 cannot read a regex lookbehind, and one of them anywhere in a file stops the whole file from
-// loading: an old iPhone then shows "DeepRead is not reachable" instead of the book. The build cannot translate them.
+// loading: an old iPhone then shows "DeepRead is not answering" instead of the book. The build cannot translate them.
 const sources = (folder: string): string[] =>
   readdirSync(folder, { recursive: true, encoding: "utf8" })
     .filter((name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name))

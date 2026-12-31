@@ -219,7 +219,7 @@ export function AdminDashboard({ session, onShelfChanged }: {
     <div className="admin">
       <header className="admin-head">
         <div className="admin-title">
-          <Link href="/" className="admin-home" aria-label="Back to the library" title="Back to the library">
+          <Link href="/" className="admin-home" aria-label="Back to your books" title="Back to your books">
             <ArrowLeft size={20} aria-hidden />
           </Link>
           <h1>Profiles</h1>
