@@ -541,8 +541,8 @@ export const api = {
   searchBook: (bookId: string, query: string, signal?: AbortSignal) =>
     request<BookPlaces>(`/api/search/books/${bookId}?${new URLSearchParams({ q: query })}`, { signal }),
   /** Which of the reader's books hold the words: one part of the shelf, the one after the book `after`. */
-  searchShelf: (query: string, after: string | null, signal?: AbortSignal) =>
-    request<ShelfPlaces>(`/api/search/books?${new URLSearchParams({ q: query, ...(after ? { after } : {}) })}`, { signal }),
+  searchShelf: (query: string, after: string | null, signal?: AbortSignal, lines = 0) =>
+    request<ShelfPlaces>(`/api/search/books?${new URLSearchParams({ q: query, ...(after ? { after } : {}), ...(lines ? { lines: String(lines) } : {}) })}`, { signal }),
   getResumeContext: (bookId: string, progress: ReadingProgress, signal?: AbortSignal) => {
     const query = new URLSearchParams({ chapterId: progress.chapterId, blockId: progress.blockId, offset: String(progress.offset ?? 0) });
     return request<ResumeContextResponse>(`/api/books/${bookId}/resume?${query}`, { signal });

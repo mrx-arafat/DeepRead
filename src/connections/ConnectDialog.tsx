@@ -1,13 +1,16 @@
-// Connecting a line: the reader chooses the other passage among those they saved, in any book, and writes why.
+// Connecting a line: the reader chooses the other passage among those they saved, or finds it in any of their books by
+// its words, and writes why.
 // On a computer both passages face each other in one window; a phone goes in two steps, first which, then why.
 import { ArrowLeft, Blend, Highlighter, Search, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { MouseEvent, ReactElement } from "react";
+import type { MouseEvent, MutableRefObject, ReactElement } from "react";
 import { MAX_WHY_CHARS } from "../../shared/connections.ts";
 import type { SavedBook } from "../../shared/connections.ts";
 import type { ConnectedPassage, Connection } from "../../shared/types.ts";
 import { clothFor } from "../library/bookText.ts";
 import { PassageSource } from "./ConnectionParts.tsx";
+import { FoundRows, noneFound, searchable, useFoundBooks } from "./FoundBooks.tsx";
+import type { FoundBooks } from "./FoundBooks.tsx";
 import { choicesFor, piecesOf } from "./spots.ts";
 import { useKeyboardRoom } from "./useKeyboardRoom.ts";
 import { useSavedPassages } from "./useSavedPassages.ts";
@@ -40,15 +43,23 @@ type Narrowed = { query: string; bookId: string | null };
 
 type PickerProps = Pick<Props, "line" | "connections" | "compact" | "onHighlight"> & {
   shelf: SavedShelf;
+  /** The lines of the reader's books that hold the words typed. */
+  found: FoundBooks;
+  /** How far down the list was, kept for coming back from the second step. */
+  scroll: MutableRefObject<number>;
   narrowed: Narrowed;
   onNarrow: (narrowed: Narrowed) => void;
   onPick: (passage: ConnectedPassage) => void;
 };
 
-function Picker({ line, shelf, narrowed, onNarrow, connections, compact, onHighlight, onPick }: PickerProps): ReactElement {
+function Picker({ line, shelf, found, scroll, narrowed, onNarrow, connections, compact, onHighlight, onPick }: PickerProps): ReactElement {
   const { query, bookId } = narrowed;
   const [shown, setShown] = useState(SHOWN);
   const field = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => {
+    if (list.current) list.current.scrollTop = scroll.current;
+  }, [scroll]);
   // Once the window is open: it is opened after this list is in it. Not on a phone, whose keyboard would cover the list
   // before the reader has seen it.
   useEffect(() => {
@@ -75,13 +86,24 @@ function Picker({ line, shelf, narrowed, onNarrow, connections, compact, onHighl
     setShown(SHOWN);
   };
   const asked = query.trim() !== "";
+  const inBooks = searchable(query);
+  const later = onHighlight ? (
+    <>
+      <p>{inBooks ? "Maybe that book is not here yet. " : asked && "Maybe it is not saved yet. "}Highlight this line now. When you meet the other one, highlight it and tap Connect there.</p>
+      <button type="button" className="quiet-button" onClick={onHighlight}>
+        <Highlighter size={18} aria-hidden /> Highlight this line
+      </button>
+    </>
+  ) : (
+    <p>This line is saved. When you meet the other one, select it and tap Connect there.</p>
+  );
   const tally = `${choices.length} saved ${choices.length === 1 ? "passage" : "passages"}${shelf.loading ? ", looking for more..." : ""}`;
 
   return (
     <div className="connect-picker">
       <div className="connect-find">
         <Search size={18} aria-hidden />
-        <input ref={field} type="search" aria-label="Search your saved passages" placeholder="Search your saved passages" autoComplete="off" enterKeyHint="search" value={query} onChange={(event) => narrow({ query: event.target.value })} />
+        <input ref={field} type="search" aria-label="Search your books" placeholder="Search your books" autoComplete="off" enterKeyHint="search" value={query} onChange={(event) => narrow({ query: event.target.value })} />
         {query && (
           <button
             type="button"
@@ -110,7 +132,7 @@ function Picker({ line, shelf, narrowed, onNarrow, connections, compact, onHighl
         </div>
       )}
       <div className="connect-tally">
-        <span role="status">{shelf.loading && choices.length === 0 ? "Looking through your books..." : choices.length > 0 ? tally : <span className="visually-hidden">No saved passage found</span>}</span>
+        <span role="status">{shelf.loading && choices.length === 0 ? "Looking for what you saved..." : choices.length > 0 ? tally : <span className="visually-hidden">No saved passage found</span>}</span>
         {!compact && books.length > 1 && (
           <select aria-label="Show passages from" value={bookId ?? ""} onChange={(event) => narrow({ bookId: event.target.value || null })}>
             <option value="">All books</option>
@@ -130,8 +152,15 @@ function Picker({ line, shelf, narrowed, onNarrow, connections, compact, onHighl
           </button>
         </p>
       )}
-      {choices.length > 0 ? (
-        <ul role="list" className="connect-list">
+      {choices.length > 0 || (inBooks && !elsewhere) ? (
+        <ul
+          ref={list}
+          role="list"
+          className="connect-list"
+          onScroll={(event) => {
+            scroll.current = event.currentTarget.scrollTop;
+          }}
+        >
           {choices.slice(0, shown).map(({ passage, connected }) => (
             <li key={JSON.stringify([passage.bookId, passage.chapterId, passage.blockId, passage.offset, passage.quote])}>
               <button type="button" disabled={connected} onClick={() => onPick(passage)}>
@@ -148,6 +177,9 @@ function Picker({ line, shelf, narrowed, onNarrow, connections, compact, onHighl
               </button>
             </li>
           )}
+          <FoundRows found={found} typed={query} line={line} connections={connections} bookId={bookId} onPick={onPick}>
+            {choices.length === 0 && noneFound(found, query, bookId) && later}
+          </FoundRows>
         </ul>
       ) : elsewhere ? (
         <div className="connect-none">
@@ -173,16 +205,8 @@ function Picker({ line, shelf, narrowed, onNarrow, connections, compact, onHighl
             <p>
               <b>{asked ? "No saved passage has these words." : "You have no other saved passage yet."}</b>
             </p>
-            {onHighlight ? (
-              <>
-                <p>{asked && "Maybe it is not saved yet. "}Highlight this line now. When you meet the other one, highlight it and tap Connect there.</p>
-                <button type="button" className="quiet-button" onClick={onHighlight}>
-                  <Highlighter size={18} aria-hidden /> Highlight this line
-                </button>
-              </>
-            ) : (
-              <p>This line is saved. When you meet the other one, select it and tap Connect there.</p>
-            )}
+            <p>Type a few words of the other line to find it in your books.</p>
+            {later}
           </div>
         )
       )}
@@ -213,6 +237,8 @@ export function ConnectDialog({ line, here, connections, compact, draft, onDraft
   // Kept here, so that going back from the second step finds the list as it was.
   const shelf = useSavedPassages(here);
   const [narrowed, setNarrowed] = useState<Narrowed>({ query: "", bookId: null });
+  const found = useFoundBooks(narrowed.query);
+  const scroll = useRef(0);
   useKeyboardRoom(dialog, compact);
   // Closed before it leaves the page: only then does the browser give the keyboard back to where it was.
   useLayoutEffect(() => {
@@ -249,7 +275,7 @@ export function ConnectDialog({ line, here, connections, compact, draft, onDraft
     setError(failed);
   }
 
-  const picker = <Picker line={line} shelf={shelf} narrowed={narrowed} onNarrow={setNarrowed} connections={connections} compact={compact} onHighlight={onHighlight} onPick={pick} />;
+  const picker = <Picker line={line} shelf={shelf} found={found} scroll={scroll} narrowed={narrowed} onNarrow={setNarrowed} connections={connections} compact={compact} onHighlight={onHighlight} onPick={pick} />;
   const writing = (
     <form
       className="connect-why"

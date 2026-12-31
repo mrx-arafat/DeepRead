@@ -464,7 +464,12 @@ Older question notes remain readable; opening one does not silently regenerate o
 When a line reminds you of another one, in this book or a different one, select it and choose **More** > **Connect**.
 An entry in the **Notebook** has **Connect** too.
 Choose the other line from what you saved in your books: your highlights, bookmarks, saved answers and reflections.
-Search finds a line by its words, and one book can be shown at a time.
+The other line does not have to be saved first: type a few words of it in **Search your books**.
+Under your saved passages, **In your books** lists every book on your shelf that has those words, found the way **Find** looks through all books, with its first three lines; **Show more from this book** gives the rest.
+Press a line to take its whole sentence as the other side.
+Nothing is saved in that book for it.
+Searching your books needs a connection to DeepRead; without one, your saved passages can still be chosen.
+One book can be shown at a time.
 Then write why they belong together, or leave that for later.
 Nothing is suggested by AI: every connection is one you made.
 

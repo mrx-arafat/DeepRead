@@ -124,6 +124,29 @@ describe("search across a shelf", () => {
     // The first match is 50 of 6,100 characters in: the second of 240 parts. The next is where the second chapter starts.
     expect(book!.marks.slice(0, 2)).toEqual([1, 3]);
   });
+
+  it("should give the first lines of each book when they are asked for, and none otherwise", async () => {
+    const library = createLibrary(dir);
+    const uploadPath = await library.newUploadPath("Lines");
+    await writeFile(uploadPath, "%PDF-Lines");
+    const block = (id: string, text: string) => ({ id, type: "paragraph" as const, text, page: 1 });
+    const chapters = [
+      { id: "c1", title: "One", startPage: 1, endPage: 1, blocks: [block("c1-b0", "No such word here."), block("c1-b1", "The soul first.")] },
+      { id: "c2", title: "Two", startPage: 1, endPage: 1, blocks: [block("c2-b0", "A soul, and a soul again."), block("c2-b1", "One more soul.")] },
+    ];
+    const { id } = await library.add({ uploadPath, sha256: createHash("sha256").update("Lines").digest("hex"), parsed: { ...parsed("Lines"), chapters }, cover: null });
+    const soul = parseQuery("soul")!;
+
+    // The Find bar asks for none, and its answer is the one it always had.
+    expect((await searchShelf(library, soul, null)).books).toEqual([{ id, title: "Lines", author: null, hasCover: false, count: 4, marks: expect.any(Array) }]);
+
+    const [book] = (await searchShelf(library, soul, null, undefined, undefined, 3)).books;
+    expect(book!.count).toBe(4);
+    expect(book!.first).toHaveLength(3);
+    expect(book!.first![0]).toEqual({ chapterId: "c1", blockId: "c1-b1", offset: 4, length: 4, within: 0.6667, excerpt: "The soul first.", matchStart: 4 });
+    // The same places, in the same order, as the book's own search lists: "Show more" goes on from them.
+    expect(book!.first).toEqual((await searchBook(library, id, soul))!.places.slice(0, 3));
+  });
 });
 
 describe("a linked book", () => {

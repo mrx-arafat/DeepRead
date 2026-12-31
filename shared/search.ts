@@ -33,7 +33,12 @@ export type BookHits = {
   count: number;
   /** The parts of the book that hold a match, of the `MARK_PARTS` equal parts its text is cut into. */
   marks: number[];
+  /** Its first places, up to `MAX_SHELF_LINES`, when the lines themselves were asked for (to connect one). */
+  first?: FoundPlace[];
 };
+
+/** The most lines of one book a part of the shelf's answer carries. The rest are the book's own search. */
+export const MAX_SHELF_LINES = 3;
 
 /** One part of the shelf's answer. Asked again with `next` until it is null, every book has been looked through. */
 export type ShelfPlaces = {
@@ -149,12 +154,16 @@ export function eachPlace(chapter: Chapter, match: Matcher, each: (blockId: stri
   }
 }
 
+/** One place as a search lists it. `before` is how much of its chapter's `whole` text comes before it. */
+export function foundPlace(chapterId: string, blockId: string, text: string, { offset, length }: { offset: number; length: number }, before: number, whole: number): FoundPlace {
+  return { chapterId, blockId, offset, length, within: Math.round((before / Math.max(1, whole)) * 1e4) / 1e4, ...excerptAround(text, offset, length) };
+}
+
 /** Adds the chapter's places to `into`: listed up to `MAX_PLACES`, counted past it. */
 export function placesIn(chapter: Chapter, match: Matcher, into: BookPlaces): void {
-  const length = Math.max(1, searchableLength(chapter));
-  eachPlace(chapter, match, (blockId, text, { offset, length: long }, before) => {
+  const whole = searchableLength(chapter);
+  eachPlace(chapter, match, (blockId, text, at, before) => {
     into.total += 1;
-    if (into.places.length >= MAX_PLACES) return;
-    into.places.push({ chapterId: chapter.id, blockId, offset, length: long, within: Math.round((before / length) * 1e4) / 1e4, ...excerptAround(text, offset, long) });
+    if (into.places.length < MAX_PLACES) into.places.push(foundPlace(chapter.id, blockId, text, at, before, whole));
   });
 }

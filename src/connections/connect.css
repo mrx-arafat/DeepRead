@@ -120,6 +120,17 @@
 .connect-quote mark { background: none; color: inherit; font-weight: 700; text-decoration: underline 2px; text-underline-offset: 0.2em; }
 .connect-already { color: var(--pen); font-size: 0.875rem; font-weight: 600; }
 .connect-list .connect-more { justify-items: center; min-height: 2.75rem; color: var(--pen); font-weight: 600; }
+/* The lines found in the reader's books by their words, under the saved ones: a heading, then each book with its lines. */
+.connect-found-head h3, .connect-found-head p, .connect-found-book h4 { margin: 0; font: inherit; }
+.connect-found-head { display: grid; gap: 0.25rem; padding: 1rem 0.75rem 0.75rem; color: var(--ink-soft); font-size: 0.875rem; line-height: 1.5; }
+.connect-found-head h3 { color: var(--ink); font-weight: 600; }
+.connect-found-head p:empty { display: none; }
+.connect-found-head .link-button { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.connect-found-book h4 { display: flex; align-items: center; gap: 0.5rem; padding: 0.875rem 0.75rem 0.25rem; font-weight: 600; overflow-wrap: anywhere; }
+.connect-found-book h4 .passage-cloth { flex: none; }
+.connect-found-book h4 small { flex: none; margin-left: auto; color: var(--ink-soft); font-size: 0.875rem; font-weight: 400; }
+.connect-found-book ul { margin: 0; padding: 0; list-style: none; }
+.connect-list li.connect-none { padding: 0.25rem 0.75rem 1.25rem; }
 .connect-none { display: grid; justify-items: start; gap: 0.75rem; padding: 0.5rem 1.75rem 1.25rem 2.375rem; overflow-y: auto; color: var(--ink-soft); line-height: 1.5; }
 .connect-none b { color: var(--ink); }
 .connect-none .quiet-button { min-height: 2.75rem; color: var(--ink); }
@@ -151,6 +162,8 @@
 .connect[data-compact] .connect-list { padding: 0 0.625rem calc(1.25rem + var(--safe-bottom, 0px)); }
 .connect[data-compact] .connect-list button { gap: 0.625rem; padding: 1.125rem 0.875rem; }
 .connect[data-compact] .connect-quote { font-size: 1.125rem; line-height: 1.55; }
+.connect[data-compact] :is(.connect-found-head, .connect-found-book h4) { padding-right: 0.875rem; padding-left: 0.875rem; font-size: 1rem; }
+.connect[data-compact] .connect-list li.connect-none { padding: 0.5rem 0.875rem 1.5rem; }
 .connect[data-compact] .connect-none { gap: 1rem; padding: 1.25rem 1.5rem 2rem; font-size: 1.0625rem; line-height: 1.6; }
 .connect-step { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .connect-pair { position: relative; margin: 0.25rem 1.5rem 0; border: 1px solid var(--rule); border-radius: 0.5rem; background: var(--paper); }
