@@ -2,7 +2,7 @@ import { Check } from "lucide-react";
 import { memo, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, Ref } from "react";
 import { classicArt } from "../classicArt.ts";
-import { headline } from "./books.ts";
+import { headline, scriptOf } from "./books.ts";
 import type { ShelfBook } from "./books.ts";
 
 /** One stretch of the strip: books under a heading, and what is still to come after them. */
@@ -56,7 +56,7 @@ const Tile = memo(function Tile({ book, at, current, stop, owned, drawn, onPick,
         {drawn && (
           <>
             {picture && <img src={picture} alt="" />}
-            <span className="spot-tile-title" data-place={title} data-small={main.length > 30 || undefined} style={{ "--longest": longest } as CSSProperties} aria-hidden="true">
+            <span className="spot-tile-title" data-place={title} data-script={scriptOf(main)} data-small={main.length > 30 || undefined} style={{ "--longest": longest } as CSSProperties} aria-hidden="true">
               {main}
             </span>
           </>

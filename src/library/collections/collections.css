@@ -463,15 +463,30 @@
   background: #f3dfa0;
 }
 
-.spot-cover-title {
+/* A title lettered on a drawn cover, large or small. Its lines stand closer than its letters reach: 0.125em is left under
+   the last one, and a g needs 0.23em. So it is cut below its box, which moves nothing. A title that fills its lines may
+   have another hidden after them: it is cut at --below, above the tops of that one's letters. */
+.spot-cover-title,
+.spot-tile-title {
+  --lines: 5;
+  --line: 1.12;
+  --below: calc(0.19em - 1.1px);
   display: -webkit-box;
-  overflow: hidden;
+  clip-path: inset(-0.2em 0 max(-0.35em, calc(100% - var(--lines) * var(--line) * 1em - var(--below))));
   font-family: var(--font-book);
   font-weight: 650;
-  line-height: 1.12;
+  line-height: var(--line);
   overflow-wrap: break-word;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 5;
+  -webkit-line-clamp: var(--lines);
+}
+
+/* Bangla letters reach higher and deeper, so their lines stand further apart, one fewer in the same room. */
+.spot-cover-title[data-script="bangla"],
+.spot-card .spot-tile-title[data-script="bangla"] {
+  --lines: 4;
+  --line: 1.4;
+  --below: calc(0.2em - 0.8px);
 }
 
 .spot-cover-author {
@@ -499,9 +514,14 @@
 .spot-say h3[data-long="very"] {
   display: -webkit-box;
   overflow: hidden;
-  padding-bottom: 0.1em;
+  margin-bottom: -0.04em;
+  padding-bottom: 0.14em;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
+}
+
+.spot-say h3[data-long="very"][data-script="bangla"] {
+  line-height: 1.35;
 }
 
 .spot-say .spot-sub {
@@ -533,6 +553,9 @@
 [data-clamp] > span {
   display: -webkit-box;
   overflow: hidden;
+  /* Room for the deepest Bangla letters, taken back below. */
+  margin-bottom: -0.13em;
+  padding-bottom: 0.13em;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
 }
@@ -777,7 +800,7 @@
 
 .spot-card .spot-tile-title {
   --largest: calc(var(--card) * 0.125);
-  -webkit-line-clamp: 5;
+  --lines: 5;
 }
 
 .spot-card .spot-tile-title[data-small] {
@@ -794,6 +817,9 @@
 .spot-card-title {
   display: -webkit-box;
   overflow: hidden;
+  /* Room for the deepest Bangla letters, taken back below. */
+  margin-bottom: -0.07em;
+  padding-bottom: 0.07em;
   font-size: 0.875rem;
   font-weight: 650;
   overflow-wrap: break-word;
@@ -988,20 +1014,13 @@
 /* As large as its longest word allows, so no word is cut at the edge of a cover. */
 .spot-tile-title {
   --largest: 0.6875rem;
+  --lines: 4;
   --room: calc(var(--tile) * 0.84);
   position: absolute;
   right: 7%;
   left: 9%;
-  display: -webkit-box;
-  overflow: hidden;
-  font-family: var(--font-book);
   font-size: clamp(0.4375rem, calc(var(--room) / (var(--longest) * 0.64)), var(--largest));
-  font-weight: 650;
-  line-height: 1.12;
   text-align: left;
-  overflow-wrap: break-word;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
 }
 
 .spot-tile-title[data-small] {
@@ -1019,8 +1038,18 @@
 .spot-tile-title[data-place="plate"] {
   --room: calc(var(--tile) * 0.84 - 0.375rem);
   top: 6%;
-  padding: 0.1875rem;
+  overflow: hidden;
+  /* The same 0.1875rem below as at the sides, but the title is cut where the border begins, not the plate. */
+  padding: 0.1875rem 0.1875rem var(--below);
+  border-bottom: calc(0.1875rem - var(--below)) solid #f3dfa0;
   background: #f3dfa0;
+  clip-path: none;
+}
+
+.spot-reel .spot-tile-title[data-script="bangla"] {
+  --lines: 3;
+  --line: 1.4;
+  --below: calc(0.2em - 0.8px);
 }
 
 .spot-reel li button[aria-current="true"] {

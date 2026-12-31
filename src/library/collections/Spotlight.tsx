@@ -6,7 +6,7 @@ import { minutes } from "../../reader/book.ts";
 import { duration } from "../bookText.ts";
 import { classicArt } from "../classicArt.ts";
 import type { Add } from "./adds.ts";
-import { headline } from "./books.ts";
+import { headline, scriptOf } from "./books.ts";
 import type { ShelfBook } from "./books.ts";
 
 export type Turn = "next" | "previous";
@@ -20,7 +20,7 @@ function SpotCover({ book, turn }: { book: ShelfBook; turn: Turn }) {
     <span className="spot-cover" data-turn={turn} aria-hidden="true">
       {picture && <img src={picture} alt="" />}
       <span className="spot-cover-words" data-place={title} data-length={length}>
-        <span className="spot-cover-title">{main}</span>
+        <span className="spot-cover-title" data-script={scriptOf(main)}>{main}</span>
         {book.author && <span className="spot-cover-author">{book.author}</span>}
       </span>
     </span>
@@ -122,7 +122,7 @@ export function Spotlight({ book, source, summaryComing, turn, before, after, on
 
       <div className="spot-say">
         <div key={book.key} className="spot-words">
-          <h3 data-long={main.length > 60 ? "very" : main.length > 30 ? "" : undefined} title={main.length > 60 ? main : undefined}>
+          <h3 data-script={scriptOf(main)} data-long={main.length > 60 ? "very" : main.length > 30 ? "" : undefined} title={main.length > 60 ? main : undefined}>
             {main}
           </h3>
           {sub && <Clamped className="spot-sub" text={sub} long={sub.length > 110} />}

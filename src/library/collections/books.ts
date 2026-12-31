@@ -75,3 +75,6 @@ export const PICKED = CATEGORIES.map((category) => ({ name: category.name, books
 export function headline(title: string): { main: string; sub: string | null } {
   return splitTitle(title.replace(/;\s+(?=or\b)/i, ": "));
 }
+
+/** The script of a title whose lines must stand further apart: Bangla letters reach higher and deeper than Latin ones. */
+export const scriptOf = (title: string): "bangla" | undefined => (/[\u0980-\u09ff]/.test(title) ? "bangla" : undefined);

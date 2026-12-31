@@ -92,3 +92,17 @@
   --title-sub-lines: 1;
   --title-sub-size: 0.8125rem;
 }
+
+/* The title and author stamped on a cloth cover (styles.css) have too little under their last line for the deepest Bangla
+   letters, which reach 0.37em below it. So they are cut below their boxes, which moves nothing; a title that fills its
+   lines, a little less far, so that nothing shows of a line left out. */
+.cover-title,
+.cover-author {
+  min-height: 0;
+  overflow: visible;
+  clip-path: inset(-0.2em 0 -0.2em);
+}
+
+.cover-title {
+  clip-path: inset(-0.2em 0 max(-0.2em, calc(100% - (var(--title-lines) * 1.18 + 0.18) * 1em)));
+}

@@ -24,14 +24,16 @@ describe("the grid of a source's answers", () => {
   it("should say of each book what it is, whose list it is in and whether the reader has it, with one stop for Tab", () => {
     const stretches: Stretch[] = [
       { key: "gutenberg?emma", name: "Project Gutenberg, 62 books", books: [book("a", { title: "Emma", author: "Jane Austen", edition: "Illustrated by Hugh Thomson" }), book("b")], tail: { kind: "more", words: "60 more", onMore: () => {} } },
-      { key: "archive?emma", name: "Internet Archive, 1 book", books: [book("c")], tail: { kind: "none" } },
+      { key: "archive?emma", name: "Internet Archive, 1 book", books: [book("c", { title: "গীতাঞ্জলি" })], tail: { kind: "none" } },
     ];
     const html = renderToStaticMarkup(
       <ResultsGrid stretches={stretches} markOf={(each) => (each.id === "a" ? "have" : each.id === "c" ? "coming" : null)} top={0} back={null} onOpen={() => {}} onEnd={() => {}} onLeave={() => {}} />,
     );
     expect(html).toContain('aria-label="Emma, by Jane Austen, Illustrated by Hugh Thomson, in your library"');
     expect(html).toContain('aria-label="Book b"');
-    expect(html).toContain('aria-label="Book c, being added"');
+    expect(html).toContain('aria-label="গীতাঞ্জলি, being added"');
+    // Only the Bangla title is marked: its letters need lines further apart on the drawn cover.
+    expect(html.match(/data-script="bangla"[^>]*>[^<]*/g)?.map((title) => title.split(">")[1])).toEqual(["গীতাঞ্জলি"]);
     expect(html).toContain("<h3");
     expect(html).toContain("Project Gutenberg, 62 books");
     expect(html).toContain("Internet Archive, 1 book");

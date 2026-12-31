@@ -2,7 +2,7 @@ import { Check } from "lucide-react";
 import { memo, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, FocusEvent, KeyboardEvent, MouseEvent, Ref } from "react";
 import { classicArt } from "../classicArt.ts";
-import { headline } from "./books.ts";
+import { headline, scriptOf } from "./books.ts";
 import type { ShelfBook } from "./books.ts";
 import type { Stretch } from "./Strip.tsx";
 
@@ -65,7 +65,7 @@ const Card = memo(function Card({ book, at, stop, mark, onOpen }: CardProps) {
       <button type="button" className="spot-card" data-at={at} tabIndex={stop ? 0 : -1} aria-label={said.filter(Boolean).join(", ")} onClick={() => onOpen(at)}>
         <span className="spot-card-cover" style={{ "--tile-paper": paper, "--tile-ink": ink } as CSSProperties} aria-hidden="true">
           {picture && <img src={picture} alt="" loading="lazy" decoding="async" />}
-          <span className="spot-tile-title" data-place={title} data-small={main.length > 30 || undefined} style={{ "--longest": longest } as CSSProperties}>
+          <span className="spot-tile-title" data-place={title} data-script={scriptOf(main)} data-small={main.length > 30 || undefined} style={{ "--longest": longest } as CSSProperties}>
             {main}
           </span>
           {mark === "have" && (
