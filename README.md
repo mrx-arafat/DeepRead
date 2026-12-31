@@ -839,6 +839,10 @@ Before iOS 17 the settings and menus open in a simpler way, but do the same.
 - When the connection is so weak that no answer comes, DeepRead shows what is kept on the device after 6 seconds, and what you open next after 1 second.
   An answer that comes later is still used.
   If it names a place you have read to on another device, the book opens there, unless you have already begun to read.
+- Your place is the last one saved, on whichever device that was.
+  When a page saves over a place it had not seen, because you read on elsewhere meanwhile, a line at the foot says "You were last at" that chapter, with **Go there**.
+  The page never moves by itself, and from there **Back to my page** and **Read from here** work as they do from the notebook.
+  The line goes when you have used it, close it, or read on for two screens, and after a week.
 - **My words** and **My connections** can be read offline, as they were when DeepRead was last reachable, with your own changes since.
   If a list was never loaded on this device, only your own waiting changes are shown, and the page says so.
 - Offline, **Find in this book** searches the chapters that are on this device. Searching all books and showing saved bookmarks need a connection.
@@ -1629,6 +1633,9 @@ The top bar and the library use the same functions, so they agree.
 The place is saved a second after the reader stops scrolling, and again as they leave the book or hide the tab, and the library waits for a save on its way before it lists the books.
 It is kept on the device first ([`src/reader/placeStore.ts`](src/reader/placeStore.ts)), before any request, and marked as not on the server until the server answers; a save that fails (a phone losing its network as the reader leaves) is sent again when the page comes back, when the network does, on a timer that waits longer each time, and by the library whenever it lists the books (so the shelf is right even if that book is never opened again), one request per book at a time.
 A book opens at the newer of the two places: the one kept on the device when the server never got it, else the server's, which wins when another device saved a good while later.
+The last save wins, so each one also says which of the server's places this browser has seen (`PlaceSeen` in [`shared/types.ts`](shared/types.ts)): the one the book last opened at, or its own last answered save.
+When a save replaces another one, 500 words or more away, the server keeps it beside the new place as `progress.left` and answers with it, and the reader is told once ([`src/reader/LastRead.tsx`](src/reader/LastRead.tsx)).
+It stays through later saves until one says that the reader is done with it, or a week has passed, so nothing is lost when the phone is put away a second after the first save.
 Nothing is saved while the opening is still looking for the text of the place it opens at, so a place is never replaced with the start of the book.
 
 Reading aloud goes through `speak` in [`src/reader/speech.ts`](src/reader/speech.ts), which uses the browser's voices, or the natural voice ([`src/reader/natural.ts`](src/reader/natural.ts)) once it is chosen and ready.

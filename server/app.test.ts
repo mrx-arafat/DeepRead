@@ -6,9 +6,9 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import type { Hono } from "hono";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { MAX_ASK_ANSWER_CHARS, MAX_ASK_AROUND_CHARS, MAX_ASK_SOURCE_CHARS, MAX_ASK_TURNS } from "../shared/types.ts";
-import type { AiProviderId, AiStatus, ApiError, AskSource, AskTurn, BookDetail, BookSummary, Chapter, HighlightColor, Note, ParsedBook, SectionKind, StorageView } from "../shared/types.ts";
+import type { AiProviderId, AiStatus, ApiError, AskSource, AskTurn, BookDetail, BookSummary, Chapter, HighlightColor, Note, ParsedBook, PlaceSeen, ReadingProgress, SectionKind, StorageView } from "../shared/types.ts";
 import { openingChapter } from "../src/reader/book.ts";
 import { PDF_READING } from "./parser/pdf-reading.ts";
 import type { Ai } from "./ai.ts";
@@ -2115,6 +2115,57 @@ describe("DeepRead API", () => {
       expect(llm.state.calls).toBe(0);
     });
 
+    describe("a place replaced by a page that never saw it", () => {
+      const long = (id: string) => ({ id, type: "paragraph" as const, text: `${id} ${"word ".repeat(599)}end.`, page: 1 });
+      const twoLong = (): ParsedBook => {
+        const book = sampleBook();
+        return { ...book, chapters: book.chapters.map((chapter) => ({ ...chapter, blocks: [chapter.blocks[0]!, long(`${chapter.id}-b1`), long(`${chapter.id}-b2`)] })) };
+      };
+      const setUp = async () => {
+        const id = await addBook(twoLong());
+        const save = async (blockId: string, seen?: PlaceSeen, offset = 0) =>
+          (await (await send("PUT", `/api/books/${id}/progress`, { chapterId: blockId.slice(0, 2), blockId, offset, ...(seen && { seen }) })).json()) as ReadingProgress;
+        const phone = await save("c1-b1");
+        // The laptop opened the book where the phone left it, and read on to chapter two.
+        const laptop = await save("c2-b1", { known: phone.updatedAt, mark: "laptop" }, 6);
+        return { id, save, phone, laptop };
+      };
+
+      it("should be kept once, through the saves after it, until the reader is done with it", async () => {
+        const { id, save, phone, laptop } = await setUp();
+        expect(laptop.left).toBeUndefined();
+        const first = await save("c1-b1", { known: phone.updatedAt, mark: "p1" }, 20);
+        expect(first.left).toMatchObject({ chapterId: "c2", blockId: "c2-b1", offset: 6, chapterTitle: "Second Chapter", at: first.updatedAt });
+        expect(first.left!.quote).toMatch(/^word word .*word$/);
+        const second = await save("c1-b1", { known: first.updatedAt, mark: "p2" }, 60);
+        expect(second.left).toEqual(first.left);
+        expect(((await (await app.request(`/api/books/${id}`)).json()) as BookDetail).progress?.left).toEqual(first.left);
+        // Replaced once more by a page that knew of neither: the older one stays.
+        expect((await save("c1-b2", { known: phone.updatedAt, mark: "tablet" })).left).toEqual(first.left);
+        expect((await save("c1-b2", { known: second.updatedAt, mark: "p3", settled: first.left!.at })).left).toBeUndefined();
+      });
+
+      it("should not be kept when it is close by, the page's own, one the page cannot say anything of, or the place the reader went back to", async () => {
+        const { save, phone, laptop } = await setUp();
+        expect((await save("c2-b1", { known: phone.updatedAt, mark: "p1" }, 900)).left).toBeUndefined();
+        // Its answer never came, so the phone still knows only the first place. It read on without a connection.
+        expect((await save("c1-b1", { known: phone.updatedAt, mark: "p1" })).left).toBeUndefined();
+        expect((await save("c2-b2")).left).toBeUndefined();
+        const told = await save("c1-b1", { known: laptop.updatedAt, mark: "p2" });
+        expect(told.left).toMatchObject({ blockId: "c2-b2" });
+        expect((await save("c2-b2", { known: told.updatedAt, mark: "p3" }, 30)).left).toBeUndefined();
+      });
+
+      it("should be let go of after a week", async () => {
+        const { save, phone } = await setUp();
+        const first = await save("c1-b1", { known: phone.updatedAt, mark: "p1" });
+        expect(first.left).toBeDefined();
+        vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 8 * 86_400_000 });
+        onTestFinished(() => void vi.useRealTimers());
+        expect((await save("c1-b1", { known: first.updatedAt, mark: "p2" }, 20)).left).toBeUndefined();
+      });
+    });
+
     it("should validate progress bodies against the book", async () => {
       const id = await addBook();
       const put = (body: unknown) => send("PUT", `/api/books/${id}/progress`, body);
@@ -2127,6 +2178,9 @@ describe("DeepRead API", () => {
       expect(await (await put({ chapterId: "c1", blockId: "c1-b1", offset: 16 })).json()).toMatchObject({ offset: 16 });
       expect((await (await app.request(`/api/books/${id}`)).json()) as BookDetail).toMatchObject({ progress: { blockId: "c1-b1", offset: 16 } });
       expect((await put({ chapterId: "c1", blockId: "c1-b1", offset: 31 })).status).toBe(200);
+      for (const seen of [7, { known: 7 }, { mark: "" }, { settled: "x".repeat(65) }]) {
+        expect((await put({ chapterId: "c1", blockId: "c1-b1", seen })).status, JSON.stringify(seen)).toBe(400);
+      }
       for (const offset of [32, -1, 2.5, "16"]) {
         expect((await put({ chapterId: "c1", blockId: "c1-b1", offset })).status, `offset ${offset}`).toBe(400);
       }

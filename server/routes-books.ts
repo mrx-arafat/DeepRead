@@ -26,7 +26,7 @@ import {
   MAX_REFLECTION_CHARS,
   MAX_SAVED_ANSWER_CHARS,
 } from "../shared/types.ts";
-import type { ApiError, AskAnswerer, AskSource, AskTurn, BookUpdate, Chapter, Note, ParsedBook, ReadingProgress, ResumeContextResponse } from "../shared/types.ts";
+import type { ApiError, AskAnswerer, AskSource, AskTurn, BookUpdate, Chapter, Note, ParsedBook, PlaceSeen, ReadingProgress, ResumeContextResponse } from "../shared/types.ts";
 import { resumeText } from "../shared/resumeText.ts";
 import { lostSentence } from "../shared/unread-pages.ts";
 import type { AppEnv } from "./app-env.ts";
@@ -70,6 +70,8 @@ const MULTIPART_SLACK_BYTES = 1024 * 1024;
 const PDF_MAGIC = "%PDF-";
 const EPUB_MAGIC = "PK\u0003\u0004";
 const MAX_ID_FIELD = 200;
+/** A time or a mark a page sends with a place (PlaceSeen). */
+const MAX_SEEN_FIELD = 64;
 // Counted in UTF-16 units, the same way the edit form's maxLength counts, so the form never allows what the server refuses.
 const MAX_TITLE_CHARS = 200;
 const MAX_AUTHOR_CHARS = 120;
@@ -134,6 +136,15 @@ const hasOnly = (value: Record<string, unknown>, fields: readonly string[]): boo
 
 /** The words of the book on one side of a source's line. There may be none: the line can be all of its paragraph. */
 const isAround = (value: unknown): value is string => typeof value === "string" && value.length <= MAX_ASK_AROUND_CHARS;
+
+/** What a page says of the server's places with one it saves, or null when that is not what it sent. */
+function placeSeen(value: unknown): PlaceSeen | null {
+  if (!isRecord(value)) return null;
+  const { known, mark, settled } = value;
+  const text = (field: unknown): field is string | undefined => field === undefined || (typeof field === "string" && field !== "" && field.length <= MAX_SEEN_FIELD);
+  if (!(known === null || text(known)) || !text(mark) || !text(settled)) return null;
+  return { ...(known !== undefined && { known }), ...(mark !== undefined && { mark }), ...(settled !== undefined && { settled }) };
+}
 
 /** The model that wrote an answer, by the name it had then. */
 function readAnswerer(value: unknown): AskAnswerer | null {
@@ -1192,6 +1203,10 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
       const { textVersion } = body;
       if (textVersion !== undefined && textVersion !== null && typeof textVersion !== "string") return invalidBody(c, "textVersion must be the book's own, or null.");
 
+      // Nor does an app from before a place was kept for a reader who had read on elsewhere.
+      const seen = body?.seen === undefined ? {} : placeSeen(body.seen);
+      if (!seen) return invalidBody(c, "seen must say which of the server's places the page knows.");
+
       const [book, detail] = [await library.book(id), await library.detail(id)];
       if (!book || !detail) return bookNotFound(c);
       // Before looking for the paragraph: the new text can have another one of the same name.
@@ -1202,7 +1217,7 @@ export function booksRoutes(deps: { parsePdf: ParsePdf; parseEpub?: ParseEpub; r
       if (!block) return blockNotFound(c);
       if (offset > block.text.length) return invalidBody(c, "offset is past the end of that paragraph.");
 
-      const progress = await library.setProgress(id, chapterId, blockId, offset, textVersion);
+      const progress = await library.setProgress(id, chapterId, blockId, offset, textVersion, seen);
       if (progress === "text_changed") return textChanged();
       if (progress) return c.json(progress);
       // The book was there a moment ago: null means the block holds no reading position (a heading), unless it just went.

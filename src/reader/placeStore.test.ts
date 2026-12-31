@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { api, ofAnotherReader } from "../api.ts";
 import { setReader } from "../library/shelfCache.ts";
-import { flushPlaces, forgetPlace, opensElsewhere, resetPlaces, resumeAt, retryPlace, savePlace } from "./placeStore.ts";
+import { flushPlaces, forgetPlace, onLeftPlace, opensElsewhere, resetPlaces, resumeAt, retryPlace, savePlace, sawPlace, settleLeft, worthTelling } from "./placeStore.ts";
 
 vi.mock("../api.ts", () => ({ api: { saveProgress: vi.fn() }, ofAnotherReader: vi.fn(() => false) }));
 
@@ -164,6 +164,47 @@ describe("placeStore", () => {
     savePlace("book", B);
     expect(save).toHaveBeenCalledTimes(2);
     expect(save).toHaveBeenLastCalledWith("book", "c2", "c2-b9", 0);
+  });
+
+  it("says with each save which of the server's places it knows: the one the book opened at, then its own last answered", async () => {
+    const seen = () => save.mock.lastCall?.[5];
+    sawPlace("book", progress(A, "2026-11-27T10:00:00Z"));
+    save.mockRejectedValueOnce(new Error("offline"));
+    savePlace("book", B);
+    const first = seen();
+    expect(first).toEqual({ known: "2026-11-27T10:00:00Z", mark: expect.any(String) });
+    await vi.advanceTimersByTimeAsync(0);
+    // The shelf's list names another device's place. The reader has not been there, so it is not one this browser knows.
+    save.mockResolvedValueOnce({ updatedAt: "2026-11-27T12:00:01Z" } as never);
+    flushPlaces([{ id: "book", progress: progress(A, "2026-11-27T11:59:00Z") }]);
+    expect(seen()).toEqual(first);
+    await vi.advanceTimersByTimeAsync(0);
+    // Still known once the shelf has let go of the place itself.
+    flushPlaces([{ id: "book", progress: progress(B, "2026-11-27T12:00:01Z") }]);
+    expect(kept()).toBeNull();
+    savePlace("book", A);
+    expect(seen()).toMatchObject({ known: "2026-11-27T12:00:01Z" });
+    expect(seen()?.mark).not.toBe(first?.mark);
+  });
+
+  it("tells of a replaced place until the reader is done with it, then of no other for half an hour, and never of an old one", async () => {
+    const left = (at: string) => ({ ...B, quote: "words", chapterTitle: "Two", at });
+    const heard = vi.fn();
+    onLeftPlace(heard);
+    save.mockResolvedValue({ updatedAt: "2026-11-27T12:00:00Z", left: left("2026-11-27T12:00:00Z") } as never);
+    savePlace("book", A);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(heard).toHaveBeenLastCalledWith("book", left("2026-11-27T12:00:00Z"));
+    expect(worthTelling("book", left("2026-11-27T12:00:00Z"))).toBe(true);
+    settleLeft("book", left("2026-11-27T12:00:00Z"));
+    expect(worthTelling("book", left("2026-11-27T12:10:00Z"))).toBe(false);
+    savePlace("book", { ...A, offset: 200 });
+    expect(save.mock.lastCall?.[5]).toMatchObject({ settled: "2026-11-27T12:00:00Z" });
+    vi.setSystemTime(new Date("2026-11-27T12:31:00Z"));
+    expect(worthTelling("book", left("2026-11-27T12:00:00Z"))).toBe(false);
+    expect(worthTelling("book", left("2026-11-27T12:10:00Z"))).toBe(true);
+    vi.setSystemTime(new Date("2026-12-04T12:11:00Z"));
+    expect(worthTelling("book", left("2026-11-27T12:10:00Z"))).toBe(false);
   });
 
   describe("resumeAt", () => {

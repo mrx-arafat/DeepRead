@@ -82,10 +82,10 @@ describe("shares and the readers' shelves", () => {
       profileOf: (id) => (existing.has(id) ? profile(id) : null),
     });
 
-  async function addBook(ownerId: string, title: string): Promise<string> {
+  async function addBook(ownerId: string, title: string, book = parsed(title)): Promise<string> {
     const uploadPath = join(root, `${ownerId}-${title}.pdf`);
     await writeFile(uploadPath, `%PDF-1.4 ${title}`);
-    const { id } = await libraries[ownerId]!.add({ uploadPath, sha256: createHash("sha256").update(title).digest("hex"), parsed: parsed(title), cover: null });
+    const { id } = await libraries[ownerId]!.add({ uploadPath, sha256: createHash("sha256").update(title).digest("hex"), parsed: book, cover: null });
     return id;
   }
 
@@ -235,6 +235,39 @@ describe("shares and the readers' shelves", () => {
     await shelves.bob!.writeCache(id, CACHE_KEY, { text: "kept" });
     expect(await shelves.bob!.readCache(id, CACHE_KEY)).toEqual({ text: "kept" });
     expect(await shelves.carol!.readCache(id, CACHE_KEY)).toBeNull();
+  });
+
+  it("should keep a replaced place, and the words it is known by, to the reader whose it was", async () => {
+    const book = parsed("Dune");
+    const long = (id: string, word: string) => ({ id, type: "paragraph" as const, text: `${word} `.repeat(600), page: 1 });
+    const bookId = await addBook("alice", "Dune", { ...book, chapters: [{ ...book.chapters[0]!, blocks: [long("b1", "sand"), long("b2", "spice")] }] });
+    await shares.add("alice", bookId, "bob");
+    await shares.add("alice", bookId, "carol");
+    const id = sharedBookId("alice", bookId);
+    // Bob reads on elsewhere, and a page of his that never saw it saves over it. So does Alice, in her own book.
+    for (const [shelf, theirs] of [[shelves.bob!, id], [shelves.alice!, bookId]] as const) {
+      await shelf.setProgress(theirs, "c1", "b2", 0, null, { known: null, mark: "laptop" });
+      expect(await shelf.setProgress(theirs, "c1", "b1", 0, null, { known: null, mark: "phone" })).toMatchObject({ left: { blockId: "b2", quote: expect.stringMatching(/^spice spice/) } });
+    }
+    // Bob's words are in his own answers and his own file, and nowhere else.
+    expect(await shelves.carol!.setProgress(id, "c1", "b1", 0, null, { known: null, mark: "tablet" })).not.toHaveProperty("left");
+    await shelves.alice!.setProgress(bookId, "c1", "b1", 0, null, { settled: (await shelves.alice!.detail(bookId))!.progress!.left!.at });
+    expect(JSON.stringify([await shelves.alice!.detail(bookId), await shelves.alice!.list(), await shelves.carol!.detail(id), await shelves.carol!.list()])).not.toContain("spice");
+    const holding = [];
+    for (const { key } of await store.list("profiles/")) if (key.endsWith(".json") && String(await store.read(key)).includes('"quote":"spice')) holding.push(key);
+    expect(holding).toEqual([`profiles/bob/shared/${id}/progress.json`]);
+    // The other way round.
+    await shelves.alice!.setProgress(bookId, "c1", "b2", 0, null, { known: null, mark: "laptop" });
+    await shelves.alice!.setProgress(bookId, "c1", "b1", 0, null, { known: null, mark: "phone" });
+    expect(await shelves.bob!.setProgress(id, "c1", "b1", 5, null, { settled: (await shelves.bob!.detail(id))!.progress!.left!.at })).not.toHaveProperty("left");
+
+    // Alice still has hers: Bob is done with his only, and neither he nor Carol is shown it.
+    expect((await shelves.alice!.detail(bookId))?.progress?.left).toMatchObject({ blockId: "b2" });
+    for (const reader of ["bob", "carol"]) {
+      const shown = [await shelves[reader]!.detail(id), await shelves[reader]!.list()];
+      expect(JSON.stringify(shown)).toContain('"blockId":"b1"');
+      expect(JSON.stringify(shown)).not.toContain("spice");
+    }
   });
 
   it("should take access away when the share ends, keep what the recipient kept, and give it back when shared again", async () => {

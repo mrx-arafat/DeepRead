@@ -28,6 +28,7 @@ import type { ConnectionChange } from "../shared/connections.ts";
 import { applyWordChange, MAX_KEPT_WORDS } from "../shared/words.ts";
 import type { WordChange } from "../shared/words.ts";
 import type { ReadingChange, ReadingRecord } from "../shared/readingDays.ts";
+import { LEFT_PLACE_DAYS } from "../shared/types.ts";
 import { createReadingRecord } from "./reading-record.ts";
 import { openingWords } from "../shared/openingWords.ts";
 import { lostPages, unreadPagesOf } from "../shared/unread-pages.ts";
@@ -40,8 +41,10 @@ import type {
   Connection,
   KeptWord,
   LangCode,
+  LeftPlace,
   Note,
   ParsedBook,
+  PlaceSeen,
   ReadingProgress,
   ReadingStatus,
   StorageUsage,
@@ -55,6 +58,7 @@ import { PDF_READING } from "./parser/pdf-reading.ts";
 import { plainWeight } from "./parser/plain-weight.ts";
 import { describePosition } from "./progress.ts";
 import { countedStore, createLocalStore } from "./storage.ts";
+import { textFraction } from "../src/reader/book.ts";
 import type { ByteRange, ObjectStore, StoredObject } from "./storage.ts";
 
 // Ids are a lowercase slug plus a hash. Anything else cannot be a book, so it never reaches the store.
@@ -208,8 +212,58 @@ function withDetails(meta: BookMeta, book: ParsedBook): BookMeta {
 
 const pick = ({ chapterId, blockId, offset }: { chapterId: string; blockId: string; offset?: number }) => ({ chapterId, blockId, offset: offset ?? 0 });
 
-/** The reader's place in `book`, the same book read again. Its time stays: reading a book again is not reading in it. */
-function movedProgress(progress: ReadingProgress, mover: ReturnType<typeof placeMover>, book: ParsedBook, counts: Record<string, number>): ReadingProgress | null {
+/** Two places closer than this are one to the reader: about two minutes of reading, a page or two in print. */
+const SAME_PLACE_WORDS = 500;
+/** Enough words to know the line by. */
+const LEFT_QUOTE_CHARS = 80;
+
+type Spot = Pick<ReadingProgress, "chapterId" | "blockId" | "offset">;
+
+const blocksOf = (book: ParsedBook, chapterId: string) => book.chapters.find((chapter) => chapter.id === chapterId)?.blocks ?? [];
+
+/** How many words of the book come before a place, its front and back matter counted in. NaN, near to nothing and far from nothing, when it is not in the book. */
+function wordsBefore(book: ParsedBook, counts: Record<string, number>, { chapterId, blockId, offset }: Spot): number {
+  const blocks = blocksOf(book, chapterId);
+  const at = blocks.findIndex((block) => block.id === blockId);
+  if (at === -1) return Number.NaN;
+  const before = book.chapters.slice(0, book.chapters.findIndex((chapter) => chapter.id === chapterId));
+  const share = textFraction(blocks.map((block) => block.text.length), at, offset ?? 0);
+  return before.reduce((sum, chapter) => sum + (counts[chapter.id] ?? 0), 0) + share * (counts[chapterId] ?? 0);
+}
+
+/** The place `was`, for a reader who may want to go back there. Null when its paragraph is not in the book. */
+function leftAt(book: ParsedBook, was: ReadingProgress, at: string): LeftPlace | null {
+  const { chapterId, blockId, chapterTitle } = was;
+  const text = blocksOf(book, chapterId).find((block) => block.id === blockId)?.text.trimEnd();
+  if (!text) return null;
+  // At the very end of a paragraph there are no words to know the line by: its first ones, then.
+  const offset = (was.offset ?? 0) < text.length ? (was.offset ?? 0) : 0;
+  const words = text.slice(offset, offset + LEFT_QUOTE_CHARS);
+  // Not in the middle of a word, unless it is all one.
+  const end = offset + words.length < text.length ? words.search(/\s\S*$/) : -1;
+  return { chapterId, blockId, offset, quote: end > 0 ? words.slice(0, end) : words, chapterTitle, at };
+}
+
+/**
+ * The place `now` as it is saved over `was`. A place that its page had never seen (another device's, or this one's own
+ * page left open for days) goes with it as `left`, and stays through the saves after it: the reader may put the phone
+ * away before a word of it is on the page. It goes once they are done with it, are back there, or after a week.
+ */
+export function savedOver(was: ReadingProgress | null, now: ReadingProgress, seen: PlaceSeen, book: ParsedBook, counts: Record<string, number>): ReadingProgress {
+  const far = (place: Spot): boolean => Math.abs(wordsBefore(book, counts, place) - wordsBefore(book, counts, now)) >= SAME_PLACE_WORDS;
+  const saved: ReadingProgress = { ...now, ...(seen.mark !== undefined && { mark: seen.mark }) };
+  const waiting = was?.left;
+  if (waiting && waiting.at !== seen.settled && Date.parse(now.updatedAt) - Date.parse(waiting.at) < LEFT_PLACE_DAYS * 86_400_000 && far(waiting)) return { ...saved, left: waiting };
+  const known = seen.known === undefined || seen.known === was?.updatedAt || (seen.mark !== undefined && seen.mark === was?.mark);
+  const left = was && !known && far(was) ? leftAt(book, was, now.updatedAt) : null;
+  return left ? { ...saved, left } : saved;
+}
+
+/**
+ * The reader's place in `book`, the same book read again. Its time stays: reading a book again is not reading in it.
+ * A place it replaced goes: that one was in the old text.
+ */
+function movedProgress({ left: _left, ...progress }: ReadingProgress, mover: ReturnType<typeof placeMover>, book: ParsedBook, counts: Record<string, number>): ReadingProgress | null {
   const place = pick(mover.place(progress));
   const blocks = book.chapters.find((chapter) => chapter.id === place.chapterId)?.blocks ?? [];
   const after = blocks.slice(blocks.findIndex((block) => block.id === place.blockId) + 1);
@@ -351,8 +405,11 @@ export type Library = {
    * books without one so they are not looked at again. Never rejects.
    */
   addMissingCovers(renderCover: RenderCover): Promise<void>;
-  /** `textVersion`: that of the text the place was read in, null for a book's first one, absent when the app did not say. */
-  setProgress(id: string, chapterId: string, blockId: string, offset: number, textVersion?: string | null): Promise<ReadingProgress | "text_changed" | null>;
+  /**
+   * `textVersion`: that of the text the place was read in, null for a book's first one, absent when the app did not say.
+   * The last save wins. `seen` is what its page knew of the place it replaces: one it never saw is kept as `left`.
+   */
+  setProgress(id: string, chapterId: string, blockId: string, offset: number, textVersion?: string | null, seen?: PlaceSeen): Promise<ReadingProgress | "text_changed" | null>;
   /** A manual correction; saving reading progress does not change this. */
   setReadingStatus(id: string, status: ReadingStatus): Promise<ReadingStatus | null>;
   /** What the admin chose to translate this book (the id of a TranslatorChoice), or null for the usual one. */
@@ -1400,14 +1457,15 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
       }
     },
 
-    setProgress(id, chapterId, blockId, offset, textVersion) {
+    setProgress(id, chapterId, blockId, offset, textVersion, seen = {}) {
       return serialized(id, async () => {
         const meta = await readMeta(id);
         if (meta && textVersion !== undefined && (textVersionOf(meta) ?? null) !== textVersion) return "text_changed";
         const book = meta && (await loadBook(meta));
         const where = meta && book && describePosition(book, meta.chapterWordCounts, chapterId, blockId, offset);
         if (!meta || !where) return null;
-        const progress: ReadingProgress = { chapterId, blockId, offset, updatedAt: new Date().toISOString(), ...where };
+        const now: ReadingProgress = { chapterId, blockId, offset, updatedAt: new Date().toISOString(), ...where };
+        const progress = savedOver(meta.progress, now, seen, book, meta.chapterWordCounts);
         await writeMeta({ ...meta, progress });
         return progress;
       });

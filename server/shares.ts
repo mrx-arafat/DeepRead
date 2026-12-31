@@ -7,7 +7,7 @@ import type { NoteChange } from "../shared/notes.ts";
 import { applyNoteChange } from "../shared/notes.ts";
 import type { BookSummary, Note, PublicProfile, ReadingProgress, ReadingStatus } from "../shared/types.ts";
 import { isRecord } from "./http.ts";
-import { isBookId, isCacheKey } from "./library.ts";
+import { isBookId, isCacheKey, savedOver } from "./library.ts";
 import type { Library } from "./library.ts";
 import { describePosition } from "./progress.ts";
 import { scopedStore } from "./storage.ts";
@@ -412,8 +412,8 @@ export function readerShelf(own: Library, readerId: string, deps: ShelfDeps): Li
       return from ? from.library.cover(from.bookId) : null;
     },
 
-    async setProgress(id, chapterId, blockId, offset, textVersion) {
-      if (isBookId(id)) return own.setProgress(id, chapterId, blockId, offset, textVersion);
+    async setProgress(id, chapterId, blockId, offset, textVersion, seen = {}) {
+      if (isBookId(id)) return own.setProgress(id, chapterId, blockId, offset, textVersion, seen);
       const from = await source(id);
       if (!from) return null;
       return from.library.withReaderChange(from.bookId, async () => {
@@ -424,7 +424,8 @@ export function readerShelf(own: Library, readerId: string, deps: ShelfDeps): Li
         const wordCounts = Object.fromEntries(detail.chapters.map((chapter) => [chapter.id, chapter.wordCount]));
         const where = describePosition(book, wordCounts, chapterId, blockId, offset);
         if (!where) return null;
-        const progress: ReadingProgress = { chapterId, blockId, offset, updatedAt: new Date().toISOString(), ...where };
+        const now: ReadingProgress = { chapterId, blockId, offset, updatedAt: new Date().toISOString(), ...where };
+        const progress = savedOver(await copies.progress(from.share), now, seen, book, wordCounts);
         await copies.saveProgress(from.share, progress);
         return progress;
       });

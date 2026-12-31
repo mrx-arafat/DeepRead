@@ -101,6 +101,39 @@ export type ReadingProgress = {
   chapterTitle: string;
   /** How far through the whole book the reader is, 0 to 100, counted the way the reader's top bar counts it. */
   percent: number;
+  /** The `mark` of the save that brought it (PlaceSeen). */
+  mark?: string;
+  /** Where the reader was before a page that did not know of it saved this place. Kept until they have been told. */
+  left?: LeftPlace;
+};
+
+/** A place the reader read to, replaced by a page that had never seen it: another device's, or one left open for long. */
+export type LeftPlace = {
+  chapterId: string;
+  blockId: string;
+  /** Where `quote` starts in the block's text. */
+  offset: number;
+  /** The first words from there on: they are marked for the reader who goes back, and a place whose words are gone is not opened. */
+  quote: string;
+  chapterTitle: string;
+  /** When it was replaced. It also names it: the reader is told of each once. */
+  at: string;
+};
+
+/** For how long a replaced place is worth telling of. After a week the reader has gone on, and it would come up out of nowhere. */
+export const LEFT_PLACE_DAYS = 7;
+
+/** What a page says with a place it saves, so that the server knows when it replaces one the page has never seen. */
+export type PlaceSeen = {
+  /** `updatedAt` of the server's place this browser last opened the book at or saved; null when there was none. Absent: it cannot say. */
+  known?: string | null;
+  /**
+   * The same on every save until one is answered, then a new one. A save whose answer was lost is then still known as
+   * this browser's own. It names no device: it lasts from one answer to the next.
+   */
+  mark?: string;
+  /** `at` of the replaced place the reader has been told of and is done with. */
+  settled?: string;
 };
 
 /** A reader's manual shelf state, independent of how far they have scrolled. */

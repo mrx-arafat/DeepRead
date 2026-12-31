@@ -3,7 +3,7 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } fro
 import { flushSync } from "react-dom";
 import { Link, useLocation } from "wouter";
 import { LANGUAGES, type BookDetail, type ExplainMode, type HighlightNote, type Note, type QuestionNote } from "../../shared/types.ts";
-import { api, NOT_REACHABLE, OFFLINE, unreachable } from "../api.ts";
+import { api, NOT_REACHABLE, OFFLINE, ofAnotherReader, unreachable } from "../api.ts";
 import { refreshDeviceTier } from "../deviceTier.ts";
 import { APP_NAME, readerTitle, useDocumentTitle } from "../pageTitle.ts";
 import { setPrefs, usePrefs } from "../prefs.ts";
@@ -34,7 +34,7 @@ import { ListenBar } from "./ListenBar.tsx";
 import { ReaderDock } from "./ReaderDock.tsx";
 import { needsReader } from "./noteSync.ts";
 import { NoteSyncStatus } from "./NoteSyncStatus.tsx";
-import { LastRead } from "./LastRead.tsx";
+import { LastRead, useLeftPlace } from "./LastRead.tsx";
 import { NoticeToast } from "./NoticeToast.tsx";
 import { NoteBox, takeUnsaved, type NoteDraft } from "./NoteBox.tsx";
 import { Notebook, type NotebookDraft } from "./Notebook.tsx";
@@ -73,7 +73,7 @@ import { usePages } from "./usePages.ts";
 import { useReadingCount } from "./stats/useReadingCount.ts";
 import { useBackCloses } from "./useBackCloses.ts";
 import { onBarePaper, useQuietBars } from "./useQuietBars.ts";
-import { opensElsewhere, resumeAt } from "./placeStore.ts";
+import { opensElsewhere, resumeAt, sawPlace } from "./placeStore.ts";
 import { blockAtLine, detourIn, eyeLine, READER_INPUT, useReadingPosition } from "./useReadingPosition.ts";
 import { WordPopover, type Lookup } from "./WordPopover.tsx";
 import { overlayOpen } from "../overlayOpen.ts";
@@ -319,6 +319,8 @@ function OpenBook({ bookId, chapterId, said, onRetry, onSaid }: Props & { said: 
           setSourceTarget(linked.mark);
           if (linked.brief) setBriefMark(linked.mark);
         }
+        // With no chapter in the address the book opens at the reader's place.
+        if ((chapterId === null || linked === "missing" || linked instanceof Error) && !ofAnotherReader(found)) sawPlace(found.id, found.progress, found.textVersion);
       }
       openDetail(found);
     },
@@ -389,6 +391,7 @@ function OpenBook({ bookId, chapterId, said, onRetry, onSaid }: Props & { said: 
   // Visits to a kept passage or to a line under an answer. A line already on screen is marked where it stands, with no visit.
   const visits = useSourceVisits({ bookId, position, mark: sourceTarget, onMark: setSourceTarget, onNotice: setNotice });
   const visiting = position.detour !== null || visits.here;
+  const { left: leftPlace, settle: settleLeftPlace } = useLeftPlace(bookId, book?.progress?.left, visiting, sourceTarget);
   const findButton = useRef<HTMLButtonElement>(null);
   const find = useFind({
     book, chapters: flow.chapters, position, mark: sourceTarget, onMark: setSourceTarget,
@@ -1040,7 +1043,7 @@ function OpenBook({ bookId, chapterId, said, onRetry, onSaid }: Props & { said: 
         </div>
       )}
 
-      {book && flow.start && <LastRead book={book} start={flow.start} visiting={visiting} quiet={footTaken || noteNeedsAttention || Boolean(speed.bar || word || selection)} onOpen={(passage) => visits.visitPassage(passage, PASSAGE_GONE)} />}
+      {book && flow.start && <LastRead book={book} start={flow.start} visiting={visiting} quiet={footTaken || noteNeedsAttention || Boolean(speed.bar || word || selection)} left={leftPlace} here={position.chapterId} onSettle={settleLeftPlace} onOpen={(passage) => visits.visitPassage(passage, PASSAGE_GONE)} />}
 
       {/* Right after the top bar in the page order, so a keyboard reader reaches it in a Tab or two. It is fixed to the window, so it looks the same. */}
       {listen.active && <ListenBar listen={listen} rate={prefs.rate} playRef={playButton} onListenHere={listenHere} onStop={stopListening} />}

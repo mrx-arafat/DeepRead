@@ -18,6 +18,14 @@
   min-height: 2.75rem;
 }
 
+/* A chapter's title can be long: three lines, which the narrowest phone needs for a short one, then dots. */
+.left-place > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
 /* Another message has the same place for a moment, and says something newer. */
 .reader:has(.toast:not(.last-read)) .last-read {
   visibility: hidden;

@@ -3,7 +3,12 @@
 // failed save was dropped, and the same place was never sent again), and the book opened at an older one. Here the place
 // is written to the device before any request, remembered as "not on the server yet" until the server says it has it,
 // sent again when the page comes back, the network does, or a timer says so, and the newer of the two places opens the book.
-import type { BookSummary, ReadingProgress } from "../../shared/types.ts";
+//
+// Another device may have saved a place meanwhile that this one has never seen. The last save wins all the same, so each
+// save says which of the server's places this browser knows (`PlaceSeen`); the server keeps the one that was replaced
+// beside the new one, and the reader is told of it once (LastRead.tsx).
+import { LEFT_PLACE_DAYS } from "../../shared/types.ts";
+import type { BookSummary, LeftPlace, PlaceSeen, ReadingProgress } from "../../shared/types.ts";
 import { api, ofAnotherReader } from "../api.ts";
 import { currentReader } from "../library/shelfCache.ts";
 
@@ -26,6 +31,12 @@ const CLOCK_SLACK_MS = 120_000;
 /** The wait before sending a place again after a failure: 4 s, doubling, up to a minute. */
 const RETRY_FIRST_MS = 4_000;
 const RETRY_LAST_MS = 60_000;
+
+/**
+ * After a reader has been told of a replaced place, nothing more is said for this long: with the book open on two devices
+ * at once, each save replaces the other's, and a line at every one would be a quarrel.
+ */
+const TOLD_QUIET_MS = 30 * 60_000;
 
 /** Where a place is kept: by its reader, then the book. What is sent, answered and tried again goes by it too. */
 const storageKey = (bookId: string): string => `deepread.place:${currentReader() ?? ""}:${bookId}`;
@@ -67,6 +78,79 @@ function forget(key: string): void {
   } catch {
     // Nothing kept, nothing to let go of.
   }
+}
+
+/** What this browser says of the server's places with each save, and when its reader was last done with a replaced one. */
+type Seen = PlaceSeen & { settledOn?: number };
+
+// Beside the place, not in it: the place goes when the shelf is opened, in another tab too, and this is still true then.
+const seenKey = (placeKey: string): string => placeKey.replace("deepread.place:", "deepread.seen:");
+const seenHere = new Map<string, Seen>();
+
+function readSeen(placeKey: string): Seen {
+  const key = seenKey(placeKey);
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
+    if (typeof value !== "object" || value === null) return {};
+    const { known, mark, settled, settledOn } = value as Partial<Seen>;
+    return {
+      ...((known === null || typeof known === "string") && { known }),
+      ...(typeof mark === "string" && { mark }),
+      ...(typeof settled === "string" && { settled }),
+      ...(typeof settledOn === "number" && { settledOn }),
+    };
+  } catch {
+    return seenHere.get(key) ?? {};
+  }
+}
+
+function writeSeen(placeKey: string, change: Seen): void {
+  const key = seenKey(placeKey);
+  const seen = { ...readSeen(placeKey), ...change };
+  seenHere.set(key, seen);
+  try {
+    localStorage.setItem(key, JSON.stringify(seen));
+  } catch {
+    // Known for as long as this page lives.
+  }
+}
+
+/**
+ * The server's place as this browser now knows it; false when it knew a later one already (a copy kept on the device, or
+ * two saves answered in the wrong order). Its next saves share a new mark, until one of them is answered.
+ */
+function know(placeKey: string, known: string | null): boolean {
+  if ((known ?? "") < (readSeen(placeKey).known ?? "")) return false;
+  writeSeen(placeKey, { known, mark: Math.random().toString(36).slice(2) });
+  return true;
+}
+
+/**
+ * The book opened at the server's place, or it had none: from here on, a save replaces a place the reader has seen. Not
+ * for a book that opened at this device's own place, nor for the shelf's list: the reader has not been at that one.
+ */
+export function sawPlace(bookId: string, server: Parameters<typeof resumeAt>[1], textVersion?: string): void {
+  if (!resumeAt(bookId, server, textVersion)?.fromDevice) know(storageKey(bookId), server?.updatedAt ?? null);
+}
+
+/** Whether to tell the reader of a place that was replaced: not of one they are done with, soon after another, or an old one. */
+export function worthTelling(bookId: string, left: LeftPlace): boolean {
+  const { settled, settledOn = 0 } = readSeen(storageKey(bookId));
+  return left.at !== settled && Date.now() - settledOn >= TOLD_QUIET_MS && Date.now() - Date.parse(left.at) < LEFT_PLACE_DAYS * 86_400_000;
+}
+
+/** The reader is done with a replaced place. The next save says so, and the server lets go of it. */
+export function settleLeft(bookId: string, left: LeftPlace): void {
+  writeSeen(storageKey(bookId), { settled: left.at, settledOn: Date.now() });
+}
+
+type Heard = (bookId: string, left: LeftPlace | null) => void;
+const listeners = new Set<Heard>();
+
+/** Calls `heard` with what each answered save says of a replaced place. Returns how to stop. */
+export function onLeftPlace(heard: Heard): () => void {
+  listeners.add(heard);
+  return () => void listeners.delete(heard);
 }
 
 /** Lets go of the place kept for a book (the server has a newer one). */
@@ -157,10 +241,14 @@ function send(bookId: string, place: KeptPlace, urgent = false, textVersion?: st
     inFlight.delete(key);
     return true;
   };
-  const text: [] | [string] = textVersion === undefined ? [] : [textVersion];
-  api.saveProgress(bookId, place.chapterId, place.blockId, place.offset, ...text).then(
-    () => {
+  const { settledOn: _on, ...seen } = readSeen(key);
+  const says: [string?, PlaceSeen?] = Object.keys(seen).length > 0 ? [textVersion, seen] : textVersion === undefined ? [] : [textVersion];
+  api.saveProgress(bookId, place.chapterId, place.blockId, place.offset, ...says).then(
+    (saved) => {
       markSynced(key, place);
+      if (typeof saved.updatedAt === "string" && know(key, saved.updatedAt) && key === storageKey(bookId)) {
+        for (const heard of listeners) heard(bookId, saved.left ?? null);
+      }
       // Anything kept while this one was out goes now, in order.
       if (done() && key === storageKey(bookId)) retryPlace(bookId);
     },
@@ -213,6 +301,8 @@ export function flushPlaces(books: ReadonlyArray<{ id: string; progress: Pick<Re
 /** Forgets what is in flight and waiting (for tests). */
 export function resetPlaces(): void {
   memory.clear();
+  seenHere.clear();
+  listeners.clear();
   inFlight.clear();
   attempts.clear();
   for (const timer of timers.values()) clearTimeout(timer);

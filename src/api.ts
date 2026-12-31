@@ -43,6 +43,7 @@ import type {
   PublicProfile,
   QuickTranslation,
   QuizQuestion,
+  PlaceSeen,
   ReadingProgress,
   ReadingStatus,
   ResumeContextResponse,
@@ -677,13 +678,13 @@ export const api = {
     const res = await uploadAnswer(await accept(`/api/books/from/${encodeURIComponent(source)}/${encodeURIComponent(sourceId)}`, addFor(reader)));
     return { book: (await res.json()) as BookDetail, alreadyHad: res.status === 200 };
   },
-  /** `textVersion`: that of the book as this page shows it (`BookDetail.textVersion`); the server refuses a place in an older text. */
-  saveProgress: (bookId: string, chapterId: string, blockId: string, offset: number, textVersion?: string) => {
+  /** `textVersion`: that of the book as this page shows it (`BookDetail.textVersion`); the server refuses a place in an older text. `seen`: what this browser knows of the place it replaces. */
+  saveProgress: (bookId: string, chapterId: string, blockId: string, offset: number, textVersion?: string, seen?: PlaceSeen) => {
     changing(bookId);
     const file = progressFiler();
     const reader = currentReader();
     // `keepalive`: the save made as the page closes is still delivered.
-    const done = request<ReadingProgress>(`/api/books/${bookId}/progress`, mine({ ...json("PUT", { chapterId, blockId, offset, textVersion: textVersion ?? null }), keepalive: true })).then(
+    const done = request<ReadingProgress>(`/api/books/${bookId}/progress`, mine({ ...json("PUT", { chapterId, blockId, offset, textVersion: textVersion ?? null, seen }), keepalive: true })).then(
       (progress) => {
         file(bookId, progress);
         if (reader) void bookStore.patchProgress(reader, bookId, progress);
