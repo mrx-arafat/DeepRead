@@ -436,7 +436,7 @@ export function LibraryPage() {
     try {
       const read = await api.readBookAgain(id);
       const { progress, pageCount, chapterCount, wordCount, openingChapterId, textVersion } = read;
-      patchBook(reader, id, { progress, pageCount, chapterCount, wordCount, openingChapterId, textVersion, review: undefined });
+      patchBook(reader, id, { progress, pageCount, chapterCount, wordCount, openingChapterId, textVersion, review: undefined, oldReading: undefined });
       setMended({ id, title: book.title, unread: unreadSentence(read) });
     } catch (err) {
       // This answer says itself that the book is as it was.

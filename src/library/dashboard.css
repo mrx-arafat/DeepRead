@@ -332,6 +332,11 @@
 /* Two covers across a small phone leave the status less room than "Saved for later" takes. */
 @media (max-width: 23.999rem) { .shelf-status-word i { display: none; } }
 .library .shelf-menu-panel { overflow-y: auto; overscroll-behavior: contain; }
+/* An action that says under its name what it does. */
+.shelf-menu-panel .shelf-menu-told { align-items: flex-start; padding-block: 0.6875rem; }
+.shelf-menu-told > span { min-width: 0; }
+.shelf-menu-told small { display: block; margin-top: 0.1875rem; color: var(--ink-soft); font-size: 0.8125rem; line-height: 1.35; }
+.shelf-menu-told small > span { display: block; margin-bottom: 0.1875rem; color: var(--ink); }
 
 /* The same books as rows: cover, name and place, status, menu. */
 .library[data-shelf] .library-body[data-view="list"] .shelf { grid-template-columns: minmax(0, 1fr); gap: 0; }
@@ -343,7 +348,8 @@
 .library-body[data-view="list"] .shelf-meta-lead { color: var(--ink-soft); font-weight: 500; }
 .library-body[data-view="list"] .shelf-item > .shelf-status { grid-column: 3; grid-row: 1 / span 2; margin: 0; padding: 0; }
 .library-body[data-view="list"] .shelf-menu { position: relative; grid-column: 4; grid-row: 1 / span 2; }
-.library-body[data-view="list"] .shelf-menu-panel { left: auto; width: 13rem; }
+/* Room for a line under an action: it hangs from the row's end, so it never passes the page's margins, down to a 320 px window. */
+.library-body[data-view="list"] .shelf-menu-panel { left: auto; width: min(16rem, calc(100vw - 2rem)); }
 .library-body[data-view="list"] .read-bar { display: none; }
 .library-body[data-view="list"] .shelf-item > :is(.shelf-confirm, .shelf-item-error) { grid-column: 2 / -1; }
 .library[data-shelf] .library-body[data-view="list"] .cover { border-radius: 0.25rem; }

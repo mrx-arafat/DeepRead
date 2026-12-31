@@ -325,6 +325,11 @@ Your place, notes, kept words and connections move to the same words in the new 
 A page that still shows the old text, on this device or another, opens the book again by itself.
 Paragraphs that change are translated again when you open them, and the results of an earlier [PDF review](#pdf-review) go with the old text.
 A book is left alone while someone you share it with has a place or notes in it.
+A line under **Fix broken text** in the menu says what it does: "Joins cut words, finds chapters, links note numbers. Your place and notes stay."
+The question before the Fix says the rest: that the PDF is read again, how long it takes, and what is translated again.
+A PDF that was read before DeepRead's newest way of reading PDFs also says there "DeepRead reads PDFs better now."
+That line never shows for an EPUB, for a book someone shares with you, for a book you share with someone now, or for a book whose PDF is no longer kept, and it goes when the text is fixed.
+Nothing is read again by itself: a book keeps its text until you choose **Fix broken text**.
 
 <table><tr><td><img src="docs/images/library.webp" alt="The library: status filters and the Continue reading card with Where I left off and Up next in the side panel, and a grid of book covers with reading progress under All books, with search, sort and grid or list above it" width="900"></td></tr></table>
 

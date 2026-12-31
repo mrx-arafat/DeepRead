@@ -20,6 +20,18 @@ vi.mock("react", async (original) => {
   return { ...react, useState: () => [true, () => {}] };
 });
 
+it("says under Fix broken text what it does, and only of a PDF read before that DeepRead reads PDFs better now", () => {
+  const render = (more: { onReadAgain?: () => void; oldReading?: true }) => renderToStaticMarkup(createElement(BookMenu, {
+    bookId: "my-book", title: "My Book", disabled: false, triggerRef: { current: null }, pinned: false, onPin: () => {}, onRemove: () => {}, ...more,
+  }));
+  const fixable = render({ onReadAgain: () => {} });
+  expect(fixable).toContain("Joins cut words, finds chapters, links note numbers. Your place and notes stay.");
+  expect(fixable).not.toContain("DeepRead reads PDFs better");
+  expect(render({ onReadAgain: () => {}, oldReading: true })).toContain("DeepRead reads PDFs better now.");
+  // A book that cannot be fixed from here (an EPUB, one shared with the reader) has no such action, and so no such line.
+  expect(render({ oldReading: true })).not.toContain("DeepRead reads PDFs better");
+});
+
 it("offers Download EPUB only on the owner's shelf", () => {
   const render = (shared: boolean) => renderToStaticMarkup(createElement(BookMenu, {
     bookId: "my-book", title: "My Book", shared, disabled: false, triggerRef: { current: null },

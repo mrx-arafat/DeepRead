@@ -131,6 +131,18 @@ describe("shares and the readers' shelves", () => {
     expect(drawn).toHaveBeenCalledExactlyOnceWith(bookId, 1, true, signal);
   });
 
+  it("should not say on the owner's shelf that a Fix would read a PDF better while they share it with someone", async () => {
+    const bookId = await addBook("alice", "Walden");
+    const [book] = await libraries.alice!.list();
+    vi.spyOn(libraries.alice!, "list").mockResolvedValue([{ ...book!, oldReading: true }]);
+    expect((await shelves.alice!.list())[0]?.oldReading).toBe(true);
+    // A Fix is refused once that reader has a place or notes in the book, so the shelf offers none.
+    await shares.add("alice", bookId, "bob");
+    expect((await shelves.alice!.list())[0]?.oldReading).toBeUndefined();
+    await shares.remove("alice", bookId, "bob");
+    expect((await shelves.alice!.list())[0]?.oldReading).toBe(true);
+  });
+
   it("should keep the recipient's place in the new text once the owner's book is read again", async () => {
     const bookId = await addBook("alice", "Dune");
     await shares.add("alice", bookId, "bob");

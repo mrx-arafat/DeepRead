@@ -19,6 +19,8 @@ type Props = {
   onShare?: () => void;
   /** Absent where there is no PDF of the reader's own to read again. */
   onReadAgain?: () => void;
+  /** The PDF was read before the import knew what it knows now: said under Fix broken text, and only there. */
+  oldReading?: true;
   onRemove: () => void;
   /** A book someone shared with the reader, which Remove only takes off their shelf. */
   shared?: boolean;
@@ -37,7 +39,7 @@ export function menuOpensAbove(triggerTop: number, triggerBottom: number, panelH
  * button in tab order, and Escape, a click elsewhere or tabbing away folds them back in. The panel is laid over the shelf by the
  * stylesheet, across the width of the book it belongs to.
  */
-export function BookMenu({ bookId, title, disabled, triggerRef, pinned, onPin, onEdit, onShare, onReadAgain, onRemove, shared = false, edition = false }: Props) {
+export function BookMenu({ bookId, title, disabled, triggerRef, pinned, onPin, onEdit, onShare, onReadAgain, oldReading, onRemove, shared = false, edition = false }: Props) {
   const panelId = useId();
   const root = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -129,8 +131,15 @@ export function BookMenu({ bookId, title, disabled, triggerRef, pinned, onPin, o
             </button>
           )}
           {onReadAgain && (
-            <button type="button" aria-label={`Fix broken text in ${title}`} onClick={() => choose(onReadAgain)}>
-              <ScanText size={18} aria-hidden /> Fix broken text
+            <button type="button" className="shelf-menu-told" aria-label={`Fix broken text in ${title}`} aria-describedby={`${panelId}-fix`} onClick={() => choose(onReadAgain)}>
+              <ScanText size={18} aria-hidden />
+              <span>
+                Fix broken text
+                <small id={`${panelId}-fix`}>
+                  {oldReading && <span>DeepRead reads PDFs better now.</span>}
+                  Joins cut words, finds chapters, links note numbers. Your place and notes stay.
+                </small>
+              </span>
             </button>
           )}
           {edition && (

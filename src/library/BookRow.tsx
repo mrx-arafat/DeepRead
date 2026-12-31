@@ -163,7 +163,7 @@ export const BookRow = memo(function BookRow({ book, mode, pending, deleteError,
         </div>
       ) : mode === "again" ? (
         <div className="shelf-confirm" role="group" aria-labelledby={questionId}>
-          <p id={questionId}>Read the PDF again to mend cut words and lines? Your place and notes stay.</p>
+          <p id={questionId}>Read the PDF again?</p>
           <p className="shelf-confirm-more">
             It takes a minute or two. Changed paragraphs are translated again{book.review && ", and what the text check corrected is lost"}.
           </p>
@@ -206,6 +206,7 @@ export const BookRow = memo(function BookRow({ book, mode, pending, deleteError,
             onEdit={sharedBy ? undefined : () => onMode(book.id, "edit")}
             onShare={sharedBy || readerId === null ? undefined : () => onMode(book.id, "share")}
             onReadAgain={sharedBy || book.sourceFormat === "epub" ? undefined : () => onMode(book.id, "again")}
+            oldReading={book.oldReading}
             onRemove={() => onMode(book.id, "delete")}
           />
         </div>

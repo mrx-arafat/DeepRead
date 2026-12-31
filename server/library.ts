@@ -51,6 +51,7 @@ import type { CoverImage } from "./cover.ts";
 import type { RenderCover } from "./deps.ts";
 import { isRecord } from "./http.ts";
 import { placeMover } from "./move-places.ts";
+import { PDF_READING } from "./parser/pdf-reading.ts";
 import { plainWeight } from "./parser/plain-weight.ts";
 import { describePosition } from "./progress.ts";
 import { countedStore, createLocalStore } from "./storage.ts";
@@ -159,6 +160,8 @@ type BookMeta = Omit<BookSummary, "hasCover" | "readingStatus"> & {
   reviewedText?: boolean;
   /** The file of the text when the PDF was read again after it was added: it takes the place of book.json. */
   textFile?: string;
+  /** What the PDF import knew when this text was read: PDF_READING then. Absent in a book read before it was kept, which counts as read before all of it. */
+  pdfReading?: number;
   /** Set while the reader's places move to a new text: where they were is in moving.json, for a move that stops halfway. */
   moving?: true;
   sha256: string;
@@ -738,6 +741,20 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
     return readMeta(id);
   }
 
+  // Whether the PDF of a book read before PDF_READING is still in the store: asked once for each such book, of no other.
+  const pdfKept = new Map<string, boolean>();
+  const readBefore = (meta: BookMeta): boolean => sourceFormatOf(meta) === "pdf" && (meta.pdfReading ?? 0) < PDF_READING;
+
+  /** Before a summary of the book is made: only a PDF that is still here can be read better. Not known means not said. */
+  async function lookForPdf(meta: BookMeta): Promise<void> {
+    if (!readBefore(meta) || pdfKept.has(meta.id)) return;
+    try {
+      pdfKept.set(meta.id, (await store.size(keyOf(meta.id, "source.pdf"))) !== null);
+    } catch (error) {
+      console.warn(`could not look for the PDF of book ${meta.id}:`, error);
+    }
+  }
+
   function toSummary(meta: BookMeta, pinnedAt?: string): BookSummary {
     return {
       id: meta.id,
@@ -755,6 +772,7 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
       ...(meta.coverAt === undefined ? {} : { coverAt: meta.coverAt }),
       ...(meta.openingChapterId === undefined ? {} : { openingChapterId: meta.openingChapterId }),
       ...(meta.textFile === undefined ? {} : { textVersion: textVersionOf(meta) }),
+      ...(readBefore(meta) && pdfKept.get(meta.id) === true ? { oldReading: true as const } : {}),
       ...(meta.catalogId === undefined ? {} : { catalogId: meta.catalogId }),
       ...(pinnedAt === undefined ? {} : { pinnedAt }),
     };
@@ -1021,6 +1039,7 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
       const found = metas.filter((meta) => meta !== null);
       fillOpeningChapters(found);
       found.sort((a, b) => b.addedAt.localeCompare(a.addedAt) || a.id.localeCompare(b.id));
+      await Promise.all(found.map(lookForPdf));
       return found.map((meta) => toSummary(meta, pins.get(meta.id)));
     },
 
@@ -1077,6 +1096,7 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
               readingStatus: "reading",
               sha256,
               sourceFormat,
+              ...(sourceFormat === "pdf" && { pdfReading: PDF_READING }),
               cover: cover !== null,
             };
             const opening = openingChapterOf(storedBook);
@@ -1118,7 +1138,10 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
       // Asked before the reading, which can take a minute, and again when it is time to write.
       if (await options.sharedReaderData?.(id)) return "shared";
       const parsed = await withLocalPdf(id, parse);
-      if (!parsed) return "no_pdf";
+      if (!parsed) {
+        pdfKept.set(id, false);
+        return "no_pdf";
+      }
       const { diagnostics, ...readerBook } = parsed;
       const { book, figures } = separateFigures(readerBook);
       const json = JSON.stringify(book);
@@ -1158,6 +1181,7 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
           ...rest,
           ...counts,
           textFile,
+          pdfReading: PDF_READING,
           pageCount: book.pageCount,
           chapterCount: book.chapters.length,
           ...(opening !== undefined && { openingChapterId: opening }),
@@ -1216,6 +1240,7 @@ export function createLibrary(dataDir: string, options: LibraryOptions = {}): Li
       const meta = await settledMeta(id);
       const book = meta && (await loadBook(meta));
       if (!meta || !book) return null;
+      await lookForPdf(meta);
       const chapters: ChapterSummary[] = book.chapters.map((chapter) => ({
         id: chapter.id,
         title: chapter.title,

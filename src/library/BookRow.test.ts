@@ -52,9 +52,12 @@ describe("BookRow reading status", () => {
     expect(html).toContain("More actions for Book One");
   });
 
-  it("asks before the text is read again, says what stays, and shows that it is under way", () => {
+  it("asks before the text is read again, saying only how long it takes and what is translated again, and shows that it is under way", () => {
     const question = render(null, "reading", undefined, "again");
-    expect(question).toContain("Your place and notes stay.");
+    // The menu's line said what a Fix does and what stays one press before: the question does not say it twice.
+    expect(question).toContain(">Read the PDF again?</p>");
+    expect(question).toContain("It takes a minute or two. Changed paragraphs are translated again.");
+    expect(question).not.toContain("Your place and notes stay");
     expect(question).toContain("Not now");
     const under = render(null, "reading", undefined, "view", true);
     expect(under).toContain("Fixing the text...");

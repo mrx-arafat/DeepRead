@@ -144,6 +144,8 @@ export type BookSummary = {
   openingChapterId?: string;
   /** Changes when the book's PDF is read again: a place kept in an older text does not fit this one. Absent before that. */
   textVersion?: string;
+  /** A PDF that was read before the import knew what it knows now, with its file still kept: Fix broken text can read it better. Absent otherwise, for every EPUB, and on the shelf of an owner who shares the book with someone now, where a Fix may be refused. */
+  oldReading?: true;
   /**
    * The Project Gutenberg number of a book added from the free classics: its source may rebuild the file, so the hash
    * alone cannot tell that the book is already here. Absent for every other book.

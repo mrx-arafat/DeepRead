@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_ASK_ANSWER_CHARS, MAX_ASK_AROUND_CHARS, MAX_ASK_SOURCE_CHARS, MAX_ASK_TURNS } from "../shared/types.ts";
 import type { AiProviderId, AiStatus, ApiError, AskSource, AskTurn, BookDetail, BookSummary, Chapter, HighlightColor, Note, ParsedBook, SectionKind, StorageView } from "../shared/types.ts";
 import { openingChapter } from "../src/reader/book.ts";
+import { PDF_READING } from "./parser/pdf-reading.ts";
 import type { Ai } from "./ai.ts";
 import type { AppEnv } from "./app-env.ts";
 import { createApp } from "./app.ts";
@@ -354,6 +355,37 @@ describe("DeepRead API", () => {
       expect(await (await again()).json()).toMatchObject({ unreadPages: [2] });
       restart();
       expect((await library.book(id))?.chapters[0]?.blocks.map((block) => block.text)).toEqual([whole.chapters[0]!.blocks[0]!.text, ""]);
+    });
+
+    it("should say a PDF was read before the import knew what it knows now, until its text is fixed, never once its file is gone, and ask no reader's data to know it", async () => {
+      const old = async () => (await library.list()).find((book) => book.id === id)?.oldReading;
+      const asAddedBefore = async () => {
+        const metaPath = join(dataDir, "books", id, "meta.json");
+        const { pdfReading: _now, ...before } = JSON.parse(await readFile(metaPath, "utf8"));
+        expect(_now).toBe(PDF_READING);
+        await writeFile(metaPath, JSON.stringify(before));
+        restart();
+      };
+      // Added just now, with all the import knows.
+      expect(await old()).toBeUndefined();
+      await asAddedBefore();
+      expect(await old()).toBe(true);
+      expect((await library.detail(id))?.oldReading).toBe(true);
+      // Whether a reader it is shared with has a place in it is a request to the store for every reader: a listing asks none.
+      const asked = vi.fn(async () => true);
+      library = createLibrary(dataDir, { sharedReaderData: asked });
+      expect(await old()).toBe(true);
+      expect((await library.detail(id))?.oldReading).toBe(true);
+      expect(asked).not.toHaveBeenCalled();
+      restart();
+      const answer = await again();
+      expect(answer.status).toBe(200);
+      expect(((await answer.json()) as BookDetail).oldReading).toBeUndefined();
+      expect(await old()).toBeUndefined();
+      // Old again, and its PDF no longer kept: nothing could read it better.
+      await asAddedBefore();
+      await rm(join(dataDir, "books", id, "source.pdf"));
+      expect(await old()).toBeUndefined();
     });
 
     it("should keep the book as it is when a page that was there cannot be read this time", async () => {

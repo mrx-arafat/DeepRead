@@ -355,7 +355,12 @@ export function readerShelf(own: Library, readerId: string, deps: ShelfDeps): Li
     async list() {
       const mine = await own.list();
       const pins = await own.pins();
-      const received = (await shares.list()).filter((share) => share.recipientId === readerId);
+      const all = await shares.list();
+      const received = all.filter((share) => share.recipientId === readerId);
+      // A Fix is refused once a reader the book is shared with has a place or notes in it, and asking that of the store
+      // for every book is dear: nothing offers a Fix for a book its owner shares now.
+      const lent = new Set(all.filter((share) => share.ownerId === readerId).map((share) => share.bookId));
+      const ownBooks = mine.map((book) => (book.oldReading && lent.has(book.id) ? { ...book, oldReading: undefined } : book));
       // One listing for each owner, however many of their books are shared with this reader.
       const owners = new Map<string, Promise<BookSummary[]>>();
       const shared = await Promise.all(
@@ -368,7 +373,7 @@ export function readerShelf(own: Library, readerId: string, deps: ShelfDeps): Li
           return summary ? shelved(sharedBookId(share.ownerId, share.bookId), summary, owner, share, pins) : null;
         }),
       );
-      return [...mine, ...shared.filter((book) => book !== null)].sort(newestFirst);
+      return [...ownBooks, ...shared.filter((book) => book !== null)].sort(newestFirst);
     },
 
     async detail(id) {
