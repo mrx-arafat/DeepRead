@@ -64,6 +64,20 @@ describe("preserved book content", () => {
     expect(html.match(/data-block="[^"]*"/g)).toEqual(['data-block="b1"', 'data-block="b3"']);
   });
 
+  it("opens a note that stands in another chapter", () => {
+    const html = render([{ id: "c1-b1", type: "paragraph", text: "It was so.1 Then", page: 1, noteRefs: [{ start: 10, end: 11, target: "c9-b4" }] }]);
+    expect(html).toMatch(/It was so\.<button[^>]*aria-label="Footnote 1"[^>]*>1<\/button> Then/);
+  });
+
+  it("raises the note numbers no note was found for, and leaves every other number and the text as they are", () => {
+    const text = "He left Calcutta.1 Specifically, see No.4 The rest is so.2 Then";
+    const html = render([{ id: "c1-b1", type: "paragraph", text, page: 1, noteRefs: [{ start: text.indexOf("2 Then"), end: text.indexOf("2 Then") + 1, target: "c1-b2" }] },
+      { id: "c1-b2", type: "paragraph", format: "footnote", text: "2 A source.", page: 1 }, { id: "c1-b3", type: "code", text: "He left Calcutta.1 Then", page: 1 }]);
+    expect(html.match(/<sup[^>]*>.*?<\/sup>/g)?.map((raised) => raised.replace(/<[^>]+>/g, ""))).toEqual(["1"]);
+    expect(html).toMatch(/Calcutta\.<sup[^>]*>1<\/sup> Specifically, see No\.4 The rest is so\.<button[^>]*aria-label="Footnote 2"/);
+    expect(html.match(/<p[^>]*data-block="c1-b1"[^>]*>(.*?)<\/p>/s)?.[1]?.replace(/<[^>]+>/g, "")).toBe(text);
+  });
+
   it("leaves broken or overlapping footnote markers as plain source text", () => {
     const html = render([
       { id: "body", type: "paragraph", text: "Claim123.", page: 1, noteRefs: [

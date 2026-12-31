@@ -1,5 +1,6 @@
 import { Fragment, memo, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { noteRefsIn } from "../../shared/footnotes.ts";
+import { noteNumbers } from "../../shared/speech-audio.ts";
 import type { AskNote, Block, HighlightColor, HighlightNote, LangCode, QuestionNote } from "../../shared/types.ts";
 import { pageName } from "../../shared/unread-pages.ts";
 import { TIER_PARAMS, useDeviceTier } from "../deviceTier.ts";
@@ -127,16 +128,23 @@ function styledText(block: Block, start: number, end: number) {
   });
 }
 
+/** As high and as small as a number that opens its note, and in line boxes of the same height. */
+const RAISED: CSSProperties = { fontSize: "0.75em", lineHeight: 1 };
+
 export function formattedText(block: Block, start = 0, end = block.text.length) {
-  if (!block.noteRefs?.length) return styledText(block, start, end);
+  const refs = block.noteRefs?.length ? noteRefsIn(block) : [];
+  // "Calcutta.1 The" in a PDF whose notes were not found: the number is raised, so that it does not read as part of the text.
+  const lone = block.type === "paragraph" || block.type === "heading"
+    ? noteNumbers(block.text).filter((number) => !block.noteRefs?.some((ref) => ref.start < number.end && number.start < ref.end)) : [];
+  if (!refs.length && !lone.length) return styledText(block, start, end);
   let from = start;
-  const parts = noteRefsIn(block).filter((ref) => ref.start >= start && ref.end <= end).map((ref) => {
-    const before = styledText(block, from, ref.start);
-    from = ref.end;
-    return <Fragment key={ref.start}>{before}<FootnoteMarker block={block} noteRef={ref}>
-      {styledText(block, ref.start, ref.end)}
-    </FootnoteMarker></Fragment>;
-  });
+  const parts = [...refs.map((ref) => ({ ...ref, ref })), ...lone.map((number) => ({ ...number, ref: null }))]
+    .filter((part) => part.start >= start && part.end <= end).sort((a, b) => a.start - b.start).map((part) => {
+      const before = styledText(block, from, part.start);
+      from = part.end;
+      const number = styledText(block, part.start, part.end);
+      return <Fragment key={part.start}>{before}{part.ref ? <FootnoteMarker block={block} noteRef={part.ref}>{number}</FootnoteMarker> : <sup style={RAISED}>{number}</sup>}</Fragment>;
+    });
   return <>{parts}{styledText(block, from, end)}</>;
 }
 
@@ -594,5 +602,5 @@ export function ChapterText({ blocks, allBlocks = blocks, hasSourcePages = true,
       )}
     </div>
   );
-  return <ChapterFootnotes chapterId={chapterId} blocks={allBlocks} dismiss={onDismiss}>{content}</ChapterFootnotes>;
+  return <ChapterFootnotes bookId={bookId} chapterId={chapterId} blocks={allBlocks} dismiss={onDismiss} onOpen={askActions?.onOpenSource}>{content}</ChapterFootnotes>;
 }

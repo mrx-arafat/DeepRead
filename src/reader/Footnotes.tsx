@@ -1,20 +1,27 @@
 import { autoUpdate, flip, offset, shift, useFloating } from "@floating-ui/react";
 import { X } from "lucide-react";
-import { createContext, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { noteRefsIn, type NoteRef } from "../../shared/footnotes.ts";
-import type { Block } from "../../shared/types.ts";
+import type { AskSource, Block } from "../../shared/types.ts";
+import { unreachable } from "../api.ts";
+import { cachedChapter, loadChapter } from "./chapterCache.ts";
 import { ensureMounted } from "./mountRegistry.ts";
 import { uncover } from "./tongue/covered.ts";
 import { inPages, showOnPage } from "./paging.ts";
+import { passageHref } from "./passageLink.ts";
 
 type Reference = { blockId: string; markerId: string };
 type Note = { block: Block; references: Reference[] };
-const ChapterNotes = createContext<{ chapterId: string; notes: Map<string, Note>; dismiss: () => void } | null>(null);
+/** Opens a line in another chapter of the book, with the way back to the reader's page. */
+type OpenElsewhere = (source: AskSource) => void;
+const ChapterNotes = createContext<{ bookId: string; chapterId: string; notes: Map<string, Note>; dismiss: () => void; onOpen?: OpenElsewhere } | null>(null);
+/** The chapter a block is in, by its id ("c9-b4"). */
+const chapterOf = (blockId: string): string | null => /^(.+)-b\d+$/.exec(blockId)?.[1] ?? null;
 const markerId = (blockId: string, start: number) => `footnote-ref-${blockId}-${start}`;
 
-export function ChapterFootnotes({ chapterId, blocks, dismiss, children }: {
-  chapterId: string; blocks: Block[]; dismiss: () => void; children: ReactNode;
+export function ChapterFootnotes({ bookId, chapterId, blocks, dismiss, onOpen, children }: {
+  bookId: string; chapterId: string; blocks: Block[]; dismiss: () => void; onOpen?: OpenElsewhere; children: ReactNode;
 }) {
   const value = useMemo(() => {
     const notes = new Map<string, Note>();
@@ -27,8 +34,8 @@ export function ChapterFootnotes({ chapterId, blocks, dismiss, children }: {
         notes.get(ref.target)?.references.push({ blockId: block.id, markerId: markerId(block.id, ref.start) });
       }
     }
-    return { chapterId, notes, dismiss };
-  }, [blocks, chapterId, dismiss]);
+    return { bookId, chapterId, notes, dismiss, onOpen };
+  }, [blocks, bookId, chapterId, dismiss, onOpen]);
   return <ChapterNotes.Provider value={value}>{children}</ChapterNotes.Provider>;
 }
 
@@ -42,8 +49,40 @@ function jumpTo(chapterId: string, blockId: string, id = blockId) {
   else element.scrollIntoView({ block: "center" });
 }
 
-function FootnotePopover({ anchor, chapterId, note, label, close }: {
-  anchor: HTMLButtonElement; chapterId: string; note: Block; label: string; close: () => void;
+/** The words of a note in another chapter, which may have to be asked for first. */
+function NoteElsewhere({ bookId, chapterId, blockId, onJump }: { bookId: string; chapterId: string; blockId: string; onJump?: (note: Block) => void }) {
+  const [note, setNote] = useState(() => cachedChapter(bookId, chapterId)?.blocks.find((block) => block.id === blockId));
+  const [failed, setFailed] = useState<{ why: string; again: boolean } | null>(null);
+  const asking = !note && !failed;
+  useEffect(() => {
+    if (!asking) return;
+    const leaving = new AbortController();
+    loadChapter(bookId, chapterId, leaving.signal).then(
+      (chapter) => {
+        if (leaving.signal.aborted) return;
+        const found = chapter.blocks.find((block) => block.id === blockId);
+        if (found) setNote(found);
+        else setFailed({ why: "This note is not in the book any more.", again: false });
+      },
+      (error: unknown) => {
+        if (!leaving.signal.aborted) setFailed({ why: unreachable(error) ? (error as Error).message : "The note could not be opened.", again: true });
+      },
+    );
+    return () => leaving.abort();
+  }, [asking, bookId, chapterId, blockId]);
+  if (failed) return <p role="alert">{failed.why} {failed.again && <button type="button" className="link-button" onClick={() => setFailed(null)}>Try again</button>}</p>;
+  if (!note) return <p role="status">Opening the note...</p>;
+  return <>
+    <p>{note.text}</p>
+    {onJump && <a href={passageHref(bookId, chapterId, blockId)} onClick={(event) => {
+      event.preventDefault();
+      onJump(note);
+    }}>Jump to note</a>}
+  </>;
+}
+
+function FootnotePopover({ anchor, label, close, children }: {
+  anchor: HTMLButtonElement; label: string; close: () => void; children: (dismiss: () => void) => ReactNode;
 }) {
   const { refs, floatingStyles } = useFloating({
     elements: { reference: anchor }, strategy: "fixed", placement: "bottom-start",
@@ -70,12 +109,7 @@ function FootnotePopover({ anchor, chapterId, note, label, close }: {
           <X size={18} aria-hidden />
         </button>
       </div>
-      <p>{note.text}</p>
-      <a href={`#${note.id}`} onClick={(event) => {
-        event.preventDefault();
-        dismiss();
-        jumpTo(chapterId, note.id);
-      }}>Jump to note</a>
+      {children(dismiss)}
     </div>, document.body
   );
 }
@@ -84,7 +118,8 @@ export function FootnoteMarker({ block, noteRef, children }: { block: Block; not
   const chapter = useContext(ChapterNotes);
   const note = chapter?.notes.get(noteRef.target);
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
-  if (!note || !chapter) return children;
+  const elsewhere = note ? null : chapterOf(noteRef.target);
+  if (!chapter || (!note && (!elsewhere || elsewhere === chapter.chapterId))) return children;
   const id = markerId(block.id, noteRef.start);
   const label = `Footnote ${block.text.slice(noteRef.start, noteRef.end)}`;
   return <>
@@ -95,7 +130,17 @@ export function FootnoteMarker({ block, noteRef, children }: { block: Block; not
         event.currentTarget.focus({ preventScroll: true });
         setAnchor(event.currentTarget);
       }}>{children}</button>
-    {anchor && <FootnotePopover anchor={anchor} chapterId={chapter.chapterId} note={note.block} label={label} close={() => setAnchor(null)} />}
+    {anchor && <FootnotePopover anchor={anchor} label={label} close={() => setAnchor(null)}>{(dismiss) => note ? <>
+      <p>{note.block.text}</p>
+      <a href={`#${note.block.id}`} onClick={(event) => {
+        event.preventDefault();
+        dismiss();
+        jumpTo(chapter.chapterId, note.block.id);
+      }}>Jump to note</a>
+    </> : <NoteElsewhere bookId={chapter.bookId} chapterId={elsewhere!} blockId={noteRef.target} onJump={chapter.onOpen && (({ id: blockId, text: quote }) => {
+      dismiss();
+      chapter.onOpen!({ chapterId: elsewhere!, blockId, offset: 0, quote, before: "", after: "", part: 1 });
+    })} />}</FootnotePopover>}
   </>;
 }
 

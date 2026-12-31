@@ -121,7 +121,7 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
             <p className="chapter-original" lang="en">{chapter.title}</p>
           </>
         ) : <h2 id={headingId}>{titleBlock?.noteRefs?.length ? (
-          <ChapterFootnotes chapterId={chapter.id} blocks={chapter.blocks} dismiss={actions.onDismiss}>
+          <ChapterFootnotes bookId={book.id} chapterId={chapter.id} blocks={chapter.blocks} dismiss={actions.onDismiss} onOpen={askActions?.onOpenSource}>
             <span id={titleBlock.id}>{formattedText(titleBlock)}</span>
           </ChapterFootnotes>
         ) : chapter.title}</h2>}
