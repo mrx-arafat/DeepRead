@@ -3,7 +3,7 @@ import { applyNoteChange, keepAnswerChange } from "../../shared/notes.ts";
 import type { NoteChange } from "../../shared/notes.ts";
 import type { Note } from "../../shared/types.ts";
 import { ApiFailure } from "../api.ts";
-import { createNoteSync, forgetHeldNotes } from "./noteSync.ts";
+import { createNoteSync, forgetHeldNotes, needsReader } from "./noteSync.ts";
 
 /** localStorage, kept in a Map. */
 function memoryStorage(entries: Record<string, string> = {}): Storage {
@@ -376,6 +376,30 @@ describe("createNoteSync", () => {
     expect(server.notes).toEqual([note("a"), note("b")]);
     expect(states).toContain("offline");
     expect(states.at(-1)).toBe("saved");
+  });
+
+  it("should say once that it waits for a connection, however often it tries, and call for the reader only to sign in", async () => {
+    const server = fakeServer();
+    server.reachable = false;
+    const states: string[] = [];
+    const sync = createNoteSync({ ...single, bookId: "book", lang: "bn", api: server.api, storage: memoryStorage(), onChange: () => {}, onStatus: (state) => states.push(state.phase) });
+    await sync.load();
+    states.length = 0;
+    await sync.refresh();
+    expect(states).toEqual([]);
+    await sync.change({ kind: "put", note: note("a"), before: null });
+    expect(states.at(-1)).toBe("offline");
+    states.length = 0;
+    await sync.refresh();
+    expect(states).toEqual([]);
+    expect(needsReader(sync.state())).toBe(false);
+    server.reachable = true;
+    server.answers = 401;
+    await sync.refresh();
+    expect(needsReader(sync.state())).toBe(true);
+    server.answers = null;
+    await sync.refresh();
+    expect(sync.state()).toEqual({ phase: "saved", pending: 0, durable: true });
   });
 
   it("should keep two offline tabs' additions and retry them once without resurrecting a removed note", async () => {

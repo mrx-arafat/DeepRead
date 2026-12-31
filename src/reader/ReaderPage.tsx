@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronLeft, ChevronRight, Headphones, Keyboard, List, NotebookPen, Search, SlidersHorizontal } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, CloudOff, Headphones, Keyboard, List, NotebookPen, Search, SlidersHorizontal } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Link, useLocation } from "wouter";
@@ -32,6 +32,7 @@ import type { TextActions } from "./ChapterText.tsx";
 import { ChapterJump } from "./jump/ChapterJump.tsx";
 import { ListenBar } from "./ListenBar.tsx";
 import { ReaderDock } from "./ReaderDock.tsx";
+import { needsReader } from "./noteSync.ts";
 import { NoteSyncStatus } from "./NoteSyncStatus.tsx";
 import { LastRead } from "./LastRead.tsx";
 import { NoticeToast } from "./NoticeToast.tsx";
@@ -244,9 +245,8 @@ function OpenBook({ bookId, chapterId, said, onRetry, onSaid }: Props & { said: 
   // Chapters after the one the page opened at arrive below the reader (ChapterText opens them as it nears them).
   const startAt = flow.chapters.findIndex((chapter) => chapter === flow.start);
   const position = useReadingPosition(bookId, chapterId, book, flow.start);
-  // Read with no network and nothing waiting to be sent, there is nothing to report, and the box would cover the page.
-  const nothingWaiting = syncState.phase === "offline" && syncState.pending === 0 && navigator.onLine === false;
-  const noteNeedsAttention = Boolean(book && syncState.phase !== "saved" && syncState.phase !== "saving" && !nothingWaiting);
+  // Only then a box over the text. Offline, with everything safe in this browser, the top bar says so.
+  const noteNeedsAttention = Boolean(book && needsReader(syncState));
   const turning = prefs.layout === "pages";
   const pages = usePages(turning, Boolean(book && flow.start), Boolean(word || selection));
   const quiet = useQuietBars(compact && !turning && Boolean(book));
@@ -944,6 +944,12 @@ function OpenBook({ bookId, chapterId, said, onRetry, onSaid }: Props & { said: 
                 </span>
               )}
             </h1>
+            {/* Always there, so a screen reader hears it as it changes; with nothing to say it takes no room. */}
+            {compact && book && (
+              <span className="topbar-offline" role="status">
+                {syncState.phase === "offline" && !noteNeedsAttention && <><CloudOff size={16} aria-hidden /><span className="visually-hidden">Waiting for connection</span></>}
+              </span>
+            )}
             {book && (
               <span className="topbar-percent" aria-hidden>
                 {position.percent}%
@@ -953,7 +959,7 @@ function OpenBook({ bookId, chapterId, said, onRetry, onSaid }: Props & { said: 
             {!compact && (
               <div className="topbar-tools">
                 <section className="topbar-actions">
-                  {book && (syncState.phase === "saved" || syncState.phase === "saving") && <NoteSyncStatus state={syncState} onRetry={retryNotes} onDiscard={discardRejectedNotes} />}
+                  {book && !noteNeedsAttention && <NoteSyncStatus quiet state={syncState} onRetry={retryNotes} onDiscard={discardRejectedNotes} />}
                   {book && (
                     <button ref={notebookButton} type="button" className="icon-button" aria-label="Notebook" title="Notebook" onClick={openNotebook}>
                       {ICON.notebook}

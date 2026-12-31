@@ -58,6 +58,8 @@ const ADD_BUTTON = "add";
 const READER_AFTER_MS = 500;
 /** How often a shelf shown from this device's copy asks whether DeepRead is back. */
 const BACK_MS = 30_000;
+/** Whether the shelf last shown was the copy kept on this device. */
+let shelfWasKept = false;
 /** Where this device remembers whether the shelf is drawn as covers or as a list. */
 const VIEW_KEY = "deepread.libraryView";
 const STATUS_FILTERS: { value: ReadingStatus | "all"; label: string }[] = [
@@ -127,8 +129,8 @@ export function LibraryPage() {
   const { pinned, rest } = useMemo(() => splitPinned(visibleBooks), [visibleBooks]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  // The shelf is this device's copy: DeepRead is out of reach.
-  const [away, setAway] = useState(false);
+  // The shelf is this device's copy: DeepRead is out of reach. Back from a book, it still is until DeepRead answers.
+  const [away, setAway] = useState(shelfWasKept);
   const [error, setError] = useState<string | null>(null);
   /** The book the reader tried to add again, which the library already holds. */
   const [already, setAlready] = useState<{ id: string; title: string } | null>(null);
@@ -136,8 +138,9 @@ export function LibraryPage() {
   const fixes = useSyncExternalStore(watchFixes, readFixes);
   const fixRun = fixes.runs.get(reader) ?? null;
   const searching = query.trim() !== "";
-  // A search is not the moment to offer it: neither the notice nor the marks on the books.
-  const oldPdfs = useMemo(() => (searching ? [] : offeredFixes(reader, books ?? [])), [reader, books, fixes, searching]);
+  // A search is not the moment to offer it, and without DeepRead nothing can be fixed: neither the notice nor the marks on the books.
+  const noOffer = searching || away;
+  const oldPdfs = useMemo(() => (noOffer ? [] : offeredFixes(reader, books ?? [])), [reader, books, fixes, noOffer]);
   const tags = useMemo(() => fixTags(fixRun, oldPdfs), [fixRun, oldPdfs]);
   // The books kept on this device (keepBooks.ts). The admin reading as someone keeps nothing for them.
   const kept = useSyncExternalStore(keeper.watch, () => keeper.read(reader));
@@ -249,6 +252,7 @@ export function LibraryPage() {
   }, [attempt, reader]);
 
   useEffect(() => {
+    shelfWasKept = away;
     if (!away) return;
     const again = () => setAttempt((n) => n + 1);
     const timer = setInterval(again, BACK_MS);

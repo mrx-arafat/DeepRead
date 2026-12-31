@@ -151,12 +151,14 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
             </button>
           </p>
         )}
-        {translation.status === "failed" && (
+        {translation.status === "failed" && translation.message && (
           <p>
             {translation.message}{" "}
-            <button type="button" className="link-button" onClick={translation.retry}>
-              Try again
-            </button>
+            {!translation.quiet && (
+              <button type="button" className="link-button" onClick={translation.retry}>
+                Try again
+              </button>
+            )}
           </p>
         )}
         {translation.status === "refused" && <p>The admin has turned translation off.</p>}

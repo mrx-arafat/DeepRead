@@ -1,7 +1,8 @@
 import { startTransition, useEffect, useEffectEvent, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { LangCode } from "../../shared/types.ts";
-import { api, ApiFailure } from "../api.ts";
+import { api, ApiFailure, unreachable } from "../api.ts";
+import { onceHeard, silentSince } from "../offline/heard.ts";
 import { indexAtLine } from "./book.ts";
 import { eyeLine } from "./useReadingPosition.ts";
 import { TranslationCache, queueTranslationRequest, translationApplied } from "./translationCache.ts";
@@ -15,7 +16,11 @@ export type ChapterTranslationState =
    * failed: the paragraphs here stay, nothing more is asked for until the reader retries.
    */
   | { status: "ready"; blocks: Record<string, string>; translating?: true; stalled?: { message: string; retry: () => void } }
-  | { status: "failed"; message: string; retry: () => void }
+  /**
+   * `quiet` while DeepRead is away and this device has no translation of the chapter: it is asked for again by itself, so
+   * there is nothing to press, and `message` is empty where another chapter says so already.
+   */
+  | { status: "failed"; message: string; retry: () => void; quiet?: true }
   /** The admin has turned translation off for readers. Said where it was asked for, after the switch has gone off. */
   | { status: "refused" };
 
@@ -27,6 +32,11 @@ const PARTS_EVERY_MS = 3_000;
 // reader with an AI helper has it made again, which a page already showing it need not wait for. Keep only recent chapters
 // so opening many books cannot fill a phone's memory.
 const fetched = new TranslationCache();
+
+const NOT_HERE = "This chapter has no translation on this device.";
+// The chapter that says so for the ones after it, until one of them does have its translation: a whole book of chapters
+// without one is a single piece of news.
+let speaker: object | null = null;
 
 // What the reader may be looking at, top to bottom: each box of a chapter (its title, a preview, the text's rows, the
 // recap after it) and the lines between chapters. Never a box that holds others, a status line that comes and goes, or
@@ -135,7 +145,7 @@ export function useChapterTranslation(
   const activation = useRef<{ key: string } | null>(null);
   const [published, setPublished] = useState<{ key: string; blocks: Record<string, string>; activation: { key: string }; complete: boolean } | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [failure, setFailure] = useState<{ key: string; message: string } | null>(null);
+  const [failure, setFailure] = useState<{ key: string; message: string; quiet?: true } | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
   const refuse = useEffectEvent(onRefused);
   const blocks = published?.key === key && published.activation === activation.current ? published.blocks : undefined;
@@ -157,7 +167,10 @@ export function useChapterTranslation(
     activation.current = active;
     const controller = new AbortController();
     let cancelCommit: (() => void) | undefined;
+    let stopWaiting: (() => void) | undefined;
+    let asked = 0;
     const publish = (answer: Record<string, string>, complete: boolean) => {
+      speaker = null;
       cancelCommit = queueTranslationCommit(chapterId, () => {
         if (controller.signal.aborted) return;
         // A part of a chapter is not kept: the next visit asks again, and gets the whole.
@@ -175,7 +188,7 @@ export function useChapterTranslation(
     }
     let nextPart: ReturnType<typeof setTimeout> | undefined;
     let shown = -1;
-    const ask = () => queueTranslationRequest(turn, JSON.stringify([bookId, lang]), controller.signal, () => api.chapterTranslation(bookId, chapterId, lang, controller.signal).then(
+    const ask = () => queueTranslationRequest(turn, JSON.stringify([bookId, lang]), controller.signal, () => { asked = performance.now(); return api.chapterTranslation(bookId, chapterId, lang, controller.signal).then(
       (translation) => {
         if (controller.signal.aborted) return;
         const complete = translation.complete !== false;
@@ -195,13 +208,32 @@ export function useChapterTranslation(
           }, true);
           return;
         }
+        const away = shown < 0 && unreachable(error) && silentSince(asked);
+        if (away) {
+          speaker ??= active;
+          stopWaiting = onceHeard(() => {
+            cancelCommit?.();
+            cancelCommit = queueTranslationCommit(chapterId, () => {
+              if (controller.signal.aborted) return;
+              setFailure(null);
+              setAttempt((count) => count + 1);
+            });
+          });
+        }
+        const said: { message: string; quiet?: true } = away ? { message: speaker === active ? NOT_HERE : "", quiet: true } : { message: error.message };
         cancelCommit = queueTranslationCommit(chapterId, () => {
-          if (!controller.signal.aborted) setFailure({ key, message: error.message });
+          if (!controller.signal.aborted) setFailure({ key, ...said });
         });
       },
-    ));
+    ); });
     ask();
-    return () => { controller.abort(); cancelCommit?.(); clearTimeout(nextPart); };
+    return () => {
+      controller.abort();
+      cancelCommit?.();
+      clearTimeout(nextPart);
+      stopWaiting?.();
+      if (speaker === active) speaker = null;
+    };
   }, [on, key, turn, attempt, bookId, chapterId, lang]);
 
   if (!on) return refused === key ? { status: "refused" } : { status: "off" };
@@ -213,7 +245,7 @@ export function useChapterTranslation(
       });
     // Asking for the rest of a chapter can fail after its first paragraphs have arrived: what the reader has stays.
     if (blocks) return { status: "ready", blocks, stalled: { message: failure.message, retry } };
-    return { status: "failed", message: failure.message, retry };
+    return { status: "failed", message: failure.message, retry, ...(failure.quiet && { quiet: true as const }) };
   }
   if (blocks) return { status: "ready", blocks, ...(published?.complete === false && { translating: true as const }) };
   return { status: "loading" };

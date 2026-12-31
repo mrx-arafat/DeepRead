@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChapterTranslation } from "../../shared/types.ts";
 import { api, ApiFailure } from "../api.ts";
+import { heard } from "../offline/heard.ts";
 import { translationApplied } from "./translationCache.ts";
 import { keepingPlace, queueTranslationCommit, useChapterTranslation, type ChapterTranslationState } from "./useChapterTranslation.ts";
 
@@ -58,7 +59,7 @@ vi.mock("../api.ts", () => {
       this.status = status;
     }
   }
-  return { ApiFailure, api: { chapterTranslation: vi.fn() } };
+  return { ApiFailure, unreachable: (error: unknown) => error instanceof ApiFailure && error.status === 0, api: { chapterTranslation: vi.fn() } };
 });
 
 const fetchTranslation = vi.mocked(api.chapterTranslation);
@@ -281,6 +282,19 @@ describe("useChapterTranslation", () => {
     expect(render("c4", true)).toEqual({ status: "loading" });
     expect(fetchTranslation).toHaveBeenCalledTimes(2);
     await vi.waitFor(() => expect(render("c4", true)).toEqual({ status: "ready", blocks: arrived.blocks }));
+  });
+
+  it("should say once, not over every chapter, that a translation is not on this device, and ask again when DeepRead answers", async () => {
+    fetchTranslation.mockRejectedValue(new ApiFailure("unreachable", "DeepRead is not answering.", 0));
+    const failed = (id: string, message: string) => vi.waitFor(() => expect(render(id, true)).toMatchObject({ status: "failed", message, quiet: true }));
+    await failed("c5", "This chapter has no translation on this device.");
+    // The next chapter, on the same page.
+    Object.assign(react.state, { slots: [], effects: [] });
+    await failed("c6", "");
+
+    fetchTranslation.mockResolvedValue(arrived);
+    heard();
+    await vi.waitFor(() => expect(render("c6", true)).toEqual({ status: "ready", blocks: arrived.blocks }));
   });
 });
 

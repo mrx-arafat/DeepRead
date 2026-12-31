@@ -56,6 +56,7 @@ import type {
   TranslationTest,
 } from "../shared/types.ts";
 import { currentReader, progressFiler } from "./library/shelfCache.ts";
+import { heard } from "./offline/heard.ts";
 import { bookStore, COVER_AT_HEADER, coverPath, markStoredCopy, READER_HEADER } from "./offline/bookStore.ts";
 import type { Put } from "./offline/bookStore.ts";
 import { orKept } from "./offline/weakLine.ts";
@@ -202,12 +203,15 @@ async function accept(path: string, init?: RequestInit): Promise<Response> {
 
 /** The JSON of an answer. One cut off on its way, or a page from someone else's network, is no answer from DeepRead. */
 async function readJson<T>(res: Response, signal?: AbortSignal | null): Promise<T> {
+  let value: T;
   try {
-    return (await res.json()) as T;
+    value = (await res.json()) as T;
   } catch (error) {
     if (signal?.aborted) throw error;
     throw noAnswer();
   }
+  heard();
+  return value;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {

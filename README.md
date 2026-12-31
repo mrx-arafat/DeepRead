@@ -339,6 +339,7 @@ You can read your other books meanwhile, and **Stop after this book** ends it ea
 At the end the library says how many are fixed, and names each book it left alone with the reason.
 A book whose text check is not done yet, or corrected something, is left out, because a Fix would lose that; **Fix broken text** in its own menu still does it.
 Books you share with someone now are not counted, and neither are books someone shares with you.
+While DeepRead is not answering the offer is not shown, since nothing could be fixed; it is back when DeepRead is.
 It goes on while DeepRead is open in that tab: when you close it, the book being read is finished on the server, the others keep their text, and the library counts them the next time.
 **Not now** hides it until DeepRead learns to read PDFs better still.
 That is kept in this browser, for each reader.
@@ -452,6 +453,7 @@ A book you already have open picks up notes made on another device when you come
 On a slower phone with **Light reading** on, it checks when you come back to the book instead of on a timer.
 Notes that were saved in a browser before are moved up automatically the next time you open that book.
 The reader shows whether notes are saving, saved or waiting for a connection.
+Waiting is said quietly in the top bar (on a phone, a small sign there), and the notebook says the rest; a message over the text comes only when you have to do something, such as sign in again.
 When DeepRead cannot be reached, or someone else is signed in by now, it holds changes in this browser when browser storage is available; other devices do not have them until DeepRead saves them.
 **Try again** sends held changes again. If DeepRead refuses a change, it stays available for retry; **Discard these changes** removes only those refused changes.
 If recovery is unavailable, follow the message and keep the page open while unsaved changes are present. Clearing browser storage can remove changes DeepRead has not saved yet.
@@ -822,6 +824,7 @@ Before iOS 17 the settings and menus open in a simpler way, but do the same.
 - A chapter you have opened opens again with no network, with its pictures, and your place is sent when the network returns.
   A translation you have read there opens again too.
   Explanations, word cards and new translations need a connection.
+  A chapter whose translation is not on this device says so in one line, once for all the chapters like it that follow, and the translation is asked for by itself when DeepRead answers again.
 - To read a whole book offline, choose **Keep on this device** in the book's menu on the shelf.
   DeepRead brings every chapter with its pictures, one after another, starting where you are, and the shelf shows how far it is.
   You can go on reading meanwhile, but leave DeepRead open until it is done.

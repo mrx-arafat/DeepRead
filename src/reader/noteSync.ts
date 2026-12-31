@@ -40,6 +40,10 @@ export interface NoteSyncState {
   reason?: "sign-in" | "connection" | "refused";
 }
 
+/** Whether the reader has to do something about it, or could lose something. Otherwise it is not worth covering the text. */
+export const needsReader = ({ phase, durable, reason }: NoteSyncState): boolean =>
+  phase === "rejected" || phase === "storage-unavailable" || (phase === "offline" && (reason === "sign-in" || !durable));
+
 export type NoteSync = {
   /** The notes as the reader sees them: those DeepRead has, with the changes still on their way. */
   current(): Note[];
@@ -284,8 +288,11 @@ export function createNoteSync(options: NoteSyncOptions): NoteSync {
   async function send(): Promise<void> {
     await append(prepareOutbox);
     if (outbox.some((entry) => entry.rejected)) { report(); return; }
-    phase = outbox.length ? "saving" : phase;
-    reason = undefined;
+    // Still offline, as far as anyone knows, until DeepRead answers: it is tried every now and then, and that is no news.
+    if (phase !== "offline") {
+      phase = outbox.length ? "saving" : phase;
+      reason = undefined;
+    }
     report();
     while (outbox.length > 0 && !closed) {
       const entry = outbox[0]!;
@@ -293,6 +300,8 @@ export function createNoteSync(options: NoteSyncOptions): NoteSync {
       try {
         await server.changeNote(bookId, change, reader);
         kept = applyNoteChange(kept, change);
+        phase = "saving";
+        reason = undefined;
       } catch (error) {
         const refused = error instanceof ApiFailure && error.status >= 400 && error.status < 500 && !NOT_NOW.includes(error.status) && !signedOut(error);
         phase = refused ? "rejected" : "offline";
@@ -320,7 +329,7 @@ export function createNoteSync(options: NoteSyncOptions): NoteSync {
       await append(prepareOutbox);
       if (outbox.some((pending) => pending.rejected)) break;
     }
-    if (!outbox.length) { phase = "saved"; reason = undefined; }
+    if (!outbox.length && phase !== "offline") { phase = "saved"; reason = undefined; }
     report();
   }
 

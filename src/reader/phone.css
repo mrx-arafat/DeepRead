@@ -187,8 +187,27 @@
   bottom: calc(var(--above-foot) + 0.5rem);
 }
 
-/* Notes waiting for a connection are safe, and a train ride can be long: one line, which goes with the bars and says the
-   rest in the notebook. */
+/* Offline, with every note safe in this browser. A train ride can be long: a small sign beside how far, never over the text. */
+.topbar-offline:not(:empty) {
+  display: flex;
+  flex: none;
+  margin-inline: 0.25rem;
+  color: var(--ink-soft);
+}
+
+/* The same in a narrow window on a computer, where the words would take the room of the book's title. */
+@media (max-width: 60rem) {
+  .note-sync--waiting .note-sync__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* Notes waiting for a sign-in are safe: one line, which goes with the bars and says the rest in the notebook. */
 .reader[data-compact] .reader-overlays .note-sync--offline {
   display: flex;
   align-items: center;
