@@ -11,6 +11,7 @@ import type { PDFPageProxy } from "pdfjs-dist";
 import type { ParsedBook } from "../../shared/types.ts";
 import { collectDiagnostics, pageFragment } from "./diagnostics.ts";
 import { parsePdf } from "./parsePdf.mjs";
+import { putSignsInOrder } from "./scripts.ts";
 import type { ParseOptions } from "./parsePdf.mjs";
 import * as visuals from "./pdfVisuals.mjs";
 
@@ -80,7 +81,7 @@ function layoutPdf(content: string, garbled: boolean | "bangla" = false, extraPa
     `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
     `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding ${garbled ? "/ToUnicode 10 0 R" : ""} >>`,
     "<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>",
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>",
+    `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold ${garbled === "bangla" ? "/Encoding /WinAnsiEncoding /ToUnicode 10 0 R" : ""} >>`,
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique >>",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>",
   ];
@@ -695,9 +696,9 @@ describe("parsePdf layout fidelity", () => {
     const write = (text: string, x: number, y: number, size = 12) => draw(bangla(text), x, y, "F1", size);
     const digits = (n: number) => String(n).replace(/\d/g, (digit) => String.fromCodePoint(0x9e6 + Number(digit)));
     /** Pages of prose in paragraphs of six lines, `tops` over the text of a page and `ends` after its line 3 and line 9. */
-    const pages = (count: number, tops: Record<number, string> = {}, ends: Record<number, [string, string]> = {}) => Array.from({ length: count }, (_, at) => [
+    const pages = (count: number, tops: Record<number, string> = {}, ends: Record<number, [string, string]> = {}, as = (text: string) => text) => Array.from({ length: count }, (_, at) => [
       tops[at + 1] ?? "",
-      ...Array.from({ length: 24 }, (_, i) => write(`${WORDS.map((_, w) => WORDS[(at * 5 + i * 3 + w) % WORDS.length]).slice(0, 9).join(" ")}${i === 3 && ends[at + 1] ? ` ${ends[at + 1]![0]}` : i === 9 && ends[at + 1] ? ` ${ends[at + 1]![1]}` : i % 6 === 5 ? "।" : ""}`, i % 6 === 0 ? 90 : 72, 660 - i * 22)),
+      ...Array.from({ length: 24 }, (_, i) => write(as(`${WORDS.map((_, w) => WORDS[(at * 5 + i * 3 + w) % WORDS.length]).slice(0, 9).join(" ")}${i === 3 && ends[at + 1] ? ` ${ends[at + 1]![0]}` : i === 9 && ends[at + 1] ? ` ${ends[at + 1]![1]}` : i % 6 === 5 ? "।" : ""}`), i % 6 === 0 ? 90 : 72, 660 - i * 22)),
     ].join("\n"));
     const read = async (name: string, drawn: string[]) => {
       const path = join(dir, `${name}.pdf`);
@@ -722,6 +723,35 @@ describe("parsePdf layout fidelity", () => {
       const blocks = book.chapters.flatMap((chapter) => chapter.blocks);
       expect(blocks.filter((block) => block.type === "heading").map((block) => block.text)).toEqual(names);
       expect(blocks.filter((block) => /^[০-৯]+$/.test(block.text))).toEqual([]);
+    });
+
+    const said = (book: ParsedBook) => book.chapters.map((chapter) => [chapter.title, ...chapter.blocks.map((block) => `${block.type}: ${block.text}`)]);
+    const bold = (text: string, y: number) => draw(bangla(text), 72, y, "F3", 20);
+
+    it("should put signs stored as they are drawn behind their letters, also in a heading too short to prove it", async () => {
+      const book = (as: (text: string) => string) => pages(16, Object.fromEntries([[1, "পুরোনো কল"], [6, "শহরে একদিন"], [11, "মাঝির কথা"]].map(([page, name]) => [page, bold(as(name as string), 720)])), { 3: ["কলকাতা।১ তারপর", "সেটি"] }, as);
+      const written = said(await read("bangla-in-order", book(asWritten)));
+      expect(JSON.stringify(written)).toContain("গ্রামের কেউ বলতে পারত না কবে সেটি শেষ");
+      expect(written.map(([title]) => title)).toEqual(["পুরোনো কল", "শহরে একদিন", "মাঝির কথা"]);
+      expect(said(await read("bangla-as-drawn", book(drawnOrder)))).toEqual(written);
+    });
+
+    it("should keep a joined letter whole when each of its signs is a piece of its own", () => {
+      const lines = Array.from({ length: 5 }, () => ({ text: "িস্নগ্ধ", parts: [..."িস্নগ্ধ"].map((text, x) => ({ text, item: { s: text, x, w: 1 } })) }));
+      expect(putSignsInOrder(lines)).toBe(true);
+      const pieces = lines[0]!.parts.map(({ item }) => item).filter(({ s }) => s).sort((one, other) => one.x - other.x);
+      expect(pieces.map(({ s }) => s).join("")).toBe("স্নিগ্ধ");
+      expect(pieces.slice(1).every(({ x }, i) => x - (pieces[i]!.x + pieces[i]!.w) <= 0)).toBe(true); // no gap to part the word
+    });
+
+    it("should move no sign where most say the text is right, in a font that is right, or for a handful of signs", async () => {
+      const slips = { 2: ["িক িখ িগ", "িঘ িচ িছ"] as [string, string] };
+      expect(JSON.stringify(said(await read("bangla-slips", pages(6, {}, slips))))).toMatch(/িক িখ িগ.*িঘ িচ িছ/);
+      const mixed = JSON.stringify(said(await read("bangla-two-fonts", pages(6, { 3: bold("িক সেটি বাকি", 720) }, {}, drawnOrder))));
+      expect(mixed).toContain("িক সেটি বাকি");
+      expect(mixed).toContain("গ্রামের কেউ বলতে");
+      const quote = drawnOrder("সে কেউ নয়");
+      expect(JSON.stringify(said(await read("bangla-quote", [[...Array.from({ length: 12 }, (_, i) => draw(`Line ${i} of a book that is in English all the way through.`, 72, 700 - i * 22, "F5")), write(quote, 72, 400)].join("\n")])))).toContain(quote);
     });
 
     it.each([["অধ্যায় ১", "অধ্যায় ২"], ["প্রথম অধ্যায়", "দ্বিতীয় অধ্যায়"], ["অধ্যায় ১ পুরোনো কল", "অধ্যায় ২ শহরে একদিন"], ["প্রথম অধ্যায়", drawnOrder("দ্বিতীয় অধ্যায়")], [drawnOrder("পরিচ্ছেদ ১"), drawnOrder("পরিচ্ছেদ ২")]])("should take two numbered headings as chapters: %s", async (first, second) => {

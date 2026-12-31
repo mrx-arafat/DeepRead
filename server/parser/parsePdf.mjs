@@ -17,7 +17,7 @@ import { follows, gatheredNotes, isNotes, link, linkEndNotes, stuckNumbers } fro
 import { chaptersFromContentsPage, chaptersFromLinks, chaptersFromPageTops, frontPages, NUMBERED, numberedAlike } from "./findChapters.ts";
 import { plainWeight } from "./plain-weight.ts";
 import { separateMatter } from "./matter.mjs";
-import { namesChapter, namesMatter, namesPart, plainDigits } from "./scripts.ts";
+import { namesChapter, namesMatter, namesPart, plainDigits, putSignsInOrder } from "./scripts.ts";
 import { CLOSED, EDGE_MARKS, PAGE_NUMBER, endsInClause, endsLikeProse, endsSentence, inCapitals, numberApart, opensAfresh, readsOn, startsLowerCase, takeOff } from "./runningHeads.ts";
 import { drawPageVisuals, ocrRunnerForOneParse } from "./pdfVisuals.mjs";
 import { applyHiddenWordHints, englishWordRepairsEnabled, isCutWord, isEnglishWord, isEnglishWordForm, joinCutWords, joinLetterSpaced, splitGluedWords } from "./wordRepair.ts";
@@ -707,6 +707,7 @@ function buildLines(page, spacedInitials) {
       // fake-bold overprint: same string drawn twice at (almost) the same spot
       if (prev && prev.s === it.s && Math.abs(prev.x - it.x) < 0.5 * size) {
         if (prev.style) prev.style.bold = true; // intentional overprint is a synthetic bold face
+        (prev.twins ??= []).push(it);
         page.droppedAlnum += alnum(it.s);
         continue;
       }
@@ -2485,6 +2486,15 @@ export async function parsePdf(filePath, options = {}) {
 
   const spacedInitials = [];
   buildPageLines(pages, spacedInitials);
+  // Whether signs are stored as they are drawn shows in whole lines only; put right in the pieces, styles and marks follow.
+  if (putSignsInOrder(pages.flatMap((pg) => pg.lines))) {
+    spacedInitials.length = 0;
+    for (const pg of pages) {
+      pg.items = pg.items.filter((it) => it.s);
+      pg.droppedAlnum = 0;
+    }
+    buildPageLines(pages, spacedInitials);
+  }
   const hf = removeHeadersFooters(pages);
   if (hf.removed) warnings.push(`Removed ${hf.removed} running header/footer/page-number lines (${hf.patterns.length} patterns).`);
   repairFakeSpaces(pages, warnings);
