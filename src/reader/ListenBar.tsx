@@ -1,8 +1,10 @@
 import { ArrowDown, ArrowUp, AudioWaveform, Pause, Play, SkipBack, SkipForward, Timer, X } from "lucide-react";
-import type { Ref } from "react";
+import { useRef, type Ref } from "react";
+import { Speak } from "../hear/Speak.tsx";
 import { RATES, setPrefs } from "../prefs.ts";
 import { panelButton } from "./panel.ts";
 import type { Listen } from "./useListen.ts";
+import { useListenAsk, type ListenAsks } from "./useListenAsk.ts";
 
 /** How long to go on for, in minutes, when the reader wants the voice to stop by itself. */
 const STOP_AFTER = [15, 30];
@@ -14,6 +16,7 @@ export function ListenBar({
   playRef,
   onListenHere,
   onStop,
+  ask,
 }: {
   listen: Listen;
   rate: number;
@@ -21,12 +24,37 @@ export function ListenBar({
   /** Read on from where the reader is now, instead of from the sentence they have left. */
   onListenHere: () => void;
   onStop: () => void;
+  /** What asking aloud takes from the page. Left out for a reader with no AI helper: the player then has no microphone. */
+  ask?: ListenAsks;
 }) {
+  // The voice card of a question lies over the player itself (hear/Speak.tsx).
+  const bar = useRef<HTMLDivElement>(null);
+  const asking = useListenAsk(listen, rate, ask);
   return (
-    <div className="listen-bar" role="region" aria-label="Read aloud">
+    <div ref={bar} className="listen-bar" role="region" aria-label="Read aloud">
       {/* Above the controls and out of their flow, so a message never moves the button the reader reaches for. */}
-      {(listen.error || listen.cut || listen.late || listen.instead || listen.away || listen.waiting || listen.stopped) && (
+      {(listen.error || listen.cut || listen.late || listen.instead || listen.away || listen.waiting || listen.stopped || asking.asked || asking.line) && (
         <div className="listen-status">
+          {asking.asked && (
+            <div className="listen-asked" role="status">
+              <p className="listen-note">
+                You asked: <q dir="auto">{asking.asked.question}</q>
+              </p>
+              <div className="listen-ways">
+                <button type="button" className="listen-back" onClick={asking.asked.change}>
+                  Change
+                </button>
+                <button type="button" className="listen-back" onClick={asking.asked.cancel}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+          {asking.line && (
+            <p className="listen-note" role="status">
+              {asking.line}
+            </p>
+          )}
           {listen.error && (
             <p className="listen-note listen-error" role="alert">
               {listen.error}
@@ -61,7 +89,8 @@ export function ListenBar({
               </button>
             </p>
           )}
-          {listen.away && (
+          {/* Not while an answer is read or a microphone is open: these are about the book's voice. */}
+          {listen.away && !asking.occupied && (
             <div className="listen-ways">
               <button type="button" className="listen-back" onClick={listen.showSentence}>
                 {listen.away === "above" ? <ArrowUp size={16} aria-hidden /> : <ArrowDown size={16} aria-hidden />}
@@ -89,9 +118,11 @@ export function ListenBar({
         >
           {listen.playing ? <Pause size={20} aria-hidden /> : <Play size={20} aria-hidden />}
         </button>
-        <button type="button" className="icon-button" aria-label="Next sentence" title="Next sentence" onClick={listen.next}>
+        <button type="button" className="icon-button listen-next" aria-label="Next sentence" title="Next sentence" onClick={listen.next}>
           <SkipForward size={18} aria-hidden />
         </button>
+        {/* A question about the sentence being read: the voice stops for it, and goes on after its answer. */}
+        {ask && <Speak {...asking.speak} card={bar} />}
         <label className="listen-rate">
           <span className="visually-hidden">Speed</span>
           <select value={rate} title="Reading speed" onChange={(event) => setPrefs({ rate: Number(event.target.value) })}>

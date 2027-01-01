@@ -50,6 +50,16 @@ export type Listen = {
   setStopAt: (choice: StopAt | null) => void;
   /** Why the voice has stopped by itself, as it was asked to, until the reader goes on. */
   stopped: StopAt | null;
+  /** The sentence the player is on, as a passage of the book to ask about: on a chapter's title, the first sentence under it. */
+  sentence: { chapterId: string; blockId: string; quote: string; offset: number } | null;
+  /**
+   * Holds the voice for something the reader does in between, a question asked aloud. Called in their tap, it stops the
+   * voice at once; the place in the book, the time left and the speakers that tap woke stay as they are. The function
+   * it gives ends the hold: with `goOn` the voice reads on from the beginning of the sentence it was stopped in, if it
+   * was reading then. It does nothing once the reader has used the player or the voice is held for something newer:
+   * what they did last wins, and `taken` is told then, so that what was held for stops too.
+   */
+  hold: (taken?: () => void) => (goOn: boolean) => void;
   next: () => void;
   previous: () => void;
   /** Start reading at the sentence containing `offset` of the given block. */
@@ -173,6 +183,17 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
   const byDevice = useRef(false);
   // The sentence the player was closed on. It may be far down the window, well below the line Listen starts at.
   const left = useRef<SentenceAt | null>(null);
+  // The hold the voice is in (hold), and whether it was reading when that began. `holding` keeps the speakers awake
+  // meanwhile: a phone lets sound start only in a tap, and what comes after the question has none.
+  const held = useRef<{ reading: boolean; taken?: () => void } | null>(null);
+  const [holding, setHolding] = useState(false);
+  /** The reader has used the player: what was held for is no longer what the voice goes on after, and is told so. */
+  const letGo = useCallback(() => {
+    const was = held.current;
+    held.current = null;
+    setHolding(false);
+    was?.taken?.();
+  }, []);
   const setStopAt = useCallback((choice: StopAt | null) => {
     until.current = { choice, left: typeof choice === "number" ? choice * 60_000 : 0, since: performance.now() };
     showStopAt(choice);
@@ -227,6 +248,7 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
   // The sentence is gone from the page (the reader opened another part of the book): close the player.
   useEffect(() => {
     if (!at || index !== -1) return;
+    letGo();
     setAt(null);
     setPlaying(false);
     setWaiting(false);
@@ -445,8 +467,8 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
 
   // Nothing is read or awaited: the speakers may rest. Leaving the book takes back the sentences named to the voice.
   useEffect(() => {
-    if (!playing) restSound();
-  }, [playing]);
+    if (!playing && !holding) restSound();
+  }, [playing, holding]);
   useEffect(() => endSpeech, []);
 
   // A new speed is heard in the middle of the word. Only a device voice has to say its sentence again from that word.
@@ -458,6 +480,7 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
 
   const move = useCallback(
     (step: number) => {
+      letGo();
       resume.current = null;
       setAt((current) => {
         const sentences = allSentences();
@@ -475,6 +498,7 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
 
   const begin = useCallback((target: SentenceAt | undefined) => {
     if (!target) return;
+    letGo();
     left.current = null;
     resume.current = null;
     finished.current = null;
@@ -563,6 +587,7 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
       wakeSound();
       return;
     }
+    letGo();
     setError(null);
     setWaiting(false);
     setStopped(null);
@@ -575,7 +600,29 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
     setPlaying(!playing);
   }, [playing, cut, place, sentence, goOn]);
 
+  const hold = useCallback((taken?: () => void): ((goOn: boolean) => void) => {
+    // A second question before the first was answered: the voice goes on after the newest one.
+    const was = held.current;
+    const mine = { reading: playing || was?.reading === true, taken };
+    held.current = mine;
+    was?.taken?.();
+    // In the reader's tap, as Play is: whatever is said next starts without one.
+    wakeSound();
+    // From the sentence's beginning afterwards, not from the word it was stopped at. Its time is counted up to here as
+    // the voice is cut (the effect that reads), and from the moment it reads again.
+    resume.current = null;
+    setHolding(true);
+    setPlaying(false);
+    return (goOn) => {
+      if (held.current !== mine) return;
+      held.current = null;
+      setHolding(false);
+      if (goOn && mine.reading) setPlaying(true);
+    };
+  }, [playing]);
+
   const stop = useCallback(() => {
+    letGo();
     pin("listen", []);
     // One that was read to its end is not read again.
     left.current = sentence && ((finished.current === place && sentenceAfter(sentence)) || sentence);
@@ -586,7 +633,15 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
     setWaiting(false);
     setAt(null);
     setStopAt(null);
-  }, [sentence, place, sentenceAfter]);
+  }, [sentence, place, sentenceAfter, letGo]);
+
+  // A chapter's title is read aloud but is no block of the book (listenBlocks.ts): a question there is about the
+  // first sentence under it.
+  const asked = useMemo(() => {
+    const about = sentence && isTitleId(sentence.blockId) ? allSentences().slice(index + 1).find((one) => !isTitleId(one.blockId)) : sentence;
+    const chapterId = about && blockPlace(about.blockId)?.chapterId;
+    return about && chapterId ? { chapterId, blockId: about.blockId, quote: about.text, offset: about.start } : null;
+  }, [place, allSentences, blockPlace]);
 
   const forward = useCallback(() => move(1), [move]);
   const previous = useCallback(() => move(-1), [move]);
@@ -609,6 +664,8 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
     stopAt,
     setStopAt,
     stopped,
+    sentence: asked,
+    hold,
     next: forward,
     previous,
     startAt,

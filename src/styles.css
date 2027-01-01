@@ -4115,6 +4115,25 @@ h5[data-block] {
   background: var(--pen-wash);
 }
 
+/* The voice card of a question lies over the player (hear/Speak.tsx): in its shape, and wide enough for its lines. */
+.listen-bar > .hear {
+  border-radius: inherit;
+}
+
+.listen-bar[data-hear] {
+  min-width: min(22rem, calc(100vw - 1rem));
+}
+
+/* A question asked aloud, on its way to its answer: what was heard, and the ways to correct it or to take it back. */
+.listen-asked .listen-note {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow-wrap: anywhere;
+}
+
 .listen-controls {
   display: flex;
   align-items: center;

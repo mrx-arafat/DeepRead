@@ -42,6 +42,29 @@ export type Ask = AskState & {
 
 const NO_ANSWER = "The answer could not be loaded.";
 
+/** How a question goes in a card that was asked aloud: it is being answered, it has its answer, or it has none (`message` says why; none when it was stopped). */
+export type AloudEvent = { kind: "asking"; question: string } | { kind: "answer"; turn: AskTurn } | { kind: "none"; message: string | null };
+
+// The cards that were asked aloud while the book was read (useListenAsk.ts): the question each is to ask by itself, and
+// who is told how the questions in it go. And the cards on the page, which take such a question as it comes.
+const aloud = new Map<string, { question: string | null; told: (event: AloudEvent) => void }>();
+const cards = new Map<string, { take: () => void; stop: () => void }>();
+
+/**
+ * Has the card of note `id` ask `question` by itself, now or as soon as it is on the page, with no tap. `told` hears how
+ * that question and every later one in the card goes, until `end` is called. `stop` is the card's own Stop: the answer
+ * being written is given up and its question goes back into the card's box.
+ */
+export function askAloud(id: string, question: string, told: (event: AloudEvent) => void): { stop: () => void; end: () => void } {
+  const mine = { question: question as string | null, told };
+  aloud.set(id, mine);
+  cards.get(id)?.take();
+  return {
+    stop: () => cards.get(id)?.stop(),
+    end: () => void (aloud.get(id) === mine && aloud.delete(id)),
+  };
+}
+
 /**
  * Whether asking again can help: not when DeepRead refused the question before the answer began (no access, too long,
  * no such book), nor when the server said inside the stream that a second try cannot help (the day's limit used up, no
@@ -81,6 +104,7 @@ export function useAsk(note: AskNote, bookId: string, onTurns: (note: AskNote, t
     asked.current = way;
     const { note, turns, onBusy } = now.current;
     onBusy(note.id, true);
+    aloud.get(note.id)?.told({ kind: "asking", question });
     const groups = askGroups(turns);
     const to = way.again ?? groups.length;
     const turn = { question, scope, ...(way.by && { by: way.by }), ...(way.again !== undefined && { again: true as const }) };
@@ -112,15 +136,18 @@ export function useAsk(note: AskNote, bookId: string, onTurns: (note: AskNote, t
         if (!ended(controller)) return;
         const { by: _expected, ...rest } = turn;
         // Its own word on who answered: the usual helper may have failed, and another one stood in.
-        const thread = withAnswer<AskTurn>(now.current.turns, { ...rest, answer: knownMarks(answer, sources.length), sources, ...(by && { by }) }, to);
+        const finished: AskTurn = { ...rest, answer: knownMarks(answer, sources.length), sources, ...(by && { by }) };
+        const thread = withAnswer<AskTurn>(now.current.turns, finished, to);
         // What an answer leads on to is offered under the thread, so only the last question's counts.
         setState({ kept: thread, newest: to, pending: null, returned: null, next: to === askGroups(thread).length - 1 ? next : [] });
         now.current.onTurns(now.current.note, thread);
+        aloud.get(now.current.note.id)?.told({ kind: "answer", turn: finished });
       },
       (error: unknown) => {
         if (!ended(controller)) return;
         const message = error instanceof Error ? error.message : NO_ANSWER;
         setState((was) => ({ kept: was.kept, newest: was.newest, pending: null, returned: { question, message, retry: worthRetrying(error), ...(way.again !== undefined && { way }) }, next: [] }));
+        aloud.get(now.current.note.id)?.told({ kind: "none", message });
       },
     );
   }
@@ -136,7 +163,32 @@ export function useAsk(note: AskNote, bookId: string, onTurns: (note: AskNote, t
       returned: was.pending && { question: was.pending.question, message: null, retry: false, ...(was.pending.again && { way: asked.current }) },
       next: [],
     }));
+    aloud.get(now.current.note.id)?.told({ kind: "none", message: null });
   }
+
+  // A question asked aloud is asked by the card itself, as it opens or when it comes: once, about what the reader has
+  // read so far, as the box asks.
+  const doing = useRef({ ask, stop, ended });
+  doing.current = { ask, stop, ended };
+  useEffect(() => {
+    const id = note.id;
+    const card = {
+      take: () => {
+        const wanted = aloud.get(id);
+        if (!wanted || wanted.question === null) return;
+        const question = wanted.question;
+        wanted.question = null;
+        // The reader asked again while an answer was still written here: the new question takes its place.
+        const before = running.current;
+        if (before && doing.current.ended(before)) before.abort();
+        doing.current.ask(question, "read");
+      },
+      stop: () => doing.current.stop(),
+    };
+    cards.set(id, card);
+    card.take();
+    return () => void (cards.get(id) === card && cards.delete(id));
+  }, [note.id]);
 
   // The card went away (removed, or its part of the page left): nobody is there to read the answer.
   useEffect(

@@ -728,6 +728,11 @@
   gap: 0.5rem;
 }
 
+/* The microphone is a little taller than the arrow beside it where a mouse points: it stands on the same middle. */
+.ask-box .hear-mic {
+  margin-block: -0.125rem;
+}
+
 /* The model the next question goes to. Quiet while it is the usual one, in the pen's colour once the reader picked another. */
 .ask-model {
   display: inline-flex;
@@ -917,16 +922,35 @@
   }
 }
 
-/* One line tall, as tall as the button beside it, and up to four as the question grows (AskCard sets the height). */
-.ask-box textarea {
+/* The frame of the question: one line tall, as tall as the button beside it. The room over and under the lines is the
+   frame's, not the box's, so a long question shows whole lines only and never a cut one at its edge. */
+.ask-field {
+  display: flex;
   flex: 1;
+  align-items: center;
   min-width: 0;
   min-height: 2.5rem;
-  max-height: calc(6.4em + 0.875rem + 2px);
-  padding: 0.4375rem 0.75rem;
+  padding-block: 0.4375rem;
   border: 1px solid var(--ink-faint);
   border-radius: var(--radius);
   background: var(--paper);
+  cursor: text;
+}
+
+.ask-field:focus-within {
+  border-color: var(--pen);
+  outline: 2px solid var(--pen);
+  outline-offset: 2px;
+}
+
+/* Up to four lines as the question grows (AskCard sets the height), then it scrolls. */
+.ask-box textarea {
+  flex: 1;
+  min-width: 0;
+  max-height: 6.4em;
+  padding: 0 0.75rem;
+  border: 0;
+  background: none;
   color: var(--ink);
   font-family: inherit;
   font-size: 0.9375rem;
@@ -939,8 +963,9 @@
   opacity: 1;
 }
 
+/* The frame carries the ring. */
 .ask-box textarea:focus-visible {
-  border-color: var(--pen);
+  outline: none;
 }
 
 /* Send carries the pen once there is something to send. Until then it steps back. */
@@ -1177,12 +1202,20 @@
     --ask-fixed: 17.125rem;
   }
 
-  .ask-box textarea {
+  .ask-field {
     min-height: 2.75rem;
-    max-height: calc(6em + 1.125rem + 2px);
     padding-block: 0.5625rem;
+  }
+
+  .ask-box textarea {
+    max-height: 6em;
     font-size: max(1rem, 16px);
     line-height: 1.5;
+  }
+
+  /* The line is as tall as the microphone here. */
+  .ask-box .hear-mic {
+    margin-block: 0;
   }
 
   .ask .ask-close {
@@ -1232,19 +1265,27 @@
   }
 }
 
-/* On a phone the question has the whole line, with the arrow after it, and the model stands under it. */
+/* On a phone the question has the whole line, with the microphone and the arrow after it, and the model stands under it. */
 @media (max-width: 40rem) {
   .ask-box {
     flex-wrap: wrap;
     row-gap: 0;
   }
 
-  .ask-box textarea {
-    flex: 1 1 calc(100% - 3.25rem);
+  .ask-field {
+    flex: 1 1 0;
+  }
+
+  /* A line of no height that is as wide as the box: what comes after it starts a new line, with or without a microphone. */
+  .ask-box::after {
+    flex: 0 0 100%;
+    order: 1;
+    height: 0;
+    content: "";
   }
 
   .ask-model {
-    order: 1;
+    order: 2;
     max-width: 100%;
     margin-inline: -0.25rem 0;
   }

@@ -1,0 +1,586 @@
+/* Speaking instead of typing (Speak.tsx): the round microphone button of a box, and the blue that comes out of it.
+   In the blue, yellow is always the voice and white is always words. */
+
+/* The pen's blue, as a ground for white. Dark has its own: the pen is pale there, for writing on a dark page. */
+:root {
+  --voice: #1d3bb8;
+  --voice-bar: #ffe94a;
+}
+
+:root[data-theme="sepia"] {
+  --voice: #23408f;
+}
+
+:root[data-theme="dark"] {
+  --voice: #2c4ad0;
+}
+
+/* The button in its box. Round, and 44 px for a thumb in every window. */
+.hear-mic {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--voice);
+  color: #fff;
+  cursor: pointer;
+}
+
+.hear-mic:hover {
+  filter: brightness(1.12);
+}
+
+/* With words in the box, sending or saving them comes first: the microphone steps back to an outline. */
+.hear-mic[data-filled] {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--pen);
+  color: var(--pen);
+  filter: none;
+}
+
+.hear-mic[data-filled]:hover {
+  box-shadow: inset 0 0 0 2px var(--pen);
+}
+
+.hear-mic[aria-disabled="true"],
+.hear-mic[aria-disabled="true"]:hover {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--ink-faint);
+  color: var(--ink-faint);
+  filter: none;
+  cursor: default;
+}
+
+/* Offline: its place stays, so nothing in the box moves. */
+.hear-mic[data-away] {
+  visibility: hidden;
+}
+
+/* While the blue covers the card, what is under it is out of reach of the keyboard and of a screen reader as well. */
+[data-hear="full"] > :not(.hear) {
+  visibility: hidden;
+}
+
+.hear {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  padding: 0.875rem 1rem 1rem;
+  background: var(--voice);
+  color: #fff;
+  font-family: var(--font-ui);
+  font-size: 0.9375rem;
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: start;
+}
+
+.hear :focus-visible {
+  outline: 2px solid var(--voice-bar);
+  outline-offset: 2px;
+}
+
+.hear-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 2.25rem;
+}
+
+/* Its lines are named with the layer: a card's own rule for its paragraphs (.pause p) does not reach them. */
+.hear .hear-state {
+  margin: 0;
+  white-space: nowrap;
+}
+
+.hear-state b {
+  font-weight: 650;
+}
+
+.hear-time {
+  margin-left: 0.5rem;
+  opacity: 0.85;
+  font-variant-numeric: tabular-nums;
+}
+
+.hear-langs {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 0.125rem;
+  border-radius: 1.25rem;
+  background: rgba(0, 0, 0, 0.24);
+}
+
+.hear-langs button {
+  position: relative;
+  min-height: 2rem;
+  padding: 0 0.75rem;
+  border: 0;
+  border-radius: 1rem;
+  background: none;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* 44 px for a thumb, in a row that stays slim. */
+.hear-langs button::after,
+.hear-chip::after {
+  position: absolute;
+  inset: -0.375rem 0;
+  content: "";
+}
+
+.hear-langs button[aria-pressed="true"] {
+  background: #fff;
+  color: var(--voice);
+  font-weight: 650;
+}
+
+.hear .hear-quote {
+  overflow: hidden;
+  margin: 0.5rem 0 0;
+  opacity: 0.85;
+  font-family: var(--font-book);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Between the top line and the foot: the voice, then what the reader is told about it. It has the room the card leaves,
+   and in a window too low for all of it this is what scrolls: the foot with the stop button always stands in the blue. */
+.hear-middle {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  /* A light scroll bar on the blue, in every theme. */
+  color-scheme: dark;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.45) transparent;
+}
+
+/* Where the voice stands. The card grows with it (Speak.tsx) up to this much of the window; past that the words scroll. */
+.hear-stage {
+  position: relative;
+  flex: 1 0 auto;
+  min-height: 5rem;
+  max-height: 42vh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  margin: 0.5rem 0 0.75rem;
+  font-size: 1.375rem;
+  font-weight: 500;
+  line-height: 2.5rem;
+  overflow-wrap: break-word;
+}
+
+/* A low window (Speak.tsx): the blue keeps less room around what it holds, the words keep only a line's room, and they
+   scroll with what stands under them. */
+.hear[data-short] {
+  padding-block: 0.625rem 0.75rem;
+}
+
+.hear[data-short] .hear-stage {
+  min-height: 2.5rem;
+  max-height: none;
+  margin-block: 0.25rem 0.5rem;
+  overflow: visible;
+}
+
+.hear[data-short] .hear-told {
+  margin-bottom: 0.5rem;
+}
+
+/* The passage's line goes first, the first-time line only where there is still no room. */
+.hear[data-short] .hear-quote,
+.hear[data-short="all"] .hear-told {
+  display: none;
+}
+
+/* In a card that is taller than the voice needs (a whole window), the spare room is under the words: what the reader
+   is told stays by the foot. */
+.hear .hear-stage + .hear-told,
+.hear .hear-stage + .hear-unsent {
+  margin-top: auto;
+}
+
+/* The first lines have gone up out of sight: the edge they went under is soft, so no line looks cut in half. */
+.hear[data-over]:not([data-short]) .hear-stage,
+.hear[data-over][data-short] .hear-middle {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 0.875rem);
+  mask-image: linear-gradient(to bottom, transparent, #000 0.875rem);
+}
+
+/* What was typed before: still there, and not what is being said. */
+.hear-before {
+  opacity: 0.85;
+}
+
+.hear-bars > span,
+.hear-ghost {
+  display: inline-block;
+  height: 32px;
+  margin-right: 6px;
+  color: var(--voice-bar);
+  vertical-align: -9px;
+}
+
+.hear-bars svg,
+.hear-ghost svg {
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+/* Said, and on its way to being words: the yellow has turned white. Not sent: white, and waiting. */
+.hear-phrase[data-state="waiting"] .hear-bars > span,
+.hear-phrase[data-state="kept"] .hear-bars > span {
+  color: #fff;
+}
+
+.hear-phrase[data-state="kept"] .hear-bars > span {
+  opacity: 0.6;
+}
+
+/* Words heard before, while they are heard again in another language: still there, and still read. */
+.hear-phrase[data-state="waiting"] .hear-word {
+  opacity: 0.8;
+}
+
+.hear-ghosts {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.hear-ghost {
+  position: absolute;
+  margin: 0;
+  color: #fff;
+  pointer-events: none;
+}
+
+.hear-word {
+  display: inline-block;
+}
+
+.hear-live {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+  height: 32px;
+  vertical-align: -9px;
+}
+
+.hear-live i {
+  width: 3px;
+  height: 30px;
+  border-radius: 2px;
+  background: var(--voice-bar);
+  transform: scaleY(0.14);
+}
+
+.hear:not([data-state="listening"]) .hear-live {
+  visibility: hidden;
+}
+
+.hear-chip {
+  position: relative;
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+  min-height: 2.25rem;
+  padding: 0 0.8rem;
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  border-radius: 1.2rem;
+  background: none;
+  color: #fff;
+  font: 0.9375rem/1.4 var(--font-ui);
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.hear-chip:hover,
+.hear-cancel:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.hear .hear-trouble {
+  margin: 0;
+  font-size: 1.0625rem;
+  line-height: 1.5;
+}
+
+.hear .hear-told {
+  margin: 0 0 0.75rem;
+  opacity: 0.85;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.hear-unsent {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+  margin: 0 0 0.75rem;
+  padding: 0.625rem 0.75rem;
+  border-radius: 0.5rem;
+  background: rgba(0, 0, 0, 0.24);
+}
+
+.hear-unsent p {
+  flex: 1 1 12rem;
+  margin: 0;
+}
+
+/* At the card's foot, whatever room the words leave above it. */
+.hear-foot {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: auto;
+}
+
+.hear-cancel {
+  min-height: 2.75rem;
+  margin-left: -0.75rem;
+  padding: 0 0.75rem;
+  border: 0;
+  border-radius: 1.375rem;
+  background: none;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* The same round button, grown: the microphone, then the voice's bars, then the square that stops it. */
+.hear-stop {
+  position: relative;
+  display: grid;
+  flex: none;
+  width: 3.5rem;
+  height: 3.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--voice);
+  cursor: pointer;
+}
+
+.hear-stop > * {
+  grid-area: 1 / 1;
+}
+
+.hear-ring {
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.hear-disc {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.hear-disc > * {
+  grid-area: 1 / 1;
+  opacity: 0;
+  transform: scale(0.4);
+}
+
+.hear-wave {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  height: 28px;
+}
+
+.hear-wave i {
+  width: 3px;
+  height: 28px;
+  border-radius: 2px;
+  background: currentColor;
+  transform: scaleY(0.2);
+}
+
+.hear-square {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: currentColor;
+}
+
+.hear-busy {
+  width: 26px;
+  height: 26px;
+  border: 3px solid rgba(0, 0, 0, 0.14);
+  border-top-color: currentColor;
+  border-radius: 50%;
+}
+
+.hear-stop[data-look="mic"] .hear-disc > svg,
+.hear-stop[data-look="wave"] .hear-wave,
+.hear-stop[data-look="stop"] .hear-wave,
+.hear-stop[data-look="stop"] .hear-square,
+.hear-stop[data-look="busy"] .hear-busy {
+  opacity: 1;
+  transform: none;
+}
+
+/* The middle bar makes room for the stop square; the other four stay beside it, smaller, and go on with the voice. */
+.hear-stop[data-look="stop"] .hear-wave i {
+  height: 13px;
+}
+
+.hear-stop[data-look="stop"] .hear-wave i:nth-child(2),
+.hear-stop[data-look="stop"] .hear-wave i:nth-child(4) {
+  height: 22px;
+}
+
+.hear-stop[data-look="stop"] .hear-wave i:nth-child(3) {
+  width: 18px;
+  opacity: 0;
+}
+
+/* How much of the time is used: a line along the card's lower edge. */
+.hear-line {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 4px;
+  background: var(--voice-bar);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+}
+
+/* A reader who asked for less motion, and a slow device: no bars beside the square, only the square. */
+@media (prefers-reduced-motion: reduce) {
+  .hear-wave {
+    display: none;
+  }
+}
+
+:root[data-tier="low"] .hear-wave {
+  display: none;
+}
+
+@media (max-width: 40rem) {
+  .hear-stage {
+    font-size: 1.25rem;
+  }
+}
+
+/* Motion, only where the reader has not asked for less and the device is not a slow one (deviceTier.ts). Without it
+   every state still reads: bars are simply replaced by their words, and the button shows the stop square at once. */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-tier="low"]) .hear-phrase[data-state="waiting"] .hear-bars > span {
+    animation: hear-scan 1.3s ease-in-out infinite;
+  }
+
+  :root:not([data-tier="low"]) .hear-ghost {
+    animation: hear-fold 220ms ease-in both;
+  }
+
+  :root:not([data-tier="low"]) .hear-phrase[data-state="heard"] .hear-word {
+    animation: hear-rise 420ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+
+  :root:not([data-tier="low"]) .hear-live i {
+    transition: transform 90ms linear;
+  }
+
+  :root:not([data-tier="low"]) .hear-wave i {
+    transition:
+      transform 90ms linear,
+      width 260ms cubic-bezier(0.3, 0.7, 0.1, 1),
+      height 260ms ease-out,
+      opacity 120ms ease-out;
+  }
+
+  :root:not([data-tier="low"]) .hear-ring {
+    transition: transform 140ms ease-out;
+  }
+
+  :root:not([data-tier="low"]) .hear-disc > * {
+    transition:
+      opacity 180ms ease-out,
+      transform 260ms cubic-bezier(0.3, 0.7, 0.1, 1);
+  }
+
+  :root:not([data-tier="low"]) .hear-stop[data-look="busy"] .hear-busy {
+    animation: hear-turn 800ms linear infinite;
+  }
+
+  :root:not([data-tier="low"]) .hear-line {
+    transition: transform 120ms linear;
+  }
+}
+
+@keyframes hear-scan {
+  0%,
+  60%,
+  100% {
+    opacity: 0.45;
+  }
+
+  25% {
+    opacity: 1;
+  }
+}
+
+@keyframes hear-fold {
+  from {
+    opacity: 0.8;
+  }
+
+  70% {
+    opacity: 0.8;
+    transform: scaleY(0.08);
+  }
+
+  to {
+    opacity: 0;
+    transform: scaleY(0.08);
+  }
+}
+
+@keyframes hear-rise {
+  from {
+    color: var(--voice-bar);
+    opacity: 0;
+    transform: translateY(0.45em);
+  }
+
+  50% {
+    color: var(--voice-bar);
+  }
+}
+
+@keyframes hear-turn {
+  from {
+    transform: none;
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}

@@ -4,6 +4,8 @@ import type { ConnectionChange, SavedPassages } from "../shared/connections.ts";
 import type { WordChange } from "../shared/words.ts";
 import type { ReadingDay, ReadingRecord, ReadingState } from "../shared/readingDays.ts";
 import type { NoteChange } from "../shared/notes.ts";
+import type { ExplainBackRequest } from "../shared/explain-back.ts";
+import type { Heard, HearLang, HearOffer } from "../shared/hear.ts";
 import type { CollectionsSource, SourceEntry, SourcePage, SourceShelf } from "../shared/collections.ts";
 import { MAX_ASK_NEXT } from "../shared/types.ts";
 import type {
@@ -738,6 +740,11 @@ export const api = {
   /** What the reader saved in their books: one part of the shelf, the one after the book `after`. */
   savedPassages: (after: string | null, signal?: AbortSignal) =>
     request<SavedPassages>(`/api/connections/passages${after === null ? "" : `?${new URLSearchParams({ after })}`}`, { signal }),
+  /** The languages this server understands when a reader speaks instead of typing: none when it cannot listen. */
+  hearOffer: () => request<HearOffer>("/api/hear"),
+  /** One phrase of the reader's voice, as shared/hear.ts says to send it, turned into words. Empty when nothing was understood. */
+  hear: (lang: HearLang, sound: Uint8Array<ArrayBuffer>, signal?: AbortSignal) =>
+    request<Heard>(`/api/hear?${new URLSearchParams({ lang })}`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: sound, signal }),
   /** Whether this DeepRead server reads the natural voice itself (it has a voice box), so devices load nothing for it. */
   voice: () => request<{ server: boolean }>("/api/voice"),
   /** A sentence of the book read aloud by the server's natural voice: the MP3's bytes. */
@@ -1004,11 +1011,11 @@ function addSource(sources: AskSource[], data: string): void {
 /** A summary so far: its text, with "[[1]]" where line 1 of `sources` stands. */
 export type RecapText = { text: string; sources: AskSource[] };
 
-/** Asks for the summary of a chapter, and gives it as it grows. */
-export async function streamRecap(body: ChapterAidRequest, onText: (soFar: RecapText) => void, signal?: AbortSignal): Promise<RecapText> {
+/** A text with marks for lines of the book, from a route that answers in a summary's events, as it grows. */
+async function streamMarked(path: string, body: unknown, onText: (soFar: RecapText) => void, signal?: AbortSignal): Promise<RecapText> {
   let text = "";
   const sources: AskSource[] = [];
-  await streamEvents("/api/ai/chapter", body, (event, data) => {
+  await streamEvents(path, body, (event, data) => {
     if (event === "source") addSource(sources, data);
     else if (event === "delta") {
       text += (JSON.parse(data) as { text: string }).text;
@@ -1016,6 +1023,16 @@ export async function streamRecap(body: ChapterAidRequest, onText: (soFar: Recap
     }
   }, signal);
   return { text, sources };
+}
+
+/** Asks for the summary of a chapter, and gives it as it grows. */
+export async function streamRecap(body: ChapterAidRequest, onText: (soFar: RecapText) => void, signal?: AbortSignal): Promise<RecapText> {
+  return streamMarked("/api/ai/chapter", body, onText, signal);
+}
+
+/** Sets a reader's own telling of a chapter beside the chapter (shared/explain-back.ts), and gives the answer as it grows, in a summary's form. */
+export async function streamExplainBack(body: ExplainBackRequest, onText: (soFar: RecapText) => void, signal?: AbortSignal): Promise<RecapText> {
+  return streamMarked("/api/ai/explain-back", body, onText, signal);
 }
 
 /**

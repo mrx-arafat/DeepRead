@@ -1,0 +1,37 @@
+The hearing box (server/hear-box.ts) turns speech into words with software and models that are not DeepRead's own.
+hear-box/fetch-files.mjs fetches them, unchanged, when the image is built. They are not part of this repository.
+
+tinyasr
+  The speech engine (tinyasr.wasm) and the speech models (the *.tzf.gz files).
+  https://github.com/dkaraush/tinyasr, at commit caecfc07cc1ebc5cc13337642ae7641c56455a6d.
+  Licensed under the Apache License, Version 2.0. The licence text is fetched with the files and kept beside them, as
+  the file LICENSE (in the image: /app/hear-box/files/LICENSE).
+  Its authors say the models were trained primarily on YODAS v3 (https://huggingface.co/datasets/espnet/yodas3,
+  ESPnet, CC BY 3.0), a corpus of Creative Commons-licensed YouTube audio; the dataset card has the attribution for
+  each source.
+
+Silero VAD
+  The pause detector that tinyasr uses (silero_vad.onnx.gz), fetched from the same tinyasr commit.
+  https://github.com/snakers4/silero-vad
+
+  MIT License
+
+  Copyright (c) 2020-present Silero Team
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.

@@ -67,8 +67,41 @@ export function Recap({ bookId, chapterId, lang, own, chapterTitle, onOpen }: Pr
   const whole = written.get(bookId, JSON.stringify(request));
   const coming = useStreamed(askRecap, request, NOTHING, asked !== null && !whole);
   const answer = whole ? { ...coming, value: whole, status: "done" as const, error: null } : coming;
-  const { text, sources } = answer.value;
   const writing = answer.status === "loading";
+
+  return (
+    <AidBox title="What you just read" action="Get a summary" reopen="Show summary" asked={asked !== null} onAsk={() => setAsked(asked ?? { lang, own, open: true })}
+      opened={asked?.open} onOpen={(open) => setAsked({ ...(asked ?? { lang, own }), open })} inline busy={writing}>
+      {answer.value.text.trim() ? (
+        // The other language is another summary: no line of this one stays open over it.
+        <RecapParts key={`${request.lang} ${request.own}`} value={answer.value} writing={writing} chapterTitle={chapterTitle} onOpen={onOpen} />
+      ) : (
+        writing && <p className="aid-wait">Reading the chapter again for you...</p>
+      )}
+      <AidError {...answer} />
+      {asked && answer.status === "done" && (
+        <p className="recap-other">
+          <button type="button" className="link-button" onClick={(event) => {
+            const box = event.currentTarget.closest(".aid");
+            // The other one is read from its beginning, and may be shorter: the page would be left somewhere past it.
+            flushSync(() => setAsked({ ...asked, own: !asked.own }));
+            if (box && inPages()) showOnPage(box.getBoundingClientRect());
+            else box?.scrollIntoView({ block: "start", behavior: "instant" });
+          }}>
+            {asked.own ? "Read it in English" : `Read it in ${LANGUAGES[asked.lang]}`}
+          </button>
+        </p>
+      )}
+    </AidBox>
+  );
+}
+
+/**
+ * A summary's parts as they are read: each under its name, each point with the small mark that opens the line of the
+ * book it stands on, one line at a time. Nothing while there is nothing to show. A reader's own telling of the chapter
+ * is answered in the same form (pause/PauseExplain.tsx), so it is drawn by this too.
+ */
+export function RecapParts({ value: { text, sources }, writing, chapterTitle, onOpen }: Pick<Props, "chapterTitle" | "onOpen"> & { value: RecapText; writing: boolean }) {
   const parts = useMemo(() => recapParts(text, sources, writing), [text, sources, writing]);
   // The line of the book on view: one at a time, under the point it belongs to.
   const [shown, setShown] = useState<number | null>(null);
@@ -86,40 +119,17 @@ export function Recap({ bookId, chapterId, lang, own, chapterTitle, onOpen }: Pr
     );
   };
 
+  if (parts.length === 0) return null;
   return (
-    <AidBox title="What you just read" action="Get a summary" reopen="Show summary" asked={asked !== null} onAsk={() => setAsked(asked ?? { lang, own, open: true })}
-      opened={asked?.open} onOpen={(open) => setAsked({ ...(asked ?? { lang, own }), open })} inline busy={writing}>
-      {parts.length > 0 ? (
-        <div className="recap">
-          {parts.map((part, at) => (
-            <section className="recap-part" data-kind={part.kind} key={part.name || at}>
-              {part.name && <h4 className="recap-name">{part.name}</h4>}
-              <Part part={part} mark={mark} shown={shown} sources={sources} chapterTitle={chapterTitle} onOpen={onOpen} />
-              {writing && at === parts.length - 1 && <span className="writing" aria-hidden />}
-            </section>
-          ))}
-        </div>
-      ) : (
-        writing && <p className="aid-wait">Reading the chapter again for you...</p>
-      )}
-      <AidError {...answer} />
-      {asked && answer.status === "done" && (
-        <p className="recap-other">
-          <button type="button" className="link-button" onClick={(event) => {
-            const box = event.currentTarget.closest(".aid");
-            // The other one is read from its beginning, and may be shorter: the page would be left somewhere past it.
-            flushSync(() => {
-              setShown(null);
-              setAsked({ ...asked, own: !asked.own });
-            });
-            if (box && inPages()) showOnPage(box.getBoundingClientRect());
-            else box?.scrollIntoView({ block: "start", behavior: "instant" });
-          }}>
-            {asked.own ? "Read it in English" : `Read it in ${LANGUAGES[asked.lang]}`}
-          </button>
-        </p>
-      )}
-    </AidBox>
+    <div className="recap">
+      {parts.map((part, at) => (
+        <section className="recap-part" data-kind={part.kind} key={part.name || at}>
+          {part.name && <h4 className="recap-name">{part.name}</h4>}
+          <Part part={part} mark={mark} shown={shown} sources={sources} chapterTitle={chapterTitle} onOpen={onOpen} />
+          {writing && at === parts.length - 1 && <span className="writing" aria-hidden />}
+        </section>
+      ))}
+    </div>
   );
 }
 

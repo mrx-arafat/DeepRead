@@ -57,6 +57,8 @@ const voice = vi.hoisted(() => ({
   end: () => {},
   options: {} as SpeakOptions,
   woken: 0,
+  /** How often a sentence was taken from the voice before its end. */
+  cuts: 0,
   /** The coming sentences the voice was last told of, how many of them to fetch, and how often reading was ended. */
   named: null as { texts: string[]; fetch: number | undefined } | null,
   ended: 0,
@@ -72,7 +74,7 @@ vi.mock("./speech.ts", () => ({
     voice.silence = options.silence ?? 0;
     voice.end = () => options.onEnd?.();
     voice.options = options;
-    return () => {};
+    return () => void voice.cuts++;
   },
   prepareSpeech: (coming: Array<{ text: string }>, fetch?: number) => void (voice.named = { texts: coming.map((one) => one.text), fetch }),
   endSpeech: () => void voice.ended++,
@@ -193,6 +195,65 @@ it("should start again at the sentence it was stopped on while that is in view, 
   drawn.tops = { "1-b1:0": 100, "1-b1:12": 2000 };
   press(() => listen.startAtLine("1-b1", LINE));
   expect(voice.said.at(-1)).toBe("First line.");
+});
+
+it("should stop at once for a question and go on from the beginning of the same sentence, the time asked not counted, unless the reader has used the player meanwhile", () => {
+  press(() => listen.startAt("1-b1"));
+  press(() => listen.setStopAt(15));
+  read(60);
+  // Ten seconds into the next sentence, at its second word, the reader asks.
+  now += 10_000;
+  voice.options.onWord?.(5, 4);
+  const before = { cuts: voice.cuts, woken: voice.woken };
+  let answered!: (goOn: boolean) => void;
+  press(() => (answered = listen.hold()));
+  expect(voice.cuts).toBe(before.cuts + 1);
+  // In the tap, so that what is said after the question needs none.
+  expect(voice.woken).toBe(before.woken + 1);
+  // The passage to ask about is the sentence it was stopped in.
+  expect(listen).toMatchObject({ active: true, playing: false, stopAt: 14, sentence: { chapterId: "1", blockId: "1-b1", quote: "Last line.", offset: 12 } });
+
+  // An hour of asking and of hearing the answer is no listening.
+  now += 60 * 60_000;
+  press(() => answered(true));
+  expect(voice.said).toEqual(["First line.", "Last line.", "Last line."]);
+  expect(voice.options.from).toBe(0);
+  read(60);
+  expect(voice.said.at(-1)).toBe("Chapter 2");
+  expect(listen).toMatchObject({ playing: true, stopAt: 13, stopped: null });
+
+  // A chapter's title is no passage of the book: a question there is about the first sentence under it.
+  expect(listen.sentence).toEqual({ chapterId: "2", blockId: "2-b1", quote: "Next one.", offset: 0 });
+
+  // Play meanwhile goes on at once: what was held for is told, and the answer's end starts nothing a second time.
+  const taken = vi.fn();
+  press(() => (answered = listen.hold(taken)));
+  expect(taken).not.toHaveBeenCalled();
+  press(() => listen.toggle());
+  expect(taken).toHaveBeenCalledTimes(1);
+  const said = voice.said.length;
+  press(() => answered(true));
+  expect(voice.said).toHaveLength(said);
+  expect(listen.playing).toBe(true);
+
+  // A second question before the first is answered: the voice goes on after the second, never over it.
+  let first!: (goOn: boolean) => void;
+  const replaced = vi.fn();
+  press(() => (first = listen.hold(replaced)));
+  press(() => (answered = listen.hold()));
+  expect(replaced).toHaveBeenCalledTimes(1);
+  press(() => first(true));
+  expect(listen.playing).toBe(false);
+  press(() => answered(true));
+  expect(listen.playing).toBe(true);
+
+  // Nothing heard or no answer: it waits for Play. And asked while it was paused, it stays paused after the answer.
+  press(() => (answered = listen.hold()));
+  press(() => answered(false));
+  expect(listen.playing).toBe(false);
+  press(() => (answered = listen.hold()));
+  press(() => answered(true));
+  expect(listen.playing).toBe(false);
 });
 
 it("should say that the sound was cut off, and go on with the same sentence at Play", () => {

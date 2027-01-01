@@ -2,6 +2,7 @@ import type { Ai } from "./ai.ts";
 import type { Translation } from "./chapter-translation.ts";
 import type { CoverImage } from "./cover.ts";
 import type { HandoffSettingsStore } from "./handoff-settings.ts";
+import type { Hear } from "./hear.ts";
 import type { FetchBook } from "./catalog-fetch.ts";
 import type { Library, NewBook } from "./library.ts";
 import type { OpenRouter } from "./openrouter.ts";
@@ -49,6 +50,8 @@ type SharedDeps = {
   handoff?: HandoffSettingsStore;
   /** The voice box that reads the natural voice for every reader. Absent: this server reads none, and devices use their own. */
   voice?: Voice;
+  /** The hearing box that turns what a reader says into words. Absent: this server understands no speech, and readers type. */
+  hear?: Hear;
   /** Built web app to serve (production only). Unknown paths fall back to its index.html. */
   webRoot?: string;
   /** When set, devices on other host names (a tunnel) may use the app after unlocking with this key. */

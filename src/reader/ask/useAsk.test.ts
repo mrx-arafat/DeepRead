@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AskNote, AskTurn } from "../../../shared/types.ts";
 import { ApiFailure, streamAsk } from "../../api.ts";
-import { useAsk, type AskState } from "./useAsk.ts";
+import { askAloud, useAsk, type AskState } from "./useAsk.ts";
 
 // The hook run once, as on a first render: its state is what `set` was last given, its effects wait in `effects`.
 const hook = vi.hoisted(() => ({
@@ -138,5 +138,42 @@ describe("useAsk", () => {
       expect(onBusy.mock.calls).toEqual([["a1", true], ["a1", false]]);
       if (end === "stop") expect(state()).toMatchObject({ kept: [], pending: null, returned: { question: "What is it?", message: null, retry: false }, next: [] });
     }
+  });
+
+  it("should ask by itself a question that was asked aloud as its card opens, once, and tell how it and a later one go", async () => {
+    vi.mocked(streamAsk).mockResolvedValueOnce({ answer: "A whale [[1]].", sources: first.sources, next: [] });
+    const told = vi.fn();
+    const card = askAloud("a1", "What is it?", told);
+    // Its card is not on the page yet.
+    expect(streamAsk).not.toHaveBeenCalled();
+    const ask = useAsk(note, "book", onTurns, onBusy);
+    for (const effect of [...hook.effects, ...hook.effects]) effect();
+    expect(vi.mocked(streamAsk).mock.calls.map(([body]) => [body.question, body.scope])).toEqual([["What is it?", "read"]]);
+    await settled();
+    expect(told.mock.calls.map(([event]) => event)).toEqual([
+      { kind: "asking", question: "What is it?" },
+      { kind: "answer", turn: expect.objectContaining({ question: "What is it?", answer: "A whale [[1]]." }) },
+    ]);
+
+    // The next question in that card is told too, until whoever listened has heard enough.
+    vi.mocked(streamAsk).mockRejectedValue(new Error("No helper."));
+    ask.ask("Why?", "read");
+    await settled();
+    expect(told).toHaveBeenLastCalledWith({ kind: "none", message: "No helper." });
+    card.end();
+    ask.ask("Why?", "read");
+    await settled();
+    expect(told).toHaveBeenCalledTimes(4);
+
+    // Asked aloud again while an answer is still written in the card: the new question takes its place.
+    vi.mocked(streamAsk).mockImplementation(() => new Promise(() => {}));
+    askAloud("a1", "First?", vi.fn());
+    const second = vi.fn();
+    askAloud("a1", "Second?", second);
+    expect(vi.mocked(streamAsk).mock.calls.slice(-2).map(([body, , signal]) => [body.question, signal?.aborted])).toEqual([
+      ["First?", true],
+      ["Second?", false],
+    ]);
+    expect(second.mock.calls.map(([event]) => event)).toEqual([{ kind: "asking", question: "Second?" }]);
   });
 });

@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { bookMap, partOfChapter, placeInBook, type BookMap } from "../../../shared/bookPlace.ts";
 import { isAsk, isQuestion } from "../../../shared/notes.ts";
 import type { NoteChange } from "../../../shared/notes.ts";
-import type { AskModels, AskNote, AskSource, AskTurn, Block, BookDetail, LangCode, Note } from "../../../shared/types.ts";
+import { MAX_ASK_TURNS, type AskModels, type AskNote, type AskSource, type AskTurn, type Block, type BookDetail, type LangCode, type Note } from "../../../shared/types.ts";
 import { chapterName } from "../book.ts";
-import { lastAsked, markFreshNote } from "../freshNote.ts";
+import { lastAsked, markAskedAloud, markFreshNote } from "../freshNote.ts";
 import { blockElement, pin } from "../mountRegistry.ts";
 import { quoteSpans } from "../textRanges.ts";
+import { askGroups } from "./answers.ts";
 import type { AskCardProps } from "./AskCard.tsx";
+import { askAloud, type AloudEvent } from "./useAsk.ts";
 
 /** Where a question is asked: a passage, or, with an empty quote, the end of a chapter. */
 export type AskPassage = Pick<AskNote, "chapterId" | "blockId" | "quote" | "offset">;
@@ -90,6 +92,14 @@ function focusCard(id: string): void {
 
 type Held = { bookId: string; drafts: AskNote[]; busy: string[] };
 
+/**
+ * Asks a question that was spoken while the book was read aloud (useListenAsk.ts), about the sentence the voice was
+ * stopped in: with no tap, in the thread that sentence has if it has room for one more, else in a new card (`made`),
+ * which does not take the keyboard. `told` hears how it goes, as useAsk.ts says; `focus` gives the keyboard to the
+ * card's box.
+ */
+export type AskAloud = (passage: AskPassage, question: string, told: (event: AloudEvent) => void) => { id: string; made: boolean; stop: () => void; end: () => void; focus: () => void };
+
 type Options = {
   bookId: string;
   /** New questions are asked in this language. */
@@ -110,7 +120,7 @@ type Options = {
  * The reader's own questions about the book: the kept ones, and the drafts, which live only in this page's memory until
  * their first answer has finished. A draft's id is the note's id, so its card is the same card before and after.
  */
-export function useAsks({ bookId, lang, notes, changeWith, book, onRemoveKept, onOpenSource, models }: Options): { asks: AskNote[]; latest: string | undefined; actions: AskActions } {
+export function useAsks({ bookId, lang, notes, changeWith, book, onRemoveKept, onOpenSource, models }: Options): { asks: AskNote[]; latest: string | undefined; actions: AskActions; onAskAloud: AskAloud } {
   // Read by the cards' actions, which must not change as drafts come and go. Written only when the reader does something.
   const [shown, setShown] = useState<Held>({ bookId, drafts: [], busy: [] });
   const held = useRef(shown);
@@ -144,8 +154,11 @@ export function useAsks({ bookId, lang, notes, changeWith, book, onRemoveKept, o
   useEffect(() => () => pin("asks", []), []);
 
   const openSource = useRef(onOpenSource);
+  // The cards as they are when a question is spoken, for actions that stay the same while cards come and go.
+  const cards = useRef(asks);
   useEffect(() => {
     openSource.current = onOpenSource;
+    cards.current = asks;
   });
 
   const actions = useMemo<AskActions>(
@@ -185,7 +198,21 @@ export function useAsks({ bookId, lang, notes, changeWith, book, onRemoveKept, o
     [bookId, lang, update, changeWith, onRemoveKept, book, models],
   );
 
-  return { asks, latest, actions };
+  const onAskAloud = useCallback<AskAloud>(
+    (passage, question, told) => {
+      const thread = cards.current.find(
+        (ask) => ask.chapterId === passage.chapterId && ask.blockId === passage.blockId && ask.quote === passage.quote && ask.offset === passage.offset && askGroups(ask.turns).length < MAX_ASK_TURNS,
+      );
+      const id = thread?.id ?? crypto.randomUUID();
+      // The one card open by itself, as the last one asked for is, though it was not marked as fresh (freshNote.ts).
+      markAskedAloud(id);
+      if (!thread) update((now) => ({ ...now, drafts: [...now.drafts, { ...passage, id, lang, mode: "ask", turns: [] }] }));
+      return { id, made: !thread, ...askAloud(id, question, told), focus: () => focusCard(id) };
+    },
+    [lang, update],
+  );
+
+  return { asks, latest, actions, onAskAloud };
 }
 
 const NOTHING: Pick<Held, "drafts" | "busy"> = { drafts: [], busy: [] };

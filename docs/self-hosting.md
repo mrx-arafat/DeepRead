@@ -22,6 +22,7 @@ If DeepRead only needs to reach your own phone now and then, you do not need a s
 9. [Sign in and invite people](#7-sign-in-and-invite-people)
 10. [AI helpers on a server](#8-ai-helpers-on-a-server)
     - [A voice box for the natural voice](#a-voice-box-for-the-natural-voice)
+    - [A hearing box for speaking](#a-hearing-box-for-speaking)
 11. [Backups](#9-backups)
 12. [Updating](#10-updating)
 13. [Troubleshooting](#troubleshooting)
@@ -463,6 +464,122 @@ The voice box reads only the book's own text: a sentence that is not in the book
 Each reader can ask for at most 60 new sentences a minute and 1,200 an hour to be read now (sentences already kept do not count); past that, their device's voice reads for a minute.
 The sentences made ahead from a reader's list are counted apart from those, against the same two numbers again.
 A shared book's sentences are kept in its owner's space, so these limits also bound how fast a reader it is shared with can fill it.
+
+### A hearing box for speaking
+
+With a hearing box, readers can say what they would type: they press the microphone beside a writing box, speak, and each phrase they say appears there as words.
+Without one, DeepRead shows no microphone and readers type.
+The sound of a reader's voice goes from their browser to DeepRead, and from DeepRead to the hearing box, which turns it into words with a speech engine of its own, so no other company hears it.
+Neither DeepRead nor the box keeps what was said: the sound and the words are not written to disk or to a log, and an error names what went wrong without repeating anything the reader said.
+
+The hearing box is [`server/hear-box.ts`](../server/hear-box.ts) with its engine thread [`server/hear-engine.ts`](../server/hear-engine.ts), run from [`hear-box/Dockerfile`](../hear-box/Dockerfile).
+It can share a machine with the voice box: it is a container and a port of its own, so a reader who speaks never waits behind a sentence the voice is reading.
+The speech engine is [tinyasr](https://github.com/dkaraush/tinyasr), under the Apache License 2.0.
+[`hear-box/fetch-files.mjs`](../hear-box/fetch-files.mjs) fetches it into the image from one pinned commit and keeps a file only when its checksum is that commit's, and [`hear-box/NOTICE`](../hear-box/NOTICE) says whose work it is.
+Each language needs a model file of 30 to 34 MB, and the box understands exactly the languages whose file is in the image.
+The image has English (`en-ru-uk`) and Bangla (`bn`) unless you ask for more when you build it: `hi-mr-ur` for Hindi and Urdu, `ar` for Arabic, `en-es-it-pt` for Spanish, `fr-de` for French, `id-ms` for Indonesian and `tr-az` for Turkish.
+DeepRead offers readers the microphone for those languages only.
+
+The box hears one phrase on each of its threads, and each thread keeps one core busy while it works.
+It has two threads unless `HEAR_THREADS` in the `env` file below says otherwise.
+Every thread loads every model when the box starts, so the first phrase is as fast as any other, and the box's memory is known from the start instead of growing with each language that is first spoken.
+It uses about 0.4 GB with two model files on two threads, and about 50 MB more for each further file on each thread.
+That makes about 1 GB for all eight files on two threads, and about 1.8 GB on four threads, which is too close to the 2 GB the container gets below: give it more memory before you give it more threads.
+These were measured on a laptop on 1 Jan 2027, with copies of the Bangla file standing in for the six files that were not fetched.
+On that laptop an English phrase of 2.5 to 4 s took 0.1 to 0.4 s and a Bangla one of 2.5 to 5 s took 0.3 to 0.6 s.
+Eight Bangla phrases sent at the same moment were all answered within 2 to 2.2 s in four runs, and within 5.4 s in a fifth.
+For phrases like these, a busy server was two to two and a half times slower when the engine was first tried on one.
+A phrase is at most 15 s long, and a short one in which the engine finds no words is the slowest, because it then listens a second time, in a way that takes Bangla a little longer than the phrase itself.
+Only a phrase of 4 s or less is heard a second time, so that nobody waits long for a phrase with no words in it.
+So 4 s of Bangla with no words in it is the slowest phrase there is: it took 4.2 to 5.3 s on the laptop, and 14 s with no words took 0.9 s in Bangla and 1.7 s in English.
+A server half as fast takes about 10 s for that slowest phrase, which was not measured.
+The second listening is what hears a quiet voice under noise: of ten such Bangla phrases for each length from 2 to 6 s, the first listening missed 4 or 5 at every length, and the second found words in all but one of those.
+So a quiet, noisy phrase longer than 4 s may come back empty, and the reader says it again.
+Past 20 s the reader is told that it took too long, while the thread works on until it is done, so a phrase waiting behind it is late too.
+Three phrases for each thread may wait in a line; past that the box says it is busy, and DeepRead tells the reader's page to try again in 2 s.
+A phrase whose reader has gone before its turn is not begun.
+A thread that fails is started again, and only the phrase it was working on is lost.
+
+1. On the hearing box, copy the six files it needs and build the image:
+
+   ```bash
+   mkdir -p ~/deepread-hear/hear-box ~/deepread-hear/server ~/deepread-hear/shared ~/deepread-hear/tls && cd ~/deepread-hear
+   # from your DeepRead folder, into the same places: hear-box/Dockerfile, hear-box/fetch-files.mjs, hear-box/NOTICE,
+   # server/hear-box.ts, server/hear-engine.ts, shared/hear.ts
+   docker build -f hear-box/Dockerfile -t deepread-hear .
+   ```
+
+   The build downloads the engine and the two model files, about 70 MB.
+   For more languages, name every file you want, for example `--build-arg HEAR_MODELS="en-ru-uk bn hi-mr-ur ar"`.
+
+2. Make its certificate (a reader's voice travels to it, so only over HTTPS) and its token. Replace `203.0.113.7` with the hearing box's address:
+
+   ```bash
+   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -days 3650 -nodes \
+     -keyout tls/key.pem -out tls/cert.pem -subj "/CN=deepread-hear" -addext "subjectAltName=IP:203.0.113.7"
+   printf "HEAR_TOKEN=%s\nHEAR_TLS_KEY=/tls/key.pem\nHEAR_TLS_CERT=/tls/cert.pem\n" "$(openssl rand -hex 32)" > env
+   chmod 600 env tls/key.pem
+   ```
+
+   On a machine that also has the voice box, the hearing box still gets a certificate and a token of its own.
+
+3. Start it, as your own user so it can read the key, on the host's network so the firewall below applies to it:
+
+   ```bash
+   docker run -d --name deepread-hear --restart unless-stopped --network host --user "$(id -u):$(id -g)" \
+     --memory 2g --memory-swap 2g --read-only --cap-drop ALL --security-opt no-new-privileges \
+     --env-file env -v "$PWD/tls:/tls:ro" deepread-hear
+   docker logs deepread-hear   # The hearing box listens on port 8444 and understands en, bn, 2 phrases at a time (...).
+   ```
+
+   `--memory-swap 2g`, the same as `--memory`, keeps the models out of swap, so a phrase never waits for them to be read back from disk.
+   The box writes no file, which is why it can run with `--read-only`, and it needs none of the rights `--cap-drop ALL` takes away.
+   It needs no limit on cores: it never keeps more of them busy than it has threads.
+
+4. Let only your DeepRead server reach it. With `ufw`, replace `198.51.100.4` with the DeepRead server's address:
+
+   ```bash
+   sudo ufw allow proto tcp from 198.51.100.4 to any port 8444
+   ```
+
+5. On the DeepRead server, copy the hearing box's `tls/cert.pem` (the certificate, not the key) next to DeepRead, add these to `.env`, and restart DeepRead:
+
+   ```bash
+   DEEPREAD_HEAR_URL=https://203.0.113.7:8444
+   DEEPREAD_HEAR_TOKEN=the HEAR_TOKEN from the hearing box's env file
+   DEEPREAD_HEAR_CERT=/srv/deepread/app/hear-box-cert.pem
+   ```
+
+   The log says `What readers say is turned into words by the hearing box at https://203.0.113.7:8444.` and then `The hearing box at https://203.0.113.7:8444 understands en, bn.`
+   DeepRead refuses to start when the address is not `https://`, the token is shorter than 32 characters, or the certificate file cannot be read.
+
+The box's `env` file takes these settings.
+
+| Setting | What it is | Without it |
+|---|---|---|
+| `HEAR_TOKEN` | What DeepRead must send with every phrase, 32 characters or more | The box does not start |
+| `HEAR_TLS_KEY`, `HEAR_TLS_CERT` | The files of its key and its certificate | The box does not start |
+| `HEAR_PORT` | The port it listens on | 8444 |
+| `HEAR_THREADS` | How many phrases it hears at the same time, one core each | 2 |
+| `HEAR_HOST` | The address it listens on: `127.0.0.1` when DeepRead runs on the same machine | Every address of the machine |
+| `HEAR_FILES` | The folder with the engine and the model files | The image's own folder |
+
+DeepRead asks the box every 5 s which languages it understands, and offers readers what it last answered.
+So the box may be started after DeepRead, stopped and started again, or given another language, and readers are offered the change within 5 s, without a restart of DeepRead.
+The log says it once each time: `The hearing box at https://203.0.113.7:8444 gives no answer: it could not be reached (ECONNREFUSED). Readers are not offered to speak until it does.`
+A box that refuses the token is named the same way: `it refuses DEEPREAD_HEAR_TOKEN, which must be the box's HEAR_TOKEN`.
+No page waits for the box: what is offered is answered from what DeepRead already knows.
+Where DeepRead has profiles, only a signed-in reader is offered the microphone or heard.
+Each reader can send at most 40 phrases a minute and 600 an hour, about twice what a fast speaker says.
+A phrase is answered or given up within 20 s, and it is at most 480 kB, so the 60 s and the 1 MB that nginx allows by default are enough.
+When the reader closes the page or cancels, DeepRead stops waiting at once, and the box does not begin that phrase if it still waited in the line.
+
+A browser gives a page the microphone only over HTTPS, which a DeepRead server has, and only when no `Permissions-Policy` header forbids it.
+DeepRead sends no such header.
+If your reverse proxy or Cloudflare adds one, it must not contain `microphone=()`.
+
+To add a language later, build the image again with its file named in `HEAR_MODELS` and start a new container the same way: DeepRead offers the language within 5 s, and nothing changes on the DeepRead server.
+To update, do the hearing box first and DeepRead right after: copy the six files to the hearing box again, rebuild the image, remove the old container with `docker rm -f deepread-hear`, and start a new one the same way.
 
 ## 9. Backups
 

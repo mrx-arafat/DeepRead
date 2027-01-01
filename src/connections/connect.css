@@ -139,6 +139,10 @@
 .connect-why label { grid-column: 1 / -1; font-weight: 600; }
 .connect-why textarea { display: block; width: 100%; padding: 0.625rem 0.75rem; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--paper); color: var(--ink); font: inherit; font-size: 1rem; line-height: 1.5; resize: none; }
 .connect-why > p { grid-column: 1 / -1; margin: 0; color: var(--ink-soft); font-size: 0.875rem; }
+/* The microphone beside Save, as in every box a reader writes in (hear/Speak.tsx). Its line for screen readers is
+   out of the flow: held by the form, or on a phone it would lie under the fold and make the whole window scroll. */
+.connect-why { position: relative; }
+.connect-acts { display: flex; align-items: center; gap: 0.5rem; }
 .connect-why > .inline-error { color: var(--danger, inherit); }
 
 /* On a phone: which passage, as tall as the window; then the pair and why. The keyboard takes from its height, not from the page. */
@@ -172,8 +176,12 @@
 .connect-pair .connect-tie { position: absolute; right: 1.25rem; width: 2.25rem; height: 2.25rem; margin-top: -1.125rem; }
 .connect-pair .connect-tie + figure { padding-top: 1.5rem; border-top: 1px solid var(--rule); }
 .connect[data-compact] .connect-why { grid-template-columns: minmax(0, 1fr); gap: 0.75rem; padding: 1.5rem 1.5rem calc(1.5rem + var(--safe-bottom, 0px)); }
-.connect[data-compact] .connect-why label { font-size: 1.0625rem; }
+.connect[data-compact] .connect-why label { grid-row: 1; grid-column: 1; align-self: center; padding-right: 3.25rem; font-size: 1.0625rem; }
 .connect[data-compact] .connect-why textarea { padding: 0.875rem 1rem; font-size: 1.0625rem; }
+/* On a phone the button is the last thing in the window, under the fold of a long passage: the microphone stands by the
+   question instead, in sight with its box. */
+.connect[data-compact] .connect-acts { display: contents; }
+.connect[data-compact] .connect-why .hear-mic { grid-row: 1; grid-column: 1; justify-self: end; }
 .connect[data-compact] .connect-why .button { order: 1; justify-content: center; min-height: 3.25rem; margin-top: 0.5rem; font-size: 1.0625rem; }
 
 /* With the keyboard open the list keeps the room: first the line steps aside, on the smallest phones the books do too. */

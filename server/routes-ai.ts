@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
+import { EXPLAIN_BACK_MAX_CHARS } from "../shared/explain-back.ts";
 import { AI_PROVIDERS, CHECK_QUESTIONS, LANGUAGES, MAX_ASK_ANSWER_CHARS, MAX_ASK_MODEL_ID_CHARS, MAX_ASK_QUESTION_CHARS, MAX_ASK_TURNS, MIN_CHECK_WORDS, MIN_REMINDER_WORDS } from "../shared/types.ts";
 import type {
   AskAnswerer,
@@ -47,7 +48,7 @@ import type { Accounts } from "./deps.ts";
 import type { StoredProfile } from "./profiles.ts";
 import { completeText, LlmError } from "./llm.ts";
 import type { Llm } from "./llm.ts";
-import { chapterAidPrompt, checkClosing, closingPrompt, explainPrompt, recapPrompt, reminderPrompt, speedCheckPrompt } from "./prompts.ts";
+import { chapterAidPrompt, checkClosing, closingPrompt, explainBackPrompt, explainPrompt, recapPrompt, reminderPrompt, speedCheckPrompt } from "./prompts.ts";
 import type { Prompt } from "./prompts.ts";
 import { parseQuiz, validateQuiz } from "./quiz.ts";
 import { bookHome } from "./routes-translation.ts";
@@ -211,6 +212,33 @@ function recapAid(c: Context<AppEnv>, library: Library, helper: Llm, bookId: str
     const written = yield* writeRecap(passage, prompt, helper, signal);
     // Kept before the reader is told it is done, so a request sent at that moment already finds it.
     if (!signal.aborted) await library.writeCache(bookId, key, written);
+  });
+}
+
+/**
+ * A reader's own telling of a chapter, set beside the chapter (shared/explain-back.ts), in the events of a summary and
+ * by the model that writes the summary. What the reader said is theirs: the answer is never kept with the book, and a
+ * failure is logged by its kind only, since its words may quote what was sent. That holds for what a helper says of its
+ * own failure too, which other routes write to the log for a reader who cannot act on it (failureMessage).
+ */
+function explainBackAid(c: Context<AppEnv>, helper: Llm, { book, chapter }: Located, ask: { said: string; language: string }): Response {
+  const passage = recapPassage(book, chapter);
+  const prompt = explainBackPrompt({ ...passage, bookTitle: book.title, chapterTitle: chapter.title, ...ask });
+  return askStream(c, () => null, async function* (signal) {
+    try {
+      // Checked against the chapter's own paragraphs alone: a line the model took from anywhere else is dropped.
+      yield* writeRecap({ ...passage, earlier: [] }, prompt, helper, signal);
+    } catch (error) {
+      if (signal.aborted) throw error;
+      if (error instanceof LlmError) {
+        // Whoever runs DeepRead reads the helper's own words on their page, and so does a reader when there are no others.
+        if (error.readerMessage === undefined || runsDeepRead(c)) throw error;
+        console.warn(`the AI helper failed for a reader who told a chapter back: ${error.kind}`);
+        throw new LlmError(error.kind, error.readerMessage);
+      }
+      console.error(`unexpected error while setting a reader's telling beside the chapter: ${error instanceof Error ? error.name : "not an error"}`);
+      throw new LlmError("failed", "Something went wrong while the AI was answering. Please try again.");
+    }
   });
 }
 
@@ -624,6 +652,25 @@ export function aiRoutes(deps: { llm: Ai; accounts?: Accounts; styles?: StyleKee
     }
 
     return quizAid(c, library, helper, bookId, { kind, key, prompt, refresh });
+  });
+
+  // A reader's own telling of a chapter (shared/explain-back.ts). Nothing of it is kept.
+  routes.post("/explain-back", async (c) => {
+    const { library } = c.var;
+    const helper = await helperFor(c);
+    const body = await readJsonObject(c);
+    if (!body) return invalidBody(c, "send a JSON object.");
+    const bookId = readString(body, "bookId", MAX_ID_FIELD);
+    const chapterId = readString(body, "chapterId", MAX_ID_FIELD);
+    const { text, lang } = body;
+    if (!bookId || !chapterId || typeof text !== "string" || text.trim() === "") return invalidBody(c, "bookId, chapterId and a text are required.");
+    if (text.length > EXPLAIN_BACK_MAX_CHARS) {
+      return apiError(c, 400, "explain_back_too_long", "That is more than can be checked at once. Tell it in fewer words and try again.", `text may have ${EXPLAIN_BACK_MAX_CHARS} characters at most.`);
+    }
+    if (!isLangCode(lang)) return invalidLang(c);
+    const found = await locate(c, library, bookId, chapterId);
+    if (found instanceof Response) return found;
+    return explainBackAid(c, helper, found, { said: text, language: body.own === true ? LANGUAGES[lang] : "English" });
   });
 
   // The reader's own question about the book (docs/plans/2026-12-24-ask-the-book.md). With the scope "read" the answer may

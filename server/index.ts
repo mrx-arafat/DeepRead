@@ -7,6 +7,8 @@ import { parsePick } from "./api-services.ts";
 import { createApp } from "./app.ts";
 import { createChapterTranslator, createTranslationSettings } from "./chapter-translation.ts";
 import { createHandoffSettings } from "./handoff-settings.ts";
+import { createHear, readHearConfig } from "./hear.ts";
+import type { Hear } from "./hear.ts";
 import { checkEncryptionKey, createEncryptedStore, refuseEncryptedObjects } from "./encrypted-store.ts";
 import { createOpenRouter } from "./openrouter.ts";
 import { renderCover } from "./cover.ts";
@@ -105,6 +107,24 @@ function openVoice(): Voice | undefined {
 }
 const voice = openVoice();
 
+/**
+ * The hearing box that turns what readers say into words (DEEPREAD_HEAR_URL), or none: nobody is offered to speak. The
+ * box need not be up now: it is asked what it understands for as long as DeepRead runs (hear.ts).
+ */
+function openHear(): Hear | undefined {
+  try {
+    const config = readHearConfig(process.env);
+    if (!config) return undefined;
+    console.log(`What readers say is turned into words by the hearing box at ${config.url.origin}.`);
+    return createHear(config);
+  } catch (error) {
+    // The sentence already names the setting to check; a stack trace would only bury it.
+    console.error(`DeepRead could not use the hearing box. ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
+  }
+}
+const hear = openHear();
+
 /** Profiles mode: reads profiles.json (making the admin's profile, moving books from before profiles), or stops with why. */
 async function openAccounts(): Promise<Accounts> {
   if (adminPasskey.length > MAX_PASSKEY_CHARS) {
@@ -157,6 +177,7 @@ const app = createApp({
   // Open in ChatGPT: whether readers get the button, the admin's choice kept in the data folder like translation's.
   handoff: createHandoffSettings(dataDir),
   voice,
+  hear,
   webRoot: production ? resolve(import.meta.dirname, "../dist") : undefined,
   remoteKey,
   publicOrigin,
@@ -223,6 +244,7 @@ async function shutdown(): Promise<void> {
   stopping = true;
   pdfReview.jobs.stop();
   llm.close();
+  hear?.close();
   await translator.flush();
   // The last wrong code is saved before the process goes, so stopping the server never lifts a lock.
   await accounts?.profiles.flush();

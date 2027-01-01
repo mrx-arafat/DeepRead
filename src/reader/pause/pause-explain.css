@@ -1,0 +1,76 @@
+/*
+ * Explaining the chapter back (PauseExplain.tsx), beside the card's question: two quiet buttons in one line, until one
+ * of them is opened or has something to say and takes the card's whole width. The answer is drawn as the chapter's
+ * summary is (recap/recap.css).
+ */
+.pause-helps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.75rem 1rem;
+}
+.pause-helps > * {
+  min-width: 0;
+}
+.pause-helps > :is([data-open], :has(.inline-error:not(:empty))) {
+  flex: 1 1 100%;
+}
+/*
+ * Open, it is a part of the card as the others are: from edge to edge under a hairline, down to the card's own edge.
+ * The microphone's blue covers the part it is given (hear/Speak.tsx), so it covers this and no less.
+ */
+.pause-helps > .pause-explain[data-open] {
+  flex: 0 0 calc(100% + 2rem);
+  margin: 0.25rem -1rem -1rem;
+  padding: 1rem;
+  border-top: 1px solid var(--rule);
+}
+/* The box and its microphone in one line, as the thought's are. */
+.pause-explain-write {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+.pause-explain textarea {
+  display: block;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 5.5rem;
+  padding: 0.5625rem 0.75rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--ink);
+  font: inherit;
+  resize: vertical;
+  /* Grows with what is said or written, where the browser can. */
+  field-sizing: content;
+}
+.pause-explain textarea::placeholder {
+  color: var(--ink-soft);
+  opacity: 1;
+}
+/* It takes the keyboard's place so that it is read out; it is not a control. */
+.pause-explain-title:focus {
+  outline: none;
+}
+.pause-explain-said {
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+}
+/* A finger's height for the line that opens it. */
+.pause-explain-said summary {
+  padding: 0.6875rem 0;
+  cursor: pointer;
+}
+.pause-explain-said p {
+  padding-bottom: 0.75rem;
+  color: var(--ink);
+  font-family: var(--book-face);
+  font-size: 1.0625rem;
+  white-space: pre-wrap;
+}
+.pause-explain .recap {
+  margin-top: 0.5rem;
+}

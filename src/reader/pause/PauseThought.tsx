@@ -1,6 +1,7 @@
 import { Check, Pencil } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement } from "react";
 import { MAX_REFLECTION_CHARS, type ReflectionNote } from "../../../shared/types.ts";
+import { Speak } from "../../hear/Speak.tsx";
 import { inPages } from "../paging.ts";
 import { showPart } from "./showPart.ts";
 
@@ -94,7 +95,10 @@ export function PauseThought({ draftKey, kept, onSave }: Props): ReactElement {
           <label className="pause-label" htmlFor={field}>
             One thought to keep
           </label>
-          <textarea ref={box} id={field} rows={draft ? 3 : 1} maxLength={MAX_REFLECTION_CHARS} placeholder="In your own words..." value={draft} onChange={(event) => type(event.target.value)} onKeyDown={keys} />
+          <div className="pause-write">
+            <textarea ref={box} id={field} rows={draft ? 3 : 1} maxLength={MAX_REFLECTION_CHARS} placeholder="In your own words..." value={draft} onChange={(event) => type(event.target.value)} onKeyDown={keys} />
+            <Speak value={draft} onWords={type} max={MAX_REFLECTION_CHARS} card={part} field={box} />
+          </div>
           {(draft.trim() || kept) && (
             <div className="pause-actions">
               <button type="submit" className="quiet-button" disabled={!draft.trim()}>

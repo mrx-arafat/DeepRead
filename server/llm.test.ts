@@ -398,11 +398,15 @@ describe("createCodexLlm", () => {
   it("should answer through codex exec, reading a captured real run, when Codex has no app-server", async () => {
     const runs = join(workDir, "replay.runs");
     vi.stubEnv("FAKE_CODEX_NO_APP_SERVER", "1");
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
     const llm = createCodexLlm({ bin: fakeBin, home });
     expect(await completeText(llm, request(`replay runs=${runs}\nWhat does ubiquitous mean?`))).toBe(
       "\u201cUbiquitous\u201d means present or found everywhere, like smartphones today.",
     );
     expect(readFileSync(runs, "utf8")).toBe("exec\n");
+    // The log names the kind of the failure and never its words, which may quote what the reader asked or said.
+    expect(warned.mock.calls).toEqual([[expect.stringMatching(/ failed before answering \(failed\), so it answers another way\.$/)]]);
+    warned.mockRestore();
   });
 
   it("should run with DeepRead's instructions, a read-only sandbox and no tools, the same either way", async () => {

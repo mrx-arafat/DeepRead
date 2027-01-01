@@ -7,6 +7,7 @@ import type { MouseEvent, MutableRefObject, ReactElement } from "react";
 import { MAX_WHY_CHARS } from "../../shared/connections.ts";
 import type { SavedBook } from "../../shared/connections.ts";
 import type { ConnectedPassage, Connection } from "../../shared/types.ts";
+import { Speak } from "../hear/Speak.tsx";
 import { clothFor } from "../library/bookText.ts";
 import { PassageSource } from "./ConnectionParts.tsx";
 import { FoundRows, noneFound, searchable, useFoundBooks } from "./FoundBooks.tsx";
@@ -296,9 +297,12 @@ export function ConnectDialog({ line, here, connections, compact, draft, onDraft
           if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void save();
         }}
       />
-      <button type="submit" className="button" disabled={!other || saving}>
-        {saving ? "Saving..." : "Save connection"}
-      </button>
+      <div className="connect-acts">
+        <Speak value={why} onWords={(words) => onDraft({ other, why: words })} max={MAX_WHY_CHARS} card={dialog} quote={line.quote} busy={saving} field={field} />
+        <button type="submit" className="button" disabled={!other || saving}>
+          {saving ? "Saving..." : "Save connection"}
+        </button>
+      </div>
       {error ? (
         <p className="inline-error" role="alert">
           {error}
@@ -318,7 +322,8 @@ export function ConnectDialog({ line, here, connections, compact, draft, onDraft
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();
-        onClose();
+        // Escape while the reader speaks closes the speaking (hear/Speak.tsx), not the window around it.
+        if (!event.currentTarget.querySelector(".hear")) onClose();
       }}
       onClick={closeOnBackdrop}
     >

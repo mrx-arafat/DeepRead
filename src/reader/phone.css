@@ -168,6 +168,20 @@
   }
 }
 
+/* With the microphone for a question there is one more, 44 px wide. The voice settings go sooner for it, and on the
+   narrowest phone "Next sentence" goes too: the voice comes to the next sentence by itself. */
+@media (max-width: 25.5rem) {
+  .reader[data-compact] .listen-controls:has(.hear-mic) .listen-voice {
+    display: none;
+  }
+}
+
+@media (max-width: 22.4375rem) {
+  .reader[data-compact] .listen-controls:has(.hear-mic) .listen-next {
+    display: none;
+  }
+}
+
 .reader[data-compact] .listen-status {
   bottom: calc(100% + 0.5rem + var(--dock));
 }

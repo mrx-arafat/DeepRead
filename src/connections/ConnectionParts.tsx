@@ -1,9 +1,10 @@
 // What the page, the card beside the text and the Notebook share: a passage's book, the way to it, and my thought being written.
 import { BookOpen, MapPin, Pencil, PencilLine, Trash2 } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement, RefObject } from "react";
 import { MAX_WHY_CHARS } from "../../shared/connections.ts";
 import type { BookSummary, ConnectedPassage, Connection } from "../../shared/types.ts";
+import { Speak } from "../hear/Speak.tsx";
 import { clothFor } from "../library/bookText.ts";
 import { startOpening } from "../library/openBook.ts";
 import { useHoldReader } from "../profiles/session.tsx";
@@ -67,16 +68,24 @@ export function useWriting(): Writing {
 
 type WhyEditorProps = {
   why: string;
+  /** The passage the reader's own line is put together with, where only one is in sight. */
+  quote?: string;
   /** Resolves false when DeepRead did not take it: the words stay in the box. */
   onSave: (why: string) => Promise<boolean>;
   onCancel: () => void;
 };
 
 /** A thought being written or changed. Empty is a choice too: the connection stands without one. */
-export function WhyEditor({ why, onSave, onCancel }: WhyEditorProps): ReactElement {
+export function WhyEditor({ why, quote, onSave, onCancel }: WhyEditorProps): ReactElement {
   const [draft, setDraft] = useState(why);
   const [state, setState] = useState<"writing" | "saving" | "failed">("writing");
   const field = useRef<HTMLTextAreaElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  // What turns blue while the reader speaks (hear/Speak.tsx): the card or the sheet of connections in the book, else this box alone.
+  const card = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    card.current = box.current?.closest<HTMLElement>(".connected-card, .connected-sheet-page") ?? box.current;
+  }, []);
   const label = useId();
   useHoldReader();
   useEffect(() => {
@@ -97,7 +106,7 @@ export function WhyEditor({ why, onSave, onCancel }: WhyEditorProps): ReactEleme
     } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void save();
   }
   return (
-    <div className="why-editor" onKeyDown={keys}>
+    <div ref={box} className="why-editor" onKeyDown={keys}>
       <label id={label}>
         <span className="visually-hidden">Why do they belong together?</span>
         <textarea ref={field} rows={3} maxLength={MAX_WHY_CHARS} placeholder="Why do they belong together?" value={draft} onChange={(event) => setDraft(event.target.value)} />
@@ -107,13 +116,14 @@ export function WhyEditor({ why, onSave, onCancel }: WhyEditorProps): ReactEleme
           That was not saved. Your words are still here.
         </p>
       )}
-      <div>
+      <div className="why-acts">
         <button type="button" className="button" disabled={state === "saving"} onClick={() => void save()}>
           {state === "failed" ? "Try again" : "Save"}
         </button>
         <button type="button" className="quiet-button" onClick={onCancel}>
           Cancel
         </button>
+        <Speak value={draft} onWords={setDraft} max={MAX_WHY_CHARS} card={card} quote={quote} busy={state === "saving"} field={field} />
       </div>
     </div>
   );
@@ -142,6 +152,7 @@ function LinkedPassage({ link: { connection, other }, bookId, books, onOpen, onR
       {writing ? (
         <WhyEditor
           why={why ?? ""}
+          quote={other.quote}
           onSave={async (next) => {
             const saved = await onRewrite(connection, next);
             if (saved) stop();

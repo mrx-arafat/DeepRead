@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { MAX_REFLECTION_CHARS } from "../../shared/types.ts";
 import { useDeviceTier } from "../deviceTier.ts";
+import { Speak } from "../hear/Speak.tsx";
 import { scrollBehavior } from "../motion.ts";
 import { useCardDock } from "./cardDock.ts";
 import { useFold } from "./cardFold.ts";
@@ -125,6 +126,7 @@ export function NoteBox({ draft, saved = "", latest, onSave, onCancel }: Props) 
           <button type="button" className="quiet-button" onClick={cancel}>
             Cancel
           </button>
+          <Speak value={text} onWords={setText} max={MAX_REFLECTION_CHARS} card={panelRef} quote={draft.quote} field={fieldRef} />
           <button type="submit" className="button" disabled={!text.trim()}>
             Save
           </button>

@@ -1,8 +1,9 @@
 import { ArrowUp, BookmarkCheck, BookmarkPlus, ChevronDown, Square, Trash2, X } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import type { BookMap } from "../../../shared/bookPlace.ts";
 import { MAX_ASK_ANSWERS, MAX_ASK_QUESTION_CHARS, MAX_ASK_TURNS, type AskModels, type AskNote, type AskScope, type AskSource, type AskTurn } from "../../../shared/types.ts";
 import { useDeviceTier } from "../../deviceTier.ts";
+import { Speak } from "../../hear/Speak.tsx";
 import { scrollBehavior } from "../../motion.ts";
 import { AIR, bringIn } from "../bringIn.ts";
 import { useCardDock } from "../cardDock.ts";
@@ -57,6 +58,16 @@ const faces = new Map<string, Readonly<Record<number, number>>>();
 const nextModels = new Map<string, string>();
 /** The counter shows once this few characters are left. */
 const NEAR_LIMIT = 50;
+// The narrowest phone: beside the microphone and the arrow its box has room for two words of a hint, not for four.
+const NARROW = "(max-width: 22rem)";
+
+function onNarrow(onChange: () => void): () => void {
+  const query = window.matchMedia(NARROW);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+const isNarrow = (): boolean => window.matchMedia(NARROW).matches;
 /** How long the words for a screen reader stay: long enough to be taken, and gone before it reads on down the card. */
 const SAID_MS = 2000;
 /** The most room a card beside the text takes, in rem: as in ask.css. */
@@ -199,6 +210,8 @@ export function AskCard({ note, bookId, inline: inText, latest = false, chapterT
   const threadRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const boxId = useId();
+  // Rendered to a string (the tests do), there is no screen: not narrow.
+  const narrow = useSyncExternalStore(onNarrow, isNarrow, () => false);
   const tier = useDeviceTier();
 
   // Beside the text the card is no taller than the window leaves it, and the thread scrolls inside it (panelMax.ts).
@@ -230,8 +243,13 @@ export function AskCard({ note, bookId, inline: inText, latest = false, chapterT
   function grow(): void {
     const box = boxRef.current;
     if (!box) return;
+    // At the edge of the screen the card scrolls as one, under its box. Where its end was in sight it still is once the
+    // box has grown, so the line over the box (the starters, the last answer) is never cut by it.
+    const sheet = docked ? panelRef.current : null;
+    const atEnd = sheet !== null && sheet.scrollTop + sheet.clientHeight >= sheet.scrollHeight - 1;
     box.style.height = "auto";
     box.style.height = `${box.scrollHeight + box.offsetHeight - box.clientHeight}px`;
+    if (sheet && atEnd) sheet.scrollTop = sheet.scrollHeight;
   }
   useLayoutEffect(grow, [text, open, full]);
 
@@ -609,25 +627,26 @@ export function AskCard({ note, bookId, inline: inText, latest = false, chapterT
               }}
             >
               <div className="ask-box">
-                <label className="visually-hidden" htmlFor={boxId}>
-                  Your question about {boxed ? "this chapter" : "this passage"}
+                {/* The frame is the label: a tap on its edge is a tap in the box. */}
+                <label className="ask-field" htmlFor={boxId}>
+                  <span className="visually-hidden">Your question about {boxed ? "this chapter" : "this passage"}</span>
+                  <textarea
+                    ref={boxRef}
+                    id={boxId}
+                    rows={1}
+                    dir="auto"
+                    value={text}
+                    maxLength={MAX_ASK_QUESTION_CHARS}
+                    placeholder={narrow ? "Your question" : draft && !busy ? (boxed ? "Ask about this chapter" : "Ask about these words") : "Ask another question"}
+                    // Not disabled while an answer comes: that would drop the keyboard's place in the card.
+                    readOnly={busy}
+                    enterKeyHint="send"
+                    aria-describedby={left <= NEAR_LIMIT ? `${boxId}-left` : undefined}
+                    onChange={(event) => setText(event.target.value)}
+                    onFocus={grow}
+                    onKeyDown={onKey}
+                  />
                 </label>
-                <textarea
-                  ref={boxRef}
-                  id={boxId}
-                  rows={1}
-                  dir="auto"
-                  value={text}
-                  maxLength={MAX_ASK_QUESTION_CHARS}
-                  placeholder={draft && !busy ? (boxed ? "Ask about this chapter" : "Ask about these words") : "Ask another question"}
-                  // Not disabled while an answer comes: that would drop the keyboard's place in the card.
-                  readOnly={busy}
-                  enterKeyHint="send"
-                  aria-describedby={left <= NEAR_LIMIT ? `${boxId}-left` : undefined}
-                  onChange={(event) => setText(event.target.value)}
-                  onFocus={grow}
-                  onKeyDown={onKey}
-                />
                 {models && asked && (
                   <button
                     type="button"
@@ -643,6 +662,7 @@ export function AskCard({ note, bookId, inline: inText, latest = false, chapterT
                     <ChevronDown size={14} aria-hidden />
                   </button>
                 )}
+                <Speak value={text} onWords={setText} max={MAX_ASK_QUESTION_CHARS} card={panelRef} quote={note.quote || undefined} busy={busy} field={boxRef} />
                 {/* One button, never disabled, so the keyboard's place stays on it as it turns from Send to Stop and back. */}
                 <button
                   type={busy ? "button" : "submit"}

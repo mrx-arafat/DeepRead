@@ -195,7 +195,8 @@ export const ChapterSection = memo(function ChapterSection({ chapter, book, note
           // A question about the chapter itself may use the chapter whole: the ribbon of its cards stands at the chapter's end.
           here={askHere(askActions.pages, chapter.blocks, blocks, { chapterId: chapter.id, blockId: askAt, quote: "" })} />
       )}
-      {aids && endBlock && <ChapterPause bookId={book.id} chapterId={chapter.id} blocks={blocks} end={endBlock} reflections={reflections} onSave={onSaveThought} lang={lang} />}
+      {aids && endBlock && <ChapterPause bookId={book.id} chapterId={chapter.id} blocks={blocks} end={endBlock} reflections={reflections} onSave={onSaveThought} lang={lang}
+        explain={askActions ? { own: view === "only", chapterTitle: askActions.titleOf, onOpen: askActions.onOpenSource } : undefined} />}
       {aids && (
         <ChapterClosing
           bookId={book.id}

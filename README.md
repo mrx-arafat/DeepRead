@@ -39,9 +39,12 @@ The explanation appears beside the paragraph you are reading, and you keep going
 | Know a word | A card in your language with a simple English meaning and an example, chosen for the sentence you are in ([Tap a word](#4-tap-a-word)) |
 | Understand a passage | The passage in simple words, in context, with its deeper meaning and hard words, pinned beside the paragraph like a teacher's note ([Explain a passage](#5-explain-a-passage)) |
 | Ask what you really want to know | An answer to your own question, in your language, with the lines of the book it comes from one tap away, and nothing from the pages you have not read ([Ask the book](#6-ask-the-book)) |
+| Say it instead of typing | On a server with a hearing box, speak your question or your note and see it become words, in English or Bangla ([Speak instead of typing](#speak-instead-of-typing)) |
+| Find out what you hold of a chapter | **Explain it back**: tell the chapter in your own words, spoken or typed, and see what you have, what you left out and where the book says otherwise, each with its line of the book and no score ([Before and after a chapter](#7-before-and-after-a-chapter)) |
 | Keep the words you learn | **My words**: a dictionary of your own, made from the words you chose to keep, each with the line you met it in and the way back to its page ([Keep a word](#keep-a-word)) |
 | Bring your books together | **Connect**: two lines that belong together, from one book or two, with your own words for why ([Connect two lines](#connect-two-lines)) |
 | Listen instead of read | The book read aloud with the sentence and word marked, in your browser's voice or an optional natural voice that works offline ([Listen](#8-listen), [A more natural voice](#9-a-more-natural-voice)) |
+| Ask while you listen | Stop the voice with one tap, ask about the sentence by voice, hear the answer, and the book reads on from where it stopped ([Listen](#8-listen)) |
 | Practise reading faster | A pace mark, a skim view and a flash view at the speed you set, with three questions after a run to show what stayed ([Read faster](#10-read-faster)) |
 | Never lose your place | Every book opens on the line you stopped at, on any device, and the shelf shows how far you are ([Your library](#2-your-library)) |
 | Read with other people | A profile for each reader, and books you can share with them, read only, each with their own place and notes ([Read together](#read-together-profiles-and-sharing)) |
@@ -559,6 +562,17 @@ Ask again in the same card to go on, in your own words or with one of the next q
 A finished answer stays with the book like your notes: on your other devices, readable without a connection, and yours alone on a shared book.
 **Save to notebook** also puts the questions and answers in your Notebook and in what you export from it, each question once and each answer under the name of the model that wrote it.
 
+### Speak instead of typing
+
+On a DeepRead server that has a [hearing box](docs/self-hosting.md#a-hearing-box-for-speaking), you can say what you would type.
+Press the microphone beside a writing box and speak: each time you pause, what you said appears in the box as words, and you can change them like anything you typed.
+The first time, your browser asks whether DeepRead may use the microphone.
+It hears English and Bangla, one language at a time, and the other reading languages when the server has their model files.
+A phrase can be up to 15 seconds long, so pause where you would put a full stop.
+The microphone is shown only while the server can listen, so a DeepRead without a hearing box has none, and you type.
+The sound goes to your own DeepRead server and from there to its hearing box, which turns it into words.
+Neither keeps it: the sound and the words are not saved or written to a log, and no other company hears them.
+
 ### 7. Before and after a chapter
 
 Each chapter starts with a **Before you read** box: **Get a preview** gives a short preview with the words to watch.
@@ -587,6 +601,22 @@ Under them is a small card for a pause, if you want one:
 - **Ask me a question** gives one question on the chapter, with the reason for its answer, and another if you want it.
   Your AI helper writes it only when you ask; without a helper it is not there.
   Nothing is scored.
+- **Explain it back** lets you tell the chapter in your own words and see what you missed.
+  Type it in any language you speak, or say it with the round microphone where the server hears your language, for up to 3 minutes ([Speak instead of typing](#speak-instead-of-typing)).
+  You check your words first, then press **Check it**.
+  The answer has up to three short parts, each left out when it has nothing to say.
+  **You have it** is the main points you told rightly.
+  **You left out** is the points that matter most among those you did not tell, three at most.
+  **Look again** is where the book says otherwise, with what it does say.
+  Each point has its line of the book behind the small quote mark, as in the summary, and a line that is not in the chapter is dropped.
+  It draws only on this chapter and those before it, so nothing that comes later is given away.
+  A name or an odd word the microphone misheard is read as the one in the chapter, never as your mistake.
+  If you said very little, or spoke of something else, it says so kindly and gives you one question to start from.
+  The answer is in the language the summary is in.
+  There is no score, no percent and no praise, and the server neither keeps nor logs what you said.
+  The answer comes as it is written, and **Stop** ends it; if it fails, your words are still in the box.
+  What you said and the answer stay in the card while the page is open, and **Explain it again** starts over with an empty box.
+  Your AI helper writes the answer; without a helper it is not there.
 
 You can pass all of it by reading on, or press **Next chapter** under it (in Pages, **Next** at the foot of the page).
 A chapter of less than 500 words, and pages such as the contents or the notes, have no card.
@@ -607,6 +637,21 @@ The timer makes the voice stop by itself: at the end of the chapter, or after 15
 It finishes its sentence first, and **Play** goes on from the next one.
 Read ahead as you like: the page stays where you put it, and it follows the voice again once the voice has caught up with you.
 Until then the player offers **Back to the voice**, and **Listen from here** to bring the voice to you.
+
+On a server that can hear you, and with an AI helper, the player also has the round microphone ([Speak instead of typing](#speak-instead-of-typing)).
+Tap it to stop the voice at once and ask about the sentence you were hearing: a small line says which sentence it is about.
+When you stop speaking and press stop, your question goes to the book by itself, because a listener may not be looking at the screen.
+It stays in sight, with **Change** to correct it and ask again, and **Cancel** until the answer comes.
+**Change** stops the answer and puts your question back into the box of its card, where you correct it and send it again; after **Cancel** the book waits for **Play**.
+The answer is an ordinary Ask card on that passage, in the same thread as your other questions there ([Ask the book](#6-ask-the-book)).
+It is read aloud in the voice the book has, without its marks for sources.
+Where your device has no voice for the answer's language, the answer is only shown and the book waits for **Play**.
+Then the book goes on by itself, from the beginning of the sentence it was stopped in.
+Whatever you do in between wins: a second question, **Play** to go on now, stop, or closing the card.
+If nothing was heard, no answer came or the connection is gone, a short line says so and the book waits for **Play**.
+The timer does not count while you ask and hear the answer, and your place in the book does not move.
+The voice also stops while any other microphone on the page is on (a note, a thought, a chapter you explain back), so that it does not hear the book, and reads on from the beginning of its sentence when your words are in.
+On a phone narrower than 408 px the player leaves out the voice settings to make room for the microphone, and under 360 px **Next sentence** as well; the voice is still under Display, in Reader preferences.
 
 <table><tr><td><img src="docs/images/listen.webp" alt="Reading aloud with the sentence and spoken word highlighted, and the player at the bottom with its timer set to 15 minutes" width="900"></td></tr></table>
 
@@ -1581,6 +1626,11 @@ The server cuts the text between them out of the chapter itself, refuses fewer t
 [`server/reminder.ts`](server/reminder.ts) cuts the text there, checks each sentence's line as an answer's is and keeps only the sentences that have one.
 It is cached under the text to the end of that paragraph (never sent), the model and the language, because the same place is another letter on another screen; two requests at once share one call, a reader who closes the dialog early still gets it the next time, and with `keptOnly` the route gives a kept one, or says that one can be written for this reader (`writable`), and never asks the AI.
 
+Explaining a chapter back is `POST /api/ai/explain-back` with what the reader said, 6,000 characters at most ([`shared/explain-back.ts`](shared/explain-back.ts)).
+The model gets the chapter and what the summary gets from the chapters before it, never a later one, and the reader's words inside a fence that nothing in them can close.
+Only the chapter's own paragraphs have numbers, and the answer comes in the summary's events with each line looked up in the chapter, so a point whose line is not there arrives without one.
+It is written by the model that writes the summary and counted as one request, and it is never cached: what the reader said is neither kept nor logged.
+
 A reader's own question is `POST /api/ai/ask`, answered by [`server/ask.ts`](server/ask.ts), and nothing in it is trusted because the model said so.
 The server cuts the book at the end of the asked passage before anything is sent, so while the rest of the book is shut the model never sees what comes after it.
 Text of up to 120,000 characters is sent whole.
@@ -1659,6 +1709,9 @@ Each sentence is made while the one before it is read, the silence the voice lea
   Whoever runs DeepRead could still open the file that is kept in, or reset your code and sign in as you.
 - The natural voice, if you choose it, downloads its code from jsDelivr and its model from Hugging Face once.
   The book text is never sent to either.
+- Speaking instead of typing, on a server with a hearing box, sends the sound of each phrase you say to your own DeepRead server, which passes it to its hearing box to be turned into words.
+  Neither keeps the sound or the words, on disk or in a log, and the speech engine runs on the hearing box itself, so they go to no other company.
+  What you then send or save, a question or a note, is treated like anything you typed.
 - A chapter's summary sends the helper that chapter (a very long one as its first and last 200,000 characters) and up to about 40,000 characters of the chapters before it, once for each language it is asked in.
 - **Where I left off**, pressed after two days or more away, sends the helper up to about 12,000 characters of the text before your saved position, and nothing after it, once for each paragraph you stop in and each language.
 - A question of your own ([Ask the book](#6-ask-the-book)) sends the helper more of the book than an explanation does: up to about 120,000 characters of it for each question, with your question and the earlier ones in that card.
@@ -1788,4 +1841,5 @@ To work against the data folder instead, put `DEEPREAD_STORAGE=local` in front, 
 - The fonts are [Literata](https://github.com/googlefonts/literata), drawn for long reading on screens, [Atkinson Hyperlegible Next](https://www.brailleinstitute.org/freefont/), drawn so similar letters are hard to confuse, and [Noto Sans Bengali](https://fonts.google.com/noto/specimen/Noto+Sans+Bengali).
   Translations are set in [Noto Serif Bengali](https://fonts.google.com/noto/specimen/Noto+Serif+Bengali), [Noto Serif Devanagari](https://fonts.google.com/noto/specimen/Noto+Serif+Devanagari), [Noto Naskh Arabic](https://fonts.google.com/noto/specimen/Noto+Naskh+Arabic) and [Noto Nastaliq Urdu](https://fonts.google.com/noto/specimen/Noto+Nastaliq+Urdu), each downloaded only when its language is read.
 - The natural voice is [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) by hexgrad, run in the browser with [kokoro-js](https://github.com/hexgrad/kokoro).
+- Speech is turned into words by [tinyasr](https://github.com/dkaraush/tinyasr) (Apache-2.0), which finds the pauses with [Silero VAD](https://github.com/snakers4/silero-vad) (MIT), on the server's hearing box.
 - The sample book in the screenshots is Bertrand Russell's *The Problems of Philosophy*, from Project Gutenberg.

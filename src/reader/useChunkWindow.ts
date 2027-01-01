@@ -139,7 +139,7 @@ function keepingRow(change: () => void): void {
 }
 
 /** Whether the browser keeps the text in view still by itself when something above it changes size. */
-const anchorsScroll = (): boolean => typeof CSS !== "undefined" && typeof CSS.supports === "function" && CSS.supports("overflow-anchor", "auto");
+export const anchorsScroll = (): boolean => typeof CSS !== "undefined" && typeof CSS.supports === "function" && CSS.supports("overflow-anchor", "auto");
 
 /** The bottom of an IntersectionObserver rootMargin ("150% 0px 150% 0px"), in px for a viewport `height` px tall. */
 function marginPx(rootMargin: string, height: number): number {

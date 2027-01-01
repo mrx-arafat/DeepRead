@@ -22,7 +22,9 @@
 .why-editor { display: grid; gap: 0.625rem; }
 .why-editor textarea { display: block; width: 100%; padding: 0.75rem 0.875rem; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--raised); color: var(--ink); font: inherit; font-size: 1rem; line-height: 1.5; resize: vertical; field-sizing: content; min-height: 5.5rem; max-height: 16rem; }
 .why-editor textarea::placeholder { color: var(--ink-soft); opacity: 1; }
-.why-editor > div { display: flex; gap: 0.5rem; }
+.why-acts { display: flex; align-items: center; gap: 0.5rem; }
+/* The microphone in the corner of the box, as in every box a reader writes in (hear/Speak.tsx). */
+.why-acts .hear-mic { margin-left: auto; }
 .why-editor .quiet-button { min-height: 2.75rem; border-color: transparent; }
 
 /* The page. */

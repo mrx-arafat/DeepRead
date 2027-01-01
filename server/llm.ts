@@ -201,6 +201,10 @@ const SECRET_SETTINGS = [
   // The voice box's own (server/voice-box.ts), set when it runs from the same settings as DeepRead.
   "VOICE_TOKEN",
   "VOICE_TLS_KEY",
+  "DEEPREAD_HEAR_TOKEN",
+  // The hearing box's own (server/hear-box.ts), likewise.
+  "HEAR_TOKEN",
+  "HEAR_TLS_KEY",
   // The sign-in of Z-Library, a Collections source DeepRead no longer has: a server's settings may still hold it.
   "ZLIB_PASSWORD",
   "ZLIB_SESSION_KEY",
@@ -314,7 +318,8 @@ function createCliLlm(spec: CliSpec, options: CliLlmOptions): CliLlm {
         } catch (error) {
           const next = spec.protocols[at + 1];
           if (answered || !next || !(error instanceof LlmError && error.kind === "failed")) throw error;
-          console.warn(`${spec.name} failed before answering, so it answers another way: ${error.message}`);
+          // Its kind and no more: what a tool says of its failure may quote the question or the telling it was sent.
+          console.warn(`${spec.name} failed before answering (${error.kind}), so it answers another way.`);
         }
       }
     } finally {

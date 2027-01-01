@@ -580,8 +580,12 @@ function OpenBook({ bookId, chapterId, said, onRetry, onSaid }: Props & { said: 
   const closeEntry = useCallback((id: string) => closeNote(id, false), [closeNote]);
 
   // The reader's own questions: the kept ones and, in this page's memory only, the ones not answered yet.
-  const askModels = useAiStatus()?.ask;
-  const { asks, latest: latestNoteId, actions: askActions } = useAsks({ bookId, lang: prefs.lang, notes: allNotes, changeWith, book, onRemoveKept: closeNote, onOpenSource: visits.openSource, models: askModels });
+  const aiStatus = useAiStatus();
+  const askModels = aiStatus?.ask;
+  const { asks, latest: latestNoteId, actions: askActions, onAskAloud } = useAsks({ bookId, lang: prefs.lang, notes: allNotes, changeWith, book, onRemoveKept: closeNote, onOpenSource: visits.openSource, models: askModels });
+  // A question asked aloud from the player is answered by the reader's AI helper: without one the player has no microphone.
+  const helped = Boolean(aiStatus?.active);
+  const listenAsks = useMemo(() => (helped ? { asks, onAskAloud, onRemove: askActions.onRemove } : undefined), [helped, asks, onAskAloud, askActions]);
   useNoteMarks(notes, highlights, shown, asks);
   useWordMarks(useWords(reader).list, bookId, shown);
   const friends = useFriends(book ? bookId : null);
@@ -1046,7 +1050,7 @@ function OpenBook({ bookId, chapterId, said, onRetry, onSaid }: Props & { said: 
       {book && flow.start && <LastRead book={book} start={flow.start} visiting={visiting} quiet={footTaken || noteNeedsAttention || Boolean(speed.bar || word || selection)} left={leftPlace} here={position.chapterId} onSettle={settleLeftPlace} onOpen={(passage) => visits.visitPassage(passage, PASSAGE_GONE)} />}
 
       {/* Right after the top bar in the page order, so a keyboard reader reaches it in a Tab or two. It is fixed to the window, so it looks the same. */}
-      {listen.active && <ListenBar listen={listen} rate={prefs.rate} playRef={playButton} onListenHere={listenHere} onStop={stopListening} />}
+      {listen.active && <ListenBar listen={listen} rate={prefs.rate} playRef={playButton} onListenHere={listenHere} onStop={stopListening} ask={listenAsks} />}
 
       {tocOpen && book && <ChapterList book={book} currentId={position.chapterId ?? chapterId} onClose={() => setTocOpen(false)}
         bookmarks={bookmarks}

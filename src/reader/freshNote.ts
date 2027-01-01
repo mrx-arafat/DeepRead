@@ -9,6 +9,14 @@ export function markFreshNote(id: string, beside = true): void {
   if (beside) last = id;
 }
 
+/**
+ * A card asked for with no tap on the page, by a question spoken while the book is read aloud: it is the one open by
+ * itself, as the last one asked for is, but it does not take the keyboard from a reader who listens or move their page.
+ */
+export function markAskedAloud(id: string): void {
+  last = id;
+}
+
 /** The card beside the text that was asked for last on this page, also once it was removed. */
 export const lastAsked = (): string | undefined => last;
 

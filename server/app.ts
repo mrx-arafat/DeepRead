@@ -15,6 +15,7 @@ import { aiRoutes } from "./routes-ai.ts";
 import { booksRoutes, collectionsRoutes } from "./routes-books.ts";
 import { openrouterRoutes } from "./routes-openrouter.ts";
 import { handoffAdminRoutes, handoffRoutes } from "./routes-handoff.ts";
+import { hearRoutes } from "./routes-hear.ts";
 import { translationAdminRoutes, translationRoutes } from "./routes-translation.ts";
 import { voiceRoutes } from "./routes-voice.ts";
 import { searchRoutes } from "./routes-search.ts";
@@ -86,6 +87,8 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   if (deps.handoff) app.route("/api", handoffRoutes(deps.handoff));
   // The natural voice: every server says whether it reads it; only one with a voice box has the address that does.
   app.route("/api", voiceRoutes({ voice: deps.voice, accounts: deps.accounts }));
+  // Speaking instead of typing: every server says which languages it understands; one without a hearing box, none.
+  app.route("/api", hearRoutes({ hear: deps.hear }));
   // Sharing is between profiles, so without them these addresses are unknown like any other.
   if (deps.accounts) app.route("/api", sharesRoutes(deps.accounts));
   if (deps.accounts) app.route("/api", friendsRoutes(deps.accounts));
