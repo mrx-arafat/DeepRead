@@ -96,9 +96,9 @@ type Held = { bookId: string; drafts: AskNote[]; busy: string[] };
  * Asks a question that was spoken while the book was read aloud (useListenAsk.ts), about the sentence the voice was
  * stopped in: with no tap, in the thread that sentence has if it has room for one more, else in a new card (`made`),
  * which does not take the keyboard. `told` hears how it goes, as useAsk.ts says; `focus` gives the keyboard to the
- * card's box.
+ * card's box. With `toBox` the question is not asked, but put into that box to be corrected.
  */
-export type AskAloud = (passage: AskPassage, question: string, told: (event: AloudEvent) => void) => { id: string; made: boolean; stop: () => void; end: () => void; focus: () => void };
+export type AskAloud = (passage: AskPassage, question: string, told: (event: AloudEvent) => void, toBox: boolean) => { id: string; made: boolean; stop: () => void; end: () => void; focus: () => void };
 
 type Options = {
   bookId: string;
@@ -199,7 +199,7 @@ export function useAsks({ bookId, lang, notes, changeWith, book, onRemoveKept, o
   );
 
   const onAskAloud = useCallback<AskAloud>(
-    (passage, question, told) => {
+    (passage, question, told, toBox) => {
       const thread = cards.current.find(
         (ask) => ask.chapterId === passage.chapterId && ask.blockId === passage.blockId && ask.quote === passage.quote && ask.offset === passage.offset && askGroups(ask.turns).length < MAX_ASK_TURNS,
       );
@@ -207,7 +207,7 @@ export function useAsks({ bookId, lang, notes, changeWith, book, onRemoveKept, o
       // The one card open by itself, as the last one asked for is, though it was not marked as fresh (freshNote.ts).
       markAskedAloud(id);
       if (!thread) update((now) => ({ ...now, drafts: [...now.drafts, { ...passage, id, lang, mode: "ask", turns: [] }] }));
-      return { id, made: !thread, ...askAloud(id, question, told), focus: () => focusCard(id) };
+      return { id, made: !thread, ...askAloud(id, question, told, toBox), focus: () => focusCard(id) };
     },
     [lang, update],
   );

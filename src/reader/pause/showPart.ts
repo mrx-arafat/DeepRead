@@ -12,3 +12,14 @@ export function showPart(part: Element): void {
   const whole = card !== null && card.getBoundingClientRect().height <= pageRoom();
   bringIn(whole ? card : part, "auto");
 }
+
+/** The chapter explained back, while it is open, and a thought being written: their buttons stand under what is written. */
+const WRITTEN = ".pause-explain[data-open], .pause-thought textarea:focus, .pause-thought textarea:not(:placeholder-shown)";
+
+/** Whether the reader is at work in a pause that is in the window: what the player offers would lie over its buttons. */
+export function atWorkInPause(): boolean {
+  return [...document.querySelectorAll(WRITTEN)].some((written) => {
+    const { top, bottom } = (written.closest(".pause-thought") ?? written).getBoundingClientRect();
+    return bottom > 0 && top < window.innerHeight;
+  });
+}

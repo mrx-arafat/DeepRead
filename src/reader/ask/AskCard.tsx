@@ -204,7 +204,7 @@ export function AskCard({ note, bookId, inline: inText, latest = false, chapterT
   const said = pending
     ? pending.answer ? "" : waiting(pending.scope)
     : returned
-      ? returned.message === null ? (returned.way ? "Stopped." : "Stopped. Your question is back in the box.") : ""
+      ? returned.message === null ? (returned.way ? "Stopped." : returned.unsent ? "Your question is in the box." : "Stopped. Your question is back in the box.") : ""
       : kept.length > told && newest !== null && shown[newest] ? `${shown[newest].by && models ? `${shown[newest].by.name} answers` : "Answer"}: ${plainAnswer(shown[newest].answer)}` : "";
 
   const threadRef = useRef<HTMLDivElement>(null);

@@ -4115,6 +4115,17 @@ h5[data-block] {
   background: var(--pen-wash);
 }
 
+/* The one that sends a question the reader has looked over: the only way on, where the others lead back. */
+.listen-send,
+.listen-send:hover {
+  background: var(--pen);
+  color: var(--pen-ink);
+}
+
+.listen-send:hover {
+  filter: brightness(1.12);
+}
+
 /* The voice card of a question lies over the player (hear/Speak.tsx): in its shape, and wide enough for its lines. */
 .listen-bar > .hear {
   border-radius: inherit;
@@ -4132,6 +4143,18 @@ h5[data-block] {
   -webkit-line-clamp: 3;
   line-clamp: 3;
   overflow-wrap: anywhere;
+}
+
+.listen-asked q {
+  color: var(--ink);
+}
+
+/* To be looked over before it is sent: all of it can be read, a long one by scrolling. */
+.listen-asked .listen-look {
+  display: block;
+  max-height: min(11rem, 30vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .listen-controls {

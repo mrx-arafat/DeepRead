@@ -142,6 +142,8 @@ A tap stops the voice, the reader asks about the sentence being read, and the qu
 The answer is an ordinary Ask card on that passage, and it is also read aloud.
 Then the book goes on by itself from the beginning of the sentence it was stopped in.
 This is the one place where the words are not checked before they are sent, because a listener may not be looking at the screen; the question stays in sight and can be changed.
+Since 2 January a question in Bangla is the exception: both test clips came back with misheard words, so it is shown first and sent with **Ask**.
+The languages that wait are one list, `LOOKED_OVER` in `src/hear/languages.ts`.
 
 **Explain it back.**
 At the end of a chapter the reader tells it in their own words, spoken or typed.

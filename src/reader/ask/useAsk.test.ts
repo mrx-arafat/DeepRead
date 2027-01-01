@@ -175,5 +175,12 @@ describe("useAsk", () => {
       ["Second?", false],
     ]);
     expect(second.mock.calls.map(([event]) => event)).toEqual([{ kind: "asking", question: "Second?" }]);
+
+    // One that the reader corrects first is put into the box, and not asked.
+    const third = vi.fn();
+    askAloud("a1", "Third?", third, true);
+    expect(streamAsk).toHaveBeenCalledTimes(5);
+    expect(state()).toMatchObject({ pending: null, returned: { question: "Third?", message: null, unsent: true } });
+    expect(third.mock.calls.map(([event]) => event)).toEqual([{ kind: "none", message: null }]);
   });
 });

@@ -37,10 +37,15 @@ export function ListenBar({
         <div className="listen-status">
           {asking.asked && (
             <div className="listen-asked" role="status">
-              <p className="listen-note">
-                You asked: <q dir="auto">{asking.asked.question}</q>
+              <p className={asking.asked.send ? "listen-note listen-look" : "listen-note"}>
+                {asking.asked.send ? "Check your question:" : "You asked:"} <q dir="auto">{asking.asked.question}</q>
               </p>
               <div className="listen-ways">
+                {asking.asked.send && (
+                  <button type="button" className="listen-back listen-send" onClick={asking.asked.send}>
+                    Ask
+                  </button>
+                )}
                 <button type="button" className="listen-back" onClick={asking.asked.change}>
                   Change
                 </button>
@@ -89,7 +94,7 @@ export function ListenBar({
               </button>
             </p>
           )}
-          {/* Not while an answer is read or a microphone is open: these are about the book's voice. */}
+          {/* Not while the reader asks, hears an answer or has a microphone open: these are about the book's voice. */}
           {listen.away && !asking.occupied && (
             <div className="listen-ways">
               <button type="button" className="listen-back" onClick={listen.showSentence}>

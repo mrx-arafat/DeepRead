@@ -28,9 +28,9 @@ vi.mock("react", () => {
   };
 });
 /** The microphone that is on, if one is, and the voice an answer gets on this device. */
-const page = vi.hoisted(() => ({ by: null as object | null, voice: {} as { lang?: string } | null, read: [] as Array<{ answer: string; rate: number; onEnd: () => void }>, cancelled: 0 }));
-vi.mock("../hear/hearing.ts", () => ({ useHearing: () => ({ by: page.by, lang: page.by ? "en" : null }), cancelHearing: () => void page.cancelled++ }));
-vi.mock("../hear/offer.ts", () => ({ useHearOffer: () => ({ languages: ["en"], lang: "en", told: true }) }));
+const page = vi.hoisted(() => ({ by: null as object | null, lang: "en", voice: {} as { lang?: string } | null, read: [] as Array<{ answer: string; rate: number; onEnd: () => void }>, cancelled: 0 }));
+vi.mock("../hear/hearing.ts", () => ({ useHearing: () => ({ by: page.by, lang: page.by ? page.lang : null }), cancelHearing: () => void page.cancelled++ }));
+vi.mock("../hear/offer.ts", () => ({ useHearOffer: () => ({ languages: ["en", "bn"], lang: "en", told: true }) }));
 vi.mock("./answerVoice.ts", () => ({
   voiceFor: () => page.voice,
   readAloud: (answer: string, { rate, onEnd }: { rate: number; onEnd: () => void }) => (page.read.push({ answer, rate, onEnd }), () => {}),
@@ -71,7 +71,7 @@ const ask = (question: string) => {
 beforeEach(() => {
   react.cells = [];
   holds = [];
-  Object.assign(page, { by: null, voice: {}, read: [], cancelled: 0 });
+  Object.assign(page, { by: null, lang: "en", voice: {}, read: [], cancelled: 0 });
   const hold: Listen["hold"] = (taken) => {
     const mine: (typeof holds)[number] = { ended: null, taken };
     holds.push(mine);
@@ -89,8 +89,8 @@ it("should hold the voice in the tap, ask at Stop about the sentence it was stop
   // Its own microphone is not a second reason to hold the voice.
   expect(holds).toHaveLength(1);
   then(() => (asking.speak.onWords(" Why did it freeze? "), (page.by = null), asking.speak.onOver!(true)));
-  expect(asks.onAskAloud).toHaveBeenCalledWith(sentence, "Why did it freeze?", expect.any(Function));
-  expect(asking).toMatchObject({ asked: { question: "Why did it freeze?" }, line: null });
+  expect(asks.onAskAloud).toHaveBeenCalledWith(sentence, "Why did it freeze?", expect.any(Function), false);
+  expect(asking).toMatchObject({ asked: { question: "Why did it freeze?", send: null }, line: null });
   expect(holds[0]!.ended).toBeNull();
 
   then(() => told({ kind: "answer", turn: { question: "Why did it freeze?", scope: "read", answer: "It was cold [[1]].", sources: [] } }));
@@ -148,4 +148,36 @@ it("should hold the voice while any other microphone on the page is on, and let 
   then(() => (page.by = null));
   expect(holds).toMatchObject([{ ended: true }]);
   expect(asking.occupied).toBe(false);
+});
+
+it("should keep a question spoken in Bangla until the reader has looked over its words, and send, correct or drop it as they say", () => {
+  page.lang = "bn";
+  const passage = { ...sentence };
+  ask("পুকুর কেন জমল?");
+  expect(asks.onAskAloud).not.toHaveBeenCalled();
+  expect(asking).toMatchObject({ asked: { question: "পুকুর কেন জমল?" }, occupied: true });
+  // The book waits for as long as the reader looks.
+  expect(holds.at(-1)!.ended).toBeNull();
+
+  then(() => asking.asked!.send!());
+  expect(asks.onAskAloud).toHaveBeenLastCalledWith(passage, "পুকুর কেন জমল?", expect.any(Function), false);
+  expect(asking.asked).toMatchObject({ question: "পুকুর কেন জমল?", send: null });
+  then(() => told({ kind: "answer", turn: { question: "পুকুর কেন জমল?", scope: "read", answer: "শীত ছিল।", sources: [] } }));
+  then(() => page.read[0]!.onEnd());
+  expect(holds.at(-1)!.ended).toBe(true);
+
+  // To its card's box, not to the book: the card says when it has it, and the reader sends it from there.
+  ask("পুকুর কেন জমল?");
+  then(() => asking.asked!.change());
+  expect(asks.onAskAloud).toHaveBeenLastCalledWith(passage, "পুকুর কেন জমল?", expect.any(Function), true);
+  then(() => told({ kind: "none", message: null }));
+  expect(asking).toMatchObject({ asked: null, line: "Your question is in its card. Send it there, or press Play to go on." });
+  expect(vi.mocked(asks.onAskAloud).mock.results.at(-1)!.value.focus).toHaveBeenCalledTimes(1);
+  expect(holds.at(-1)!.ended).toBeNull();
+
+  ask("পুকুর কেন জমল?");
+  then(() => asking.asked!.cancel());
+  expect(asks.onAskAloud).toHaveBeenCalledTimes(2);
+  expect(asking).toMatchObject({ asked: null, line: null, occupied: false });
+  expect(holds.at(-1)!.ended).toBe(false);
 });

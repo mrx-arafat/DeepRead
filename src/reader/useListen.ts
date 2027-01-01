@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Block } from "../../shared/types.ts";
 import { scrollBehavior } from "../motion.ts";
 import { inPages, showOnPage } from "./paging.ts";
+import { atWorkInPause } from "./pause/showPart.ts";
 import { canWarm, changeRate, endSpeech, prepareSpeech, restSound, speak, wakeSound, warmSpeech, whenVoiceFree, type Coming } from "./speech.ts";
 import { blockAtLine, eyeLine } from "./useReadingPosition.ts";
 import { placeInView, scrollTopFor, type Place } from "./sentenceView.ts";
@@ -38,7 +39,7 @@ export type Listen = {
   waiting: "opening" | "failed" | null;
   /** Try again to open the next chapter. */
   retry: () => void;
-  /** The sentence being read is out of the reader's view, above or below it. */
+  /** The sentence being read is out of the reader's view, above or below it. Null too while they write in a chapter's pause. */
   away: Exclude<Place, "in"> | null;
   /** Bring the sentence being read back into view. */
   showSentence: () => void;
@@ -315,8 +316,8 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
     return () => pin("listen", []);
   }, [place, allSentences, blockPlace]);
 
-  // Tell the reader when the sentence is out of view. Waits for scrolling to settle, so the page following
-  // the voice does not make the answer flicker.
+  // Tell the reader when the sentence is out of view, but not where they write in a chapter's pause: that line would lie
+  // over the buttons there. Waits for scrolling to settle, so the page following the voice does not make the answer flicker.
   useEffect(() => {
     if (!sentence) {
       setAway(null);
@@ -326,7 +327,7 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
     const measure = () => {
       const range = shown.current;
       const where = range ? placeInView(range.getBoundingClientRect(), window.innerHeight) : "in";
-      setAway(where === "in" ? null : where);
+      setAway(where === "in" || atWorkInPause() ? null : where);
     };
     const soon = () => {
       window.clearTimeout(timer);
@@ -335,10 +336,13 @@ export function useListen(blocks: Block[], rate: number, nextChapter: NextChapte
     soon();
     window.addEventListener("scroll", soon, { passive: true });
     window.addEventListener("resize", soon);
+    // A part of the pause that opens or shuts hands the keyboard on.
+    window.addEventListener("focusin", soon);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener("scroll", soon);
       window.removeEventListener("resize", soon);
+      window.removeEventListener("focusin", soon);
     };
   }, [place]);
 

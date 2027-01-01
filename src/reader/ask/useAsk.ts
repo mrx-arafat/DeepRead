@@ -26,9 +26,10 @@ export type AskState = {
   /**
    * The question that got no answer, to go back into the box, and the sentence that says why. No sentence when the
    * reader stopped it themselves. `retry`: asking again can help. `way`: it was a question for another model to answer
-   * too, so it has its answer in the thread and does not go back into the box.
+   * too, so it has its answer in the thread and does not go back into the box. `unsent`: it was never asked, only said
+   * aloud, and is in the box to be corrected first.
    */
-  returned: { question: string; message: string | null; retry: boolean; way?: AskWay } | null;
+  returned: { question: string; message: string | null; retry: boolean; way?: AskWay; unsent?: true } | null;
   /** Questions the last answer leads on to, to offer under it. Gone with the next question, and never kept with the note. */
   next: string[];
 };
@@ -45,18 +46,20 @@ const NO_ANSWER = "The answer could not be loaded.";
 /** How a question goes in a card that was asked aloud: it is being answered, it has its answer, or it has none (`message` says why; none when it was stopped). */
 export type AloudEvent = { kind: "asking"; question: string } | { kind: "answer"; turn: AskTurn } | { kind: "none"; message: string | null };
 
-// The cards that were asked aloud while the book was read (useListenAsk.ts): the question each is to ask by itself, and
-// who is told how the questions in it go. And the cards on the page, which take such a question as it comes.
-const aloud = new Map<string, { question: string | null; told: (event: AloudEvent) => void }>();
+// The cards that were asked aloud while the book was read (useListenAsk.ts): the question each is to ask by itself, or to
+// put into its box, and who is told how the questions in it go. And the cards on the page, which take such a question as
+// it comes.
+const aloud = new Map<string, { question: string | null; toBox: boolean; told: (event: AloudEvent) => void }>();
 const cards = new Map<string, { take: () => void; stop: () => void }>();
 
 /**
  * Has the card of note `id` ask `question` by itself, now or as soon as it is on the page, with no tap. `told` hears how
  * that question and every later one in the card goes, until `end` is called. `stop` is the card's own Stop: the answer
- * being written is given up and its question goes back into the card's box.
+ * being written is given up and its question goes back into the card's box. With `toBox` nothing is asked: the question
+ * goes into that box at once, for the reader to correct and send, and `told` hears that it is there ("none").
  */
-export function askAloud(id: string, question: string, told: (event: AloudEvent) => void): { stop: () => void; end: () => void } {
-  const mine = { question: question as string | null, told };
+export function askAloud(id: string, question: string, told: (event: AloudEvent) => void, toBox = false): { stop: () => void; end: () => void } {
+  const mine = { question: question as string | null, toBox, told };
   aloud.set(id, mine);
   cards.get(id)?.take();
   return {
@@ -181,7 +184,9 @@ export function useAsk(note: AskNote, bookId: string, onTurns: (note: AskNote, t
         // The reader asked again while an answer was still written here: the new question takes its place.
         const before = running.current;
         if (before && doing.current.ended(before)) before.abort();
-        doing.current.ask(question, "read");
+        if (!wanted.toBox) return doing.current.ask(question, "read");
+        setState((was) => ({ kept: was.kept, newest: was.newest, pending: null, returned: { question, message: null, retry: false, unsent: true }, next: [] }));
+        wanted.told({ kind: "none", message: null });
       },
       stop: () => doing.current.stop(),
     };

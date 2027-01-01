@@ -637,12 +637,14 @@ The timer makes the voice stop by itself: at the end of the chapter, or after 15
 It finishes its sentence first, and **Play** goes on from the next one.
 Read ahead as you like: the page stays where you put it, and it follows the voice again once the voice has caught up with you.
 Until then the player offers **Back to the voice**, and **Listen from here** to bring the voice to you.
+It leaves them out while you explain a chapter back or write your thought at its end, where they would lie over the buttons.
 
 On a server that can hear you, and with an AI helper, the player also has the round microphone ([Speak instead of typing](#speak-instead-of-typing)).
 Tap it to stop the voice at once and ask about the sentence you were hearing: a small line says which sentence it is about.
 When you stop speaking and press stop, your question goes to the book by itself, because a listener may not be looking at the screen.
-It stays in sight, with **Change** to correct it and ask again, and **Cancel** until the answer comes.
-**Change** stops the answer and puts your question back into the box of its card, where you correct it and send it again; after **Cancel** the book waits for **Play**.
+A question in Bangla waits for you first, because more of its words are misheard: look it over and press **Ask**.
+Your question stays in sight, with **Change** to correct it and **Cancel** until the answer comes.
+**Change** puts it into the box of its card, and stops its answer if that is on its way; you correct it there and send it. After **Cancel** the book waits for **Play**.
 The answer is an ordinary Ask card on that passage, in the same thread as your other questions there ([Ask the book](#6-ask-the-book)).
 It is read aloud in the voice the book has, without its marks for sources.
 Where your device has no voice for the answer's language, the answer is only shown and the book waits for **Play**.

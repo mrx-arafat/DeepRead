@@ -1,10 +1,12 @@
 // Asking while the book is read aloud. A tap on the player's microphone stops the voice at once; at Stop the question
 // goes to the book by itself, in an ordinary Ask card on the sentence that was being read; its answer is read aloud;
 // then the book goes on from the beginning of that sentence. Anything the reader does with the player meanwhile wins.
+// A question in a language that is often misheard (hear/languages.ts, LOOKED_OVER) is shown first, and waits for a tap.
 // And while any other microphone on the page is on, the voice is held too: it would hear the book.
 import { useEffect, useRef, useState } from "react";
 import { MAX_ASK_QUESTION_CHARS, type AskNote } from "../../shared/types.ts";
 import { cancelHearing, useHearing } from "../hear/hearing.ts";
+import { LOOKED_OVER } from "../hear/languages.ts";
 import { useHearOffer } from "../hear/offer.ts";
 import type { SpeakProps } from "../hear/Speak.tsx";
 import { readAloud, voiceFor } from "./answerVoice.ts";
@@ -18,13 +20,17 @@ export type ListenAsks = { asks: readonly AskNote[]; onAskAloud: AskAloud; onRem
 export type ListenAsking = {
   /** For the player's microphone button (hear/Speak.tsx): its words are the question, and nothing is typed there. */
   speak: Pick<SpeakProps, "value" | "onWords" | "max" | "quote" | "busy" | "onTap" | "onOver" | "doneLine">;
-  /** The question on its way to its answer, with the ways to correct it and to take it back. */
-  asked: { question: string; change: () => void; cancel: () => void } | null;
+  /**
+   * The question on its way to its answer, with the ways to correct it and to take it back. With `send` it is not on
+   * its way yet: the reader looks over what was heard, and sends it with that.
+   */
+  asked: { question: string; send: (() => void) | null; change: () => void; cancel: () => void } | null;
   /** One short line on where things are: the answer is read, or why the book waits for Play. */
   line: string | null;
   /**
-   * An answer is read aloud, or a microphone on the page is open, the player's or any other: what the player says about
-   * the book's own voice ("Back to the voice") has no place meanwhile, and would lie over the card the reader speaks in.
+   * A question is being asked or its answer read aloud, or a microphone on the page is open, the player's or any other:
+   * what the player says about the book's own voice ("Back to the voice") has no place meanwhile, and would lie over the
+   * card the reader speaks or writes in.
    */
   occupied: boolean;
 };
@@ -34,15 +40,17 @@ const PAGE_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home",
 
 type Stage =
   | { at: "speaking" }
+  /** The question is shown as it was heard, and goes nowhere until the reader says so. */
+  | { at: "look"; question: string }
   | { at: "asked"; question: string }
-  /** The question is back in its card's box, to be corrected and sent again. */
+  /** The question is in its card's box, to be corrected and sent from there. */
   | { at: "changing" }
   | { at: "answer" }
   | { at: "told"; line: string };
 
 const LINES = {
   answer: "Reading the answer. The book goes on after it.",
-  changing: "Your question is back in its card. Send it again there, or press Play to go on.",
+  changing: "Your question is in its card. Send it there, or press Play to go on.",
   none: "No answer came. Press Play to go on.",
   voice: "This device has no voice for the answer, so it is only shown. Press Play to go on.",
   stopped: "The answer could not be read aloud. Press Play to go on.",
@@ -73,7 +81,7 @@ export function useListenAsk(listen: Listen, rate: number, page: ListenAsks | un
   /** The language the question was spoken in: the helper answers in it. */
   const spoke = useRef<string>("en");
   if (own.current) spoke.current = hearing.lang ?? offer.lang ?? spoke.current;
-  /** The card's box is to take the keyboard once the question is back in it. */
+  /** The card's box is to take the keyboard once the question is in it. */
   const toBox = useRef(false);
   /**
    * A question was sent, and its card may have taken the page to itself: when the book is read again, its sentence
@@ -100,6 +108,21 @@ export function useListenAsk(listen: Listen, rate: number, page: ListenAsks | un
     // A microphone left on would hear the book.
     if (own.current) cancelHearing();
     finish(false);
+  }
+
+  /** Gives the question to its card: to ask it at once, or with `boxed` to have it in its box for the reader to correct. */
+  function pass(question: string, boxed: boolean): void {
+    const passage = about.current;
+    if (!passage || !now.current.page) return finish(false, LINES.none);
+    const mine = {};
+    open.current = mine;
+    const asked = now.current.page.onAskAloud(passage, question, (event) => open.current === mine && told(event), boxed);
+    // It is over already where its card could not take it (an answer is still written there).
+    if (open.current !== mine) return asked.end();
+    card.current = { ...asked, seen: false };
+    bring.current = { moved: false };
+    // A card that is on the page has begun to ask by now, and said so. One that is to have it in its box says when it has.
+    if (!boxed) setStage((was) => (was?.at === "asked" ? was : { at: "asked", question }));
   }
 
   function told(event: AloudEvent): void {
@@ -141,7 +164,7 @@ export function useListenAsk(listen: Listen, rate: number, page: ListenAsks | un
     else if (mine.seen) finish(false);
   }, [asks]);
 
-  // The question is back in its card's box, which is drawn by now: the keyboard goes there.
+  // The question is in its card's box, which is drawn by now: the keyboard goes there.
   useEffect(() => {
     if (stage?.at !== "changing" || !toBox.current) return;
     toBox.current = false;
@@ -186,7 +209,7 @@ export function useListenAsk(listen: Listen, rate: number, page: ListenAsks | un
       max: MAX_ASK_QUESTION_CHARS,
       quote: listen.sentence?.quote,
       busy: !listen.sentence,
-      doneLine: "Done. Your question is sent.",
+      doneLine: LOOKED_OVER.has(spoke.current) ? "Done. Look over your question." : "Done. Your question is sent.",
       onTap: () => {
         about.current = now.current.listen.sentence;
         // An earlier question of this player is told that it was taken (taken), inside this call.
@@ -196,17 +219,11 @@ export function useListenAsk(listen: Listen, rate: number, page: ListenAsks | un
       },
       onWords: (said) => {
         const question = said.trim();
-        const passage = about.current;
-        if (!question || !passage || !now.current.page) return;
-        const mine = {};
-        open.current = mine;
-        const asked = now.current.page.onAskAloud(passage, question, (event) => open.current === mine && told(event));
-        // It is over already where its card could not take it (an answer is still written there).
-        if (open.current !== mine) return asked.end();
-        card.current = { ...asked, seen: false };
-        bring.current = { moved: false };
-        // A card that is on the page has begun to ask by now, and said so.
-        setStage((was) => (was?.at === "asked" ? was : { at: "asked", question }));
+        if (!question || !about.current || !now.current.page) return;
+        if (!LOOKED_OVER.has(spoke.current)) return pass(question, false);
+        // The voice stays held for as long as the reader looks.
+        open.current = {};
+        setStage({ at: "look", question });
       },
       onOver: () => {
         own.current = false;
@@ -215,12 +232,14 @@ export function useListenAsk(listen: Listen, rate: number, page: ListenAsks | un
       },
     },
     asked:
-      stage?.at === "asked"
+      stage?.at === "asked" || stage?.at === "look"
         ? {
             question: stage.question,
+            send: stage.at === "look" ? () => pass(stage.question, false) : null,
             change: () => {
               toBox.current = true;
-              card.current?.stop();
+              if (stage.at === "look") pass(stage.question, true);
+              else card.current?.stop();
             },
             cancel: () => {
               const mine = card.current;
@@ -234,6 +253,6 @@ export function useListenAsk(listen: Listen, rate: number, page: ListenAsks | un
           }
         : null,
     line: stage?.at === "answer" ? LINES.answer : stage?.at === "changing" ? LINES.changing : stage?.at === "told" ? stage.line : null,
-    occupied: stage?.at === "answer" || on,
+    occupied: on || (stage !== null && stage.at !== "told"),
   };
 }
