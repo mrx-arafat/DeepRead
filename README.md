@@ -637,7 +637,7 @@ The timer makes the voice stop by itself: at the end of the chapter, or after 15
 It finishes its sentence first, and **Play** goes on from the next one.
 Read ahead as you like: the page stays where you put it, and it follows the voice again once the voice has caught up with you.
 Until then the player offers **Back to the voice**, and **Listen from here** to bring the voice to you.
-It leaves them out while you explain a chapter back or write your thought at its end, where they would lie over the buttons.
+It leaves them out where they would lie over the buttons at the end of a chapter, such as **Check it**.
 
 On a server that can hear you, and with an AI helper, the player also has the round microphone ([Speak instead of typing](#speak-instead-of-typing)).
 Tap it to stop the voice at once and ask about the sentence you were hearing: a small line says which sentence it is about.

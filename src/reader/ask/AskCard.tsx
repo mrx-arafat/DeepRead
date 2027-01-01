@@ -154,7 +154,8 @@ export function AskCard({ note, bookId, inline: inText, latest = false, chapterT
   const [back, setBack] = useState(returned);
   if (returned !== back) {
     setBack(returned);
-    if (returned && !returned.way) setText(returned.question);
+    // One that was only said goes after what is typed there already.
+    if (returned && !returned.way) setText(returned.unsent && text.trim() ? `${text.trim()} ${returned.question}` : returned.question);
   }
 
   // The lines of the book each answer stands on: those whose marks are in its text, by their numbers.
