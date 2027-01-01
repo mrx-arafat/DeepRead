@@ -420,6 +420,25 @@ describe("createChapterTranslator", () => {
       expect(questions).toHaveLength(2);
     });
 
+    it("should leave a web address out of the questions, and a source note the AI left as it is out of the answer, and ask for neither again", async () => {
+      const { fetchImpl, calls } = services();
+      const note = "1 J. Harlow, The Shape of Attention (London: Harbour Press, 1998), 25.";
+      const { help, questions } = helper((asked) => [...asked.map(({ id, text }) => `=== ${id} ===\n${text === note ? text : bangla(id, text)}`), END].join("\n\n"));
+      const translator = createChapterTranslator({ fetchImpl });
+      const parsed = chapter(["https://example.org/essays/on-reading/", "Appearance and reality.", note]);
+      const made = await translator.chapter({ library, bookId }, parsed, "bn", "ai", help);
+      expect(questions.map((one) => one.asked.map((ask) => ask.id))).toEqual([["c1-b1", "c1-b2"]]);
+      // The page shows both as the book has them: once, and not a second time as their own translation.
+      expect(made.blocks).toEqual({ "c1-b1": bangla("c1-b1", "Appearance and reality.") });
+      expect(made.complete).toBeUndefined();
+      // Opened again after a restart, and kept on a device: whole, and nobody is asked.
+      const later = createChapterTranslator({ fetchImpl });
+      expect((await later.chapter({ library, bookId }, parsed, "bn", "ai", help)).blocks).toEqual(made.blocks);
+      expect((await later.kept({ library, bookId }, parsed, "bn"))?.blocks).toEqual(made.blocks);
+      expect(questions).toHaveLength(1);
+      expect(calls).toHaveLength(0);
+    });
+
     it("should hand a chapter to the services when the helper fails, leave the helper alone for a while, and refuse to fall back when only the AI was chosen", async () => {
       const { fetchImpl, calls } = services();
       let now = 0;

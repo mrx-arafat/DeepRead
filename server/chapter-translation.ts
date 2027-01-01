@@ -15,7 +15,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { TRANSLATION_ENGINES } from "../shared/types.ts";
 import type { Block, Chapter, ChapterTranslation, LangCode, TranslationEngine, TranslationMaker, TranslationSettings, TranslationTest } from "../shared/types.ts";
-import { AI_AT_ONCE, CONTEXT_CHARS, CONTEXT_PARAGRAPHS, isProse, planBatches, translateBatch } from "./ai-translation.ts";
+import { AI_AT_ONCE, CONTEXT_CHARS, CONTEXT_PARAGRAPHS, isProse, onlyAddress, planBatches, sameWords, translateBatch } from "./ai-translation.ts";
 import type { AiBook, AiContext } from "./ai-translation.ts";
 import { writeFileAtomic } from "./atomic-write.ts";
 import { isRecord } from "./http.ts";
@@ -397,7 +397,11 @@ export function createChapterTranslator(options: EngineOptions = {}): ChapterTra
   }
 
   /** The blocks that have words to translate: a figure's has none, and a blank block would only stumble a service. */
-  const readable = (chapter: Chapter): Block[] => chapter.blocks.filter((block) => block.text.trim() !== "");
+  /** The blocks with something to translate: a web address reads the same in every language. */
+  const readable = (chapter: Chapter): Block[] => chapter.blocks.filter((block) => block.text.trim() !== "" && !onlyAddress(block.text));
+
+  /** Whether there is a translation to show: not for a block left in English, nor for a source note the AI helper rightly left as it is, which would stand there twice. */
+  const shows = (block: Block, had: Kept): boolean => had.text !== "" && !(had.engine === "ai" && sameWords(had.text, block.text));
 
   /** Prose is the AI helper's to translate. Code, tables and the like are not, and go to the services as they always have. */
   const proseBlock = (block: Block): boolean => (block.type === "heading" || block.type === "paragraph") && isProse(block.text);
@@ -545,7 +549,7 @@ export function createChapterTranslator(options: EngineOptions = {}): ChapterTra
           }
           missing = batch.filter((block) => !result.made.has(block.id));
           for (const [id, why] of result.failed) refused.set(id, why);
-          if (refused.size > 0) console.warn(`the AI helper's translation of ${refused.size} paragraph(s) was refused: ${[...refused.values()][0]}`);
+          if (refused.size > 0) console.warn(`the AI helper's translation of ${refused.size} paragraph(s) was refused: ${[...new Set(refused.values())].join("; ")}`);
           if (result.error) throw result.error;
           failures = 0;
         } catch (error) {
@@ -633,8 +637,10 @@ export function createChapterTranslator(options: EngineOptions = {}): ChapterTra
   function answerOf(run: Run, home: TranslationHome, chapter: Chapter, lang: LangCode, engine: TranslationEngine): ChapterTranslation {
     const sent = readable(chapter)
       .filter((block) => !run.pending.has(block.id))
-      .map((block) => [block.id, keptFor(run, block)] as const)
-      .filter((pair): pair is readonly [string, Kept] => pair[1] !== undefined && pair[1].text !== "");
+      .flatMap((block): Array<readonly [string, Kept]> => {
+        const had = keptFor(run, block);
+        return had && shows(block, had) ? [[block.id, had]] : [];
+      });
     // The last batch is kept before the run is over: with nothing left to make, the chapter is whole.
     const complete = run.settled || run.pending.size === 0;
     // Shared by every request that finds it kept, so nobody may change it.
@@ -697,7 +703,7 @@ export function createChapterTranslator(options: EngineOptions = {}): ChapterTra
         const had = found.get(block.id);
         // Missing, or of a text the book no longer has: somebody has to open the chapter first.
         if (had?.source !== fingerprint(block.text)) return null;
-        if (had.text !== "") sent.push([block.id, had]);
+        if (shows(block, had)) sent.push([block.id, had]);
       }
       if (sent.length === 0) return null;
       return { lang, blocks: Object.fromEntries(sent.map(([id, one]) => [id, one.text])), engine: mostlyBy(sent.map(([, one]) => one), "auto", false) };

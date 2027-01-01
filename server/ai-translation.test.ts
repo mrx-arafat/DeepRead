@@ -24,6 +24,17 @@ describe("whyNotTranslation", () => {
     expect(whyNotTranslation(ENGLISH, ENGLISH, "fr")).toContain("English text");
     expect(whyNotTranslation(ENGLISH, "La vraie table, si elle existe, nous l'appellerons un objet physique. Ce n'est pas ce que nous voyons.", "fr")).toBeNull();
   });
+
+  it("should accept a source note left in its own letters, as a printed edition has it, and still refuse a sentence left in English", () => {
+    const note = "3 J. Harlow and P. Denning, “The Shape of Attention in a Long Novel,” Journal of Reading Studies 17, no. 2 (1998): 25-39.";
+    const titled = "2 M. Orlov, Poetika romana [Poetics of the Novel] (Moscow: Nauka, 1963), 45.";
+    expect(whyNotTranslation(note, note, "bn")).toBeNull();
+    expect(whyNotTranslation(note, note, "fr")).toBeNull();
+    expect(whyNotTranslation(titled, "২ M. Orlov, Poetika romana [উপন্যাসের কাব্যতত্ত্ব] (Moscow: Nauka, 1963), ৪৫।", "bn")).toBeNull();
+    // A year does not make a sentence a source note.
+    const dated = "In 1912 Russell wrote a small book about what we can know, and it has been read by students ever since.";
+    expect(whyNotTranslation(dated, dated, "bn")).toContain("still mostly English");
+  });
 });
 
 describe("translateBatch", () => {

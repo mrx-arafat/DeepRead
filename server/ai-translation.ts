@@ -38,6 +38,15 @@ export const CONTEXT_CHARS = 8_000;
 /** The text of a paragraph that is prose: it has words the helper can translate, and is not a formula, a code listing or a rule. */
 export const isProse = (text: string): boolean => (text.match(/\p{Script=Latin}/gu) ?? []).length >= 3;
 
+// A web or mail address.
+const ADDRESS_IN_TEXT = /(?:https?:\/\/|www\.)\S+|[\w.+-]{1,64}@[\w-]+\.[\w.-]+/giu;
+
+/** A paragraph that is a web or mail address and no words: the same in every language, so there is nothing to translate. */
+export const onlyAddress = (text: string): boolean => {
+  const rest = text.replace(ADDRESS_IN_TEXT, " ");
+  return rest !== text && !/\p{L}/u.test(rest);
+};
+
 /** `items` cut into batches in order: a small first one, then larger ones. One paragraph bigger than a batch goes alone. */
 export function planBatches<T extends { text: string }>(items: readonly T[]): T[][] {
   const batches: T[][] = [];
@@ -175,6 +184,24 @@ const lettersIn = (text: string): number => (text.match(/\p{L}/gu) ?? []).length
 const latinIn = (text: string): number => (text.match(/\p{Script=Latin}/gu) ?? []).length;
 const fold = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
+/** Whether both say the same in the same letters, whatever their punctuation and capitals. */
+export const sameWords = (one: string, other: string): boolean => fold(one) === fold(other);
+
+const YEAR = /\b(?:1[4-9]|20)\d\d\b/u;
+const AS_BEFORE = /\b(?:ibid|op\. ?cit|loc\. ?cit)\b/iu;
+const SOURCE_NOTE_CHARS = 400;
+
+/**
+ * A note that names a source (author, title, publisher, year), which a printed edition leaves in its own letters so the
+ * reader can find the book: short, with a year or an "ibid.", and at least half of its longer words names. Measured on 970 paragraphs
+ * of other books, 5 were taken for one, all from copyright pages.
+ */
+function isSourceNote(text: string): boolean {
+  if (text.length > SOURCE_NOTE_CHARS || !(YEAR.test(text) || AS_BEFORE.test(text))) return false;
+  const words = text.replace(ADDRESS_IN_TEXT, " ").match(/\p{L}[\p{L}'\u2019\u00B4-]{3,}/gu) ?? [];
+  return words.filter((word) => /^\p{Lu}/u.test(word)).length >= words.length / 2;
+}
+
 // A paragraph that ends a sentence must be translated to the end of it. Checked against 174 such paragraphs the helper
 // translated well (15 passages of novels and philosophy, two efforts): none lacked an end mark.
 const SENTENCE_END = /[.!?]["'\u201D\u2019)\]]*$/;
@@ -185,7 +212,8 @@ const TRAILS_OFF = /(?:\.\s?\.|\u2026)["'\u201D\u2019\u00BB)\]]*$/;
 /**
  * Why `translation` cannot stand for `source`, or null when it can: nothing there, English left in it, text lost, or text
  * added. These are the faults a model's answer has when it is cut short, shifted by a paragraph, or has stopped
- * translating; they say nothing of how good the Bangla is.
+ * translating; they say nothing of how good the Bangla is. A source note may
+ * stay in its own letters.
  */
 export function whyNotTranslation(source: string, translation: string, lang: LangCode): string | null {
   if (translation === "") return "it was empty";
@@ -193,8 +221,8 @@ export function whyNotTranslation(source: string, translation: string, lang: Lan
   if (words >= 12 && NON_LATIN_SCRIPT.has(lang)) {
     const letters = lettersIn(translation);
     if (letters === 0) return "it had no words";
-    if (latinIn(translation) / letters > 0.4) return `it was still mostly English, not ${LANGUAGES[lang]}`;
-  } else if (words >= 20 && fold(translation) === fold(source)) {
+    if (latinIn(translation) / letters > 0.4 && !isSourceNote(source)) return `it was still mostly English, not ${LANGUAGES[lang]}`;
+  } else if (words >= 20 && sameWords(translation, source) && !isSourceNote(source)) {
     return `it was the English text, not ${LANGUAGES[lang]}`;
   }
   if (source.length >= 60) {
@@ -232,7 +260,8 @@ function check(reply: string, asked: readonly AiParagraph[], lang: LangCode): Ba
   const last = asked.at(-1)?.id;
   for (const paragraph of asked) {
     const text = sections.get(paragraph.id);
-    if (stray !== undefined) failed.set(paragraph.id, `the reply had a marker "${stray}" that was not asked for`);
+    if (sections.size === 0 && !ended) failed.set(paragraph.id, "the reply had no marker lines at all, so no paragraph could be found in it");
+    else if (stray !== undefined) failed.set(paragraph.id, `the reply had a marker "${stray}" that was not asked for`);
     else if (text === undefined) failed.set(paragraph.id, "it was missing from the reply");
     else if (text === null) failed.set(paragraph.id, "it appeared twice in the reply");
     else if (!ended && paragraph.id === last) failed.set(paragraph.id, `the reply did not end with ${sectionMark(END_ID)}, so this last paragraph may be cut short or have a note after it`);

@@ -776,6 +776,7 @@ It writes the way a published edition would: natural spoken-style Bangla, with t
 The first chapter translated in a book waits about half a minute, once, while its notes are made; after that, a chapter that brings a character the notes have not seen adds the name to them behind the translation.
 It works through the chapter a few paragraphs at a time, so the first ones show after about ten to twenty seconds (about half a minute for the first chapter of a book, which also makes the book's notes) and the rest follow while you read, with a line under the chapter title saying it is still translating.
 Each batch is checked before it is kept: every paragraph must be there once, in Bangla, ending where the English ends, and not cut short or padded, and the helper must close its answer with an end line.
+A web address is not sent for translation, and a note that names a source (author, title, publisher, year) may stay in its own letters, as in a printed edition: both stand on the page once, as the book has them.
 A paragraph the helper cannot get right is made by a free translation service instead.
 When the admin chose the AI helper alone, such a paragraph stays in English and the rest of the chapter goes on; the helper is asked for it on at most three tries.
 A translated chapter is kept with the book for everyone who reads it, so opening it again, on any device, asks no AI helper and costs nothing.
